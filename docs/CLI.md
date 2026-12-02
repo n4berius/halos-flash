@@ -55,6 +55,9 @@ The `Signatures:` line of `version` shows this.
 |---|---|
 | `halosctl setup [--skip]` | Asks the first-boot questions: TPM unlock, unlock from a tang server, SSH unlock, SSH logins with keys only, your Hugging Face token, the settings screen and HTTPS. On a new install, Enter turns on `https self-signed`. An upgraded machine keeps plain HTTP unless you answer yes. On a new install, Halogen waits for setup (up to 30 minutes). `--skip` starts Halogen with the defaults. |
 | `halosctl power [low-power\|balanced\|performance]` | Sets the firmware's power profile, now and at each boot. `performance` (the default) serves fastest. The other profiles use less power, and the machine is cooler and slower. Without a profile name, it shows the current profile. |
+| `halosctl ups` | Shows the [UPS](GUIDE.md#ups-power-cuts) that this machine watches: on mains or on battery, the charge and the time left. |
+| `halosctl ups on <ups>@<server>[:<port>] [--user <name>] [--yes]` | Watches a UPS that a NUT server on your network shares (for example TrueNAS). When the server says that the battery is about to run out, this machine powers off cleanly. It asks for the password of the server's monitor user (`upsmon` if you give no `--user`), and does not show it. With `--yes`, it reads the password on standard input. It checks the UPS and the login before it saves something. |
+| `halosctl ups off` | Stops the UPS watch and removes the password from this machine. |
 
 ### SSH
 
@@ -190,6 +193,7 @@ BIOS or Secure Boot change, use `sudo halosctl tang-unlock renew` instead.
 | `/srv/configs/halogen.env.example` | The template of this release, with every option |
 | `/srv/configs/api-key` | The API key |
 | `/etc/halos/api-key-off` | Present only while the API key is off (`sudo halogenctl api-key off`) |
+| `/etc/ups/upsmon.conf` | The UPS that this machine watches and the NUT server's monitor password (`halosctl ups on`). Only root and the NUT client can read it |
 | `/srv/configs/bench/` | Benchmark reports (`tools/`: the tool-calling benchmark, with every conversation) |
 | `/srv/models/.prompt-cache/` | Halogen's prompt cache on disk: conversation states, which only `halogen` can read |
 | `/srv/configs/prompt-cache` | `off` after `halogenctl cache off`. If not, the cache is on |

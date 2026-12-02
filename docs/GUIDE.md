@@ -233,6 +233,48 @@ measured its own numbers at about 85 W. It reports one owner's machine at about 
 `balanced` against about 127 W at `performance`. On freyja, `performance` read prompts about 22%
 faster. `balanced` and `low-power` make the machine cooler and quieter.
 
+## UPS: power cuts
+
+halOS can watch a UPS that a NUT server on your network shares. NUT is Network UPS Tools. TrueNAS
+and many other NAS systems have a NUT server. When the server says that the UPS battery is about
+to run out, this machine powers off cleanly. Halogen stops first, so a power cut doesn't stop it
+halfway. The UPS watch is off until you turn it on.
+
+On TrueNAS, open the UPS service and do these steps:
+
+1. Connect the UPS to TrueNAS with its USB cable, and start the UPS service.
+2. Turn on **Remote Monitor**. Without it, the server accepts no other machine.
+3. Note the **Identifier** (the name of the UPS, `ups` by default), the **Monitor User** and the
+   **Monitor Password**.
+
+Then, on this machine:
+
+```bash
+sudo halosctl ups on ups@truenas.lan        # <Identifier>@<NAS address>; it asks for the password
+sudo halosctl ups on ups@truenas.lan --user upsmon   # if the Monitor User isn't upsmon
+sudo halosctl ups                           # the state of the UPS: on mains or battery, charge, time left
+sudo halosctl ups off
+```
+
+`ups on` asks the server for the UPS and logs in with the password before it saves something.
+If one of them is wrong, nothing changes. The password stays only in `/etc/ups/upsmon.conf`, which
+only root and the NUT client can read. `ups off` removes it.
+
+This machine is a secondary of the NUT server: the server decides when its machines power off.
+TrueNAS sends the order when the UPS reports a low battery, or when its own **Shutdown Timer**
+ends. For a shorter wait on battery, set a shorter timer there. halOS never turns off the UPS
+itself. The NUT client opens no port on this machine. It connects to the server on port 3493.
+
+**Note:** After the power comes back, the machine starts again only if its firmware does so after a
+power loss. Look for a setting such as "Restore on AC power loss" in the BIOS, and set it to
+"Power on". The disk unlock then works as at every boot (TPM, tang server or SSH).
+
+**Note:** NUT sends the password and the UPS state as plain text, as TrueNAS does by default. Use
+it on your local network only.
+
+`sudo halogenctl selftest` shows the UPS on its `ups` line: WARN when the UPS is on battery or the
+server doesn't answer.
+
 ## Tools on the machine
 
 The OS is small, but it includes these tools for maintenance:

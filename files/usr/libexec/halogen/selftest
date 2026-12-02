@@ -492,6 +492,25 @@ if have fail2ban-client && have systemctl; then
     say WARN fail2ban "turned on, but $f2bstate: sudo journalctl -u fail2ban"
   else say INFO fail2ban "off: nobody is shut out for failed logins (sudo halosctl fail2ban on)"; fi
 fi
+# UPS (halosctl ups): upsmon watching a UPS a NUT server shares. Off is a choice (INFO); on, it must
+# run and the server must answer for the UPS. On battery or low battery WARNs.
+ups_helper="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
+if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
+  upsen="$(run systemctl is-enabled nut-monitor.service)"; upsst="$(run systemctl is-active nut-monitor.service)"
+  upst="$(run "$ups_helper" target)" || upst=""
+  if [ "$upsen" != enabled ] && [ "$upsst" != active ]; then
+    say INFO ups "off: a power cut stops this machine without warning (sudo halosctl ups on <ups>@<server>)"
+  elif [ "$upsst" != active ]; then say WARN ups "turned on, but upsmon is $upsst: sudo journalctl -u nut-monitor"
+  elif [ -z "$upst" ]; then say INFO ups "upsmon runs with settings halOS didn't write (/etc/ups/upsmon.conf)"
+  else
+    upsf="$(run "$ups_helper" status "$upst")" || upsf=""
+    upsw="$(sed -n 's/^status //p' <<< "$upsf")"; upsch="$(sed -n 's/^charge //p' <<< "$upsf")"
+    if [ -z "$upsw" ]; then say WARN ups "watching $upst, but the NUT server doesn't answer for it now"
+    elif [[ " $upsw " == *" OB "* || " $upsw " == *" LB "* || " $upsw " == *" FSD "* ]]; then
+      say WARN ups "watching $upst: $(sed -n 's/^words //p' <<< "$upsf") ($upsw${upsch:+, battery $upsch%})"
+    else say PASS ups "watching $upst: $(sed -n 's/^words //p' <<< "$upsf") ($upsw${upsch:+, battery $upsch%})"; fi
+  fi
+fi
 # The firewall lets through only the ports firewalld opens itself (#134): its running rules send
 # traffic someone else DNAT'd to a chain that rejects it. A firewalld.conf changed on this machine
 # keeps its own StrictForwardPorts through updates.

@@ -1,0 +1,137 @@
+#!/bin/bash
+# shellcheck disable=SC2016 # The fake commands expand their variables when they run.
+# halosctl ups and its helper (NUT's upsmon as a secondary) against a stand-in NUT server on
+# 127.0.0.1, with fake systemctl, upsc and id. No root, network or real NUT needed.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+srv=""
+cleanup() { [ -z "$srv" ] || kill "$srv" 2> /dev/null || true; rm -rf "$work"; }
+trap cleanup EXIT
+mkdir -p "$work/bin" "$work/etc" "$work/usretc"
+export FAKE="$work"
+f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
+ok() { echo "ok: $*"; }
+has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
+hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
+
+# A NUT server that knows one UPS, "ups", and one account, upsmon with the password below.
+cat > "$work/nutd.py" <<'PY'
+import shlex, socket, sys, threading
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(8)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+def serve(c):
+    f = c.makefile("rb"); user = pw = None
+    for raw in f:
+        a = shlex.split(raw.decode().strip())
+        if not a: continue
+        open(sys.argv[2], "a").write(a[0] + "\n")
+        if a[:2] == ["GET", "VAR"]:
+            r = 'VAR ups ups.status "OL CHRG"' if a[2] == "ups" else "ERR UNKNOWN-UPS"
+        elif a[0] == "USERNAME": user = a[1]; r = "OK"
+        elif a[0] == "PASSWORD": pw = a[1]; r = "OK"
+        elif a[0] == "LOGIN": r = "OK" if (user, pw) == ("upsmon", "s3cret pw#1") else "ERR ACCESS-DENIED"
+        elif a[0] == "LOGOUT": c.sendall(b"OK Goodbye\n"); break
+        else: r = "ERR UNKNOWN-COMMAND"
+        c.sendall((r + "\n").encode())
+    c.close()
+while True:
+    c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+PY
+python3 -I "$work/nutd.py" "$work/port" "$work/nutd.log" & srv=$!
+for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
+port="$(cat "$work/port")"
+
+f id 'if [ "${1:-}" = -u ]; then echo "${FAKE_UID:-0}"; else exec /usr/bin/id "$@"; fi'
+f upsmon 'exit 0'
+# upsc: the UPS's variables while the stand-in server runs.
+f upsc 'echo "upsc $*" >> "$FAKE/log"; case "$1" in ups@*) printf "battery.charge: 97\nbattery.runtime: 2460\nups.status: OL CHRG\033]0;x\007\n" ;; *) echo "Error: Unknown UPS" >&2; exit 1 ;; esac'
+f systemctl 'echo "systemctl $*" >> "$FAKE/log"; d="$FAKE/ups-on"
+  case "$*" in *"is-enabled nut-monitor"*) [ -e "$d" ] && echo enabled || echo disabled ;;
+    *"is-active nut-monitor"*) [ -e "$d" ] && [ -z "${FAKE_UPS_DOWN:-}" ] && echo active || echo inactive ;;
+    "enable nut-monitor.service") touch "$d" ;; "restart nut-monitor.service") [ -z "${FAKE_UPS_DOWN:-}" ] || exit 1 ;;
+    *"disable --now nut-monitor"*) rm -f "$d" ;; esac'
+f sleep 'exit 0'
+printf '# the package file\nMINSUPPLIES 1\n' > "$work/usretc/upsmon.conf"
+cp "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf"
+printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
+export PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner \
+  HALOS_UPS_ETC="$work/etc" HALOS_UPS_USR_ETC="$work/usretc" HALOS_UPS_CONF="$work/etc/upsmon.conf" \
+  HALOS_FETCH_AS_ROOT=1 HALOS_UPS_GROUP="$(/usr/bin/id -gn)"
+ups="$repo/files/usr/libexec/halogen/ups"; export HALOS_UPS_HELPER="$ups"
+ctl="$repo/files/usr/bin/halosctl"
+pw='s3cret pw#1'
+
+# The helper's shapes: names, hosts, IPv6 in brackets, ports; anything else is refused.
+[ "$("$ups" check ups@nas.lan upsmon)" = ups@nas.lan:3493 ]
+[ "$("$ups" check ups@192.168.1.5:3500 upsmon)" = ups@192.168.1.5:3500 ]
+[ "$("$ups" check 'ups@[fd00::5]' upsmon)" = 'ups@[fd00::5]:3493' ]
+for bad in 'ups' '@nas' 'u p@nas' 'ups@nas lan' 'ups@nas:0' 'ups@nas:70000' 'ups@[1.2.3.4]' 'ups@-nas' 'ups@nas;id' 'ups@$(id)' "ups@nas"$'\n'"MONITOR x"; do
+  if "$ups" check "$bad" upsmon > /dev/null 2>&1; then echo "check took: $bad" >&2; exit 1; fi
+done
+for bad in '' 'a b' 'a"b' 'x;y'; do
+  if "$ups" check ups@nas "$bad" > /dev/null 2>&1; then echo "check took the user: $bad" >&2; exit 1; fi
+done
+for bad in '' 'a"b' 'a\b' "$(printf 'a\tb')" "$(head -c 129 /dev/zero | tr '\0' x)"; do
+  if printf '%s\n' "$bad" | "$ups" write ups@nas upsmon > /dev/null 2>&1; then echo "write took the password: $bad" >&2; exit 1; fi
+done
+cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "a refused write changed upsmon.conf" >&2; exit 1; }
+ok "the helper takes only plain UPS names, hosts, ports, users and passwords"
+
+# The probe: the UPS is there, the login works; a wrong UPS, a wrong password, no server.
+[ "$(printf '%s\n' "$pw" | "$ups" probe "ups@127.0.0.1:$port" upsmon)" = "ok OL CHRG" ]
+has '^LOGOUT$' "$work/nutd.log"
+printf '%s\n' "$pw" | "$ups" probe "other@127.0.0.1:$port" upsmon > "$work/out"; has '^err ups ERR UNKNOWN-UPS$' "$work/out"
+printf 'wrong\n' | "$ups" probe "ups@127.0.0.1:$port" upsmon > "$work/out"; has '^err login ERR ACCESS-DENIED$' "$work/out"
+printf '%s\n' "$pw" | "$ups" probe "ups@127.0.0.1:1" upsmon > "$work/out"; has '^err connect ' "$work/out"
+ok "the probe asks for the UPS and logs in, and says what failed"
+
+# halosctl ups: off at first; on checks before it saves, and asks unless --yes.
+: > "$work/log"; "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
+if printf 'wrong\n' | "$ctl" ups on "ups@127.0.0.1:$port" --yes > "$work/out" 2>&1; then echo "a wrong password was saved" >&2; exit 1; fi
+has "refused upsmon's login" "$work/out"; has 'Nothing changed' "$work/out"; hasnt 'wrong' "$work/out"
+if printf '%s\n' "$pw" | "$ctl" ups on "nope@127.0.0.1:$port" --yes > "$work/out" 2>&1; then echo "a missing UPS was saved" >&2; exit 1; fi
+has 'no UPS called nope' "$work/out"
+if printf '%s\n' "$pw" | "$ctl" ups on "ups@127.0.0.1:1" --yes > "$work/out" 2>&1; then echo "an unreachable server was saved" >&2; exit 1; fi
+has "couldn't reach 127.0.0.1:1" "$work/out"; has 'Remote Monitor' "$work/out"
+if printf '%s\n' "$pw" | "$ctl" ups on "ups@127.0.0.1:$port" < /dev/null > "$work/out" 2>&1; then echo "took a password without --yes and no terminal" >&2; exit 1; fi
+cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "a refused ups on changed upsmon.conf" >&2; exit 1; }
+hasnt '(enable|restart) nut-monitor' "$work/log"; [ ! -e "$work/history" ] || { echo "history written for refused changes" >&2; exit 1; }
+if "$ctl" ups on ups@nas --user 'a b' --yes < /dev/null > /dev/null 2>&1; then echo "took a bad user" >&2; exit 1; fi
+if "$ctl" ups --user x > /dev/null 2>&1; then echo "--user went with something other than ups on" >&2; exit 1; fi
+if "$ctl" ups on ups@nas --reboot --yes < /dev/null > /dev/null 2>&1; then echo "ups took --reboot" >&2; exit 1; fi
+ok "ups on saves nothing when the server, the UPS or the login is wrong"
+
+printf '%s\n' "$pw" | "$ctl" ups on "ups@127.0.0.1:$port" --yes > "$work/out"
+has 'answers, now OL CHRG, and upsmon may watch it' "$work/out"; has '^UPS on: watching ups@127.0.0.1:' "$work/out"
+has "MONITOR ups@127.0.0.1:$port 1 \"upsmon\" \"$pw\" secondary" "$work/etc/upsmon.conf"
+has '^SHUTDOWNCMD "/sbin/shutdown -h \+0"$' "$work/etc/upsmon.conf"; hasnt 'POWERDOWNFLAG' "$work/etc/upsmon.conf"
+[ "$(stat -c %a "$work/etc/upsmon.conf")" = 640 ] || { echo "upsmon.conf isn't 0640" >&2; exit 1; }
+has '^systemctl enable nut-monitor.service$' "$work/log"; has '^systemctl restart nut-monitor.service$' "$work/log"
+has 'ups +off -> on +\(by owner\)' "$work/history"; hasnt 's3cret' "$work/history"; hasnt 's3cret' "$work/out"
+[ "$("$ups" target)" = "ups@127.0.0.1:$port" ]
+"$ctl" ups > "$work/out"; has "^UPS: watching ups@127.0.0.1:$port, upsmon active" "$work/out"
+has 'Now: on mains, charging \(OL CHRG\), battery 97%, about 41 min left' "$work/out"
+if grep -q $'\033' "$work/out"; then echo "upsc's output passed a control character through" >&2; exit 1; fi
+hasnt 's3cret' "$work/out"
+ok "ups on writes the secondary's settings (0640, password nowhere else), starts upsmon and shows the UPS"
+
+# A start that fails puts the previous settings back and leaves upsmon off.
+cp "$work/etc/upsmon.conf" "$work/before"
+if printf '%s\n' "$pw" | FAKE_UPS_DOWN=1 "$ctl" ups on "ups@localhost:$port" --user upsmon --yes > "$work/out" 2>&1; then echo "a failed start passed" >&2; exit 1; fi
+has "didn't start, so the settings from before are back" "$work/out"
+cmp -s "$work/before" "$work/etc/upsmon.conf" || { echo "the old settings weren't put back" >&2; exit 1; }
+ok "a failed start keeps the previous settings"
+
+# off: stops upsmon and puts the package's file back, so no password is left.
+"$ctl" ups off > "$work/out"; has 'password is removed' "$work/out"
+cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "off left halOS's upsmon.conf" >&2; exit 1; }
+has 'ups +on -> off' "$work/history"; [ -z "$("$ups" target)" ]
+"$ctl" ups off > "$work/out"; has 'already off' "$work/out"
+"$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
+if FAKE_UID=1000 "$ctl" ups > /dev/null 2>&1; then echo "ran without root" >&2; exit 1; fi
+# A link at upsmon.conf is never written through.
+ln -sf "$work/elsewhere" "$work/etc/upsmon.conf"
+if printf '%s\n' "$pw" | "$ups" write "ups@127.0.0.1:$port" upsmon > /dev/null 2>&1; then echo "wrote through a link" >&2; exit 1; fi
+[ ! -e "$work/elsewhere" ] || { echo "the link's target was written" >&2; exit 1; }
+ok "ups off removes the password and stops upsmon; a link is never written through"

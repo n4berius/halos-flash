@@ -4,7 +4,7 @@ _halosctl() {
   if declare -F _init_completion > /dev/null; then _init_completion || return
   else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
   if [ "$cword" -eq 1 ]; then
-    mapfile -t COMPREPLY < <(compgen -W "version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords dashboard fail2ban https help" -- "$cur")
+    mapfile -t COMPREPLY < <(compgen -W "version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords dashboard fail2ban https ups help" -- "$cur")
     return
   fi
   [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
@@ -25,6 +25,10 @@ _halosctl() {
       elif [ "${COMP_WORDS[2]}" = letsencrypt ] && [ "$cword" -eq 3 ]; then mapfile -t COMPREPLY < <(compgen -W "cloudflare duckdns porkbun namecheap" -- "$cur")
       elif [ "${COMP_WORDS[2]}" = letsencrypt ] && [ "$prev" != --email ]; then mapfile -t COMPREPLY < <(compgen -W "--email --staging --yes" -- "$cur")
       fi ;;
+    ups)
+      [ "$prev" != --user ] || return 0   # the NUT server's user name
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
+      elif [ "${words[2]}" = on ] && [ "$cword" -ge 4 ]; then mapfile -t COMPREPLY < <(compgen -W "--user --yes" -- "$cur"); fi ;;
     rollback) mapfile -t COMPREPLY < <(compgen -W "--to --reboot --yes" -- "$cur") ;;
     setup) mapfile -t COMPREPLY < <(compgen -W "--skip" -- "$cur") ;;
     ssh-passwords)
