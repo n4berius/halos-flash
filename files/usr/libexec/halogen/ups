@@ -15,10 +15,11 @@
 set -euo pipefail
 export LC_ALL=C
 # Test hooks: never taken under sudo.
-if [ -n "${SUDO_COMMAND:-}" ]; then unset HALOS_UPS_ETC HALOS_UPS_USR_ETC HALOS_FETCH_AS_ROOT HALOS_UPS_GROUP; fi
+if [ -n "${SUDO_COMMAND:-}" ]; then unset HALOS_UPS_ETC HALOS_UPS_USR_ETC HALOS_FETCH_AS_ROOT HALOS_UPS_GROUP HALOS_UPS_OWNER; fi
 etc="${HALOS_UPS_ETC:-/etc/ups}"
 usr_etc="${HALOS_UPS_USR_ETC:-/usr/etc/ups}"
 group="${HALOS_UPS_GROUP:-nut}"
+owner="${HALOS_UPS_OWNER:-root}"
 conf="$etc/upsmon.conf"
 marker="# halOS: written by sudo halosctl ups on"
 
@@ -126,7 +127,7 @@ case "${1:-}" in
     [ ! -L "$conf" ] || die "$conf is a link; remove it first"
     tmp="$(mktemp "$etc/.upsmon.conf.XXXXXX")"
     trap 'rm -f "$tmp"' EXIT
-    chmod 0640 "$tmp"; chown "root:$group" "$tmp"
+    chmod 0640 "$tmp"; chown "$owner:$group" "$tmp"
     cat > "$tmp" <<EOF
 $marker (halOS).
 # sudo halosctl ups off puts the package's file back. upsmon.conf(5) explains each line.
@@ -151,7 +152,7 @@ EOF
     [ ! -L "$conf" ] || rm -f "$conf"
     if [ -f "$usr_etc/upsmon.conf" ]; then
       tmp="$(mktemp "$etc/.upsmon.conf.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
-      cp "$usr_etc/upsmon.conf" "$tmp"; chmod 0640 "$tmp"; chown "root:$group" "$tmp"
+      cp "$usr_etc/upsmon.conf" "$tmp"; chmod 0640 "$tmp"; chown "$owner:$group" "$tmp"
       mv -T -f "$tmp" "$conf"; trap - EXIT
     else rm -f "$conf"; fi ;;
   target)

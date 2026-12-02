@@ -59,7 +59,7 @@ printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\
 export PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner \
   HALOS_UPS_ETC="$work/etc" HALOS_UPS_USR_ETC="$work/usretc" HALOS_UPS_CONF="$work/etc/upsmon.conf" \
   HALOS_FETCH_AS_ROOT=1
-HALOS_UPS_GROUP="$(/usr/bin/id -gn)"; export HALOS_UPS_GROUP
+HALOS_UPS_GROUP="$(/usr/bin/id -gn)"; HALOS_UPS_OWNER="$(/usr/bin/id -un)"; export HALOS_UPS_GROUP HALOS_UPS_OWNER
 ups="$repo/files/usr/libexec/halogen/ups"; export HALOS_UPS_HELPER="$ups"
 ctl="$repo/files/usr/bin/halosctl"
 pw='s3cret.Pw!1'
