@@ -65,7 +65,7 @@ f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOL
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
   *"is-active firewalld"*) echo active ;; *"is-active fail2ban"*) echo "${FAKE_F2B_STATE:-active}" ;; *"is-enabled fail2ban"*) echo "${FAKE_F2B_ENABLED:-enabled}" ;;
   *"is-active halos-search"*) echo "${FAKE_SSTATE:-active}" ;;
-  *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
+  *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -154,6 +154,7 @@ export FAKE_UPS_EN=enabled FAKE_UPS_ST=active FAKE_UPS_T='ups@nas.lan:3493'
 FAKE_UPS_F='status OB DISCHRG\nwords on battery\ncharge 40\n' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups: watching ups@nas.lan:3493: on battery \(OB DISCHRG, battery 40%\)'
 FAKE_UPS_F='unreachable\n' "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups: watching ups@nas.lan:3493, but the NUT server doesn't answer"
 FAKE_UPS_ST=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups: turned on, but upsmon is failed'
+FAKE_UPS_TGT=disabled "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups: upsmon runs now, but won't start at the next boot"
 unset FAKE_UPS_EN FAKE_UPS_ST FAKE_UPS_T
 # A container set up like Halogen's: starts, doesn't (crun 1.31), or couldn't be checked.
 "$selftest" > "$work/out" 2>&1 || true; expect "^PASS container-start: a container set up like Halogen's starts"

@@ -501,6 +501,8 @@ if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
   if [ "$upsen" != enabled ] && [ "$upsst" != active ]; then
     say INFO ups "off: a power cut stops this machine without warning (sudo halosctl ups on <ups>@<server>)"
   elif [ "$upsst" != active ]; then say WARN ups "turned on, but upsmon is $upsst: sudo journalctl -u nut-monitor"
+  elif [ "$upsen" != enabled ] || [ "$(run systemctl is-enabled nut.target)" != enabled ]; then
+    say WARN ups "upsmon runs now, but won't start at the next boot: sudo halosctl ups on <ups>@<server> again"
   elif [ -z "$upst" ]; then say INFO ups "upsmon runs with settings halOS didn't write (/etc/ups/upsmon.conf)"
   else
     upsf="$(run "$ups_helper" status "$upst")" || upsf=""

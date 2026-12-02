@@ -53,19 +53,20 @@ split() {
 check_user() {
   [[ "$1" =~ ^[A-Za-z0-9_.@-]{1,64}$ ]] || die "the user name may have letters, digits and _ . @ - only (TrueNAS's default is upsmon)"
 }
-# The password, from the first line of stdin: printable ASCII, no quote or backslash (upsmon.conf
-# and NUT's protocol quote it), at most 128 characters.
+# The password, from the first line of stdin: printable ASCII, at most 128 characters. upsmon
+# sends it unquoted (PASSWORD %s), and upsd splits a word at spaces, = and #, then refuses more
+# than one; upsmon.conf refuses # even inside quotes. So none of those, nor " and \.
 read_password() {
   pass=""; IFS= read -r pass || [ -n "$pass" ] || die "no password given"
   pass="${pass%$'\r'}"
   [ -n "$pass" ] || die "the password is empty"
   [ "${#pass}" -le 128 ] || die "the password is longer than 128 characters"
   [[ "$pass" =~ ^[[:print:]]+$ ]] || die "the password may have printable characters only"
-  case "$pass" in *'"'*|*'\'*) die "NUT can't take a password with \" or \\ in it here: choose another on the server" ;; esac
+  case "$pass" in *[[:space:]=#\"\\]*) die "NUT can't use a password with a space or any of = # \" \\ in it: choose another on the server" ;; esac
 }
 
 # One NUT conversation, as nobody: GET VAR ups.status (the UPS is there), then USERNAME, PASSWORD,
-# LOGIN (the account may watch it), LOGOUT. One line out: "ok <status>" or "err <step> <reason>".
+# LOGIN (the account may watch it), LOGOUT, each sent as upsmon sends it (unquoted). One line out: "ok <status>" or "err <step> <reason>".
 probe_py='
 import socket, sys
 host, port, ups, user = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
@@ -86,7 +87,7 @@ try:
     if not r.startswith("VAR "):
         print("err ups", r or "no answer"); sys.exit(0)
     status = r.split("\"")[1] if r.count("\"") >= 2 else ""
-    for step, line in (("user", "USERNAME \"%s\"" % user), ("password", "PASSWORD \"%s\"" % pw), ("login", "LOGIN %s" % ups)):
+    for step, line in (("user", "USERNAME %s" % user), ("password", "PASSWORD %s" % pw), ("login", "LOGIN %s" % ups)):
         r = ask(line)
         if not r.startswith("OK"):
             print("err", step, r or "no answer"); sys.exit(0)

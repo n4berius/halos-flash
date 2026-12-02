@@ -257,8 +257,10 @@ sudo halosctl ups off
 ```
 
 `ups on` asks the server for the UPS and logs in with the password before it saves something.
-If one of them is wrong, nothing changes. The password stays only in `/etc/ups/upsmon.conf`, which
-only root and the NUT client can read. `ups off` removes it.
+If one of them is wrong, nothing changes. The password can't have a space or any of `= # " \`, because
+NUT can't send them. The password stays only in `/etc/ups/upsmon.conf`, which only root and the
+NUT client can read. `ups off` removes it from the system that runs now. An older image that you
+can roll back to keeps its own copy of `/etc`, with the settings it had.
 
 This machine is a secondary of the NUT server: the server decides when its machines power off.
 TrueNAS sends the order when the UPS reports a low battery, or when its own **Shutdown Timer**
@@ -270,7 +272,11 @@ power loss. Look for a setting such as "Restore on AC power loss" in the BIOS, a
 "Power on". The disk unlock then works as at every boot (TPM, tang server or SSH).
 
 **Note:** NUT sends the password and the UPS state as plain text, as TrueNAS does by default. Use
-it on your local network only.
+it on your local network only. A machine that controls the NUT server, or the network between,
+can read the password and can power this machine off.
+
+With `--yes`, `ups on` reads the password from standard input. Give it from a file
+(`< password-file`), not with `echo`, which keeps it in your shell history.
 
 `sudo halogenctl selftest` shows the UPS on its `ups` line: WARN when the UPS is on battery or the
 server doesn't answer.

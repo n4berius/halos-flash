@@ -1052,7 +1052,9 @@ case "$cmd" in
     if [ "$reboot$check$skip" != 000 ] || [ -n "$to" ]; then die "ups takes --user and --yes only"; fi
     unit=nut-monitor.service
     ups="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
-    ups_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ]; }
+    # nut-monitor's own [Install] is WantedBy=nut.target, which nothing starts unless it is enabled
+    # too (its preset comes with NUT's server package): both, or upsmon is gone after a reboot.
+    ups_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ] && [ "$(systemctl is-enabled nut.target 2> /dev/null)" = enabled ]; }
     ups_active() { [ "$(systemctl is-active "$unit" 2> /dev/null)" = active ]; }
     ups_show() {
       local t facts st words ch rt
@@ -1081,7 +1083,7 @@ case "$cmd" in
         target="$("$ups" check "${args[1]}" "$user")" || exit 1
         command -v upsmon > /dev/null || die "this image has no NUT client (upsmon); halosctl upgrade first"
         if [ -t 0 ]; then
-          read -rsp "Password of $user on the NUT server (not shown): " pw; echo
+          IFS= read -rsp "Password of $user on the NUT server (not shown): " pw; echo
         else
           [ "$yes" = 1 ] || die "nothing changed: give the password on stdin with --yes, or run it on a terminal"
           IFS= read -r pw || [ -n "$pw" ] || die "no password on stdin"
@@ -1101,16 +1103,28 @@ case "$cmd" in
         echo "  $target answers, now $st, and $user may watch it."
         confirm "Power this machine off when that NUT server says the UPS is about to run out?"
         was="off"; ups_on && was="on"
-        old="$(mktemp)"; trap 'rm -f "$old"' EXIT
         conf="${HALOS_UPS_CONF:-/etc/ups/upsmon.conf}"
-        had=0; if [ -f "$conf" ]; then cp -p "$conf" "$old"; had=1; fi
+        # The previous file (it may hold a password) is kept beside it, root's only, until upsmon runs.
+        old="$(mktemp "${conf%/*}/.upsmon.conf.prev.XXXXXX")"; had=0
+        if [ -f "$conf" ] && [ ! -L "$conf" ]; then cat "$conf" > "$old"; had=1; fi
+        put_back() {
+          trap '' INT TERM HUP
+          if [ "$had" = 1 ]; then
+            chown --reference="$conf" "$old" 2> /dev/null || true; chmod 0640 "$old"; mv -T -f "$old" "$conf"
+          else "$ups" reset; fi
+          if [ "$was" = on ]; then systemctl restart "$unit" > /dev/null 2>&1 || true
+          else systemctl disable --now "$unit" nut.target > /dev/null 2>&1 || true; fi
+        }
+        trap 'rm -f "$old"' EXIT
+        trap 'put_back; echo; die "stopped: the settings from before are back"' INT TERM HUP
         printf '%s\n' "$pw" | "$ups" write "$target" "$user"
         unset pw
-        if ! { systemctl enable "$unit" > /dev/null 2>&1 && systemctl restart "$unit" && sleep 2 && ups_active; }; then
-          if [ "$had" = 1 ]; then cp -p "$old" "$conf"; else "$ups" reset; fi
-          [ "$was" = on ] && systemctl restart "$unit" > /dev/null 2>&1 || systemctl disable --now "$unit" > /dev/null 2>&1 || true
+        if ! { systemctl enable "$unit" nut.target > /dev/null 2>&1 && systemctl restart "$unit" && sleep 2 && ups_active; }; then
+          put_back
+          if [ "$was" = on ] && ! ups_active; then die "upsmon didn't start with the new settings; the old ones are back, but upsmon doesn't run with them either: sudo journalctl -u $unit"; fi
           die "upsmon didn't start, so the settings from before are back: sudo journalctl -u $unit"
         fi
+        trap - INT TERM HUP
         record ups "$was" on
         echo "UPS on: watching $target. When the server says the battery is about to run out, this machine"
         echo "powers off cleanly (Halogen stops first). After the power is back it starts again only if"
@@ -1119,7 +1133,7 @@ case "$cmd" in
       off)
         [ "${#args[@]}" = 1 ] || die "ups off takes nothing more"
         if ! ups_on && ! ups_active && [ -z "$("$ups" target)" ]; then echo "The UPS watch is already off."; exit 0; fi
-        systemctl disable --now "$unit" > /dev/null 2>&1 || die "upsmon didn't stop: sudo systemctl status $unit"
+        systemctl disable --now "$unit" nut.target > /dev/null 2>&1 || die "upsmon didn't stop: sudo systemctl status $unit"
         "$ups" reset
         record ups on off
         echo "UPS off: a power cut stops this machine without warning. The password is removed from this machine." ;;

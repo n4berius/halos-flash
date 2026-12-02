@@ -17,20 +17,20 @@ hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; 
 
 # A NUT server that knows one UPS, "ups", and one account, upsmon with the password below.
 cat > "$work/nutd.py" <<'PY'
-import shlex, socket, sys, threading
+import socket, sys, threading
 s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(8)
 open(sys.argv[1], "w").write(str(s.getsockname()[1]))
 def serve(c):
     f = c.makefile("rb"); user = pw = None
     for raw in f:
-        a = shlex.split(raw.decode().strip())
+        a = raw.decode().split()   # as upsd: words split at spaces (no quotes for these)
         if not a: continue
         open(sys.argv[2], "a").write(a[0] + "\n")
         if a[:2] == ["GET", "VAR"]:
             r = 'VAR ups ups.status "OL CHRG"' if a[2] == "ups" else "ERR UNKNOWN-UPS"
         elif a[0] == "USERNAME": user = a[1]; r = "OK"
         elif a[0] == "PASSWORD": pw = a[1]; r = "OK"
-        elif a[0] == "LOGIN": r = "OK" if (user, pw) == ("upsmon", "s3cret pw#1") else "ERR ACCESS-DENIED"
+        elif a[0] == "LOGIN": r = "OK" if (user, pw) == ("upsmon", "s3cret.Pw!1") else "ERR ACCESS-DENIED"
         elif a[0] == "LOGOUT": c.sendall(b"OK Goodbye\n"); break
         else: r = "ERR UNKNOWN-COMMAND"
         c.sendall((r + "\n").encode())
@@ -49,18 +49,20 @@ f upsc 'echo "upsc $*" >> "$FAKE/log"; case "$1" in ups@*) printf "battery.charg
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; d="$FAKE/ups-on"
   case "$*" in *"is-enabled nut-monitor"*) [ -e "$d" ] && echo enabled || echo disabled ;;
     *"is-active nut-monitor"*) [ -e "$d" ] && [ -z "${FAKE_UPS_DOWN:-}" ] && echo active || echo inactive ;;
-    "enable nut-monitor.service") touch "$d" ;; "restart nut-monitor.service") [ -z "${FAKE_UPS_DOWN:-}" ] || exit 1 ;;
-    *"disable --now nut-monitor"*) rm -f "$d" ;; esac'
+    *"is-enabled nut.target"*) [ -e "$d" ] && echo enabled || echo disabled ;;
+    "enable nut-monitor.service nut.target") touch "$d" ;; "restart nut-monitor.service") [ -z "${FAKE_UPS_DOWN:-}" ] || exit 1 ;;
+    "disable --now nut-monitor.service nut.target") rm -f "$d" ;; esac'
 f sleep 'exit 0'
 printf '# the package file\nMINSUPPLIES 1\n' > "$work/usretc/upsmon.conf"
 cp "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf"
 printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
 export PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner \
   HALOS_UPS_ETC="$work/etc" HALOS_UPS_USR_ETC="$work/usretc" HALOS_UPS_CONF="$work/etc/upsmon.conf" \
-  HALOS_FETCH_AS_ROOT=1 HALOS_UPS_GROUP="$(/usr/bin/id -gn)"
+  HALOS_FETCH_AS_ROOT=1
+HALOS_UPS_GROUP="$(/usr/bin/id -gn)"; export HALOS_UPS_GROUP
 ups="$repo/files/usr/libexec/halogen/ups"; export HALOS_UPS_HELPER="$ups"
 ctl="$repo/files/usr/bin/halosctl"
-pw='s3cret pw#1'
+pw='s3cret.Pw!1'
 
 # The helper's shapes: names, hosts, IPv6 in brackets, ports; anything else is refused.
 [ "$("$ups" check ups@nas.lan upsmon)" = ups@nas.lan:3493 ]
@@ -72,7 +74,7 @@ done
 for bad in '' 'a b' 'a"b' 'x;y'; do
   if "$ups" check ups@nas "$bad" > /dev/null 2>&1; then echo "check took the user: $bad" >&2; exit 1; fi
 done
-for bad in '' 'a"b' 'a\b' "$(printf 'a\tb')" "$(head -c 129 /dev/zero | tr '\0' x)"; do
+for bad in '' 'a"b' 'a\b' 'a b' 'a#b' 'a=b' "$(printf 'a\tb')" "$(head -c 129 /dev/zero | tr '\0' x)"; do
   if printf '%s\n' "$bad" | "$ups" write ups@nas upsmon > /dev/null 2>&1; then echo "write took the password: $bad" >&2; exit 1; fi
 done
 cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "a refused write changed upsmon.conf" >&2; exit 1; }
@@ -107,7 +109,7 @@ has 'answers, now OL CHRG, and upsmon may watch it' "$work/out"; has '^UPS on: w
 has "MONITOR ups@127.0.0.1:$port 1 \"upsmon\" \"$pw\" secondary" "$work/etc/upsmon.conf"
 has '^SHUTDOWNCMD "/sbin/shutdown -h \+0"$' "$work/etc/upsmon.conf"; hasnt 'POWERDOWNFLAG' "$work/etc/upsmon.conf"
 [ "$(stat -c %a "$work/etc/upsmon.conf")" = 640 ] || { echo "upsmon.conf isn't 0640" >&2; exit 1; }
-has '^systemctl enable nut-monitor.service$' "$work/log"; has '^systemctl restart nut-monitor.service$' "$work/log"
+has '^systemctl enable nut-monitor.service nut.target$' "$work/log"; has '^systemctl restart nut-monitor.service$' "$work/log"
 has 'ups +off -> on +\(by owner\)' "$work/history"; hasnt 's3cret' "$work/history"; hasnt 's3cret' "$work/out"
 [ "$("$ups" target)" = "ups@127.0.0.1:$port" ]
 "$ctl" ups > "$work/out"; has "^UPS: watching ups@127.0.0.1:$port, upsmon active" "$work/out"
@@ -119,7 +121,7 @@ ok "ups on writes the secondary's settings (0640, password nowhere else), starts
 # A start that fails puts the previous settings back and leaves upsmon off.
 cp "$work/etc/upsmon.conf" "$work/before"
 if printf '%s\n' "$pw" | FAKE_UPS_DOWN=1 "$ctl" ups on "ups@localhost:$port" --user upsmon --yes > "$work/out" 2>&1; then echo "a failed start passed" >&2; exit 1; fi
-has "didn't start, so the settings from before are back" "$work/out"
+has "didn't start.*the old ones are back" "$work/out"
 cmp -s "$work/before" "$work/etc/upsmon.conf" || { echo "the old settings weren't put back" >&2; exit 1; }
 ok "a failed start keeps the previous settings"
 
@@ -128,6 +130,11 @@ ok "a failed start keeps the previous settings"
 cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "off left halOS's upsmon.conf" >&2; exit 1; }
 has 'ups +on -> off' "$work/history"; [ -z "$("$ups" target)" ]
 "$ctl" ups off > "$work/out"; has 'already off' "$work/out"
+if printf '%s\n' "$pw" | FAKE_UPS_DOWN=1 "$ctl" ups on "ups@127.0.0.1:$port" --yes > "$work/out" 2>&1; then echo "a failed start passed" >&2; exit 1; fi
+has "didn't start, so the settings from before are back" "$work/out"
+cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "a failed first start left halOS's upsmon.conf" >&2; exit 1; }
+[ ! -e "$work/ups-on" ] || { echo "a failed first start left upsmon enabled" >&2; exit 1; }
+[ -z "$(find "$work/etc" -name '.upsmon.conf*')" ] || { echo "a copy of upsmon.conf was left behind" >&2; exit 1; }
 "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
 if FAKE_UID=1000 "$ctl" ups > /dev/null 2>&1; then echo "ran without root" >&2; exit 1; fi
 # A link at upsmon.conf is never written through.

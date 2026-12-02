@@ -1353,9 +1353,9 @@ name, but allows saying halOS runs Halogen.
   changed.
 - UPS (owner asked: NUT client only, the UPS hangs off TrueNAS): Fedora's `nut-client` (2.8.5,
   upsmon/upsc only; the build refuses `nut`/`nut-server`, needs `nut-monitor.service` disabled by
-  preset and `/sbin/shutdown`, and drops the package's `tty` membership of `nut`: also
-  `/etc/sysusers.d/nut-common-sysusers.conf`, same name as the package's, so upgraded machines'
-  sysusers make `nut` with `dialout` only; wall is setgid tty). `halosctl ups [on <ups>@<host>[:port]
+  and `nut.target` disabled by preset, and `/sbin/shutdown`; the package's `nut` user keeps `tty`:
+  Fedora's wall isn't setgid, and upsmon's nut half runs it for ONBATT/LOWBATT warnings, Fedora
+  #1774591). `halosctl ups [on <ups>@<host>[:port]
   [--user upsmon] | off]` through `/usr/libexec/halogen/ups` (root): `check` (shapes), `probe`
   (password on stdin; as nobody under `setsid -w`, one NUT conversation in `python3 -I`: GET VAR
   ups.status, USERNAME, PASSWORD, LOGIN, LOGOUT; one line `ok <status>`/`err <step> <reason>`),
@@ -1365,13 +1365,23 @@ name, but allows saying halOS runs Halogen.
   password), `target` (only a file with halOS's first line), `status` (upsc as nobody, printable
   only). Written directly into `/etc/ups`, not a generated `/run` file via `NUT_CONFPATH`: the
   file keeps `nut_conf_t`, which upsmon's SELinux domain reads. `ups on` saves only after the
-  probe passes, asks unless `--yes` (password then from stdin), enables and restarts, and puts the
-  old file back if upsmon isn't active 2 s later. `nut.conf` stays `MODE=none`, so the package's
+  probe passes, asks unless `--yes` (password then from stdin), enables `nut-monitor.service` and
+  `nut.target` (the unit is only `WantedBy=nut.target`, whose preset ships with NUT's server
+  package: without the target upsmon was gone after a reboot, security audit), restarts, and puts
+  the old file back (kept as a `mktemp` beside it, also on INT/TERM/HUP) if upsmon isn't active
+  2 s later. Passwords refuse spaces, `=`, `#`, `"`, `\`: upsmon sends `PASSWORD %s` unquoted and
+  upsd splits there, and upsmon.conf refuses `#` in quotes (the first probe quoted them and passed
+  passwords upsmon couldn't use); the probe sends them as upsmon does. `nut.conf` stays `MODE=none`, so the package's
   `nutshutdown` hook exits at once (a secondary never kills UPS power). Drop-in
   `nut-monitor.service.d/10-halos.conf`: network-online, `ProtectSystem=strict` with only
-  `/run/nut` writable, capabilities SETUID/SETGID, no `NoNewPrivileges` (setgid wall),
+  `/run/nut` writable, capabilities SETUID/SETGID/KILL (KILL: `upsmon -c reload` signals the half
+  that runs as nut), no `NoNewPrivileges` (SELinux's move into `nut_upsmon_t`, as fail2ban), the build stops if Fedora's unit gains its
+  commented `ExecCondition` on `MODE`,
   `TimeoutStopSec=30s` (the package's is infinity). Audit watch `-w /etc/ups -k ups-config`.
-  Selftest `ups` (INFO off, PASS on mains, WARN OB/LB/FSD, no answer, or down). `tests/ups.sh`
+  Selftest `ups` (INFO off, PASS on mains, WARN OB/LB/FSD, no answer, down, or not enabled for
+  boot). Left for the owner (security audit): a selftest check that upsmon is logged in (not
+  only that upsc answers), more sandbox (`SystemCallFilter`, `MemoryDenyWriteExecute`, ...; needs a
+  real forced shutdown in the VM), private-range `IPAddressAllow`, TLS to the NUT server. `tests/ups.sh`
   runs a stand-in NUT server on 127.0.0.1. No TLS to the NUT server (TrueNAS has none by
   default). Not run on a real NUT server or freyja yet: the sandbox under SELinux, a real FSD.
 - Build record (#121): the base stays the moving tag `fedora-bootc:45` (Fedora's fixes, weekly

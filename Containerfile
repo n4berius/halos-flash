@@ -27,8 +27,9 @@ ARG HALOGEN_27B_SHA256
 # nftables table (nft comes with firewalld; named here so it stays); its settings are in files/etc/fail2ban.
 # clevis (#44): unlocks the disk from a tang server on the network; its dracut and systemd parts put
 # the password agent into the initramfs, which halOS's own module starts only where it's set up.
-# nut-client: upsmon only (no UPS drivers, no NUT server), off until halosctl ups on: it watches a
-# UPS that a NUT server on the network shares and powers this machine off when the server says so.
+# nut-client: upsmon and NUT's small client tools (no UPS hardware drivers, no NUT server), off until
+# halosctl ups on: it watches a UPS that a NUT server on the network shares, and powers this
+# machine off when the server says so.
 # httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halogenctl bench tools).
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
@@ -51,7 +52,9 @@ RUN dnf -y --setopt=install_weak_deps=False install \
     for p in nut nut-server; do if rpm -q "$p" > /dev/null 2>&1; then echo "the NUT server ($p) came in with nut-client" >&2; exit 1; fi; done && \
     [ -x /sbin/shutdown ] && \
     [ "$(systemctl is-enabled nut-monitor.service 2> /dev/null)" = disabled ] && \
-    if id -nG nut | tr ' ' '\n' | grep -qx tty; then gpasswd -d nut tty; fi && \
+    if grep -q '^ExecCondition' /usr/lib/systemd/system/nut-monitor.service; then echo "nut-monitor.service now checks nut.conf's MODE, which halOS keeps at none" >&2; exit 1; fi && \
+    [ "$(systemctl is-enabled nut.target 2> /dev/null)" = disabled ] && \
+    id nut > /dev/null && \
     for c in runuser setpriv prlimit nano auditctl augenrules ausearch aureport clevis jose curl upsmon upsc; do command -v "$c" > /dev/null || { echo "missing: $c" >&2; exit 1; }; done && \
     rm -f /etc/audit/rules.d/audit.rules && \
     sed -i -E -e 's/^max_log_file *=.*/max_log_file = 50/' -e 's/^num_logs *=.*/num_logs = 20/' \
