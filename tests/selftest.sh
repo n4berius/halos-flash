@@ -65,6 +65,7 @@ f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOL
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
   *"is-active firewalld"*) echo active ;; *"is-active fail2ban"*) echo "${FAKE_F2B_STATE:-active}" ;; *"is-enabled fail2ban"*) echo "${FAKE_F2B_ENABLED:-enabled}" ;;
   *"is-active halos-search"*) echo "${FAKE_SSTATE:-active}" ;;
+  *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -73,6 +74,9 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *ExecMainStartTimestamp*) echo "${FAKE_SINCE-@1700000000}" ;;
   *halogen-fetch*) echo "${FAKE_FETCH:-inactive}" ;; *) echo "${FAKE_STATE:-active}" ;; esac'
 f fabric-clock 'exit 0'
+# UPS (halosctl ups): upsmon is there; the helper's target and status come from FAKE_UPS_*.
+f upsmon 'exit 0'
+f ups 'case "$1" in target) echo "${FAKE_UPS_T-}" ;; status) printf "%b" "${FAKE_UPS_F-status OL CHRG\nwords on mains, charging\ncharge 97\nruntime 41\n}" ;; esac'
 f ssh-unlock 'case "$1" in verify) exit "${FAKE_VERIFY:-0}" ;; *) echo "${FAKE_SSHU:-on 2}" ;; esac'
 # Group, owner and label as the real image sets them.
 f stat 'case "$2" in %G|%U) echo halogen ;; %u) case "$3" in /proc/4242/environ) echo "${FAKE_DASH_DUMP_UID:-0}" ;; *) exec /usr/bin/stat "$@" ;; esac ;; %C) case "$3" in *accel*) echo system_u:object_r:dri_device_t:s0 ;; *) echo system_u:object_r:container_file_t:s0 ;; esac ;; *) exec /usr/bin/stat "$@" ;; esac'
@@ -100,7 +104,8 @@ export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FIL
   HALOS_AUDIT_RULES="$work/halos.rules" HALOGEN_PROC="$work/proc" HALOGEN_HOME="$work/home" HALOGEN_RUNTIME_DIR="$work/run-user" \
   HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOS_SSH_UNLOCK="$fake/ssh-unlock" HALOS_TANG_UNLOCK="$fake/tang-unlock" \
   HALOS_ETC="$work/etc" HALOS_USR_ETC="$work/usretc" HALOS_ROOT_POLICY="$work/root-policy.json" \
-  HALOS_HTTPS_HELPER="$fake/https" HALOS_HTTPS_RUN="$work/run-halos" HALOS_API_KEY_OFF_FILE="$work/api-key-off"
+  HALOS_HTTPS_HELPER="$fake/https" HALOS_HTTPS_RUN="$work/run-halos" HALOS_API_KEY_OFF_FILE="$work/api-key-off" \
+  HALOS_UPS_HELPER="$fake/ups"
 # The https helper: off unless FAKE_HTTPS says otherwise.
 f https 'case "$1" in
   describe) case "${FAKE_HTTPS:-off}" in
@@ -142,6 +147,15 @@ if grep -q '203.0.113.9' "$work/out"; then echo "the selftest printed a shut-out
 FAKE_F2B=sshd "$selftest" > "$work/out" 2>&1 || true; expect '^WARN fail2ban: running, but without its jail\(s\): halos-api'
 FAKE_F2B_STATE=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN fail2ban: turned on, but failed'
 FAKE_F2B_STATE=inactive FAKE_F2B_ENABLED=disabled "$selftest" > "$work/out" 2>&1 || true; expect '^INFO fail2ban: off'
+# UPS: off by default; on and answering; on battery; no answer; turned on but down.
+expect '^INFO ups: off'
+export FAKE_UPS_EN=enabled FAKE_UPS_ST=active FAKE_UPS_T='ups@nas.lan:3493'
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS ups: watching ups@nas.lan:3493: on mains, charging \(OL CHRG, battery 97%\)'
+FAKE_UPS_F='status OB DISCHRG\nwords on battery\ncharge 40\n' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups: watching ups@nas.lan:3493: on battery \(OB DISCHRG, battery 40%\)'
+FAKE_UPS_F='unreachable\n' "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups: watching ups@nas.lan:3493, but the NUT server doesn't answer"
+FAKE_UPS_ST=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups: turned on, but upsmon is failed'
+FAKE_UPS_TGT=disabled "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups: upsmon runs now, but won't start at the next boot"
+unset FAKE_UPS_EN FAKE_UPS_ST FAKE_UPS_T
 # A container set up like Halogen's: starts, doesn't (crun 1.31), or couldn't be checked.
 "$selftest" > "$work/out" 2>&1 || true; expect "^PASS container-start: a container set up like Halogen's starts"
 FAKE_CC=1 "$selftest" > "$work/out" 2>&1 || true; expect "^FAIL container-start: .*Halogen won't either: Error: crun: open /run/secrets/x"

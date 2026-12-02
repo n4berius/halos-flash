@@ -1,0 +1,175 @@
+#!/bin/bash -p
+# halOS: watching a UPS through a NUT server on the network (Network UPS Tools, upsmon as a
+# secondary). halosctl ups drives it; it runs as root.
+#
+#   ups check <ups>@<host>[:<port>] <user>    the shapes only (no secret needed)
+#   ups probe <ups>@<host>[:<port>] <user>    password on stdin: asks the server, as nobody,
+#                                             whether the UPS is there and the login works
+#   ups write <ups>@<host>[:<port>] <user>    password on stdin: writes upsmon.conf (root:nut 0640)
+#   ups reset                                 puts the package's upsmon.conf back (no password left)
+#   ups target                                the UPS that halOS's upsmon.conf watches, if any
+#   ups status <ups>@<host>[:<port>]          status, charge and runtime, asked as nobody
+#
+# The password lives only in /etc/ups/upsmon.conf, as NUT's own client keeps it. upsmon's
+# unprivileged half (user nut) needs it to log in, so the file is the nut group's to read.
+set -euo pipefail
+export LC_ALL=C
+# Test hooks: never taken under sudo.
+if [ -n "${SUDO_COMMAND:-}" ]; then unset HALOS_UPS_ETC HALOS_UPS_USR_ETC HALOS_FETCH_AS_ROOT HALOS_UPS_GROUP HALOS_UPS_OWNER; fi
+etc="${HALOS_UPS_ETC:-/etc/ups}"
+usr_etc="${HALOS_UPS_USR_ETC:-/usr/etc/ups}"
+group="${HALOS_UPS_GROUP:-nut}"
+owner="${HALOS_UPS_OWNER:-root}"
+conf="$etc/upsmon.conf"
+marker="# halOS: written by sudo halosctl ups on"
+
+die() { echo "ups: $*" >&2; exit 1; }
+
+# Network work runs as nobody, in a session of its own, with no terminal: what comes back from
+# the network is never parsed by root's tools while they hold root's terminal.
+as_nobody() {
+  if [ -z "${HALOS_FETCH_AS_ROOT:-}" ]; then
+    setsid -w setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs -- env -C / "$@"
+  else setsid -w "$@"; fi
+}
+
+# <ups>@<host>[:<port>] into ups, host and port; host may be a name, an IPv4 address or an IPv6
+# one in brackets. Plain characters only: these go into upsmon.conf.
+split() {
+  local s="$1" rest
+  [[ "$s" == *@* ]] || die "give the UPS as <name>@<server>, such as ups@truenas.lan (TrueNAS calls the name its Identifier)"
+  ups="${s%%@*}"; rest="${s#*@}"; port=3493
+  [[ "$ups" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] || die "that UPS name has characters NUT doesn't use: ${ups//[^[:print:]]/}"
+  if [[ "$rest" =~ ^\[([0-9A-Fa-f:.]{2,45})\](:([0-9]{1,5}))?$ ]]; then
+    host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[3]:-3493}"
+    [[ "$host" == *:* ]] || die "an address in brackets must be IPv6: $host"
+    hostpart="[$host]"
+  elif [[ "$rest" =~ ^([A-Za-z0-9]([A-Za-z0-9.-]{0,252}[A-Za-z0-9])?)(:([0-9]{1,5}))?$ ]]; then
+    host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[4]:-3493}"; hostpart="$host"
+  else die "that server isn't a host name, an IPv4 address or an [IPv6] address: ${rest//[^[:print:]]/}"; fi
+  { [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } 2> /dev/null || die "the port must be 1 to 65535"
+  port=$((10#$port))
+  system="$ups@$hostpart:$port"
+}
+check_user() {
+  [[ "$1" =~ ^[A-Za-z0-9_.@-]{1,64}$ ]] || die "the user name may have letters, digits and _ . @ - only (TrueNAS's default is upsmon)"
+}
+# The password, from the first line of stdin: printable ASCII, at most 128 characters. upsmon
+# sends it unquoted (PASSWORD %s), and upsd splits a word at spaces, = and #, then refuses more
+# than one; upsmon.conf refuses # even inside quotes. So none of those, nor " and \.
+read_password() {
+  pass=""; IFS= read -r pass || [ -n "$pass" ] || die "no password given"
+  pass="${pass%$'\r'}"
+  [ -n "$pass" ] || die "the password is empty"
+  [ "${#pass}" -le 128 ] || die "the password is longer than 128 characters"
+  [[ "$pass" =~ ^[[:print:]]+$ ]] || die "the password may have printable characters only"
+  case "$pass" in *[[:space:]=#\"\\]*) die "NUT can't use a password with a space or any of = # \" \\ in it: choose another on the server" ;; esac
+}
+
+# One NUT conversation, as nobody: GET VAR ups.status (the UPS is there), then USERNAME, PASSWORD,
+# LOGIN (the account may watch it), LOGOUT, each sent as upsmon sends it (unquoted). One line out: "ok <status>" or "err <step> <reason>".
+probe_py='
+import socket, sys
+host, port, ups, user = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+pw = sys.stdin.readline().rstrip("\r\n")
+def clean(t): return "".join(c for c in t if 32 <= ord(c) < 127)[:200]
+try:
+    s = socket.create_connection((host, port), timeout=10)
+except OSError as e:
+    print("err connect", clean(e.strerror or type(e).__name__)); sys.exit(0)
+s.settimeout(10)
+f = s.makefile("rb")
+def ask(line):
+    s.sendall((line + "\n").encode())
+    r = f.readline(512)
+    return clean(r.decode("ascii", "replace").strip())
+try:
+    r = ask("GET VAR %s ups.status" % ups)
+    if not r.startswith("VAR "):
+        print("err ups", r or "no answer"); sys.exit(0)
+    status = r.split("\"")[1] if r.count("\"") >= 2 else ""
+    for step, line in (("user", "USERNAME %s" % user), ("password", "PASSWORD %s" % pw), ("login", "LOGIN %s" % ups)):
+        r = ask(line)
+        if not r.startswith("OK"):
+            print("err", step, r or "no answer"); sys.exit(0)
+    ask("LOGOUT")
+    print("ok", clean(status) or "unknown")
+except OSError as e:
+    print("err talk", clean(e.strerror or type(e).__name__))
+'
+
+describe_status() {
+  local w out=""
+  for w in $1; do
+    case "$w" in
+      OL) out+=", on mains" ;; OB) out+=", on battery" ;; LB) out+=", battery low" ;;
+      FSD) out+=", the server is shutting its machines down" ;; CHRG) out+=", charging" ;;
+      RB) out+=", battery needs replacing" ;; BYPASS) out+=", on bypass" ;; OFF) out+=", output off" ;;
+      OVER) out+=", overloaded" ;; TRIM|BOOST) ;; *) ;;
+    esac
+  done
+  echo "${out#, }"
+}
+
+case "${1:-}" in
+  check)
+    [ $# = 3 ] || die "check <ups>@<host>[:<port>] <user>"
+    split "$2"; check_user "$3"; echo "$system" ;;
+  probe)
+    [ $# = 3 ] || die "probe <ups>@<host>[:<port>] <user>"
+    split "$2"; check_user "$3"; read_password
+    printf '%s\n' "$pass" | as_nobody timeout 30 python3 -I -c "$probe_py" "$host" "$port" "$ups" "$3" 2> /dev/null \
+      | head -n 1 | tr -cd '[:print:]\n' || true ;;
+  write)
+    [ $# = 3 ] || die "write <ups>@<host>[:<port>] <user>"
+    split "$2"; check_user "$3"; read_password
+    { [ -d "$etc" ] && [ ! -L "$etc" ]; } || die "$etc isn't a folder"
+    [ ! -L "$conf" ] || die "$conf is a link; remove it first"
+    tmp="$(mktemp "$etc/.upsmon.conf.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    chmod 0640 "$tmp"; chown "$owner:$group" "$tmp"
+    cat > "$tmp" <<EOF
+$marker (halOS).
+# sudo halosctl ups off puts the package's file back. upsmon.conf(5) explains each line.
+# This machine is a secondary: it powers off when the NUT server says the UPS is about to run
+# out (low battery, or the server's own shutdown timer). It never turns the UPS off itself.
+MONITOR $system 1 "$3" "$pass" secondary
+MINSUPPLIES 1
+SHUTDOWNCMD "/sbin/shutdown -h +0"
+POLLFREQ 5
+POLLFREQALERT 5
+HOSTSYNC 15
+DEADTIME 15
+FINALDELAY 5
+NOCOMMWARNTIME 300
+RBWARNTIME 43200
+OFFDURATION 30
+OVERDURATION -1
+EOF
+    mv -T -f "$tmp" "$conf"; trap - EXIT ;;
+  reset)
+    [ $# = 1 ] || die "reset takes nothing more"
+    [ ! -L "$conf" ] || rm -f "$conf"
+    if [ -f "$usr_etc/upsmon.conf" ]; then
+      tmp="$(mktemp "$etc/.upsmon.conf.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
+      cp "$usr_etc/upsmon.conf" "$tmp"; chmod 0640 "$tmp"; chown "$owner:$group" "$tmp"
+      mv -T -f "$tmp" "$conf"; trap - EXIT
+    else rm -f "$conf"; fi ;;
+  target)
+    [ $# = 1 ] || die "target takes nothing more"
+    [ -f "$conf" ] && [ ! -L "$conf" ] && head -n 1 "$conf" | grep -qxF "$marker (halOS)." || exit 0
+    sed -n 's/^MONITOR \([^ ]*\) .*/\1/p' "$conf" | head -n 1 | tr -cd 'A-Za-z0-9_.@:[]-' ;;
+  status)
+    [ $# = 2 ] || die "status <ups>@<host>[:<port>]"
+    split "$2"
+    out="$(as_nobody timeout 15 upsc "$system" 2> /dev/null < /dev/null | head -c 65536 | tr -cd '[:print:]\n')" || true
+    st="$(sed -n 's/^ups\.status: //p' <<< "$out" | head -n 1 | tr -cd 'A-Z ')"
+    [ -n "$st" ] || { echo "unreachable"; exit 0; }
+    ch="$(sed -n 's/^battery\.charge: \([0-9.]*\).*/\1/p' <<< "$out" | head -n 1)"
+    rt="$(sed -n 's/^battery\.runtime: \([0-9]*\).*/\1/p' <<< "$out" | head -n 1)"
+    echo "status $st"
+    echo "words $(describe_status "$st")"
+    [ -z "$ch" ] || echo "charge ${ch%.*}"
+    [ -z "$rt" ] || echo "runtime $((rt / 60))" ;;
+  *) die "check, probe, write, reset, target or status" ;;
+esac

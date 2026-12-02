@@ -33,6 +33,7 @@ usage: halosctl version
        halosctl https [self-signed [<name>...] | custom <certificate> <key> | off | ca] [--yes]
        halosctl https letsencrypt <cloudflare|duckdns|porkbun|namecheap> <name>... [--email <address>] [--staging] [--yes]
        halosctl https forget-dns [--yes]
+       halosctl ups [on <ups>@<server>[:<port>] [--user <name>] | off] [--yes]
 
 Channels: alpha and rc are test releases; release (stable) is for production; edge is every
 change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
@@ -62,6 +63,10 @@ then redirects to https://. letsencrypt gets certificates apps already trust for
 (such as halos.example.com) through your DNS provider's API; it asks for the provider's
 credentials, and --staging tries Let's Encrypt's test service first. off goes back to plain HTTP;
 alone it shows the state.
+ups on watches a UPS that a NUT server on your network shares (such as TrueNAS's UPS service,
+with Remote Monitor on), and powers this machine off cleanly when the server says the battery is
+about to run out. It asks for the server's monitor password (--user: its user name, upsmon if
+not given) and checks it before saving; off stops watching; alone it shows the UPS's state.
 U
 }
 
@@ -408,8 +413,8 @@ set_passwords() { # on|off; fails (without stopping setup) when sshd won't take 
 }
 
 cmd="${1:-version}"; [ $# = 0 ] || shift
-case "$cmd" in history|setup|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https) ;; *) load ;; esac
-args=(); src=(); thps=(); tpm_mode=""
+case "$cmd" in history|setup|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https|ups) ;; *) load ;; esac
+args=(); src=(); thps=(); tpm_mode=""; ups_user=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) yes=1 ;;
@@ -424,6 +429,7 @@ while [ $# -gt 0 ]; do
     --staging) staging=1 ;;
     --thp) [ $# -ge 2 ] || die "--thp needs a key thumbprint"; thps+=("$2"); shift ;;
     --tpm) [ $# -ge 2 ] || die "--tpm needs and, or or off"; tpm_mode="$2"; shift ;;
+    --user) [ $# -ge 2 ] || die "--user needs the NUT server's monitor user name"; ups_user="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) usage >&2; exit 2 ;;
     *) args+=("$1") ;;
@@ -439,7 +445,8 @@ fi
 if [ -n "$email" ] || [ "$staging" = 1 ]; then
   if [ "$cmd" != https ] || [ "${args[0]:-}" != letsencrypt ]; then die "--email and --staging go with https letsencrypt"; fi
 fi
-case "$cmd" in switch|npu|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]} (for an older release: halosctl rollback --to <version>)"
+[ -z "$ups_user" ] || { [ "$cmd" = ups ] && [ "${args[0]:-}" = on ]; } || die "--user goes with ups on"
+case "$cmd" in switch|npu|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]} (for an older release: halosctl rollback --to <version>)"
 
 case "$cmd" in
   version)
@@ -1036,6 +1043,101 @@ case "$cmd" in
         record https "$old" letsencrypt
         show ;;
       *) die "https self-signed, custom <certificate> <key>, letsencrypt <provider> <name>..., off, ca, forget-dns, or nothing for its state" ;;
+    esac
+    ;;
+  ups)
+    # A UPS shared by a NUT server on the network (Network UPS Tools): upsmon watches it as a
+    # secondary and powers this machine off when the server says so. The password stays in
+    # /etc/ups/upsmon.conf (root and upsmon's own user only), never in a log or the history.
+    if [ "$reboot$check$skip" != 000 ] || [ -n "$to" ]; then die "ups takes --user and --yes only"; fi
+    unit=nut-monitor.service
+    ups="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
+    # nut-monitor's own [Install] is WantedBy=nut.target, which nothing starts unless it is enabled
+    # too (its preset comes with NUT's server package): both, or upsmon is gone after a reboot.
+    ups_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ] && [ "$(systemctl is-enabled nut.target 2> /dev/null)" = enabled ]; }
+    ups_active() { [ "$(systemctl is-active "$unit" 2> /dev/null)" = active ]; }
+    ups_show() {
+      local t facts st words ch rt
+      t="$("$ups" target)" || true
+      if ! ups_on && ! ups_active; then
+        echo "UPS: off, so a power cut stops this machine without warning. On: sudo halosctl ups on <ups>@<server>"; return
+      fi
+      [ -n "$t" ] || { echo "UPS: upsmon is on ($(systemctl is-active "$unit" 2> /dev/null)), with settings halOS didn't write (/etc/ups/upsmon.conf). halOS's: sudo halosctl ups on <ups>@<server>"; return; }
+      echo "UPS: watching $t, upsmon $(systemctl is-active "$unit" 2> /dev/null). Off: sudo halosctl ups off"
+      ups_active || echo "  upsmon isn't running, so a power cut stops this machine without warning: sudo journalctl -u $unit"
+      facts="$("$ups" status "$t")" || true
+      if [ "$facts" = unreachable ] || [ -z "$facts" ]; then
+        echo "  The NUT server doesn't answer for that UPS now (upsmon keeps trying; sudo journalctl -u $unit)."; return
+      fi
+      st="$(sed -n 's/^status //p' <<< "$facts")"; words="$(sed -n 's/^words //p' <<< "$facts")"
+      ch="$(sed -n 's/^charge //p' <<< "$facts")"; rt="$(sed -n 's/^runtime //p' <<< "$facts")"
+      echo "  Now: ${words:-$st} ($st)${ch:+, battery $ch%}${rt:+, about $rt min left}"
+    }
+    case "${args[0]:-}" in
+      '')
+        [ "${#args[@]}" -le 1 ] || die "ups on <ups>@<server>, off, or nothing for its state"
+        ups_show ;;
+      on)
+        [ "${#args[@]}" = 2 ] || die "ups on <ups>@<server>[:<port>] [--user <name>] (such as ups@truenas.lan)"
+        user="${ups_user:-upsmon}"
+        target="$("$ups" check "${args[1]}" "$user")" || exit 1
+        command -v upsmon > /dev/null || die "this image has no NUT client (upsmon); halosctl upgrade first"
+        if [ -t 0 ]; then
+          IFS= read -rsp "Password of $user on the NUT server (not shown): " pw; echo
+        else
+          [ "$yes" = 1 ] || die "nothing changed: give the password on stdin with --yes, or run it on a terminal"
+          IFS= read -r pw || [ -n "$pw" ] || die "no password on stdin"
+        fi
+        echo "Asking the NUT server..."
+        res="$(printf '%s\n' "$pw" | "$ups" probe "$target" "$user")" || exit 1
+        case "$res" in
+          ok\ *) ;;
+          "err connect"*) die "couldn't reach ${target#*@} (${res#err connect }). On TrueNAS: UPS service running, with Remote Monitor on. Nothing changed." ;;
+          "err ups"*UNKNOWN-UPS*) die "the server has no UPS called ${target%%@*} (TrueNAS calls the name its Identifier). Nothing changed." ;;
+          "err ups"*) die "the server answered about ${target%%@*}: ${res#err ups }. Nothing changed." ;;
+          "err password"*|"err login"*ACCESS-DENIED*|"err user"*)
+            die "the server refused $user's login (${res#err * }): check the monitor user and password. Nothing changed." ;;
+          *) die "the server answered: ${res:-nothing}. Nothing changed." ;;
+        esac
+        st="${res#ok }"
+        echo "  $target answers, now $st, and $user may watch it."
+        confirm "Power this machine off when that NUT server says the UPS is about to run out?"
+        was="off"; ups_on && was="on"
+        conf="${HALOS_UPS_CONF:-/etc/ups/upsmon.conf}"
+        # The previous file (it may hold a password) is kept beside it, root's only, until upsmon runs.
+        old="$(mktemp "${conf%/*}/.upsmon.conf.prev.XXXXXX")"; had=0
+        if [ -f "$conf" ] && [ ! -L "$conf" ]; then cat "$conf" > "$old"; had=1; fi
+        put_back() {
+          trap '' INT TERM HUP
+          if [ "$had" = 1 ]; then
+            chown --reference="$conf" "$old" 2> /dev/null || true; chmod 0640 "$old"; mv -T -f "$old" "$conf"
+          else "$ups" reset; fi
+          if [ "$was" = on ]; then systemctl restart "$unit" > /dev/null 2>&1 || true
+          else systemctl disable --now "$unit" nut.target > /dev/null 2>&1 || true; fi
+        }
+        trap 'rm -f "$old"' EXIT
+        trap 'put_back; echo; die "stopped: the settings from before are back"' INT TERM HUP
+        printf '%s\n' "$pw" | "$ups" write "$target" "$user"
+        unset pw
+        if ! { systemctl enable "$unit" nut.target > /dev/null 2>&1 && systemctl restart "$unit" && sleep 2 && ups_active; }; then
+          put_back
+          if [ "$was" = on ] && ! ups_active; then die "upsmon didn't start with the new settings; the old ones are back, but upsmon doesn't run with them either: sudo journalctl -u $unit"; fi
+          die "upsmon didn't start, so the settings from before are back: sudo journalctl -u $unit"
+        fi
+        trap - INT TERM HUP
+        record ups "$was" on
+        echo "UPS on: watching $target. When the server says the battery is about to run out, this machine"
+        echo "powers off cleanly (Halogen stops first). After the power is back it starts again only if"
+        echo "its firmware is set to power on after a power loss."
+        ups_show ;;
+      off)
+        [ "${#args[@]}" = 1 ] || die "ups off takes nothing more"
+        if ! ups_on && ! ups_active && [ -z "$("$ups" target)" ]; then echo "The UPS watch is already off."; exit 0; fi
+        systemctl disable --now "$unit" nut.target > /dev/null 2>&1 || die "upsmon didn't stop: sudo systemctl status $unit"
+        "$ups" reset
+        record ups on off
+        echo "UPS off: a power cut stops this machine without warning. The password is removed from this machine." ;;
+      *) die "ups on <ups>@<server>, off, or nothing for its state" ;;
     esac
     ;;
   history)
