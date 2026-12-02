@@ -269,7 +269,10 @@ itself. The NUT client opens no port on this machine. It connects to the server 
 
 The NUT client can connect only to addresses on your local network: `10.0.0.0/8`,
 `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (Tailscale), `fc00::/7`, link-local addresses
-and this machine. If your NUT server has a public address, add that address with a drop-in file:
+and this machine. A global IPv6 address is not on this list. If the server's name gives only
+addresses that are not on the list, `ups on` can't connect and keeps your earlier settings. It
+then shows these addresses. Use the server's private address, or add the address with a drop-in
+file:
 
 ```bash
 sudo mkdir -p /etc/systemd/system/nut-monitor.service.d
@@ -294,10 +297,13 @@ With `--yes`, `ups on` reads the password from standard input. Give it from a fi
 - `ups`: the state of the UPS. WARN when the UPS is on battery or the server doesn't answer.
 - `ups-login`: the NUT client is logged in on the server. Only a logged-in client gets the order to
   power off. WARN when the login fails (for example, a changed password) or the client has no
-  connection.
+  connection. If a router or VPN changes the addresses between the two machines (NAT), the
+  server shows a different address, and this line can WARN although the login is correct.
 - `ups-filter`: the address limit above is active.
+- `ups-restarts` (only when it occurs): the NUT client stopped and started again. Find the cause
+  before a power cut does.
 
-halOS doesn't use TLS to the NUT server, because TrueNAS doesn't offer TLS for its NUT server.
+halOS doesn't set up TLS to the NUT server, because TrueNAS doesn't offer TLS for its NUT server.
 
 ## Tools on the machine
 

@@ -265,7 +265,8 @@ import socket, threading
 def status():
     try: return open("/tmp/upsd.status").read().split("\n")[0].strip() or "OL"
     except OSError: return "OL"
-logins = set(); lock = threading.Lock()
+import collections
+logins = collections.Counter(); lock = threading.Lock()
 def log(w):
     with lock: open("/tmp/upsd.log", "a").write(w + "\n")
 def serve(c, peer):
@@ -282,11 +283,12 @@ def serve(c, peer):
                 r = "\n".join(["BEGIN LIST VAR ups", 'VAR ups battery.charge "100"', 'VAR ups battery.runtime "1800"',
                                'VAR ups ups.status "%s"' % status(), "END LIST VAR ups"])
             elif a[:3] == ["LIST", "CLIENT", "ups"]:
-                with lock: r = "\n".join(["BEGIN LIST CLIENT ups"] + ["CLIENT ups " + x for x in sorted(logins)] + ["END LIST CLIENT ups"])
+                with lock: r = "\n".join(["BEGIN LIST CLIENT ups"] + ["CLIENT ups " + x for x in sorted(a for a, n in logins.items() if n > 0)] + ["END LIST CLIENT ups"])
             elif a[0] in ("USERNAME", "PASSWORD"): r = "OK"
             elif a[:2] == ["LOGIN", "ups"]:
-                me = peer
-                with lock: logins.add(peer)
+                if not me:
+                    me = peer
+                    with lock: logins[peer] += 1
                 r = "OK"
             elif a[0] == "LOGOUT": c.sendall(b"OK Goodbye\n"); break
             elif a[0] == "STARTTLS": r = "ERR FEATURE-NOT-CONFIGURED"
@@ -295,7 +297,7 @@ def serve(c, peer):
     except OSError: pass
     finally:
         if me:
-            with lock: logins.discard(me)
+            with lock: logins[me] -= 1
         c.close()
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 3493)); s.listen(8)
@@ -303,15 +305,16 @@ while True:
     c, addr = s.accept(); threading.Thread(target=serve, args=(c, addr[0]), daemon=True).start()
 """
 UPS = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
-    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; sleep 15; "
+    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; cp /tmp/upsd.log /tmp/upsd.probe; sleep 15; "
     "p=$(systemctl show -P MainPID nut-monitor.service); "
     "echo UPSACT $(systemctl is-active nut-monitor.service) $(systemctl is-enabled nut-monitor.service nut.target | tr '\\n' ' ') >> /tmp/ups; "
     "echo UPSDOM $(ps -o label= -C upsmon | cut -d: -f3 | sort -u | tr '\\n' ' ') >> /tmp/ups; "
     "echo UPSSEC $(awk '/^Seccomp:/ {print $2}' /proc/$p/status) >> /tmp/ups; "
-    "echo UPSLOGIN $(grep -c '^LOGIN' /tmp/upsd.log) >> /tmp/ups; "
+    # The probe in ups on logs in too: count upsmon's logins only.
+    "echo UPSLOGIN $(( $(grep -c '^LOGIN' /tmp/upsd.log) - $(grep -c '^LOGIN' /tmp/upsd.probe) )) >> /tmp/ups; "
     "echo UPSDENY $(systemctl show -P IPAddressDeny nut-monitor.service) >> /tmp/ups; "
     "echo UPSKILLED $(ausearch -m SECCOMP -ts boot 2>/dev/null | grep -c -e upsmon -e nut_upsmon_t) "
-    "$(systemctl show -P NRestarts nut-monitor.service) >> /tmp/ups; "
+    "$(systemctl show -P NRestarts nut-monitor.service) $(systemctl show -P Restart nut-monitor.service) >> /tmp/ups; "
     "echo UPSAVC $(ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -c nut_upsmon_t) >> /tmp/ups; "
     "halogenctl selftest 2>&1 | grep -E '^[A-Z]+ ups' >> /tmp/ups; "
     "{ ausearch -m AVC,SECCOMP -ts boot 2>/dev/null | grep -e upsmon -e nut_upsmon_t | tail -n 5; "
@@ -451,7 +454,7 @@ if mode in ("plain", "luks-stale"):   # the first boot only
 
 if mode in ("plain", "luks-stale"):   # the first boot only
     run("ups")
-    log = wait_serial("UPS-END", 300)
+    log = wait_serial("UPS-END", 600)
     (out / "ups.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("HTTPS-END")[-1].split("UPS-END")[0]))
     if mode == "plain":
         # The last step of this run: upsmon powers the VM off (tests/iso-install.sh waits for it).

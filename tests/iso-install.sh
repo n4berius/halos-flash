@@ -289,9 +289,9 @@ echo "selftest verified"
 cat "$out/ups.txt"
 ups_has() { grep -qE "$1" "$out/ups.txt" || { echo "ups: expected '$1'" >&2; exit 1; }; }
 ups_has '^UPSON-RC=0'; ups_has '^UPSACT active enabled enabled$'; ups_has '^UPSDOM nut_upsmon_t$'; ups_has '^UPSSEC 2$'
-ups_has '^UPSLOGIN [1-9]'; ups_has '^UPSDENY .*0\.0\.0\.0/0'; ups_has '^UPSKILLED 0 0$'
+ups_has '^UPSLOGIN [1-9]'; ups_has '^UPSDENY .*0\.0\.0\.0/0'; ups_has '^UPSKILLED 0 0 on-failure$'
 ups_has '^PASS ups: watching ups@127\.0\.0\.1:3493: on mains'
-ups_has '^PASS ups-login: upsmon is logged in on the NUT server, from 127\.0\.0\.1$'; ups_has '^PASS ups-filter:'
+ups_has '^PASS ups-login: upsmon is logged in on the NUT server$'; ups_has '^PASS ups-filter:'
 grep -q '^UPSAVC 0$' "$out/ups.txt" || echo "note: SELinux refused upsmon something (see the lines above)"
 if [ -n "$luks" ]; then
   cat "$out/ups-off.txt"
@@ -304,7 +304,8 @@ else
   # secondary, runs its shutdown command. Nothing else powers this VM off.
   echo "=== the UPS runs low: upsmon must power the VM off ==="
   timeout 180 tail --pid="$pid" -f /dev/null || { echo "upsmon did not power the VM off" >&2; tail -n 40 "$out/firstboot.log" >&2; exit 1; }
-  grep -a -e 'power-fail' -e 'Power down' "$out/firstboot.log" || true
+  # upsmon's own words, which UPSFSD sends to the serial console: it, not something else, did it.
+  grep -a 'Executing automatic power-fail shutdown' "$out/firstboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
   echo "UPS verified: a real forced shutdown"
 fi
 

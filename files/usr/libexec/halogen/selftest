@@ -512,32 +512,41 @@ if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
       say WARN ups "watching $upst: $(sed -n 's/^words //p' <<< "$upsf") ($upsw${upsch:+, battery $upsch%})"
     else say PASS ups "watching $upst: $(sed -n 's/^words //p' <<< "$upsf") ($upsw${upsch:+, battery $upsch%})"; fi
     # upsc above asks without a login; a shutdown order reaches upsmon only once it is logged in.
-    # The server's own list of logins for the UPS (LIST CLIENT) must hold the address upsmon talks
-    # from; a server that won't list them: no failed login in upsmon's log since it started.
-    upsport="${upst##*:}"
-    upsloc="$(run ss -Htnp state established "( dport = :$upsport )" | grep -F '"upsmon"' | awk '{print $3}' \
-      | sed -E 's/:[0-9]+$//; s/^\[//; s/\]$//; s/^::ffff://' | head -n 1 | tr -cd '0-9A-Fa-f:.')"
-    upscl="$(run "$ups_helper" clients "$upst" | sed 's/^client ::ffff:/client /')" || upscl=""
+    # The helper's login: the server's own list of logins for the UPS (LIST CLIENT) must hold the
+    # address of upsmon's connection; a server that won't list them: no failed login since it started.
+    upslg="$(run "$ups_helper" login "$upst" | head -n 1 | tr -cd 'a-z ')"
     upssince="$(run systemctl show --timestamp=unix -P ActiveEnterTimestamp nut-monitor.service | head -n 1 | tr -cd '@0-9')"
     upsfail=""
     [ -z "$upssince" ] || upsfail="$(run journalctl -u nut-monitor.service --since "$upssince" --no-pager -o cat \
-      --grep 'Login on UPS .* failed|Set (username|password) on .* failed' | tail -n 1 | tr -cd '[:print:]' | head -c 200)"
-    if [ -n "$upsloc" ] && grep -qxF "client $upsloc" <<< "$upscl"; then
-      say PASS ups-login "upsmon is logged in on the NUT server, from $upsloc"
-    elif [ -n "$upsfail" ]; then
-      say WARN ups-login "upsmon can't log in ($upsfail): set the user and password again with sudo halosctl ups on"
-    elif [ -z "$upsloc" ]; then
-      say WARN ups-login "upsmon has no connection to the NUT server now: sudo journalctl -u nut-monitor"
-    elif [ -z "$upscl" ] || [[ "$upscl" == err* ]]; then
-      say PASS ups-login "upsmon is connected, with no failed login since it started (the server doesn't list its logins)"
-    else say WARN ups-login "upsmon is connected, but the NUT server doesn't list it as logged in: sudo journalctl -u nut-monitor"; fi
+      --grep 'Login on UPS .* failed|Set (username|password) on .* failed|Can.t set (username|password)' | tail -n 1 | tr -cd '[:print:]' | head -c 200)"
+    case "$upslg" in
+      in) say PASS ups-login "upsmon is logged in on the NUT server" ;;
+      *) if [ -n "$upsfail" ]; then
+           say WARN ups-login "upsmon can't log in ($upsfail): set the user and password again with sudo halosctl ups on"
+         elif [ "$upslg" = none ]; then
+           say WARN ups-login "upsmon has no connection to the NUT server now; it may reach private addresses only (docs/GUIDE.md, UPS): sudo journalctl -u nut-monitor"
+         elif [ "$upslg" = "connected nolist" ]; then
+           say PASS ups-login "upsmon is connected, with no failed login since it started (the server doesn't list its logins)"
+         elif [ "$upslg" = "connected notlisted" ]; then
+           say WARN ups-login "upsmon is connected, but the NUT server doesn't list it as logged in: sudo journalctl -u nut-monitor"
+         else say INFO ups-login "upsmon is connected, but the NUT server couldn't be asked for its logins"; fi ;;
+    esac
     # The address filter and the IP counters are the same BPF program on its cgroup, which systemd
-    # skips quietly when it can't load or attach it: the server's answers count above 0 bytes.
+    # skips quietly when it can't load or attach it: with a connection, the server's answers count
+    # above 0 bytes. Without one, nothing can be told (the filter may be what stops it).
     upsin="$(run systemctl show -p IPIngressBytes --value nut-monitor.service)"
     upsdeny="$(run systemctl show -p IPAddressDeny --value nut-monitor.service)"
-    if [[ "$upsin" =~ ^[0-9]+$ ]] && [ "$upsin" != 0 ] && [ "$upsin" != 18446744073709551615 ] && [[ " $upsdeny " == *" 0.0.0.0/0 "* ]]; then
+    if [ "$upslg" = none ] || [ -z "$upslg" ]; then
+      say INFO ups-filter "can't tell whether upsmon's address filter is on: upsmon has no connection"
+    elif [[ "$upsin" =~ ^[0-9]+$ ]] && [ "$upsin" != 0 ] && [ "$upsin" != 18446744073709551615 ] && [[ " $upsdeny " == *" 0.0.0.0/0 "* ]]; then
       say PASS ups-filter "upsmon may reach only: $(run systemctl show -p IPAddressAllow --value nut-monitor.service | tr -cd '[:print:]')"
     else say WARN ups-filter "upsmon's address filter isn't active; check the kernel's BPF support and any drop-in: systemctl cat nut-monitor"; fi
+    # A call its system call filter refuses kills upsmon, and systemd starts it again: any restart
+    # since it was started is worth a look before a power cut finds it.
+    upsnr="$(run systemctl show -P NRestarts nut-monitor.service | tr -cd '0-9')"
+    if [ -n "$upsnr" ] && [ "$upsnr" != 0 ]; then
+      say WARN ups-restarts "upsmon stopped and was restarted $upsnr time(s): sudo journalctl -u nut-monitor; sudo ausearch -m SECCOMP -c upsmon"
+    fi
   fi
 fi
 # The firewall lets through only the ports firewalld opens itself (#134): its running rules send

@@ -56,6 +56,8 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; d="$FAKE/ups-on"
     "enable nut-monitor.service nut.target") touch "$d" ;; "restart nut-monitor.service") [ -z "${FAKE_UPS_DOWN:-}" ] || exit 1 ;;
     "disable --now nut-monitor.service nut.target") rm -f "$d" ;; esac'
 f sleep 'exit 0'
+# upsmon's connection to the server, once it runs (FAKE_NOCONN: the filter stops it).
+f ss '[ -e "$FAKE/ups-on" ] && [ -z "${FAKE_NOCONN:-}" ] && printf "0 0 127.0.0.1:40000 127.0.0.1:3493 users:((\"upsmon\",pid=9,fd=3))\n"; true'
 printf '# the package file\nMINSUPPLIES 1\n' > "$work/usretc/upsmon.conf"
 cp "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf"
 printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
@@ -92,10 +94,21 @@ printf '%s\n' "$pw" | "$ups" probe "ups@127.0.0.1:1" upsmon > "$work/out"; has '
 ok "the probe asks for the UPS and logs in, and says what failed"
 
 # The server's list of logins for the UPS (the selftest's ups-login): addresses only.
-[ "$("$ups" clients "ups@127.0.0.1:$port")" = "$(printf 'client 127.0.0.1\nclient ::1')" ]
+[ "$("$ups" clients "ups@127.0.0.1:$port")" = "$(printf 'client 127.0.0.1\nclient ::1\nlisted 3')" ]
 [ "$("$ups" clients "other@127.0.0.1:$port")" = "err ERR UNKNOWN-UPS" ]
 "$ups" clients "ups@127.0.0.1:1" | grep -q '^err ' || { echo "clients didn't say the server is unreachable" >&2; exit 1; }
 ok "clients lists the server's logins for the UPS, addresses only"
+
+# Which of the server's addresses upsmon's unit may reach (its IPAddressAllow= list).
+[ "$("$ups" reach ups@127.0.0.1)" = "inside 127.0.0.1" ]
+[ "$("$ups" reach ups@192.168.1.5)" = "inside 192.168.1.5" ]
+[ "$("$ups" reach ups@100.100.1.2)" = "inside 100.100.1.2" ]
+[ "$("$ups" reach 'ups@[fd12::5]')" = "inside fd12::5" ]
+[ "$("$ups" reach 'ups@[::ffff:10.1.2.3]')" = "inside ::ffff:10.1.2.3" ]
+[ "$("$ups" reach ups@203.0.113.7)" = "outside 203.0.113.7" ]
+[ "$("$ups" reach 'ups@[2001:db8::7]')" = "outside 2001:db8::7" ]
+"$ups" reach ups@no-such-host.invalid | grep -q '^err ' || { echo "reach didn't say the name is unknown" >&2; exit 1; }
+ok "reach tells which of the server's addresses upsmon may connect to"
 
 # halosctl ups: off at first; on checks before it saves, and asks unless --yes.
 : > "$work/log"; "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
@@ -132,7 +145,11 @@ cp "$work/etc/upsmon.conf" "$work/before"
 if printf '%s\n' "$pw" | FAKE_UPS_DOWN=1 "$ctl" ups on "ups@localhost:$port" --user upsmon --yes > "$work/out" 2>&1; then echo "a failed start passed" >&2; exit 1; fi
 has "didn't start.*the old ones are back" "$work/out"
 cmp -s "$work/before" "$work/etc/upsmon.conf" || { echo "the old settings weren't put back" >&2; exit 1; }
-ok "a failed start keeps the previous settings"
+# upsmon runs but never connects (its address filter, say): the previous settings come back too.
+if printf '%s\n' "$pw" | FAKE_NOCONN=1 "$ctl" ups on "ups@localhost:$port" --user upsmon --yes > "$work/out" 2>&1; then echo "a start with no connection passed" >&2; exit 1; fi
+has "didn't connect to the server within 20 s, so the settings from before are back" "$work/out"
+cmp -s "$work/before" "$work/etc/upsmon.conf" || { echo "the old settings weren't put back after no connection" >&2; exit 1; }
+ok "a failed start, or no connection, keeps the previous settings"
 
 # off: stops upsmon and puts the package's file back, so no password is left.
 "$ctl" ups off > "$work/out"; has 'password is removed' "$work/out"
