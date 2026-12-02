@@ -267,6 +267,17 @@ TrueNAS sends the order when the UPS reports a low battery, or when its own **Sh
 ends. For a shorter wait on battery, set a shorter timer there. halOS never turns off the UPS
 itself. The NUT client opens no port on this machine. It connects to the server on port 3493.
 
+The NUT client can connect only to addresses on your local network: `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (Tailscale), `fc00::/7`, link-local addresses
+and this machine. If your NUT server has a public address, add that address with a drop-in file:
+
+```bash
+sudo mkdir -p /etc/systemd/system/nut-monitor.service.d
+printf '[Service]\nIPAddressAllow=203.0.113.7\n' | sudo tee /etc/systemd/system/nut-monitor.service.d/50-server.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nut-monitor
+```
+
 **Note:** After the power comes back, the machine starts again only if its firmware does so after a
 power loss. Look for a setting such as "Restore on AC power loss" in the BIOS, and set it to
 "Power on". The disk unlock then works as at every boot (TPM, tang server or SSH).
@@ -278,8 +289,15 @@ can read the password and can power this machine off.
 With `--yes`, `ups on` reads the password from standard input. Give it from a file
 (`< password-file`), not with `echo`, which keeps it in your shell history.
 
-`sudo halogenctl selftest` shows the UPS on its `ups` line: WARN when the UPS is on battery or the
-server doesn't answer.
+`sudo halogenctl selftest` shows the UPS on three lines:
+
+- `ups`: the state of the UPS. WARN when the UPS is on battery or the server doesn't answer.
+- `ups-login`: the NUT client is logged in on the server. Only a logged-in client gets the order to
+  power off. WARN when the login fails (for example, a changed password) or the client has no
+  connection.
+- `ups-filter`: the address limit above is active.
+
+halOS doesn't use TLS to the NUT server, because TrueNAS doesn't offer TLS for its NUT server.
 
 ## Tools on the machine
 

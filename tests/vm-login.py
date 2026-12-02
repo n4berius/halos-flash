@@ -255,7 +255,79 @@ TANG = ("halosctl tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e
     "for f in /run/NetworkManager/system-connections/*; do [ -e \"$f\" ] && echo NMRUN $f; done >> /tmp/tg; "
     "cat /tmp/tg > /dev/ttyS0; echo TANG-END > /dev/ttyS0\n")
 
-SCRIPTS = {"report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG}
+# UPS (halosctl ups): a stand-in NUT server on 127.0.0.1 (the first boot has no network) knows one UPS,
+# "ups", and logs each command word (never the password). Its status comes from /tmp/upsd.status.
+# upsmon must start in its own SELinux domain under the unit's sandbox, log in, and pass the
+# selftest; then on the NPU run it is turned off again, and on the no-NPU run the UPS goes "on
+# battery, low battery" and upsmon must power the VM off (a real forced shutdown, upsfsd).
+UPSD = r"""
+import socket, threading
+def status():
+    try: return open("/tmp/upsd.status").read().split("\n")[0].strip() or "OL"
+    except OSError: return "OL"
+logins = set(); lock = threading.Lock()
+def log(w):
+    with lock: open("/tmp/upsd.log", "a").write(w + "\n")
+def serve(c, peer):
+    f = c.makefile("rb"); me = None
+    try:
+        for raw in f:
+            a = raw.decode("ascii", "replace").split()
+            if not a: continue
+            log(a[0] if a[0] != "PASSWORD" else "PASSWORD")
+            if a[:3] == ["GET", "VAR", "ups"] and len(a) == 4:
+                r = 'VAR ups ups.status "%s"' % status() if a[3] == "ups.status" else "ERR VAR-NOT-SUPPORTED"
+            elif a[:2] == ["GET", "VAR"]: r = "ERR UNKNOWN-UPS"
+            elif a[:3] == ["LIST", "VAR", "ups"]:
+                r = "\n".join(["BEGIN LIST VAR ups", 'VAR ups battery.charge "100"', 'VAR ups battery.runtime "1800"',
+                               'VAR ups ups.status "%s"' % status(), "END LIST VAR ups"])
+            elif a[:3] == ["LIST", "CLIENT", "ups"]:
+                with lock: r = "\n".join(["BEGIN LIST CLIENT ups"] + ["CLIENT ups " + x for x in sorted(logins)] + ["END LIST CLIENT ups"])
+            elif a[0] in ("USERNAME", "PASSWORD"): r = "OK"
+            elif a[:2] == ["LOGIN", "ups"]:
+                me = peer
+                with lock: logins.add(peer)
+                r = "OK"
+            elif a[0] == "LOGOUT": c.sendall(b"OK Goodbye\n"); break
+            elif a[0] == "STARTTLS": r = "ERR FEATURE-NOT-CONFIGURED"
+            else: r = "ERR UNKNOWN-COMMAND"
+            c.sendall((r + "\n").encode())
+    except OSError: pass
+    finally:
+        if me:
+            with lock: logins.discard(me)
+        c.close()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 3493)); s.listen(8)
+while True:
+    c, addr = s.accept(); threading.Thread(target=serve, args=(c, addr[0]), daemon=True).start()
+"""
+UPS = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
+    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; sleep 15; "
+    "p=$(systemctl show -P MainPID nut-monitor.service); "
+    "echo UPSACT $(systemctl is-active nut-monitor.service) $(systemctl is-enabled nut-monitor.service nut.target | tr '\\n' ' ') >> /tmp/ups; "
+    "echo UPSDOM $(ps -o label= -C upsmon | cut -d: -f3 | sort -u | tr '\\n' ' ') >> /tmp/ups; "
+    "echo UPSSEC $(awk '/^Seccomp:/ {print $2}' /proc/$p/status) >> /tmp/ups; "
+    "echo UPSLOGIN $(grep -c '^LOGIN' /tmp/upsd.log) >> /tmp/ups; "
+    "echo UPSDENY $(systemctl show -P IPAddressDeny nut-monitor.service) >> /tmp/ups; "
+    "echo UPSKILLED $(ausearch -m SECCOMP -ts boot 2>/dev/null | grep -c -e upsmon -e nut_upsmon_t) "
+    "$(systemctl show -P NRestarts nut-monitor.service) >> /tmp/ups; "
+    "echo UPSAVC $(ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -c nut_upsmon_t) >> /tmp/ups; "
+    "halogenctl selftest 2>&1 | grep -E '^[A-Z]+ ups' >> /tmp/ups; "
+    "{ ausearch -m AVC,SECCOMP -ts boot 2>/dev/null | grep -e upsmon -e nut_upsmon_t | tail -n 5; "
+    "journalctl -b -u nut-monitor --no-pager -o cat -n 30; cat /tmp/upsd.err; } >> /tmp/ups-diag 2>&1; "
+    # Each switch can change the login screen's line, and agetty's reload on the serial console
+    # can swallow what is written meanwhile (as in HTTPS): wait it out.
+    "sleep 35; cat /tmp/ups /tmp/ups-diag > /dev/ttyS0; echo UPS-END > /dev/ttyS0\n")
+UPSOFF = ("halosctl ups off > /tmp/upsoff 2>&1; echo UPSOFF-RC=$? >> /tmp/upsoff; "
+    "echo UPSOFFST $(systemctl is-active nut-monitor.service) $(systemctl is-enabled nut-monitor.service nut.target | tr '\\n' ' ') "
+    "$(grep -c vmtest /etc/ups/upsmon.conf) >> /tmp/upsoff; sleep 35; cat /tmp/upsoff > /dev/ttyS0; echo UPSOFF-END > /dev/ttyS0\n")
+# upsmon's log to the serial console, then the UPS runs low on battery: upsmon powers the VM off.
+UPSFSD = ("setsid journalctl -f -n 0 -o cat -u nut-monitor > /dev/ttyS0 2>&1 < /dev/null & sleep 2; "
+    "echo 'OB LB' > /tmp/upsd.status; echo UPS-FSD-SENT > /dev/ttyS0\n")
+
+SCRIPTS = {"report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG,
+           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD}
 PROBE = "/run/halos-probe"
 
 if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
@@ -263,6 +335,7 @@ if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
     d.mkdir(parents=True, exist_ok=True)
     for name, text in SCRIPTS.items():
         (d / f"{name}.sh").write_text(text)
+    (d / "upsd.py").write_text(UPSD)
     sys.exit(0)
 
 sock_path, serial, out = sys.argv[1:4]
@@ -375,6 +448,19 @@ if mode in ("plain", "luks-stale"):   # the first boot only
     run("https")
     log = wait_serial("HTTPS-END", 600)
     (out / "https.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("SELFTEST-RC=")[-1].split("HTTPS-END")[0]))
+
+if mode in ("plain", "luks-stale"):   # the first boot only
+    run("ups")
+    log = wait_serial("UPS-END", 300)
+    (out / "ups.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("HTTPS-END")[-1].split("UPS-END")[0]))
+    if mode == "plain":
+        # The last step of this run: upsmon powers the VM off (tests/iso-install.sh waits for it).
+        run("upsfsd")
+        wait_serial("UPS-FSD-SENT", 60)
+        sys.exit(0)
+    run("upsoff")
+    log = wait_serial("UPSOFF-END", 120)
+    (out / "ups-off.txt").write_text(log.split("UPS-END")[-1].split("UPSOFF-END")[0])
 
 if mode == "luks-stale" and os.environ.get("HALOS_TEST_SSH_UNLOCK"):
     # Unlock over SSH (#13), set up by the installer (TPM and SSH): the next boot asks over SSH too.

@@ -9,6 +9,8 @@
 #   ups reset                                 puts the package's upsmon.conf back (no password left)
 #   ups target                                the UPS that halOS's upsmon.conf watches, if any
 #   ups status <ups>@<host>[:<port>]          status, charge and runtime, asked as nobody
+#   ups clients <ups>@<host>[:<port>]         the addresses the server has logged in for the UPS
+#                                             (LIST CLIENT, no login needed), asked as nobody
 #
 # The password lives only in /etc/ups/upsmon.conf, as NUT's own client keeps it. upsmon's
 # unprivileged half (user nut) needs it to log in, so the file is the nut group's to read.
@@ -98,6 +100,28 @@ except OSError as e:
     print("err talk", clean(e.strerror or type(e).__name__))
 '
 
+# LIST CLIENT <ups>: one "client <address>" line per login the server holds for the UPS, or
+# "err <reason>" (an older or stricter server may not answer it).
+clients_py='
+import socket, sys
+host, port, ups = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+def clean(t): return "".join(c for c in t if 32 <= ord(c) < 127)[:200]
+try:
+    s = socket.create_connection((host, port), timeout=10)
+    s.settimeout(10)
+    f = s.makefile("rb")
+    s.sendall(("LIST CLIENT %s\n" % ups).encode())
+    first = clean(f.readline(512).decode("ascii", "replace").strip())
+    if not first.startswith("BEGIN LIST CLIENT"):
+        print("err", first or "no answer"); sys.exit(0)
+    for _ in range(1000):
+        w = clean(f.readline(512).decode("ascii", "replace").strip()).split()
+        if not w or w[:2] == ["END", "LIST"]: break
+        if len(w) == 3 and w[0] == "CLIENT": print("client", w[2])
+except OSError as e:
+    print("err talk", clean(e.strerror or type(e).__name__))
+'
+
 describe_status() {
   local w out=""
   for w in $1; do
@@ -171,5 +195,10 @@ EOF
     echo "words $(describe_status "$st")"
     [ -z "$ch" ] || echo "charge ${ch%.*}"
     [ -z "$rt" ] || echo "runtime $((rt / 60))" ;;
-  *) die "check, probe, write, reset, target or status" ;;
+  clients)
+    [ $# = 2 ] || die "clients <ups>@<host>[:<port>]"
+    split "$2"
+    as_nobody timeout 15 python3 -I -c "$clients_py" "$host" "$port" "$ups" 2> /dev/null < /dev/null \
+      | head -n 1000 | tr -cd '[:print:]\n' | grep -E '^(client [0-9A-Fa-f:.]{2,45}|err .*)$' || true ;;
+  *) die "check, probe, write, reset, target, status or clients" ;;
 esac

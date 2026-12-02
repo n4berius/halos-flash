@@ -1379,9 +1379,23 @@ name, but allows saying halOS runs Halogen.
   commented `ExecCondition` on `MODE`,
   `TimeoutStopSec=30s` (the package's is infinity). Audit watch `-w /etc/ups -k ups-config`.
   Selftest `ups` (INFO off, PASS on mains, WARN OB/LB/FSD, no answer, down, or not enabled for
-  boot). Left for the owner (security audit): a selftest check that upsmon is logged in (not
-  only that upsc answers), more sandbox (`SystemCallFilter`, `MemoryDenyWriteExecute`, ...; needs a
-  real forced shutdown in the VM), private-range `IPAddressAllow`, TLS to the NUT server. `tests/ups.sh`
+  boot). Hardening (the audit's ideas, owner agreed): the drop-in adds `SystemCallFilter=@system-service`
+  (kill, not EPERM: a refused call is audited and `Restart=on-failure` brings it back; EPERM could
+  leave it up but unable to shut down), `MemoryDenyWriteExecute`, `PrivateIPC`,
+  `ProtectProc=invisible`, `UMask=0077`, `SocketBindDeny=any`, `IPAddressDeny=any` with the
+  dashboard's private ranges allowed (localhost covers resolved's 127.0.0.53; a public server needs
+  an owner's drop-in, GUIDE.md) and `IPAccounting=yes`. The selftest's `ups-login`: PASS when the
+  helper's `clients` (`LIST CLIENT <ups>` as nobody, no login, addresses only) lists the local
+  address of upsmon's established connection (`ss -Htnp`, `::ffff:` dropped); else WARN on
+  `Login on UPS .* failed|Set (username|password) on .* failed` in its journal since
+  `ActiveEnterTimestamp`, WARN with no connection, PASS when the server won't list logins (err),
+  WARN when connected but not listed. `ups-filter` as `dashboard-filter` (`IPIngressBytes` above 0
+  and `0.0.0.0/0` denied). VM test (`vm-login.py` `UPS`, `UPSOFF`, `UPSFSD`; `upsd.py` on the probe
+  disk, a stand-in on 127.0.0.1:3493 that answers STARTTLS with an ERR): `ups on`, upsmon in
+  `nut_upsmon_t`, `Seccomp: 2`, a LOGIN, no SECCOMP record or restart, the three selftest lines;
+  the NPU run then `ups off`; the no-NPU run's first boot ends with the stand-in saying `OB LB`
+  and `iso-install.sh` waits for upsmon to power the VM off (a real forced shutdown). No TLS to the
+  NUT server: TrueNAS offers none. `tests/ups.sh`
   runs a stand-in NUT server on 127.0.0.1. No TLS to the NUT server (TrueNAS has none by
   default). Not run on a real NUT server or freyja yet: the sandbox under SELinux, a real FSD.
 - Build record (#121): the base stays the moving tag `fedora-bootc:45` (Fedora's fixes, weekly

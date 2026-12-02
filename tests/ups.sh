@@ -32,6 +32,9 @@ def serve(c):
         elif a[0] == "PASSWORD": pw = a[1]; r = "OK"
         elif a[0] == "LOGIN": r = "OK" if (user, pw) == ("upsmon", "s3cret.Pw!1") else "ERR ACCESS-DENIED"
         elif a[0] == "LOGOUT": c.sendall(b"OK Goodbye\n"); break
+        elif a[:2] == ["LIST", "CLIENT"]:
+            if a[2] != "ups": r = "ERR UNKNOWN-UPS"
+            else: r = "BEGIN LIST CLIENT ups\nCLIENT ups 127.0.0.1\nCLIENT ups ::1\nCLIENT ups $(id)\nEND LIST CLIENT ups"
         else: r = "ERR UNKNOWN-COMMAND"
         c.sendall((r + "\n").encode())
     c.close()
@@ -87,6 +90,12 @@ printf '%s\n' "$pw" | "$ups" probe "other@127.0.0.1:$port" upsmon > "$work/out";
 printf 'wrong\n' | "$ups" probe "ups@127.0.0.1:$port" upsmon > "$work/out"; has '^err login ERR ACCESS-DENIED$' "$work/out"
 printf '%s\n' "$pw" | "$ups" probe "ups@127.0.0.1:1" upsmon > "$work/out"; has '^err connect ' "$work/out"
 ok "the probe asks for the UPS and logs in, and says what failed"
+
+# The server's list of logins for the UPS (the selftest's ups-login): addresses only.
+[ "$("$ups" clients "ups@127.0.0.1:$port")" = "$(printf 'client 127.0.0.1\nclient ::1')" ]
+[ "$("$ups" clients "other@127.0.0.1:$port")" = "err ERR UNKNOWN-UPS" ]
+"$ups" clients "ups@127.0.0.1:1" | grep -q '^err ' || { echo "clients didn't say the server is unreachable" >&2; exit 1; }
+ok "clients lists the server's logins for the UPS, addresses only"
 
 # halosctl ups: off at first; on checks before it saves, and asks unless --yes.
 : > "$work/log"; "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"

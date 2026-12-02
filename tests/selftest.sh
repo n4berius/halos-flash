@@ -41,7 +41,7 @@ f getenforce 'echo "${FAKE_SELINUX:-Enforcing}"'
 # fail2ban: both jails loaded and two addresses shut out, unless FAKE_F2B says otherwise.
 f fail2ban-client 'case "$1" in status) printf "Status\n|- Number of jail:\t2\n\`- Jail list:\t%s\n" "${FAKE_F2B:-halos-api, sshd}" ;;
   banned) echo "[{\"sshd\": [\"203.0.113.9\", \"2001:db8::7\"]}, {\"halos-api\": []}]" ;; esac'
-f journalctl 'case "$*" in *--grep*) echo "journalctl $*" >> "$FAKE/journalctl.log"; printf "%s\n" "${FAKE_DRAFT-halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn (HALOGEN_CK_OVERLAY=none keeps the built-in head)}" ;; *--disk-usage*) echo "Archived and active journals take up 1.2G in the file system." ;; *) cat "$FAKE/kernel.log" 2>/dev/null ;; esac; true'
+f journalctl 'case "$*" in *nut-monitor*) echo "journalctl $*" >> "$FAKE/journalctl.log"; [ -z "${FAKE_UPS_J:-}" ] || echo "$FAKE_UPS_J" ;; *--grep*) echo "journalctl $*" >> "$FAKE/journalctl.log"; printf "%s\n" "${FAKE_DRAFT-halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn (HALOGEN_CK_OVERLAY=none keeps the built-in head)}" ;; *--disk-usage*) echo "Archived and active journals take up 1.2G in the file system." ;; *) cat "$FAKE/kernel.log" 2>/dev/null ;; esac; true'
 # firewalld's running rules: strict about DNAT'd ports unless FAKE_FW_LAX is set.
 f nft '[ -n "${FAKE_FW_LAX:-}" ] || { [ "$*" = "list chain inet firewalld filter_INPUT_dnat" ] && echo "    reject with icmpx admin-prohibited"; }; true'
 # auditd's loaded rules: halOS's watches unless FAKE_AUDIT says otherwise.
@@ -65,6 +65,8 @@ f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOL
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
   *"is-active firewalld"*) echo active ;; *"is-active fail2ban"*) echo "${FAKE_F2B_STATE:-active}" ;; *"is-enabled fail2ban"*) echo "${FAKE_F2B_ENABLED:-enabled}" ;;
   *"is-active halos-search"*) echo "${FAKE_SSTATE:-active}" ;;
+  *"IPIngressBytes --value nut-monitor"*) echo "${FAKE_UPS_IPIN-512}" ;; *"IPAddressDeny --value nut-monitor"*) echo "0.0.0.0/0 ::/0" ;;
+  *"IPAddressAllow --value nut-monitor"*) echo "127.0.0.0/8 10.0.0.0/8" ;; *"ActiveEnterTimestamp nut-monitor"*) echo "@1700000500" ;;
   *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
@@ -76,7 +78,9 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
 f fabric-clock 'exit 0'
 # UPS (halosctl ups): upsmon is there; the helper's target and status come from FAKE_UPS_*.
 f upsmon 'exit 0'
-f ups 'case "$1" in target) echo "${FAKE_UPS_T-}" ;; status) printf "%b" "${FAKE_UPS_F-status OL CHRG\nwords on mains, charging\ncharge 97\nruntime 41\n}" ;; esac'
+# upsmon's connection (ss) and the server's list of logins (the helper's clients).
+f ss 'printf "%b" "${FAKE_UPS_SS-0 0 192.168.1.20:40112 192.168.1.5:3493 users:((\"upsmon\",pid=9,fd=3))\n}"'
+f ups 'case "$1" in target) echo "${FAKE_UPS_T-}" ;; clients) printf "%b" "${FAKE_UPS_C-client 192.168.1.20\n}" ;; status) printf "%b" "${FAKE_UPS_F-status OL CHRG\nwords on mains, charging\ncharge 97\nruntime 41\n}" ;; esac'
 f ssh-unlock 'case "$1" in verify) exit "${FAKE_VERIFY:-0}" ;; *) echo "${FAKE_SSHU:-on 2}" ;; esac'
 # Group, owner and label as the real image sets them.
 f stat 'case "$2" in %G|%U) echo halogen ;; %u) case "$3" in /proc/4242/environ) echo "${FAKE_DASH_DUMP_UID:-0}" ;; *) exec /usr/bin/stat "$@" ;; esac ;; %C) case "$3" in *accel*) echo system_u:object_r:dri_device_t:s0 ;; *) echo system_u:object_r:container_file_t:s0 ;; esac ;; *) exec /usr/bin/stat "$@" ;; esac'
@@ -155,6 +159,20 @@ FAKE_UPS_F='status OB DISCHRG\nwords on battery\ncharge 40\n' "$selftest" > "$wo
 FAKE_UPS_F='unreachable\n' "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups: watching ups@nas.lan:3493, but the NUT server doesn't answer"
 FAKE_UPS_ST=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups: turned on, but upsmon is failed'
 FAKE_UPS_TGT=disabled "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups: upsmon runs now, but won't start at the next boot"
+# Logged in: the server lists upsmon's address; a failed login; no connection; a server that
+# doesn't list logins; connected but not listed. The filter: on, or not attached (no bytes counted).
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS ups-login: upsmon is logged in on the NUT server, from 192.168.1.20$'
+expect '^PASS ups-filter: upsmon may reach only: 127.0.0.0/8 10.0.0.0/8'
+grep -q 'journalctl -u nut-monitor.service --since @1700000500 ' "$work/journalctl.log" || { echo "upsmon's log wasn't read from its start only" >&2; exit 1; }
+FAKE_UPS_SS='0 0 [::ffff:192.168.1.20]:40112 [::ffff:192.168.1.5]:3493 users:(("upsmon",pid=9,fd=3))\n' FAKE_UPS_C='client ::ffff:192.168.1.20\n' \
+  "$selftest" > "$work/out" 2>&1 || true; expect '^PASS ups-login: upsmon is logged in on the NUT server, from 192.168.1.20$'
+FAKE_UPS_C='client 192.168.1.99\n' FAKE_UPS_J='Login on UPS [ups@nas.lan:3493] failed - got [ERR ACCESS-DENIED]' \
+  "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups-login: upsmon can't log in \\(Login on UPS \\[ups@nas.lan:3493\\] failed - got \\[ERR ACCESS-DENIED\\]\\)"
+FAKE_UPS_SS='' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups-login: upsmon has no connection to the NUT server now'
+FAKE_UPS_SS='0 0 192.168.1.20:40112 192.168.1.5:3493 users:(("upsc",pid=9,fd=3))\n' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ups-login: upsmon has no connection'
+FAKE_UPS_C='err ERR UNKNOWN-COMMAND\n' "$selftest" > "$work/out" 2>&1 || true; expect "^PASS ups-login: upsmon is connected, with no failed login since it started \\(the server doesn't list its logins\\)"
+FAKE_UPS_C='client 192.168.1.99\n' "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups-login: upsmon is connected, but the NUT server doesn't list it as logged in"
+FAKE_UPS_IPIN=0 "$selftest" > "$work/out" 2>&1 || true; expect "^WARN ups-filter: upsmon's address filter isn't active"
 unset FAKE_UPS_EN FAKE_UPS_ST FAKE_UPS_T
 # A container set up like Halogen's: starts, doesn't (crun 1.31), or couldn't be checked.
 "$selftest" > "$work/out" 2>&1 || true; expect "^PASS container-start: a container set up like Halogen's starts"
