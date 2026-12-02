@@ -11,7 +11,7 @@ it promotes.
 ## Unreleased
 
 - halOS can watch a UPS through a NUT server on your network, such as TrueNAS's UPS service
-  (#PR). `sudo halosctl ups on ups@truenas.lan` asks for the server's monitor password, checks
+  (#188). `sudo halosctl ups on ups@truenas.lan` asks for the server's monitor password, checks
   it, and then powers this machine off cleanly when the server says the UPS battery is about to
   run out. It is off until you turn it on, opens no port, and only the NUT client (`upsmon`) is
   in the image, not NUT's server or UPS drivers. `sudo halogenctl selftest` shows the UPS's state.
