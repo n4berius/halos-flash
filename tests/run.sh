@@ -33,6 +33,7 @@ tests/bench-tools.sh
 tests/selftest.sh
 tests/login-status.sh
 tests/halosctl.sh
+tests/ups.sh
 tests/dashboard.sh
 tests/https.sh
 tests/ssh-unlock.sh
