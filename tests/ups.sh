@@ -104,7 +104,7 @@ ok "clients lists the server's logins for the UPS, addresses only"
 [ "$("$ups" reach ups@192.168.1.5)" = "inside 192.168.1.5" ]
 [ "$("$ups" reach ups@100.100.1.2)" = "inside 100.100.1.2" ]
 [ "$("$ups" reach 'ups@[fd12::5]')" = "inside fd12::5" ]
-[ "$("$ups" reach 'ups@[::ffff:10.1.2.3]')" = "inside ::ffff:10.1.2.3" ]
+"$ups" reach 'ups@[::ffff:10.1.2.3]' | grep -qxE 'inside ::ffff:(10\.1\.2\.3|a01:203)' || { echo "reach put a mapped private address outside" >&2; exit 1; }  # Python 3.13 writes the IPv4 form
 [ "$("$ups" reach ups@203.0.113.7)" = "outside 203.0.113.7" ]
 [ "$("$ups" reach 'ups@[2001:db8::7]')" = "outside 2001:db8::7" ]
 "$ups" reach ups@no-such-host.invalid | grep -q '^err ' || { echo "reach didn't say the name is unknown" >&2; exit 1; }
