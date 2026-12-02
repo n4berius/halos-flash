@@ -1406,7 +1406,11 @@ name, but allows saying halOS runs Halogen.
   `NRestarts` above 0. No TLS set up (TrueNAS offers none; upsmon still tries STARTTLS and would
   use it unverified). `tests/ups.sh` runs a stand-in NUT server on 127.0.0.1. Not run on a real
   NUT server (whether TrueNAS's upsd answers `LIST CLIENT`, which address it records) or freyja
-  yet; a name lookup under the sandbox isn't tested (the VM uses an address). Left for the owner:
+  yet; a name lookup under the sandbox isn't tested (the VM uses an address). The VM's journal
+  shows `writepid: fopen /run/nut/upsmon.pid: Permission denied` and a failed `/run/nut/upssched`
+  folder: root without `CAP_DAC_OVERRIDE` (neither the bounding set nor `nut_upsmon_t` has it) can't
+  write the nut-owned `/run/nut`, so `upsmon -c` commands fail (stock Fedora too); start, login and
+  the shutdown don't need it. Left for the owner:
   `DevicePolicy=closed` with pts/tty allowed (wall).
 - Build record (#121): the base stays the moving tag `fedora-bootc:45` (Fedora's fixes, weekly
   rebuild). `scripts/build-helpers.sh` (run by `build.sh`, or once per CI run, #122) resolves it once with `skopeo inspect` (a pinned `repo@sha256:` is checked

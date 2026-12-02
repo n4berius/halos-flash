@@ -305,13 +305,13 @@ while True:
     c, addr = s.accept(); threading.Thread(target=serve, args=(c, addr[0]), daemon=True).start()
 """
 UPS = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
-    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; cp /tmp/upsd.log /tmp/upsd.probe; sleep 15; "
+    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; sleep 15; "
     "p=$(systemctl show -P MainPID nut-monitor.service); "
     "echo UPSACT $(systemctl is-active nut-monitor.service) $(systemctl is-enabled nut-monitor.service nut.target | tr '\\n' ' ') >> /tmp/ups; "
     "echo UPSDOM $(ps -o label= -C upsmon | cut -d: -f3 | sort -u | tr '\\n' ' ') >> /tmp/ups; "
     "echo UPSSEC $(awk '/^Seccomp:/ {print $2}' /proc/$p/status) >> /tmp/ups; "
-    # The probe in ups on logs in too: count upsmon's logins only.
-    "echo UPSLOGIN $(( $(grep -c '^LOGIN' /tmp/upsd.log) - $(grep -c '^LOGIN' /tmp/upsd.probe) )) >> /tmp/ups; "
+    # ups on's probe logs in once too (and waits for upsmon's own login): count upsmon's only.
+    "echo UPSLOGIN $(( $(grep -c '^LOGIN' /tmp/upsd.log) - 1 )) >> /tmp/ups; "
     "echo UPSDENY $(systemctl show -P IPAddressDeny nut-monitor.service) >> /tmp/ups; "
     "echo UPSKILLED $(ausearch -m SECCOMP -ts boot 2>/dev/null | grep -c -e upsmon -e nut_upsmon_t) "
     "$(systemctl show -P NRestarts nut-monitor.service) $(systemctl show -P Restart nut-monitor.service) >> /tmp/ups; "
