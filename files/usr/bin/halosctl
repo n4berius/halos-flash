@@ -1124,7 +1124,25 @@ case "$cmd" in
           if [ "$was" = on ] && ! ups_active; then die "upsmon didn't start with the new settings; the old ones are back, but upsmon doesn't run with them either: sudo journalctl -u $unit"; fi
           die "upsmon didn't start, so the settings from before are back: sudo journalctl -u $unit"
         fi
+        # The probe asked as nobody, outside upsmon's address filter: upsmon itself must connect
+        # and log in. Up to 20 s; with no connection at all the settings from before come back.
+        lg=none
+        for _ in $(seq 20); do
+          lg="$("$ups" login "$target")" || lg=none
+          case "$lg" in in|"connected nolist") break ;; esac
+          sleep 1
+        done
+        if [ "$lg" = none ]; then
+          outside="$("$ups" reach "$target" | sed -n 's/^outside //p' | paste -sd ' ' -)"
+          put_back
+          [ -z "$outside" ] || die "upsmon may connect to addresses on your local network only, and ${target#*@} is $outside: give the server's private address, or allow that one (docs/GUIDE.md, \"UPS: power cuts\"). The settings from before are back."
+          die "upsmon started, but didn't connect to the server within 20 s, so the settings from before are back: sudo journalctl -u $unit"
+        fi
         trap - INT TERM HUP
+        case "$lg" in
+          "connected notlisted") echo "Note: upsmon is connected, but the server doesn't list it as logged in yet. sudo halogenctl selftest checks again (ups-login)." ;;
+          "connected unknown") echo "Note: upsmon is connected; the server couldn't be asked whether it is logged in." ;;
+        esac
         record ups "$was" on
         echo "UPS on: watching $target. When the server says the battery is about to run out, this machine"
         echo "powers off cleanly (Halogen stops first). After the power is back it starts again only if"
