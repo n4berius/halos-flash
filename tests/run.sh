@@ -31,6 +31,7 @@ tests/searxng-update.sh
 tests/bench.sh
 tests/bench-tools.sh
 tests/selftest.sh
+tests/endpoint.sh
 tests/login-status.sh
 tests/halosctl.sh
 tests/ups.sh

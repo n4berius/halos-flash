@@ -9,6 +9,12 @@
 #   ups reset                                 puts the package's upsmon.conf back (no password left)
 #   ups target                                the UPS that halOS's upsmon.conf watches, if any
 #   ups status <ups>@<host>[:<port>]          status, charge and runtime, asked as nobody
+#   ups clients <ups>@<host>[:<port>]         the addresses the server has logged in for the UPS
+#                                             (LIST CLIENT, no login needed), asked as nobody
+#   ups login <ups>@<host>[:<port>]           whether upsmon is logged in there: in, none (no
+#                                             connection), or connected nolist|notlisted|unknown
+#   ups reach <ups>@<host>[:<port>]           the server's addresses, each inside or outside the
+#                                             ranges upsmon's unit may reach (looked up as nobody)
 #
 # The password lives only in /etc/ups/upsmon.conf, as NUT's own client keeps it. upsmon's
 # unprivileged half (user nut) needs it to log in, so the file is the nut group's to read.
@@ -98,6 +104,56 @@ except OSError as e:
     print("err talk", clean(e.strerror or type(e).__name__))
 '
 
+# LIST CLIENT <ups>: one "client <address>" line per login the server holds for the UPS, or
+# "err <reason>" (an older or stricter server may not answer it).
+clients_py='
+import socket, sys
+host, port, ups = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+def clean(t): return "".join(c for c in t if 32 <= ord(c) < 127)[:200]
+try:
+    s = socket.create_connection((host, port), timeout=10)
+    s.settimeout(10)
+    f = s.makefile("rb")
+    s.sendall(("LIST CLIENT %s\n" % ups).encode())
+    first = clean(f.readline(512).decode("ascii", "replace").strip())
+    if not first.startswith("BEGIN LIST CLIENT"):
+        print("err", first or "no answer"); sys.exit(0)
+    n = 0; w = []
+    for _ in range(1000):
+        w = clean(f.readline(512).decode("ascii", "replace").strip()).split()
+        if not w or w[:2] == ["END", "LIST"]: break
+        if len(w) == 3 and w[0] == "CLIENT": print("client", w[2]); n += 1
+    else: sys.exit(0)
+    if w[:2] == ["END", "LIST"]: print("listed", n)
+except OSError as e:
+    print("err talk", clean(e.strerror or type(e).__name__))
+'
+
+# The server's addresses, each "inside" or "outside" the ranges nut-monitor.service's
+# IPAddressAllow= lets upsmon reach (keep the two lists the same), or "err <reason>".
+reach_py='
+import ipaddress, socket, sys
+host, port = sys.argv[1], int(sys.argv[2])
+nets = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "169.254.0.0/16", "fe80::/10",
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")]
+try:
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+except OSError as e:
+    print("err", "".join(c for c in str(e) if 32 <= ord(c) < 127)[:200]); sys.exit(0)
+seen = []
+for i in infos:
+    a = ipaddress.ip_address(i[4][0].split("%")[0])
+    if a in seen: continue
+    seen.append(a)
+    b = a.ipv4_mapped if a.version == 6 and a.ipv4_mapped else a
+    print("inside" if any(b in n for n in nets if n.version == b.version) else "outside", a)
+'
+
+clients_of() {
+  as_nobody timeout 15 python3 -I -c "$clients_py" "$host" "$port" "$ups" 2> /dev/null < /dev/null \
+    | head -n 1001 | tr -cd '[:print:]\n' | grep -E '^(client [0-9A-Fa-f:.]{2,45}|listed [0-9]{1,4}|err .*)$' || true
+}
+
 describe_status() {
   local w out=""
   for w in $1; do
@@ -171,5 +227,26 @@ EOF
     echo "words $(describe_status "$st")"
     [ -z "$ch" ] || echo "charge ${ch%.*}"
     [ -z "$rt" ] || echo "runtime $((rt / 60))" ;;
-  *) die "check, probe, write, reset, target or status" ;;
+  clients)
+    [ $# = 2 ] || die "clients <ups>@<host>[:<port>]"
+    split "$2"; clients_of ;;
+  login)
+    # upsmon's own connection (ss, as root: only root sees another user's sockets' processes):
+    # its local address must be on the server's list of logins for the UPS.
+    [ $# = 2 ] || die "login <ups>@<host>[:<port>]"
+    split "$2"
+    loc="$(timeout 10 ss -Htnp state established "( dport = :$port )" 2> /dev/null | grep -F '"upsmon"' | awk '{print $3}' \
+      | sed -E 's/%[^]:]*//; s/:[0-9]+$//; s/^\[//; s/\]$//; s/^::ffff://' | head -n 1 | tr -cd '0-9A-Fa-f:.')" || true
+    [ -n "$loc" ] || { echo none; exit 0; }
+    cl="$(clients_of | sed 's/^client ::ffff:/client /')"
+    if grep -qxF "client $loc" <<< "$cl"; then echo in
+    elif grep -q '^err ' <<< "$cl"; then echo "connected nolist"
+    elif grep -q '^listed ' <<< "$cl"; then echo "connected notlisted"
+    else echo "connected unknown"; fi ;;
+  reach)
+    [ $# = 2 ] || die "reach <ups>@<host>[:<port>]"
+    split "$2"
+    as_nobody timeout 15 python3 -I -c "$reach_py" "$host" "$port" 2> /dev/null < /dev/null \
+      | head -n 64 | tr -cd '[:print:]\n' | grep -E '^((inside|outside) [0-9A-Fa-f:.]{2,45}|err .*)$' || true ;;
+  *) die "check, probe, write, reset, target, status, clients, login or reach" ;;
 esac

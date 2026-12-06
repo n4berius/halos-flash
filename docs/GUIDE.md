@@ -267,6 +267,20 @@ TrueNAS sends the order when the UPS reports a low battery, or when its own **Sh
 ends. For a shorter wait on battery, set a shorter timer there. halOS never turns off the UPS
 itself. The NUT client opens no port on this machine. It connects to the server on port 3493.
 
+The NUT client can connect only to addresses on your local network: `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (Tailscale), `fc00::/7`, link-local addresses
+and this machine. A global IPv6 address is not on this list. If the server's name gives only
+addresses that are not on the list, `ups on` can't connect and keeps your earlier settings. It
+then shows these addresses. Use the server's private address, or add the address with a drop-in
+file:
+
+```bash
+sudo mkdir -p /etc/systemd/system/nut-monitor.service.d
+printf '[Service]\nIPAddressAllow=203.0.113.7\n' | sudo tee /etc/systemd/system/nut-monitor.service.d/50-server.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nut-monitor
+```
+
 **Note:** After the power comes back, the machine starts again only if its firmware does so after a
 power loss. Look for a setting such as "Restore on AC power loss" in the BIOS, and set it to
 "Power on". The disk unlock then works as at every boot (TPM, tang server or SSH).
@@ -278,8 +292,18 @@ can read the password and can power this machine off.
 With `--yes`, `ups on` reads the password from standard input. Give it from a file
 (`< password-file`), not with `echo`, which keeps it in your shell history.
 
-`sudo halogenctl selftest` shows the UPS on its `ups` line: WARN when the UPS is on battery or the
-server doesn't answer.
+`sudo halogenctl selftest` shows the UPS on three lines:
+
+- `ups`: the state of the UPS. WARN when the UPS is on battery or the server doesn't answer.
+- `ups-login`: the NUT client is logged in on the server. Only a logged-in client gets the order to
+  power off. WARN when the login fails (for example, a changed password) or the client has no
+  connection. If a router or VPN changes the addresses between the two machines (NAT), the
+  server shows a different address, and this line can WARN although the login is correct.
+- `ups-filter`: the address limit above is active.
+- `ups-restarts` (only when it occurs): the NUT client stopped and started again. Find the cause
+  before a power cut does.
+
+halOS doesn't set up TLS to the NUT server, because TrueNAS doesn't offer TLS for its NUT server.
 
 ## Tools on the machine
 
@@ -400,7 +424,8 @@ to one of them, the API uses plain HTTP again.
 
 `self-signed` makes the halOS certificate authority (Caddy's, which the machine keeps). It also
 makes a certificate for each name and address of this machine: `localhost`, its host name, the
-`.local` name and every address that it has, including Tailscale's. Apps and browsers must trust
+`.local` name, the host name with the domain from DHCP (see [The dashboard](#the-dashboard)) and
+every address that it has, including Tailscale's. Apps and browsers must trust
 the authority one time:
 
 ```bash
@@ -520,7 +545,18 @@ network (`http://` with [HTTPS](#https) off). The dashboard shows:
 
 `sudo halosctl dashboard` shows its state and address. It is
 [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by Quaternion. halOS
-includes it without changes (licences in `/usr/share/licenses/halogen-dashboard/`).
+makes one change: "Halogen URL" shows the address that apps use (port 8731), not the internal
+address that the dashboard reads (licences and the change in
+`/usr/share/licenses/halogen-dashboard/`).
+
+The address that halOS shows (on the dashboard, in the SSH login message and in `halosctl`) is
+the first of these:
+
+1. The Let's Encrypt name, when you use [Let's Encrypt](#lets-encrypt).
+2. The host name, when it has a domain (`freyja.example.com`).
+3. The host name and the domain that your DHCP server gives (`freyja.lan`). halOS uses this name
+   only when your DNS gives the address of this machine for it.
+4. The first IPv4 address of this machine.
 
 The dashboard reads Halogen one time each second with your API key. It keeps its history in
 `/var/lib/halos-dashboard`: 48 hours in full, then one-minute summaries for 30 days. When full,

@@ -378,6 +378,9 @@ ssh_unlock_howto() {
 https="${HALOS_HTTPS_HELPER:-/usr/libexec/halogen/https}"
 https_conf="${HALOS_HTTPS_ETC:-/etc/halos}/https.env"
 scheme() { case "$("$https" mode 2> /dev/null)" in self-signed|custom|letsencrypt) echo https ;; *) echo http ;; esac; }
+# The name or address other machines reach this one by (the endpoint helper: Let's Encrypt's name,
+# else the full name, from DHCP's domain if need be, else the first IPv4 address).
+addr() { "${HALOS_ENDPOINT_HELPER:-/usr/libexec/halogen/endpoint}" 2> /dev/null || echo "<this machine>"; }
 keys_only="${HALOS_SSHD_DROPIN:-/etc/ssh/sshd_config.d/20-halos-keys-only.conf}"
 passwords_off() { [ -e "$keys_only" ]; }
 # The admin running this has a key to log in with, so turning passwords off can't lock them out.
@@ -805,7 +808,7 @@ case "$cmd" in
     if [ "$reboot$yes$check$skip" != 0000 ] || [ -n "$to" ]; then die "dashboard takes no options"; fi
     unit=halos-dashboard.service
     dash_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ]; }
-    dash_url() { local ip; ip="$(hostname -I 2> /dev/null | awk '{print $1}')"; echo "$(scheme)://${ip:-<this machine>}:8732"; }
+    dash_url() { echo "$(scheme)://$(addr):8732"; }
     case "${args[0]:-}" in
       '')
         if dash_on; then echo "Dashboard: on ($(systemctl is-active "$unit" 2> /dev/null)), at $(dash_url). Off: sudo halosctl dashboard off"
@@ -827,7 +830,6 @@ case "$cmd" in
   https)
     if [ "$reboot$check$skip" != 000 ] || [ -n "$to" ]; then die "https takes --yes only"; fi
     unit=halos-proxy.service
-    addr() { local ip; ip="$(hostname -I 2> /dev/null | awk '{print $1}')"; echo "${ip:-<this machine>}"; }
     fact() { sed -n "s/^$1 //p" <<< "$facts"; }
     show() {
       facts="$("$https" describe)"
@@ -951,6 +953,8 @@ case "$cmd" in
         die "Caddy didn't come up with it, nor with the previous setting: sudo journalctl -u $unit, then sudo halosctl https off"
       fi
       trap - INT TERM HUP
+      # The dashboard's page shows Halogen's address with its scheme, read when it starts.
+      systemctl try-restart halos-dashboard.service 2> /dev/null || true
     }
     case "${args[0]:-}" in
       '') show ;;
@@ -1124,7 +1128,25 @@ case "$cmd" in
           if [ "$was" = on ] && ! ups_active; then die "upsmon didn't start with the new settings; the old ones are back, but upsmon doesn't run with them either: sudo journalctl -u $unit"; fi
           die "upsmon didn't start, so the settings from before are back: sudo journalctl -u $unit"
         fi
+        # The probe asked as nobody, outside upsmon's address filter: upsmon itself must connect
+        # and log in. Up to 20 s; with no connection at all the settings from before come back.
+        lg=none
+        for _ in $(seq 20); do
+          lg="$("$ups" login "$target")" || lg=none
+          case "$lg" in in|"connected nolist") break ;; esac
+          sleep 1
+        done
+        if [ "$lg" = none ]; then
+          outside="$("$ups" reach "$target" | sed -n 's/^outside //p' | paste -sd ' ' -)"
+          put_back
+          [ -z "$outside" ] || die "upsmon may connect to addresses on your local network only, and ${target#*@} is $outside: give the server's private address, or allow that one (docs/GUIDE.md, \"UPS: power cuts\"). The settings from before are back."
+          die "upsmon started, but didn't connect to the server within 20 s, so the settings from before are back: sudo journalctl -u $unit"
+        fi
         trap - INT TERM HUP
+        case "$lg" in
+          "connected notlisted") echo "Note: upsmon is connected, but the server doesn't list it as logged in yet. sudo halogenctl selftest checks again (ups-login)." ;;
+          "connected unknown") echo "Note: upsmon is connected; the server couldn't be asked whether it is logged in." ;;
+        esac
         record ups "$was" on
         echo "UPS on: watching $target. When the server says the battery is about to run out, this machine"
         echo "powers off cleanly (Halogen stops first). After the power is back it starts again only if"

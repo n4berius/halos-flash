@@ -25,11 +25,21 @@ it promotes.
   third-party one. **An app that asks for `halogen-qwen3.8-flash-next` while a third-party
   checkpoint is served must change its model name**, or you set `HALOGEN_MODEL_ID` in
   `halogen.env` to keep one name. `flash use` and `sudo halogenctl status` show the name.
+- The dashboard's "Halogen URL" now shows the address apps use, such as
+  `http://freyja.lan:8731`, not the internal `127.0.0.1:18731` (#193). halOS takes this machine's
+  full name (its host name plus the domain your DHCP server gives, when your DNS knows this machine
+  by it), else its first IPv4 address.
+  The login screen's SSH message and `halosctl https`/`dashboard` use the same name, and with
+  self-signed HTTPS its certificate covers that name too.
 - halOS can watch a UPS through a NUT server on your network, such as TrueNAS's UPS service
   (#188). `sudo halosctl ups on ups@truenas.lan` asks for the server's monitor password, checks
   it, and then powers this machine off cleanly when the server says the UPS battery is about to
   run out. It is off until you turn it on, opens no port, and only the NUT client (`upsmon`) is
   in the image, not NUT's server or UPS drivers. `sudo halogenctl selftest` shows the UPS's state.
+- The UPS watch is locked down further (#190): the NUT client may reach only addresses on your
+  local network (GUIDE.md shows how to add a public one), and runs under a tighter sandbox. The
+  selftest's new `ups-login` line says whether the NUT client is really logged in on the server,
+  which it must be to get the order to power off.
 - `sudo halogenctl flash pull 27b` now downloads Qwen3.8-27B at one commit that each halOS release
   pins, and checks each file against the sha256 that the release pins (#187). Before, it took
   the newest files in Peonist's repository. Each Halogen update moves the pin to the newest

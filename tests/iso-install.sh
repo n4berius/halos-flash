@@ -283,6 +283,32 @@ grep -qE '^halOS [^ ]+ \((npu|no-npu) edition\) - downloading models [0-9]+%' "$
 grep -qE '^  Halogen: ' "$out/selftest.txt" || { echo "no version lines in the SSH message" >&2; exit 1; }
 echo "selftest verified"
 
+# UPS (halosctl ups): upsmon started in its own SELinux domain, under the unit's sandbox and its
+# system call filter (Seccomp 2), logged in to the stand-in NUT server inside the VM, with no
+# refused call or restart, and the selftest's three lines passed.
+cat "$out/ups.txt"
+ups_has() { grep -qE "$1" "$out/ups.txt" || { echo "ups: expected '$1'" >&2; exit 1; }; }
+ups_has '^UPSON-RC=0'; ups_has '^UPSACT active enabled enabled$'; ups_has '^UPSDOM nut_upsmon_t$'; ups_has '^UPSSEC 2$'
+ups_has '^UPSLOGIN [1-9]'; ups_has '^UPSDENY .*0\.0\.0\.0/0'; ups_has '^UPSKILLED 0 0 on-failure$'
+ups_has '^PASS ups: watching ups@127\.0\.0\.1:3493: on mains'
+ups_has '^PASS ups-login: upsmon is logged in on the NUT server$'; ups_has '^PASS ups-filter:'
+grep -q '^UPSAVC 0$' "$out/ups.txt" || echo "note: SELinux refused upsmon something (see the lines above)"
+if [ -n "$luks" ]; then
+  cat "$out/ups-off.txt"
+  if ! grep -q '^UPSOFF-RC=0' "$out/ups-off.txt" || ! grep -qx 'UPSOFFST inactive disabled disabled 0' "$out/ups-off.txt"; then
+    echo "halosctl ups off didn't stop upsmon and remove the password" >&2; exit 1
+  fi
+  echo "UPS verified"
+else
+  # The first boot's last step: the stand-in says "on battery, low battery", and upsmon, as a
+  # secondary, runs its shutdown command. Nothing else powers this VM off.
+  echo "=== the UPS runs low: upsmon must power the VM off ==="
+  timeout 180 tail --pid="$pid" -f /dev/null || { echo "upsmon did not power the VM off" >&2; tail -n 40 "$out/firstboot.log" >&2; exit 1; }
+  # upsmon's own words, which UPSFSD sends to the serial console: it, not something else, did it.
+  grep -a 'Executing automatic power-fail shutdown' "$out/firstboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
+  echo "UPS verified: a real forced shutdown"
+fi
+
 if [ -n "$luks" ]; then
   # First boot left a TPM binding for a Secure Boot state this machine no longer has.
   cat "$out/ssh-unlock.txt"

@@ -27,6 +27,10 @@ S
 chmod +x "$work/bin/ip"
 export PATH="$work/bin:$PATH" HALOS_HTTPS_ETC="$work/etc" HALOS_HTTPS_RUN="$work/run" HALOS_PROXY_STATE="$work/state" \
   HALOS_PROXY_SHARE=/usr/share/halos/proxy RUNTIME_DIRECTORY="$work/rt"
+# The full name from DHCP (the endpoint helper, tests/endpoint.sh): FAKE_FQDN, else none.
+# shellcheck disable=SC2016 # expands when the fake runs
+printf '#!/bin/bash\n[ "$1" = fqdn ] && echo "${FAKE_FQDN:-}"; exit 0\n' > "$work/bin/endpoint"; chmod +x "$work/bin/endpoint"
+export HALOS_ENDPOINT_HELPER="$work/bin/endpoint"
 env_of() { cat "$work/run/proxy.env"; }
 
 # Off by default (an upgrade keeps plain HTTP); a value it doesn't know stops Caddy's start, rather
@@ -82,6 +86,18 @@ sed -i 's|, https://100.101.102.103:8731||' "$work/run/proxy.env"
 : > "$FAKE_LOG"; "$h" set off; "$h" refresh; if grep -q restart "$FAKE_LOG"; then fail "refresh acted outside self-signed mode"; fi
 "$h" set self-signed tailscale-box freyja.example 192.168.1.20
 ok "self-signed alone keeps the extra names, and a new address gets Caddy restarted, only then"
+
+# The full name halosctl and the login screen show (host name plus DHCP's domain) gets a
+# certificate too, and refresh restarts Caddy once DHCP has given it after Caddy started.
+"$h" env; : > "$FAKE_LOG"
+[ -z "$("$h" uncovered)" ] || fail "uncovered names with no DHCP domain: $("$h" uncovered)"
+[ "$(FAKE_FQDN=box.lan.example "$h" uncovered)" = box.lan.example ] || fail "a new DHCP name isn't noticed"
+FAKE_FQDN=box.lan.example "$h" names > "$work/names"; grep -qx box.lan.example "$work/names" || fail "the DHCP name isn't among the self-signed names"
+FAKE_FQDN=box.lan.example "$h" env
+grep -q 'https://box.lan.example:8731' "$work/run/proxy.env" || fail "Caddy isn't given the DHCP name: $(env_of)"
+[ -z "$(FAKE_FQDN=box.lan.example "$h" uncovered)" ] || fail "the DHCP name stays uncovered after a restart"
+"$h" env
+ok "this machine's full name from DHCP is covered by the self-signed certificates"
 
 # Names that could break out of the Caddyfile are refused.
 # shellcheck disable=SC2016 # literal: a Caddy placeholder must not get through

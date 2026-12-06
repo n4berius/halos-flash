@@ -2,13 +2,20 @@
 Description=halOS dashboard: Halogen's load and health (port 8732, through halos-proxy)
 Documentation=https://github.com/Quat3rnion/halogen-dashboard
 # The API key exists once halogen-prepare made it (first boot).
-After=network.target halogen-prepare.service
+# network-online: the page shows Halogen's address as other machines reach it (the endpoint
+# helper), which needs DHCP's address and domain.
+Wants=network-online.target
+After=network-online.target halogen-prepare.service
 StartLimitIntervalSec=0
 
 [Service]
 # Reads the API key as the halogen user, never as root (dashboard-key); the dashboard itself runs
 # as a user of its own, with no access to Halogen's files, models or tokens.
 ExecStartPre=+/usr/libexec/halogen/dashboard-key
+# The address the page shows as "Halogen URL" (http(s)://<name or address>:8731): the dashboard
+# itself reads Halogen at 127.0.0.1:18731, which no other machine can use. Only a label: a
+# failure ("-") doesn't stop the dashboard.
+ExecStartPre=-+/usr/libexec/halogen/endpoint dashboard
 ExecStart=/usr/libexec/halogen/dashboard-run
 Environment=HALOGEN_URL=http://127.0.0.1:18731
 # On this machine only: halos-proxy.service (Caddy) answers the network on 8732 and lets only

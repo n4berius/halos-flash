@@ -106,14 +106,17 @@ addrs() {
 }
 # Addresses not yet among the sites Caddy started with (/run/halos-https/proxy.env).
 uncovered() {
-  local a b sites
+  local a b n sites
   sites="$(sed -n 's/^HALOS_API_SITES=//p' "$run/proxy.env" 2> /dev/null)"
   while read -r a; do
     valid_name "$a" || continue
     if [[ "$a" == *:* ]]; then b="[$a]"; else b="$a"; fi
     [[ "$sites" == *"https://$b:"* ]] || echo "$a"
-  done < <(addrs)
+  done < <(addrs; n="$(full_name)"; if [ -n "$n" ] && grep -qxF -- "$n" <<< "$(names)"; then echo "$n"; fi)
 }
+# This machine's full name when its host name has none: the host name plus DHCP's domain (the
+# endpoint helper), which halosctl and the login screen tell apps to use.
+full_name() { "${HALOS_ENDPOINT_HELPER:-/usr/libexec/halogen/endpoint}" fqdn 2> /dev/null || true; }
 names() {
   local h n seen=" " public=""
   h="$(hostname 2> /dev/null || true)"
@@ -124,6 +127,7 @@ names() {
   {
     echo localhost; echo 127.0.0.1; echo ::1
     if [ -n "$h" ]; then echo "$h"; echo "${h%%.*}"; echo "${h%%.*}.local"; fi
+    full_name
     addrs
     for n in $(value HALOS_HTTPS_NAMES); do echo "$n"; done
   } | while read -r n; do

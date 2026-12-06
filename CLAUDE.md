@@ -1351,6 +1351,22 @@ name, but allows saying halOS runs Halogen.
   `tests/searxng-update.sh` fakes curl and skopeo and checks each refusal's message. The workflow
   (`searxng-update.yml`, like kernel-next's) commits only `versions.env` and stops if anything else
   changed.
+- Shown address (owner asked): `/usr/libexec/halogen/endpoint` prints where other machines reach
+  Halogen: Let's Encrypt's public name, else the host name when it has a domain, else host name +
+  DHCP's domain (nmcli on the default route's link: `DHCP4.OPTION` `domain_name`, else its first
+  plain `IP4.DOMAIN`; never `IP6.DOMAIN`, which any LAN host sets by router advertisement;
+  `.local`/`.localdomain` and malformed labels refused) only when `getent ahostsv4` gives one of
+  `hostname -I`'s addresses (code review and audit: many routers give a domain but register no
+  names, and an unchecked domain would send API keys elsewhere), else `hostname -f`, else the
+  first IPv4. halos-status gained `AF_NETLINK` (ip route, hostname -I); the dashboard's step is
+  `ExecStartPre=-+` (a label never stops it).
+  login-status, halosctl's `addr` and the dashboard use it (`endpoint dashboard`, root
+  `ExecStartPre=+`, writes `halogen-url` in its runtime folder; `dashboard-run` exports
+  `HALOS_HALOGEN_URL_SHOWN`, which halOS's one-line `sed` patch of the collector's `Info` uses for
+  the page's "Halogen URL"; the build stops if the line moves; `HALOS-CHANGES.txt` in its licences).
+  The https helper's self-signed names and `uncovered` include `endpoint fqdn`, so the shown name
+  has a certificate and refresh restarts Caddy once DHCP gives the domain. `halosctl https`
+  try-restarts the dashboard after a switch (the scheme). Not run on freyja yet.
 - UPS (owner asked: NUT client only, the UPS hangs off TrueNAS): Fedora's `nut-client` (2.8.5,
   upsmon/upsc only; the build refuses `nut`/`nut-server`, needs `nut-monitor.service` disabled by
   and `nut.target` disabled by preset, and `/sbin/shutdown`; the package's `nut` user keeps `tty`:
@@ -1379,11 +1395,39 @@ name, but allows saying halOS runs Halogen.
   commented `ExecCondition` on `MODE`,
   `TimeoutStopSec=30s` (the package's is infinity). Audit watch `-w /etc/ups -k ups-config`.
   Selftest `ups` (INFO off, PASS on mains, WARN OB/LB/FSD, no answer, down, or not enabled for
-  boot). Left for the owner (security audit): a selftest check that upsmon is logged in (not
-  only that upsc answers), more sandbox (`SystemCallFilter`, `MemoryDenyWriteExecute`, ...; needs a
-  real forced shutdown in the VM), private-range `IPAddressAllow`, TLS to the NUT server. `tests/ups.sh`
-  runs a stand-in NUT server on 127.0.0.1. No TLS to the NUT server (TrueNAS has none by
-  default). Not run on a real NUT server or freyja yet: the sandbox under SELinux, a real FSD.
+  boot). Hardening (the audit's ideas, owner agreed): the drop-in adds `SystemCallFilter=@system-service`
+  (kill, not EPERM: a refused call is audited and `Restart=on-failure` brings it back; EPERM could
+  leave it up but unable to shut down), `MemoryDenyWriteExecute`, `PrivateIPC`,
+  `ProtectProc=invisible`, `UMask=0077`, `SocketBindDeny=any`, `IPAddressDeny=any` with the
+  dashboard's private ranges allowed (localhost covers resolved's 127.0.0.53; a public server needs
+  an owner's drop-in, GUIDE.md) and `IPAccounting=yes`. The selftest's `ups-login`: PASS when the
+  helper's `clients` (`LIST CLIENT <ups>` as nobody, no login, addresses only) lists the local
+  address of upsmon's established connection (`ss -Htnp`, `::ffff:` dropped); else WARN on
+  `Login on UPS .* failed|Set (username|password) on .* failed` in its journal since
+  `ActiveEnterTimestamp`, WARN with no connection, PASS when the server won't list logins (err),
+  WARN when connected but not listed. `ups-filter` as `dashboard-filter` (`IPIngressBytes` above 0
+  and `0.0.0.0/0` denied). VM test (`vm-login.py` `UPS`, `UPSOFF`, `UPSFSD`; `upsd.py` on the probe
+  disk, a stand-in on 127.0.0.1:3493 that answers STARTTLS with an ERR): `ups on`, upsmon in
+  `nut_upsmon_t`, `Seccomp: 2`, a LOGIN, no SECCOMP record or restart, the three selftest lines;
+  the NPU run then `ups off`; the no-NPU run's first boot ends with the stand-in saying `OB LB`
+  and `iso-install.sh` waits for upsmon to power the VM off and needs upsmon's "Executing automatic
+  power-fail shutdown" on the serial log (a real forced shutdown). Review and audit of #190: the
+  probe runs as nobody outside the unit's filter, so `ups on` now waits up to 20 s for the helper's
+  `login` (`in`, `none`, `connected nolist|notlisted|unknown`: ss for upsmon's local address, then
+  `clients`, whose output ends `listed <n>`, so an empty list is "not listed", not "won't list");
+  `none` puts the old settings back and names the server's addresses outside the allowed ranges
+  (`reach`: getaddrinfo as nobody, Python's `ipaddress`; keep its list equal to `IPAddressAllow=`).
+  The selftest uses the same `login`, never prints this machine's address, says INFO for
+  `ups-filter` with no connection (no bytes is no proof either way), and WARNs `ups-restarts` on
+  `NRestarts` above 0. No TLS set up (TrueNAS offers none; upsmon still tries STARTTLS and would
+  use it unverified). `tests/ups.sh` runs a stand-in NUT server on 127.0.0.1. Not run on a real
+  NUT server (whether TrueNAS's upsd answers `LIST CLIENT`, which address it records) or freyja
+  yet; a name lookup under the sandbox isn't tested (the VM uses an address). The VM's journal
+  shows `writepid: fopen /run/nut/upsmon.pid: Permission denied` and a failed `/run/nut/upssched`
+  folder: root without `CAP_DAC_OVERRIDE` (neither the bounding set nor `nut_upsmon_t` has it) can't
+  write the nut-owned `/run/nut`, so `upsmon -c` commands fail (stock Fedora too); start, login and
+  the shutdown don't need it. Left for the owner:
+  `DevicePolicy=closed` with pts/tty allowed (wall).
 - Build record (#121): the base stays the moving tag `fedora-bootc:45` (Fedora's fixes, weekly
   rebuild). `scripts/build-helpers.sh` (run by `build.sh`, or once per CI run, #122) resolves it once with `skopeo inspect` (a pinned `repo@sha256:` is checked
   to answer with that digest; a tag+digest reference is asked for as `repo@digest`, since
