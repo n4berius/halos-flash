@@ -31,6 +31,7 @@ drafter35=qwen4-35b-a3b-drafter-v1.hgn
 # halOS's list of known checkpoints (name, family, by, repository, revision, file, licence, access,
 # GiB, about), shipped in the image.
 catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
+catalog_sums="${catalog}.sums"
 # The list's line for a name (exact match on the first field), or nothing.
 catalog_line() { awk -F'\t' -v n="$1" '!/^#/ && NF == 10 && $1 == n { print; exit }' "$catalog" 2> /dev/null || true; }
 die() { echo "$*" >&2; exit 1; }
@@ -480,6 +481,7 @@ check_hashes() { # dir file...
     elif [ "$b" != - ]; then got="$({ printf 'blob %d\0' "$(stat -c %s "$dir/$f")"; cat "$dir/$f"; } | sha1sum | cut -d' ' -f1)"; s="$b"
     else die "$repo lists no hash for $f, so it can't be checked."; fi
     if [ "$got" != "$s" ]; then
+      [ "${pin:-}" = list ] && die "$f does not match the hash in halOS's list for $repo. Run it again to download it afresh."
       [ -n "${pin:-}" ] && die "$f does not match the hash this release pins for $repo. Run it again to download it afresh."
       die "$f does not match $repo's hash. Run it again to download it afresh."
     fi
@@ -1094,7 +1096,7 @@ done
 # A name from halOS's list (flash-catalog): its repository, exact commit and checkpoint file, into
 # the folder of that name. The commit is what halOS reviewed; another one, file or name is a pull
 # by repository (sudo halogenctl flash pull <repo> --revision <rev> --file <f> --as <name>).
-cat_rev=""; cat_line=""
+cat_rev=""; cat_line=""; cat_pins=""
 [[ "$repo" == */* ]] || cat_line="$(catalog_line "$repo")"
 if [ -n "$cat_line" ]; then
   IFS=$'\t' read -r c_name _ _ c_repo c_rev c_file _ c_access _ <<< "$cat_line"
@@ -1109,6 +1111,9 @@ if [ -n "$cat_line" ]; then
       if [ "$c_rev" = weights ]; then revision="${HALOGEN_WEIGHTS_REVISION:-}"; else revision="$c_rev"; fi
       [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die "halOS's list gives no exact commit for $c_name."
       cat_rev="$revision"
+      # The hash of every file this pull may take, as halOS reviewed them (flash-catalog.sums).
+      cat_pins="$(awk -F '\t' -v n="$c_name" '!/^#/ && NF == 4 && $1 == n { print $2 "\t" $3 "\t" $4 }' "$catalog_sums" 2>/dev/null || true)"
+      [ -n "$cat_pins" ] || die "halOS's list has no file hashes for $c_name, so it can't be pulled by its name."
       if [ "$c_access" = gated ] && [ ! -s "$hf_token" ]; then
         die "$c_repo is gated: its author lets each Hugging Face account in by hand. Ask for access on https://huggingface.co/$c_repo while signed in, then give halOS that account's token: sudo halogenctl hf-token"
       fi ;;
@@ -1152,11 +1157,31 @@ fi
 
 list_repo "$repo" "$revision"
 [ -z "$cat_rev" ] || [ "$commit" = "$cat_rev" ] || die "Hugging Face answered with commit $commit for $repo, not $cat_rev, which halOS's list names."
+# A listed checkpoint: the pull sees only the files halOS's list has hashes for, each with that
+# hash in place of Hugging Face's answer of the day. A hash that differs stops it before the
+# download.
+if [ -n "$cat_pins" ]; then
+  pinned=""
+  while IFS=$'\t' read -r pf ph pb; do
+    if ! [[ "$pf" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] \
+      || ! { { [[ "$ph" =~ ^[0-9a-f]{64}$ ]] && [ "$pb" = - ]; } || { [ "$ph" = - ] && [[ "$pb" =~ ^[0-9a-f]{40}$ ]]; }; }; then
+      die "halOS's list of file hashes has an odd line for $name: $pf"
+    fi
+    has "$pf" || die "$repo at $commit has no $pf, which halOS's list names."
+    if [ "$ph" != - ]; then
+      [ "$(sha_of "$pf")" = "$ph" ] || die "$pf in $repo at $commit doesn't match the hash in halOS's list."
+    else
+      { [ "$(sha_of "$pf")" = - ] && [ "$(blob_of "$pf")" = "$pb" ]; } || die "$pf in $repo at $commit doesn't match the hash in halOS's list."
+    fi
+    pinned+="$(awk -F'\t' -v f="$pf" -v h="$ph" -v b="$pb" '$1 == f { print $1 "\t" $2 "\t" h "\t" b; exit }' <<< "$files")"$'\n'
+  done <<< "$cat_pins"
+  files="${pinned%$'\n'}"; pin=list
+fi
 # A pinned model: Hugging Face must answer with the pinned commit, and the pull sees only the files
 # the pin lists, each with the pinned sha256 in place of Hugging Face's (so check_hashes checks
 # every file, small ones too, against versions.env). An LFS hash that differs stops it before the
 # download.
-if [ -n "$pin" ]; then
+if [ -n "$pin_fam" ]; then
   [ "$commit" = "$pin_rev" ] || die "Hugging Face answered with commit $commit for $repo, not the pinned $pin_rev."
   pinned=""; read -ra pins <<< "$pin_sums"
   for entry in "${pins[@]}"; do
@@ -1381,7 +1406,8 @@ fi
 fi
 [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null
 
-if [ -n "$pin" ]; then echo "Checking the files against the hashes this release pins..."; else echo "Checking the files against $repo's hashes..."; fi
+if [ "$pin" = list ]; then echo "Checking the files against the hashes in halOS's list..."
+elif [ -n "$pin" ]; then echo "Checking the files against the hashes this release pins..."; else echo "Checking the files against $repo's hashes..."; fi
 check_hashes "$dir" "${wanted[@]}"
 
 # Files from an earlier pull that this commit doesn't have would still be loaded (an old

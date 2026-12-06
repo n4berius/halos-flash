@@ -58,11 +58,13 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Only the list goes in: anything else the tests changed stops the run.
+          # Only the list and its file hashes go in: anything else the tests changed stops the run.
           changed="$(git status --porcelain | cut -c4-)"
-          [ "$changed" = files/usr/share/halogen/flash-catalog ] || { echo "more than the list changed: $changed" >&2; exit 1; }
+          while read -r f; do
+            case "$f" in files/usr/share/halogen/flash-catalog|files/usr/share/halogen/flash-catalog.sums) ;; *) echo "more than the list changed: $f" >&2; exit 1 ;; esac
+          done <<< "$changed"
           git switch -c "$BRANCH"
-          git add files/usr/share/halogen/flash-catalog
+          git add files/usr/share/halogen/flash-catalog files/usr/share/halogen/flash-catalog.sums
           git commit -qm "Flash checkpoint list: move the third parties' pins" -m "Each repository's newest commit that still has the listed checkpoint, by the Flash checkpoint list update workflow."
           git push -q origin "$BRANCH"
           url="$(gh pr create --base main --head "$BRANCH" --title "Flash checkpoint list: move the third parties' pins" --body-file "$RUNNER_TEMP/body.md")"

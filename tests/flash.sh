@@ -860,7 +860,15 @@ Listed-Moved	flash-next	someone	someone/Moved-HGN	111111111111111111111111111111
 C
 export HALOGEN_FLASH_CATALOG="$work/catalog"
 reset_repo
+# flash-catalog.sums: the hashes of the files a listed pull takes, from the listing as it is now
+# (as scripts/flash-catalog-sums.sh writes them).
+sums_for() {
+  listing | awk -F '\t' -v n="$1" '$1 == "file" && ($2 == "model.hgn" || $2 ~ /^[^\/]*(ngram|vision|mtp|drafter)[^\/]*\.hgn$/ || $2 ~ /^tokenizer\//) {
+    if ($4 != "-") print n "\t" $2 "\t" $4 "\t-"; else print n "\t" $2 "\t-\t" $5 }'
+}
+{ echo "# a comment"; sums_for Listed-One; sums_for Listed-Gated; sums_for Listed-Moved; } > "$work/catalog.sums"
 pull Listed-One || fail "a listed pull failed"
+grep -q "against the hashes in halOS's list" "$work/out" || fail "a listed pull didn't check against the list's hashes: $(cat "$work/out")"
 { [ "$(info Listed-One repo)" = someone/Listed-HGN ] && [ "$(info Listed-One commit)" = "$commit" ] && [ "$(info Listed-One checkpoint)" = model.hgn ]; } || fail "a listed pull didn't take the listed repository, commit and file"
 grep -q "^hf $commit model.hgn" "$work/hf.log" || fail "a listed pull didn't fetch at the listed commit: $(cat "$work/hf.log")"
 for extra in "--revision main" "--as other" "--file model.hgn"; do
@@ -876,5 +884,25 @@ if pull official; then fail "pull official went ahead"; fi
 grep -q 'Nothing to pull' "$work/out" || fail "pull official wasn't explained"
 if pull No-Such-One; then fail "an unknown name was pulled"; fi
 grep -q 'halOS knows no checkpoint called No-Such-One' "$work/out" || fail "an unknown name wasn't explained"
-rm -rf "$work/models/flash/Listed-One"; unset HALOGEN_FLASH_CATALOG
-ok "flash pull <listed name> takes the listed repository, commit and file, refuses changes to them, a gated one without a token, and another commit"
+rm -rf "$work/models/flash/Listed-One"
+# No hashes for the name: nothing is pulled.
+grep -v '^Listed-One' "$work/catalog.sums" > "$work/s" && cp "$work/catalog.sums" "$work/sums.keep" && mv "$work/s" "$work/catalog.sums"
+if pull Listed-One || [ -s "$work/hf.log" ]; then fail "a listed pull without hashes went ahead"; fi
+grep -q "has no file hashes for Listed-One" "$work/out" || fail "missing hashes weren't said: $(cat "$work/out")"
+cp "$work/sums.keep" "$work/catalog.sums"
+# Hugging Face lists another hash than halOS's list: stopped before any download.
+put model.hgn changed-checkpoint
+if pull Listed-One || [ -s "$work/hf.log" ]; then fail "a listed pull went ahead with a hash that differs from the list"; fi
+grep -q "model.hgn in someone/Listed-HGN at $commit doesn't match the hash in halOS's list" "$work/out" || fail "the differing hash wasn't said: $(cat "$work/out")"
+# Hugging Face lists the reviewed hash but sends other bytes: the check after the download stops it.
+reset_repo; listing > "$work/listing.old"; put model.hgn changed-checkpoint
+cp "$work/listing.old" "$work/listing"; : > "$work/hf.log"; : > "$work/verify.log"
+if "$tool" pull Listed-One > "$work/out" 2>&1; then fail "a listed pull kept a file that differs from the list's hash"; fi
+grep -q "model.hgn does not match the hash in halOS's list" "$work/out" || fail "the downloaded file's mismatch wasn't said: $(cat "$work/out")"
+# A small file is checked by its git blob id from the list.
+reset_repo; listing > "$work/listing.old"; put tokenizer/chat_template.jinja '{{ y }}'
+cp "$work/listing.old" "$work/listing"; : > "$work/hf.log"; : > "$work/verify.log"
+if "$tool" pull Listed-One > "$work/out" 2>&1; then fail "a listed pull kept a small file that differs from the list's blob id"; fi
+grep -q "chat_template.jinja does not match the hash in halOS's list" "$work/out" || fail "the small file's mismatch wasn't said: $(cat "$work/out")"
+reset_repo; rm -rf "$work/models/flash/Listed-One"; unset HALOGEN_FLASH_CATALOG
+ok "flash pull <listed name> takes the listed repository, commit and file, checks every file against the list's hashes, refuses changes to them, a gated one without a token, and another commit"

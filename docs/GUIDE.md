@@ -1121,7 +1121,8 @@ The settings screen shows the same list (see [The settings screen](#the-settings
 
 - **Pinned.** For each checkpoint, the list gives one repository, one exact commit and one file.
   A pull by the name takes only that commit. If Hugging Face gives a different commit, the pull
-  stops. A weekly workflow opens a pull request when an author publishes a newer commit, so a
+  stops. halOS also keeps the hash of each file that the pull can take, and checks every
+  downloaded file against it. A weekly workflow opens a pull request when an author publishes a newer commit, so a
   person looks at the change first. The same pull request adds a new checkpoint from the same
   authors when its repository has the file, the file's first bytes name a model family halOS
   knows, and its model card names a licence. An empty repository is not added. Quat3rnion's

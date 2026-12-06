@@ -35,7 +35,7 @@ for a in $authors; do
 done
 touch "$work/repos"
 
-moved=(); stuck=(); gating=()
+moved=(); stuck=(); gating=(); rehash=()
 while IFS= read -r line; do
   IFS=$'\t' read -r name fam by repo rev file lic access gib about <<< "$line"
   if [[ "$line" == '#'* ]] || [ -z "$line" ] || [ "$by" = Peonist ] || [[ "$repo" != */* ]] || ! [[ "$rev" =~ $hex40 ]]; then
@@ -55,7 +55,10 @@ while IFS= read -r line; do
     stuck+=("| $name | $repo | its newest commit ${sha:0:12} has no $file |"); new_rev="$rev"
   else
     new_rev="$sha"
-    [ "$sha" = "$rev" ] || moved+=("| $name | [$repo](https://huggingface.co/$repo/commits/main) | ${rev:0:12} → ${sha:0:12} |")
+    if [ "$sha" != "$rev" ]; then
+      moved+=("| $name | [$repo](https://huggingface.co/$repo/commits/main) | ${rev:0:12} → ${sha:0:12} |")
+      rehash+=("$name")
+    fi
   fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$fam" "$by" "$repo" "$new_rev" "$file" "$lic" "$new_access" "$gib" "$about"
 done < "$catalog" > "$work/catalog"
@@ -112,6 +115,7 @@ while IFS=$'\t' read -r id sha gated files; do
     new+=("| [$id](https://huggingface.co/$id) | ${hgn% } | $access | $why |")
   else
     printf '%s\n' "${lines[@]}" >> "$work/catalog"
+    for l in "${lines[@]}"; do rehash+=("${l%%$'\t'*}"); done
   fi
 done < "$work/repos"
 
@@ -121,12 +125,32 @@ if cmp -s "$work/catalog" "$catalog"; then
   exit 0
 fi
 cp "$work/catalog" "$catalog"
+# The file hashes of every moved or added checkpoint, from Hugging Face's listing at its new commit
+# (flash-catalog.sums), and which of its files changed.
+sums="$catalog.sums"
+cp "$sums" "$work/sums.old" 2>/dev/null || : > "$work/sums.old"
+changes=()
+if [ "${#rehash[@]}" -gt 0 ]; then
+  scripts/flash-catalog-sums.sh "${rehash[@]}"
+  for n in "${rehash[@]}"; do
+    d="$(diff <(awk -F '\t' -v n="$n" '$1 == n { print $2 "\t" ($3 == "-" ? $4 : $3) }' "$work/sums.old") \
+              <(awk -F '\t' -v n="$n" '$1 == n { print $2 "\t" ($3 == "-" ? $4 : $3) }' "$sums") || true)"
+    c="$(awk -F '\t' '/^[<>] / { f = substr($1, 3); s[f] = s[f] substr($0, 1, 1) } END { for (f in s) print f "\t" (s[f] == "<>" || s[f] == "><" ? "changed" : (s[f] == ">" ? "new" : "gone")) }' <<< "$d" | sort)"
+    while IFS=$'\t' read -r f what; do
+      [ -n "$f" ] && changes+=("| $n | $f | $what |")
+    done <<< "$c"
+  done
+fi
 {
-  echo "Moves the pins in halOS's list of Flash checkpoints (\`files/usr/share/halogen/flash-catalog\`) to each repository's newest commit, and adds the same authors' new Halogen checkpoints."
+  echo "Moves the pins in halOS's list of Flash checkpoints (\`files/usr/share/halogen/flash-catalog\`) to each repository's newest commit, adds the same authors' new Halogen checkpoints, and writes the hash of each of their files (\`flash-catalog.sums\`)."
   echo
   echo "A pull of a listed checkpoint (\`sudo halogenctl flash pull <name>\`, the settings screen) takes exactly the pinned commit, so a new commit reaches machines only through this list. Look at what changed in each repository before merging. A checkpoint already downloaded stays as it is; pulling it again takes the new commit."
   if [ "${#moved[@]}" -gt 0 ]; then
     echo; echo "| Checkpoint | Repository | Commit |"; echo "|---|---|---|"; printf '%s\n' "${moved[@]}"
+  fi
+  if [ "${#changes[@]}" -gt 0 ]; then
+    echo; echo "Files whose hash changed (\`flash-catalog.sums\`; a checkpoint added to the list has all its files here):"
+    echo; echo "| Checkpoint | File | |"; echo "|---|---|---|"; printf '%s\n' "${changes[@]}"
   fi
   if [ "${#gating[@]}" -gt 0 ]; then
     echo; echo "Access changed:"; echo; echo "| Checkpoint | Repository | Access |"; echo "|---|---|---|"; printf '%s\n' "${gating[@]}"
