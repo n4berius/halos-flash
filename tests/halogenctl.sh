@@ -425,7 +425,7 @@ if FAKE_PULL_FAILS=1 "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1; then ech
   || { cat "$work/out" "$work/log" >&2; echo "a failed download for flash use 35b-a3b wasn't said, or still switched" >&2; exit 1; }
 if "$ctl" flash use 35b-a3b < /dev/null > "$work/out" 2>&1 || [ -d "$fm/flash/qwen4-35b-a3b" ]; then echo "flash use 35b-a3b downloaded without being asked" >&2; exit 1; fi
 "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-{ grep -q "Peonist's Qwen4-35B-A3B checkpoint: text only" "$work/out" && grep -q 'licence (apache-2.0)' "$work/out" \
+{ grep -q "Peonist's Qwen4-35B-A3B checkpoint: fast with many sessions" "$work/out" && grep -q 'licence (apache-2.0)' "$work/out" \
   && [ "$(cat "$work/configs/flash-checkpoint")" = qwen4-35b-a3b ]; } || { cat "$work/out" >&2; echo "flash use 35b-a3b didn't download and choose it" >&2; exit 1; }
 echo official > "$work/configs/flash-checkpoint"
 # A third party's listed checkpoint: --all shows it with its author; flash use pulls it by name

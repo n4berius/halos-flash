@@ -25,9 +25,11 @@ table=qwen38-flash-next-ngram.hgn
 vision=qwen38-flash-next-vision.hgn
 vision27=qwen38-27b-vision.hgn
 # Qwen4-35B-A3B (Halogen 0.22.0): its lookup table and draft head lie beside the checkpoint under
-# these names, which the entrypoint looks for (NGRAM_TABLE_NAME, Q4_DRAFTER_NAME). Text only.
+# these names, which the entrypoint looks for (NGRAM_TABLE_NAME, Q4_DRAFTER_NAME), and since 0.22.2
+# its vision tower (vision_name), read only with HALOGEN_VISION_TOWER=1.
 table35=qwen4-35b-a3b-ht4-ngram.hgn
 drafter35=qwen4-35b-a3b-drafter-v1.hgn
+vision35=qwen4-35b-a3b-vision.hgn
 # halOS's list of known checkpoints (name, family, by, repository, revision, file, licence, access,
 # GiB, about), shipped in the image.
 catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
@@ -213,8 +215,9 @@ model_id_of() {
 #   flash-next  Qwen3.8-Flash-Next (the official files at the top of /srv/models)
 #   27b         Qwen3.8-27B (0.21.0; Peonist's is flash pull 27b): no lookup table, no draft head
 #               file, its vision tower qwen38-27b-vision.hgn
-#   35b-a3b     Qwen4-35B-A3B (0.22.0; Peonist's is flash pull 35b-a3b): text only, its lookup
-#               table and draft head beside the checkpoint, its own tokenizer
+#   35b-a3b     Qwen4-35B-A3B (0.22.0; Peonist's is flash pull 35b-a3b): its lookup table and
+#               draft head beside the checkpoint, its own tokenizer, its vision tower
+#               qwen4-35b-a3b-vision.hgn (0.22.2)
 # Halogen's entrypoint (engine_for_checkpoint) picks the engine by the model the header names
 # (qwen3.8-27b-*, qwen4-35b-a3b*, else Flash-Next's); it refuses a file whose header names none
 # it knows. A file name (qwen38-27b-*.hgn, qwen4-35b-a3b-*.hgn) counts only for a file not there
@@ -1235,9 +1238,9 @@ companions() {
   if [ "$fam" = 27b ]; then
     ck_vision="$vision27"; drafters=()
   elif [ "$fam" = 35b-a3b ]; then
-    # Text only in Halogen 0.22.0 (a vision tower is refused at start). The draft head the
-    # entrypoint looks for beside it, when the repository ships it.
-    ck_vision=""; drafters=()
+    # Its vision tower (Halogen 0.22.2; 0.22.0 and 0.22.1 served it text only), and the draft head
+    # the entrypoint looks for beside it, when the repository ships them.
+    ck_vision="$vision35"; drafters=()
     ! has "$drafter35" || drafters=("$drafter35")
   else
     ck_vision="$vision"
@@ -1255,11 +1258,11 @@ overlay="${checkpoint%.hgn}.overlay.hgn"
 mapfile -t tokenizer < <(cut -f1 <<< "$files" | grep -E '^tokenizer/[A-Za-z0-9._-]+\.(json|jinja|txt|model|tiktoken)$' || true)
 wanted+=("${tokenizer[@]}")
 
-# Enough room for everything still missing, the lookup table, draft heads and both models' vision
-# towers included until the header says which model this is.
+# Enough room for everything still missing, the lookup tables, draft heads and every model's vision
+# tower included until the header says which model this is.
 need=0; sized=("${wanted[@]}")
 mapfile -t -O "${#sized[@]}" sized < <(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$' || true)
-for f in "$table" "$table35" "$vision" "$vision27"; do ! has "$f" || [ "$f" = "$ck_vision" ] || sized+=("$f"); done
+for f in "$table" "$table35" "$vision" "$vision27" "$vision35"; do ! has "$f" || [ "$f" = "$ck_vision" ] || sized+=("$f"); done
 for f in "${sized[@]}"; do
   s="$(size_of "$f")"; [ "${s:-0}" -gt 0 ] || continue
   [ "$(stat -c %s "$dir/$f" 2>/dev/null)" = "$s" ] || need=$((need + s))
@@ -1453,8 +1456,8 @@ if ! verify_dir "$name"; then
   die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halogenctl flash remove $name"
 fi
 echo "$name is ready: $checkpoint from $repo at commit ${commit:0:12}, checked by Halogen's verify."
-if [ "$fam" = 35b-a3b ]; then
-  echo "It answers text only for now (Halogen 0.22.0 has no vision for Qwen4-35B-A3B)."
+if [ "$fam" = 35b-a3b ] && [ ! -f "$dir/$vision35" ]; then
+  echo "It answers text only: $repo has no vision tower ($vision35) at this commit."
 fi
 if [ "${#drafters[@]}" -gt 0 ] && [ "$fam" = flash-next ]; then
   echo "$repo also ships its own draft head: ${drafters[*]}. Halogen's official draft head drafts by default;"
