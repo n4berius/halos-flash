@@ -59,23 +59,10 @@ elif [ -z "$server" ]; then state="starting up"
 else state="stopped: sudo halogenctl logs"
 fi
 
-# The address apps should use, as other machines can reach it: Let's Encrypt's public name, else
-# this machine's fully qualified name, else its first IPv4 address. A bare host name ("freyja")
-# works only where the network's DNS knows it.
-where() {
-  local n
-  n="$("${HALOS_HTTPS_HELPER:-/usr/libexec/halogen/https}" public 2>/dev/null | head -n 1)"
-  if [ -z "$n" ]; then
-    n="$(hostname 2>/dev/null)"
-    [[ "$n" == *.* ]] || n="$(timeout 2 hostname -f 2>/dev/null)"
-    case "$n" in *.*) case "$n" in *.localdomain|*.localhost) n="" ;; esac ;; *) n="" ;; esac
-  fi
-  [ -n "$n" ] || n="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m 1 -E '^[0-9]+(\.[0-9]+){3}$')"
-  [ -n "$n" ] || n="$(hostname 2>/dev/null)"
-  # Only host-name characters: this text goes to every terminal (wall).
-  [[ "$n" =~ ^[A-Za-z0-9.-]+$ ]] || n="<this machine>"
-  echo "$n"
-}
+# The address apps should use, as other machines can reach it (the endpoint helper: Let's
+# Encrypt's public name, else this machine's full name, from DHCP's domain if need be, else its first
+# IPv4 address). A bare host name ("freyja") works only where the network's DNS knows it.
+where() { "${HALOS_ENDPOINT_HELPER:-/usr/libexec/halogen/endpoint}" 2>/dev/null || echo "<this machine>"; }
 name="halOS ${HALOS_RELEASE:-} (${HALOGEN_VARIANT:-} edition)"
 if [ "$state" = ready ]; then
   host="$(where)"

@@ -45,6 +45,8 @@ printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\
 export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner
 # The release workflow sets HALOS_RELEASE for its build; halosctl must read only the image's file.
 export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
+export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
+f nmcli 'exit 0'  # no DHCP domain (tests/endpoint.sh covers it)
 ctl="$repo/files/usr/bin/halosctl"
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }

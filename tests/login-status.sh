@@ -23,6 +23,8 @@ mkdir -p "$work/hstate"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_MODELS_DIR="$work/models" HALOS_RUN_DIR="$work/run"
 HALOS_NAMES_GROUP="$(id -gn)"
 export HALOS_MODEL_NAMES="$repo/files/usr/libexec/halogen/model-names" HALOS_NAMES_GROUP
+export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
+f nmcli 'exit 0'  # no DHCP domain (tests/endpoint.sh covers it)
 status="$repo/files/usr/libexec/halogen/login-status"
 issue="$work/run/issue.d/50-halos.issue"; motd="$work/run/motd.d/50-halos"
 ok() { echo "ok: $*"; }

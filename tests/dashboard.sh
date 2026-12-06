@@ -52,12 +52,22 @@ elif /usr/bin/cat /proc/self/environ > /dev/null && LD_PRELOAD="$work/nodump.so"
   fail "dashboard-nodump.so leaves the process dumpable"
 fi
 grep -q 'NODUMP:-/usr/lib64/halos/dashboard-nodump.so}' "$run" || fail "dashboard-run doesn't preload the image's library by default"
+# The page's "Halogen URL" is the address other machines use (the endpoint helper wrote it), not 18731.
+f fake-dashboard 'echo "shown=${HALOS_HALOGEN_URL_SHOWN:-none}"'
+dash() { HALOS_DASHBOARD_BIN="$work/bin/fake-dashboard" HALOS_DASHBOARD_NODUMP="$work/nodump.so" "$run"; }
+[ "$(dash)" = shown=none ] || fail "dashboard-run invented a shown address"
+printf 'https://freyja.lan.example:8731' > "$work/run/halogen-url"
+[ "$(dash)" = shown=https://freyja.lan.example:8731 ] || fail "dashboard-run didn't pass the shown address on"
+printf 'http://x:8731/<script>' > "$work/run/halogen-url"
+[ "$(dash)" = shown=none ] || fail "dashboard-run passed on something that isn't an address"
+rm "$work/run/halogen-url"
+grep -q 'std::env::var("HALOS_HALOGEN_URL_SHOWN")' "$repo/Containerfile.helpers" || fail "the dashboard's build doesn't read HALOS_HALOGEN_URL_SHOWN"
 ok "dashboard-run starts the dashboard not dumpable, with the key, and refuses without the library"
 
 # The unit: never asks systemd (root) to read a file in halogen's folder; its own user; local Halogen.
 u="$repo/files/usr/lib/systemd/system/halos-dashboard.service"
 if grep -qE '^(LoadCredential|EnvironmentFile|ReadOnlyPaths|BindReadOnlyPaths)=.*(srv|configs)' "$u"; then fail "the unit reads halogen's folder as root"; fi
-for want in '^ExecStartPre=\+/usr/libexec/halogen/dashboard-key$' '^DynamicUser=yes$' '^Environment=HALOGEN_URL=http://127.0.0.1:18731$' \
+for want in '^ExecStartPre=\+/usr/libexec/halogen/dashboard-key$' '^ExecStartPre=\+/usr/libexec/halogen/endpoint dashboard$' '^After=network-online.target' '^DynamicUser=yes$' '^Environment=HALOGEN_URL=http://127.0.0.1:18731$' \
   '^Environment=HALOGEN_DASHBOARD_LISTEN=127.0.0.1:18732$' '^CapabilityBoundingSet=$' '^ProtectSystem=strict$' '^ProtectHome=yes$' '^MemoryMax=' \
   '^CPUQuota=100%$' '^IPAddressDeny=any$' '^IPAddressAllow=localhost$' '^LimitCORE=0$' '^PrivateUsers=yes$' '^IPAccounting=yes$' '^SocketBindAllow=tcp:18732$' '^SocketBindDeny=any$'; do
   grep -qE "$want" "$u" || fail "the unit lacks $want"
