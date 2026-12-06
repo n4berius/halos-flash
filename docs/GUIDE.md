@@ -1133,7 +1133,9 @@ The settings screen shows the same list (see [The settings screen](#the-settings
   `qwen4-35b-a3b` and `qwen3.8-27b`.
 - **Third parties.** Most of them are Qwen3.8-Flash-Next fine-tunes and conversions. For
   Qwen4-35B-A3B there is Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` (text only, with its
-  own lookup table and tokenizer; Halogen 0.22.1 or later). Neither author has a Qwen3.8-27B
+  own lookup table and tokenizer; Halogen 0.22.1 or later). Its `tokenizer/` has no
+  `generation_config.json`, so Halogen's start log has a note about it, and only `<|im_end|>`
+  ends a reply (Peonist's 35B also stops at `<|endoftext|>`). Chat replies end with `<|im_end|>`. Neither author has a Qwen3.8-27B
   checkpoint in `.hgn` format yet (their other repositories hold GGUF, loom, basalt, strata or
   HipFire files, which Halogen does not load).
 - **Gated.** johnlockejrr's checkpoints are gated: the author lets each Hugging Face account in.
