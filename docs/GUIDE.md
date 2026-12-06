@@ -98,12 +98,17 @@ To change what is allowed or locked:
 
 `sudo halogenctl settings` shows one screen for the models and the settings. Use it instead of
 editing `/srv/configs/halogen.env`. Each item shows its default. Nothing changes until you save.
+On each line, press `?` to open a help box with all the information about the line and examples.
+Press any other key to close it. If a message (such as "Halogen is ready") writes over the screen,
+the screen draws itself again after a short time. `Ctrl-L` draws it again at once.
 
 - **Flash checkpoint.** The model on the GPU, by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
-  Qwen3.8-27B). Each family shows Peonist's checkpoints, the third-party checkpoints that halOS
-  knows (see [Checkpoints that halOS knows](#checkpoints-that-halos-knows)) and your own. Each
-  line shows `on disk` or not, who made the checkpoint, and a note. When you choose a checkpoint
-  that is not on disk, the line shows `to download`: when you save, halOS downloads and checks it
+  Qwen3.8-27B). In each family, the checkpoints are put under who made them: Peonist, the third
+  parties that halOS knows (see [Checkpoints that halOS knows](#checkpoints-that-halos-knows)) and
+  your own. Each line shows the status (`on disk`, `download`, `failed`), the size in GiB, the
+  access (`open`, or `gated`: you need access on Hugging Face), the licence and what the
+  checkpoint is. Under the list, the screen tells more about the selected checkpoint. If you
+  choose a checkpoint that is not on disk, then when you save, halOS downloads and checks it
   first, while Halogen continues to serve, and then switches to it. If the download fails, the
   checkpoint does not change. A checkpoint that did not pass Halogen's verify is shown but you
   cannot choose it.
@@ -131,6 +136,15 @@ editing `/srv/configs/halogen.env`. Each item shows its default. Nothing changes
   text must have the right form. Where FLAGS.md gives no lower limit for a count, the screen asks
   for 1 or more. If your file has a value that the
   screen does not accept, the screen tells you. It does not change that value until you do.
+- **Saved settings.** Keep the settings of the screen under a name, and go back to them later.
+  Saved settings hold the Flash checkpoint, the NPU models and the settings of `halogen.env` (not
+  the draft heads). Press `s` to save the screen under a name, Enter on a name to put its settings
+  on the screen, and `x` to delete a name. Each line shows how many settings are different from the
+  screen. Loading replaces all the settings: a setting that the saved file does not name goes back
+  to its default. A loaded name changes nothing until you use **Review and save**. A value that
+  the screen does not accept stays as it is, and the screen tells you. An NPU model that is not on
+  this machine is shown, and the screen tells you. Saving only names does not restart Halogen. The
+  files are `/srv/configs/profiles/<name>.env` (64 KiB each; the screen shows the first 50 names).
 - **Review and save.** Shows all changes. Then save and restart Halogen one time, or save and
   restart later with `sudo halogenctl restart`.
 
