@@ -1,0 +1,44 @@
+# Flash checkpoints halOS knows, for sudo halogenctl flash pull <name>, flash list, flash use and the
+# settings screen. Tab-separated, one checkpoint per line:
+#   name  family  by  repository  revision  file  licence  access  GiB  about
+# name: the folder under /srv/models/flash (and the model name apps use for a third party's).
+# family: flash-next (Qwen3.8-Flash-Next), 35b-a3b (Qwen4-35B-A3B) or 27b (Qwen3.8-27B).
+# repository: a Hugging Face repository; or 27b / 35b-a3b, Peonist's downloads that versions.env
+#   pins with every file's sha256 (HALOGEN_27B_*, HALOGEN_35B_*); or - for the official
+#   checkpoint, which the fetch keeps at the top of /srv/models.
+# revision: the exact commit pulled (40 hex), or "weights" for HALOGEN_WEIGHTS_REVISION. Each pull
+#   lists the repository at that commit and checks every file against Hugging Face's hashes, then
+#   runs Halogen's verify. scripts/flash-catalog-update.sh moves the commits.
+# access: open, or gated (ask the author for access on Hugging Face with the account whose token
+#   is set: sudo halogenctl hf-token).
+# GiB: the checkpoint file alone (the lookup table, about 48 GiB, comes too unless it is identical
+#   to the official one, which is copied).
+# Only .hgn checkpoints are listed: a repository's GGUF, safetensors, loom, basalt or strata files
+# are other formats.
+official	flash-next	Peonist	-	-	qwen38-flash-next-v2.hgn	apache-2.0	open	62.1	the default, always kept
+qwen3.8-flash-next-ht43	flash-next	Peonist	peonist-ai/halogen-qwen3.8-flash-next	weights	qwen38-flash-next-ht43.hgn	apache-2.0	open	53.7	smaller: about 8 GiB less memory, prompts read 6 to 10% slower
+qwen4-35b-a3b	35b-a3b	Peonist	35b-a3b	-	-	apache-2.0	open	17.1	text only for now
+qwen3.8-27b	27b	Peonist	27b	-	-	apache-2.0	open	12.8	for a machine with less than 100 GiB of memory
+CYBER-FROST-3.8-HGN	flash-next	Quat3rnion	Quat3rnion/CYBER-FROST-3.8-HGN	03b64836b1fbd4104fb258e1b1eb23e3567dfb96	model.hgn	qwen-community-1.0	open	62.1	Blackfrost-AI's CYBER-FROST 3.8 fine-tune
+halogen-qwen3.8-flash-next-ht43-abliterated	flash-next	Quat3rnion	Quat3rnion/halogen-qwen3.8-flash-next-v2-abliterated	2fd96054e10fd12ac5d667a5be897fd58ab6b6ad	qwen38-flash-next-ht43-abliterated.hgn	qwen-community-1.0	open	53.7	Peonist's smaller ht43 with refusals removed (abliterated)
+halogen-qwen3.8-flash-next-v2-abliterated	flash-next	Quat3rnion	Quat3rnion/halogen-qwen3.8-flash-next-v2-abliterated	2fd96054e10fd12ac5d667a5be897fd58ab6b6ad	qwen38-flash-next-v2-abliterated.hgn	qwen-community-1.0	open	62.1	Peonist's v2 with refusals removed (abliterated)
+halogen-swift1.5-qwen3.8-flash-next-ht43	flash-next	Quat3rnion	Quat3rnion/halogen-swift1.5-qwen3.8-flash-next-v2	d6faf17cadf826849848a58a65dc34f961f5b535	qwen38-flash-next-ht43-swift15.hgn	swift-open-1.0	open	53.7	Swift 1.5 at the smaller ht43 precision
+halogen-swift1.5-qwen3.8-flash-next-v2	flash-next	Quat3rnion	Quat3rnion/halogen-swift1.5-qwen3.8-flash-next-v2	d6faf17cadf826849848a58a65dc34f961f5b535	qwen38-flash-next-v2-swift15.hgn	swift-open-1.0	open	62.1	ukisai's Swift 1.5 fine-tune
+halogen-swift1.5-qwen3.8-flash-next-v2-abliterated	flash-next	Quat3rnion	Quat3rnion/halogen-swift1.5-qwen3.8-flash-next-v2-abliterated	c6fbcc022a47134dd04ddf952f3622605145b355	qwen38-flash-next-v2-swift15-abliterated.hgn	swift-open-1.0	open	62.1	Swift 1.5, abliterated
+Signal-3.8-Flash-Next-HGN-v2	flash-next	Quat3rnion	Quat3rnion/Signal-3.8-Flash-Next-HGN-v2	d93045e754cc983e009e15a4bb019ae9006ad8fc	model.hgn	qwen-community-1.0	open	62.1	agentionai's Signal 3.8 fine-tune
+Signal-3.8-Flash-Next-HGN-v2-abliterated	flash-next	Quat3rnion	Quat3rnion/Signal-3.8-Flash-Next-HGN-v2-abliterated	d293172ad15cefcad27d4cfda829f2d2e02f3fda	model.hgn	qwen-community-1.0	open	62.1	Signal 3.8, abliterated
+ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN-abliterated-L15	flash-next	Quat3rnion	Quat3rnion/ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN-abliterated-L15	3f3586836801a43deba4811a7cd06371a7b8aa20	model.hgn	qwen-community-1.0	open	82.6	ThinkingCap, calibrated and abliterated; a larger file
+Huihui-Qwen3.8-Flash-Next-abliterated-HGN	flash-next	johnlockejrr	johnlockejrr/Huihui-Qwen3.8-Flash-Next-abliterated-HGN	791aafa33bae3c33c612fd7d6336c1425662b9fa	model.hgn	qwen-community-1.0	gated	62.1	huihui-ai's abliterated Qwen3.8
+Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	flash-next	johnlockejrr	johnlockejrr/Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	146e287e43dcd51942d31267e7686e2072086821	model.hgn	qwen-community-1.0	gated	62.1	huihui-ai's abliterated Qwen3.8, v2
+Qwen3.8-Flash-Next-calibrated-HGN	flash-next	johnlockejrr	johnlockejrr/Qwen3.8-Flash-Next-calibrated-HGN	91450c077de010e4d5d79e1b7326d4b9db6072e4	model.hgn	qwen-community-1.0	gated	62.1	Qwen's base model, calibrated conversion
+Qwen3.8-Flash-Next-HGN	flash-next	johnlockejrr	johnlockejrr/Qwen3.8-Flash-Next-HGN	6f4a9a705ef5d59216f8b5560f62bda9e703f58b	model.hgn	qwen-community-1.0	gated	62.1	Qwen's base model, converted
+Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	flash-next	johnlockejrr	johnlockejrr/Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	936cba822d7e0c8fe35c327770d1942383b3ca2d	model.hgn	swift-open-1.0	gated	62.1	Swift 1.5 heretic, reverse-engineering tune
+Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	flash-next	johnlockejrr	johnlockejrr/Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	466e9f2dfd8ffd4e6329b272859e9940fe09b4a4	model.hgn	swift-open-1.0	gated	62.1	Swift 1.5, heretic (refusals removed)
+ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	544b5463fff4086cf09e19865531aefec57b3505	model.hgn	qwen-community-1.0	gated	62.1	ThinkingCap, abliterated
+ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	596dcb98e5be8f834a443a09cdee74367f85158e	model.hgn	qwen-community-1.0	gated	62.1	ThinkingCap, calibrated conversion
+ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	a0a56953a4d46ec73ca1d3cbeaef86c62c3da007	model.hgn	qwen-community-1.0	gated	62.1	ThinkingCap, calibrated (rco)
+ThinkingCap-Qwen3.8-Flash-Next-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-HGN	39652ad3c5b2e5f9e441c2591422654c6b80124a	model.hgn	qwen-community-1.0	gated	62.1	bottlecapai's ThinkingCap (shorter thinking)
+ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	0a5415d9bd39be89b342a7e60a4661f7a8acfce8	model.hgn	qwen-community-1.0	gated	39.6	ThinkingCap at ht32 precision; the smallest
+ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	f8fa18057180e957da0a618703f3dfc024a321de	model.hgn	qwen-community-1.0	gated	60.7	ThinkingCap at ht4 precision
+ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	1297d0599f1bfb65c690508665583e5dede91a2b	model.hgn	qwen-community-1.0	gated	53.7	ThinkingCap at ht43 precision
+unsloth-Qwen3.8-Flash-Next-HGN	flash-next	johnlockejrr	johnlockejrr/unsloth-Qwen3.8-Flash-Next-HGN	8ecfe8e867fb18ccad5c2e35e48ced0f9b78ecce	model.hgn	qwen-community-1.0	gated	62.1	Qwen's base model, from unsloth's GGUF

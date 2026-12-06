@@ -275,10 +275,34 @@ class NpuItem:
         self.downloaded, self.known = downloaded, known
 
 
+FAMILIES = [("flash-next", "Qwen3.8-Flash-Next"), ("35b-a3b", "Qwen4-35B-A3B"), ("27b", "Qwen3.8-27B")]
+
+
+class Listed:
+    """A checkpoint from halOS's list (flash-catalog), on disk or not."""
+
+    def __init__(self, f):
+        self.name, self.fam, self.by = f[0], f[1], f[2]
+        self.licence, self.access, self.gib, self.about = f[6], f[7], f[8], f[9]
+        self.there = False
+
+
+def parse_flash_catalog(text):
+    out = []
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        f = line.split("\t")
+        if len(f) == 10 and NAME.match(f[0]) and f[1] in dict(FAMILIES) and not any(x.name == f[0] for x in out):
+            out.append(Listed([shown(x) for x in f]))
+    return out
+
+
 class Model:
     """Everything the screen changes, and what it changes it from."""
 
-    def __init__(self, env_text, template_text, allowed, catalog_text, state_text, no_restart=False, kinds=None):
+    def __init__(self, env_text, template_text, allowed, catalog_text, state_text, no_restart=False, kinds=None,
+                 flash_catalog_text=""):
         self.orig_text = env_text
         self.env = EnvFile(env_text)
         self.allowed = set(allowed)
@@ -293,6 +317,9 @@ class Model:
         self.flash = {}          # name -> (verified, [drafter files])
         self.drafter = {}        # name -> official|off|<file>
         self.no_drafter = {}     # name -> model: Qwen3.8-27B and Qwen4-35B-A3B have no draft head to choose
+        self.listed = parse_flash_catalog(flash_catalog_text)
+        listed_there = set()
+        self.pull_ready, self.pull_tokenizer = True, True
         downloaded, own = set(), []
         for line in state_text.splitlines():
             parts = line.split()
@@ -313,10 +340,18 @@ class Model:
                 n, v = args[0].split("=", 1)
                 if NAME.match(n) and NAME.match(v):
                     self.drafter[n] = v
+            elif kind == "flash-pull-ready" and args == ["no"]:
+                self.pull_ready = False
+            elif kind == "flash-pull-tokenizer" and args == ["no"]:
+                self.pull_tokenizer = False
+            elif kind == "listed" and len(args) == 2 and NAME.match(args[0]) and args[1] == "yes":
+                listed_there.add(args[0])
             elif kind == "npu-downloaded" and len(args) == 1 and NAME.match(args[0]):
                 downloaded.add(args[0])
             elif kind == "own" and len(args) == 1 and OWN.match("/models/" + args[0]):
                 own.append("/models/" + args[0])
+        for x in self.listed:
+            x.there = x.name in listed_there
         self.orig_flash = self.flash_chosen
         self.orig_drafter = dict(self.drafter)
         # The checklist: halOS's list of Halogen's models, your own checkpoints, then any name the
@@ -391,20 +426,74 @@ class Model:
             return None
         return value_ok(v) or (kind.check(v) if kind else None)
 
-    def flash_choices(self):
-        """(name, selectable, note), the official checkpoint first."""
-        out = [("official", True, "Halogen's own, always kept")]
-        for n in sorted(self.flash):
-            v, _ = self.flash[n]
-            if v == "pass":
-                out.append((n, True, "verified"))
-            elif v == "fail":
-                out.append((n, False, "failed Halogen's verify"))
-            elif v == "no":
-                out.append((n, False, "not verified yet: sudo halogenctl flash verify " + n))
-            else:
-                out.append((n, False, "incomplete pull"))
+    def family_of(self, name):
+        if name in self.no_drafter:
+            return "27b" if self.no_drafter[name] == "Qwen3.8-27B" else "35b-a3b"
+        return "flash-next"
+
+    def to_download(self, name):
+        """The listed checkpoint a name stands for when it isn't on disk yet (downloaded on save)."""
+        for x in self.listed:
+            if x.name == name and not x.there and name != "official" and name not in self.flash:
+                return x
+        return None
+
+    @staticmethod
+    def own_note(name, v):
+        if v == "pass":
+            return True, "verified"
+        if v == "fail":
+            return False, "failed Halogen's verify"
+        if v == "no":
+            return False, "not verified yet: sudo halogenctl flash verify " + name
+        return False, "incomplete pull"
+
+    def pull_blocked(self, x):
+        """Why a listed checkpoint can't be downloaded now, or None (as halogenctl's pull_blocked)."""
+        if not self.pull_ready:
+            return "can be downloaded once Halogen's first download has finished"
+        if x.fam == "flash-next" and not self.pull_tokenizer:
+            return "can be downloaded once Halogen's next start has downloaded the official model"
+        return None
+
+    def flash_rows(self):
+        """Per family: (family label, [(name, selectable, state, by, note)]), halOS's list first
+        (Peonist's, then the others), then your own that it doesn't list."""
+        out = []
+        for fam, label in FAMILIES:
+            rows, seen = [], set()
+            for x in self.listed:
+                if x.fam != fam:
+                    continue
+                seen.add(x.name)
+                if x.name == "official":
+                    rows.append((x.name, True, "on disk" if x.there else "at start", x.by,
+                                 "Halogen's default, always kept" if x.there else
+                                 "Halogen's default; its next start downloads it (about 118 GB)"))
+                elif x.name in self.flash:
+                    sel, note = self.own_note(x.name, self.flash[x.name][0])
+                    if not x.there:
+                        note = "this name holds another checkpoint: " + note
+                    rows.append((x.name, sel, "on disk", x.by, note))
+                else:
+                    why = self.pull_blocked(x)
+                    rows.append((x.name, why is None, "", x.by, "%s; %s GiB, %s%s" % (
+                        x.about, x.gib, why or "downloaded when you save",
+                        ", gated: needs your Hugging Face access" if x.access == "gated" else "")))
+            for n in sorted(self.flash):
+                if n in seen or self.family_of(n) != fam:
+                    continue
+                sel, note = self.own_note(n, self.flash[n][0])
+                rows.append((n, sel, "on disk", "yours", note))
+            if rows:
+                out.append((label, rows))
+        if not any(n == "official" for _, rows in out for n, *_ in rows):
+            out.insert(0, ("Qwen3.8-Flash-Next", [("official", True, "", "Peonist", "Halogen's default, always kept")]))
         return out
+
+    def flash_choices(self):
+        """(name, selectable, note) for every row, the official checkpoint first."""
+        return [(n, sel, note) for _, rows in self.flash_rows() for n, sel, _, _, note in rows]
 
     def drafter_choices(self, name):
         if name in self.no_drafter:
@@ -429,7 +518,9 @@ class Model:
         """What will change, as lines a person reads."""
         out = []
         if self.flash_chosen != self.orig_flash:
-            out.append("Flash checkpoint: %s -> %s" % (self.orig_flash, self.flash_chosen))
+            x = self.to_download(self.flash_chosen)
+            out.append("Flash checkpoint: %s -> %s%s" % (self.orig_flash, self.flash_chosen,
+                       " (downloaded first, about %s GiB; Halogen keeps serving meanwhile)" % x.gib if x else ""))
         for n in sorted(set(self.drafter) | set(self.orig_drafter)):
             a, b = self.orig_drafter.get(n, "official"), self.drafter.get(n, "official")
             if a != b:
@@ -840,25 +931,45 @@ class Screen:
         return [k for k in COMMON if k in self.m.option]
 
     def flash_menu(self):
-        ch = self.m.flash_choices()
+        # Family names as headings, then each checkpoint: on disk or not, who made it, a note.
+        entries = []
+        for label, rows in self.m.flash_rows():
+            entries.append((label, None))
+            for r in rows:
+                entries.append((None, r))
 
         def rows():
-            return [("(%s) %-28s %s" % ("*" if n == self.m.flash_chosen else " ", n, note),
-                     0 if sel else curses.A_DIM, True) for n, sel, note in ch]
+            out = []
+            for label, r in entries:
+                if label is not None:
+                    out.append((label, curses.A_BOLD, False))
+                    continue
+                n, sel, disk, by, note = r
+                chosen = n == self.m.flash_chosen
+                if chosen and not disk:
+                    disk = "to download"
+                out.append(("(%s) %-11s %-12s %s  %s" % ("*" if chosen else " ", disk, by, n, note),
+                            (0 if sel else curses.A_DIM) | (self.attr(3) if chosen and n != self.m.orig_flash else 0), True))
+            return out
 
         def act(k, pos):
-            if k in ("enter", " "):
-                n, sel, note = ch[pos]
+            if k in ("enter", " ") and entries[pos][1] is not None:
+                n, sel, _, _, note = entries[pos][1]
                 if not sel:
                     self.msg = "%s can't be used: %s" % (n, note)
                 else:
                     self.m.flash_chosen = n
+                    x = self.m.to_download(n)
+                    if x:
+                        self.msg = "%s is downloaded when you save (about %s GiB), then Halogen switches to it." % (n, x.gib)
             return None
 
         def header():
-            return ["The model Halogen serves on the GPU. Default: official.",
-                    "Your own come from: sudo halogenctl flash pull <Hugging Face repo>"]
-        self.pick("Flash checkpoint", rows, on_key=act, header=header,
+            return ["The model Halogen serves on the GPU. Default: official (Peonist's Qwen3.8-Flash-Next).",
+                    "halOS lists Peonist's checkpoints and third parties' it knows; one not on disk is downloaded",
+                    "when you save, while Halogen keeps serving. Others: sudo halogenctl flash pull <Hugging Face repo>"]
+        start = next((i for i, (_, r) in enumerate(entries) if r is not None and r[0] == self.m.flash_chosen), 1)
+        self.pick("Flash checkpoint", rows, on_key=act, header=header, start=start,
                   footer="Up/Down move  Enter/Space choose  q back")
 
     def drafter_menu(self):
@@ -1120,6 +1231,8 @@ def main():
     ap.add_argument("--template", required=True)
     ap.add_argument("--allowed", required=True)
     ap.add_argument("--catalog", required=True)
+    ap.add_argument("--flash-catalog", default="/usr/share/halogen/flash-catalog",
+                    help="halOS's list of Flash checkpoints (flash-catalog)")
     ap.add_argument("--kinds", default="/usr/share/halogen/option-kinds",
                     help="what each option takes (option-kinds); without it every value is typed")
     ap.add_argument("--no-restart", action="store_true")
@@ -1135,7 +1248,8 @@ def main():
             print("option-kinds: " + shown(p), file=sys.stderr)
         return 1 if found else 0
     model = Model(read_text(os.path.join(a.dir, "env")), template, allowed, read_text(a.catalog),
-                  read_text(os.path.join(a.dir, "state")), a.no_restart, kinds)
+                  read_text(os.path.join(a.dir, "state")), a.no_restart, kinds,
+                  read_text(a.flash_catalog) if os.path.exists(a.flash_catalog) else "")
     m = re.search(r"^%s=(.*)$" % NPU_KEY, template, re.M)
     model.npu_default = m.group(1) if m else ""
     for name in ("env.new", "choices"):

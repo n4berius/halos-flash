@@ -10,6 +10,18 @@ it promotes.
 
 ## Unreleased
 
+- halOS knows a list of Flash checkpoints: Peonist's (now also its smaller Flash-Next checkpoint,
+  `qwen3.8-flash-next-ht43`) and 23 Qwen3.8-Flash-Next checkpoints from the Hugging Face authors
+  Quat3rnion and johnlockejrr. `sudo halogenctl flash pull <name>` downloads one at the exact
+  commit in the list, `sudo halogenctl flash list --all` shows them all, and `flash use <name>`
+  downloads one that isn't on disk before it switches. johnlockejrr's checkpoints are gated:
+  ask for access on Hugging Face and set your token (`sudo halogenctl hf-token`). A weekly
+  workflow proposes newer commits, and adds the same authors' new checkpoints once their
+  repositories have the files (#196).
+- The settings screen's Flash checkpoint list now works like its NPU list: it shows every
+  checkpoint halOS knows by family, and whether each one is on disk. Choose one that isn't, and
+  halOS downloads it when you save, while Halogen keeps serving, then switches to it (#196).
+
 - Flash checkpoints are grouped in three model families, as Halogen 0.22.0 serves three models
   from one image (#194): Qwen3.8-Flash-Next, Qwen4-35B-A3B and Qwen3.8-27B. Each family has
   Peonist's own checkpoint and the third-party ones you pulled. `sudo halogenctl flash list`

@@ -44,12 +44,22 @@ _halogenctl_names() {
   done < "$names"
   return 0
 }
+# The checkpoints halOS knows (its list in the image), plain names only.
+_halogenctl_listed() {
+  local n
+  [ -r "$catalog" ] || return 0
+  while IFS=$'\t' read -r n _; do
+    case "$n" in '#'*|'') continue ;; esac
+    _halogenctl_add "$n"
+  done < "$catalog"
+  return 0
+}
 _halogenctl() {
   # shellcheck disable=SC2034 # prev is set by _init_completion
   local cur prev words cword
   if declare -F _init_completion > /dev/null; then _init_completion || return
   else cur="${COMP_WORDS[COMP_CWORD]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
-  local models=/srv/models names=/run/halos/model-names
+  local models=/srv/models names=/run/halos/model-names catalog=/usr/share/halogen/flash-catalog
   if [ "$cword" -eq 1 ]; then
     _halogenctl_offer "status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
     return
@@ -97,8 +107,8 @@ _halogenctl() {
       elif [ "$cword" -eq 3 ]; then
         case "${words[2]}" in
           use) _halogenctl_names flash; _halogenctl_add official; _halogenctl_add auto
-               _halogenctl_add flash-next; _halogenctl_add 27b; _halogenctl_add 35b-a3b ;;
-          pull) _halogenctl_offer "27b 35b-a3b" ;;
+               _halogenctl_add flash-next; _halogenctl_add 27b; _halogenctl_add 35b-a3b; _halogenctl_listed ;;
+          pull) _halogenctl_offer "27b 35b-a3b"; _halogenctl_listed ;;
           drafter) _halogenctl_names flash; _halogenctl_add official; _halogenctl_add official-r2; _halogenctl_add off ;;
           verify|check|remove) _halogenctl_names flash ;;
           convert-stop) _halogenctl_names convert ;;

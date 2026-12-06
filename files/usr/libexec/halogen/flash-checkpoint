@@ -1,7 +1,7 @@
 #!/bin/bash
 # Your own Flash checkpoints in /srv/models/flash/<name>, beside the official one. Runs as
 # the halogen user; halogenctl flash pull and flash verify start it.
-#   flash-checkpoint pull <hf-repo>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]
+#   flash-checkpoint pull <hf-repo>|<listed name>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]
 #   flash-checkpoint verify <name>
 #   flash-checkpoint use <name>|official    (halogenctl flash use, after it asked; writes the choice)
 #   flash-checkpoint remove <name>          (halogenctl flash remove, after it asked)
@@ -28,6 +28,11 @@ vision27=qwen38-27b-vision.hgn
 # these names, which the entrypoint looks for (NGRAM_TABLE_NAME, Q4_DRAFTER_NAME). Text only.
 table35=qwen4-35b-a3b-ht4-ngram.hgn
 drafter35=qwen4-35b-a3b-drafter-v1.hgn
+# halOS's list of known checkpoints (name, family, by, repository, revision, file, licence, access,
+# GiB, about), shipped in the image.
+catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
+# The list's line for a name (exact match on the first field), or nothing.
+catalog_line() { awk -F'\t' -v n="$1" '!/^#/ && NF == 10 && $1 == n { print; exit }' "$catalog" 2> /dev/null || true; }
 die() { echo "$*" >&2; exit 1; }
 # podman and its conmon would inherit the pull lock (fd 9) and hold it after a hard kill, for as
 # long as a leftover container runs: every podman call closes it.
@@ -456,7 +461,7 @@ PY
 )" || die "Could not reach Hugging Face. Is the network up?"
   err="$(sed -n 's/^error //p' <<< "$listing")"
   [ -z "$err" ] || die "Hugging Face did not answer for $repo at $revision: $err
-(A private or gated repository needs a token: sudo halogenctl hf-token)"
+(A private repository needs a token: sudo halogenctl hf-token. A gated one also needs access from its author: ask on https://huggingface.co/$repo with the account whose token is set.)"
   commit="$(sed -n 's/^commit //p' <<< "$listing")"
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Hugging Face gave no commit for $repo at $revision"
   files="$(awk -F'\t' '$1 == "file" { print $2 "\t" $3 "\t" $4 "\t" $5 }' <<< "$listing")"
@@ -1086,6 +1091,30 @@ while [ $# -gt 0 ]; do
     *) repo="$1"; shift ;;
   esac
 done
+# A name from halOS's list (flash-catalog): its repository, exact commit and checkpoint file, into
+# the folder of that name. The commit is what halOS reviewed; another one, file or name is a pull
+# by repository (sudo halogenctl flash pull <repo> --revision <rev> --file <f> --as <name>).
+cat_rev=""; cat_line=""
+[[ "$repo" == */* ]] || cat_line="$(catalog_line "$repo")"
+if [ -n "$cat_line" ]; then
+  IFS=$'\t' read -r c_name _ _ c_repo c_rev c_file _ c_access _ <<< "$cat_line"
+  case "$c_repo" in
+    -) die "$c_name is Halogen's official checkpoint: Halogen's start downloads it and keeps it. Nothing to pull." ;;
+    27b|35b-a3b) repo="$c_repo" ;;
+    */*)
+      if [ "$revision_given" = 1 ] || [ -n "$want_file" ] || [ -n "$name" ]; then
+        die "$c_name is pulled as halOS lists it: $c_repo at commit ${c_rev}, file $c_file. For anything else, name the repository: sudo halogenctl flash pull $c_repo --revision <rev> --file <file> --as <name>"
+      fi
+      repo="$c_repo"; name="$c_name"; want_file="$c_file"
+      if [ "$c_rev" = weights ]; then revision="${HALOGEN_WEIGHTS_REVISION:-}"; else revision="$c_rev"; fi
+      [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die "halOS's list gives no exact commit for $c_name."
+      cat_rev="$revision"
+      if [ "$c_access" = gated ] && [ ! -s "$hf_token" ]; then
+        die "$c_repo is gated: its author lets each Hugging Face account in by hand. Ask for access on https://huggingface.co/$c_repo while signed in, then give halOS that account's token: sudo halogenctl hf-token"
+      fi ;;
+    *) die "halOS's list has an odd repository for $c_name." ;;
+  esac
+fi
 # Peonist's own other models, each pinned by this release (release.env, from versions.env): one
 # commit, and the sha256 of every file the pull may take.
 #   flash pull 27b       Qwen3.8-27B (Halogen 0.21.0; for a machine short of memory), as qwen3.8-27b
@@ -1106,7 +1135,8 @@ case "$repo" in
 esac
 case "$repo" in
   */*) ;;
-  *) die "usage: halogenctl flash pull <hf-repo, such as someone/My-Flash-HGN; or 27b for Peonist's Qwen3.8-27B, 35b-a3b for its Qwen4-35B-A3B> [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]" ;;
+  *) [ -z "$repo" ] || [ ! -f "$catalog" ] || die "halOS knows no checkpoint called $repo. The ones it knows: sudo halogenctl flash list --all; or name a Hugging Face repository (someone/My-Flash-HGN)."
+     die "usage: halogenctl flash pull <hf-repo, such as someone/My-Flash-HGN; a name from flash list --all; or 27b for Peonist's Qwen3.8-27B, 35b-a3b for its Qwen4-35B-A3B> [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]" ;;
 esac
 [[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "'$repo' is not a Hugging Face repository name"
 [[ "$revision" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "'$revision' is not a branch, tag or commit"
@@ -1121,6 +1151,7 @@ if [ -f "$info" ] && [ "$(info_get "$info" repo)" != "$repo" ]; then
 fi
 
 list_repo "$repo" "$revision"
+[ -z "$cat_rev" ] || [ "$commit" = "$cat_rev" ] || die "Hugging Face answered with commit $commit for $repo, not $cat_rev, which halOS's list names."
 # A pinned model: Hugging Face must answer with the pinned commit, and the pull sees only the files
 # the pin lists, each with the pinned sha256 in place of Hugging Face's (so check_hashes checks
 # every file, small ones too, against versions.env). An LFS hash that differs stops it before the

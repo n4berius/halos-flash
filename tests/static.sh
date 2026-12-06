@@ -465,3 +465,26 @@ if [ -z "$switches" ] || [ "$unflagged" != 0 ] \
   || ! grep -qx 'sig_flag=--enforce-container-sigpolicy' files/usr/bin/halosctl; then
   echo "halosctl has a bootc switch without --enforce-container-sigpolicy" >&2; exit 1
 fi
+# halOS's list of Flash checkpoints: ten tab-separated fields, plain unique names that aren't
+# flash use's own words, known families, an exact commit for every third party's repository, and
+# Peonist's own only from peonist-ai (or versions.env's pins).
+awk -F '\t' '
+  /^#/ || /^$/ { next }
+  { bad = "" }
+  NF != 10 { bad = "has " NF " fields, not 10" }
+  !bad && $0 ~ /[^\t -~]/ { bad = "has a character that is not printable ASCII" }
+  !bad && ($3 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || $7 !~ /^[a-z0-9][a-z0-9.-]*$/) { bad = "has an odd author or licence" }
+  !bad && $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { bad = "has an odd name" }
+  !bad && $1 ~ /^(off|official-r2|auto|flash-next|27b|35b-a3b)$/ { bad = "uses a word flash use or flash drafter keeps" }
+  !bad && seen[$1]++ { bad = "is listed twice" }
+  !bad && $2 !~ /^(flash-next|35b-a3b|27b)$/ { bad = "has an unknown family" }
+  !bad && $3 == "Peonist" && $4 !~ /^(peonist-ai\/|-$|27b$|35b-a3b$)/ { bad = "says Peonist for another repository" }
+  !bad && $3 != "Peonist" && ($4 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/ || $5 !~ /^[0-9a-f]{40}$/) { bad = "needs a repository and an exact commit" }
+  !bad && $4 ~ /\// && $5 !~ /^([0-9a-f]{40}|weights)$/ { bad = "needs an exact commit" }
+  !bad && $4 ~ /\// && $6 !~ /^[A-Za-z0-9._-]+\.hgn$/ { bad = "names no .hgn checkpoint file" }
+  !bad && $1 == "official" && $4 != "-" { bad = "official must be the fetch own one (-)" }
+  !bad && $8 !~ /^(open|gated)$/ { bad = "has an unknown access" }
+  !bad && $9 !~ /^[0-9]+(\.[0-9])?$/ { bad = "has an odd size" }
+  !bad && ($7 == "" || $10 == "" || $10 ~ /[\x00-\x1f]/) { bad = "lacks a licence or a description" }
+  bad { print "flash-catalog line " NR " (" $1 ") " bad; err = 1 }
+  END { exit err }' files/usr/share/halogen/flash-catalog || { echo "files/usr/share/halogen/flash-catalog is malformed" >&2; exit 1; }

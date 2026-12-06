@@ -99,8 +99,14 @@ To change what is allowed or locked:
 `sudo halogenctl settings` shows one screen for the models and the settings. Use it instead of
 editing `/srv/configs/halogen.env`. Each item shows its default. Nothing changes until you save.
 
-- **Flash checkpoint.** The model on the GPU: `official`, or one of your own checkpoints. A
-  checkpoint that did not pass Halogen's verify is shown but you cannot choose it.
+- **Flash checkpoint.** The model on the GPU, by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
+  Qwen3.8-27B). Each family shows Peonist's checkpoints, the third-party checkpoints that halOS
+  knows (see [Checkpoints that halOS knows](#checkpoints-that-halos-knows)) and your own. Each
+  line shows `on disk` or not, who made the checkpoint, and a note. When you choose a checkpoint
+  that is not on disk, the line shows `to download`: when you save, halOS downloads and checks it
+  first, while Halogen continues to serve, and then switches to it. If the download fails, the
+  checkpoint does not change. A checkpoint that did not pass Halogen's verify is shown but you
+  cannot choose it.
 - **Draft heads.** For each of your own checkpoints: `official` (the default), `off`, or a draft
   head file that came with the checkpoint.
 - **NPU models** (NPU edition). A checklist of Halogen's NPU models and your own checkpoints. Press
@@ -1098,7 +1104,52 @@ HALOGEN_MODEL_ID=my-model
 Then the name doesn't change with `flash use`. `sudo halogenctl status` and `halogenctl config`
 show the name that apps must use.
 
-There are three ways to get one:
+### Checkpoints that halOS knows
+
+halOS has a list of checkpoints that it knows, in each family: Peonist's own checkpoints, and the
+`.hgn` checkpoints that two Hugging Face authors publish,
+[Quat3rnion](https://huggingface.co/Quat3rnion) and
+[johnlockejrr](https://huggingface.co/johnlockejrr). `sudo halogenctl flash list --all` shows
+the full list. Each checkpoint has a name, for example `Signal-3.8-Flash-Next-HGN-v2`:
+
+```bash
+sudo halogenctl flash pull Signal-3.8-Flash-Next-HGN-v2    # download it, Halogen continues to serve
+sudo halogenctl flash use Signal-3.8-Flash-Next-HGN-v2     # or download it and switch, with one question
+```
+
+The settings screen shows the same list (see [The settings screen](#the-settings-screen)).
+
+- **Pinned.** For each checkpoint, the list gives one repository, one exact commit and one file.
+  A pull by the name takes only that commit. If Hugging Face gives a different commit, the pull
+  stops. A weekly workflow opens a pull request when an author publishes a newer commit, so a
+  person looks at the change first. The same pull request adds a new checkpoint from the same
+  authors when its repository has the file, the file's first bytes name a model family halOS
+  knows, and its model card names a licence. An empty repository is not added. Quat3rnion's
+  `Qwen4-35B-A3B-HGN-abliterated` has no checkpoint file yet (December 2026), so it comes this way
+  when its author uploads one. To get another commit, use the repository:
+  `flash pull <repository> --revision <commit> --as <name>`.
+- **Peonist's.** `official` (always on disk), `qwen3.8-flash-next-ht43` (Peonist's smaller
+  Flash-Next checkpoint: about 8 GiB less memory, prompts are read 6 to 10% slower; see
+  [precision.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/precision.md)),
+  `qwen4-35b-a3b` and `qwen3.8-27b`.
+- **Third parties.** Today all of them are Qwen3.8-Flash-Next fine-tunes and conversions. Neither
+  author has a Qwen4-35B-A3B or Qwen3.8-27B checkpoint in `.hgn` format yet (their other
+  repositories hold GGUF, loom, basalt or strata files, which Halogen does not load).
+- **Gated.** johnlockejrr's checkpoints are gated: the author lets each Hugging Face account in.
+  Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
+  your user name and email address). Then give halOS the token of that account:
+  `sudo halogenctl hf-token`. Use a fine-grained token that can only read the public gated
+  repositories you can access: halOS uses the token for every download, and a "read" token can
+  also read your private repositories.
+- **Licences.** Each checkpoint has its own licence, which the list shows (for example the Qwen
+  community licence). The checkpoint comes from Hugging Face directly to your machine; halOS does
+  not distribute it. Read the licence on the checkpoint's page before you use it.
+- **Not a review of the answers.** halOS checks that the files are the listed ones and that they
+  pass Halogen's verify. It cannot tell whether a fine-tune answers well, or whether it removes
+  refusals ("abliterated", "heretic" in the name). `flash check` compares a checkpoint with the
+  official one.
+
+There are three ways to get one that is not in the list:
 
 - [`flash pull`](#pulling-a-hgn-checkpoint) downloads a `.hgn` checkpoint.
 - [`flash pull`](#pulling-a-gguf) also converts a llama.cpp GGUF one time.
