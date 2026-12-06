@@ -134,7 +134,7 @@ name, but allows saying halOS runs Halogen.
   `COMMON` lists the "Common settings". `--batch` (stdin commands) is for `tests/settings.sh`, which
   also drives the real screen in a pty (`xterm` keypad sends `ESC O B`, so the test types `j`).
   `--editor` is setup's old step 3 (sudoedit-style).
-  Look (#PR, owner asked): a title bar, column headers, family headings with a line and author
+  Look (#199, owner asked): a title bar, column headers, family headings with a line and author
   sub-headings in the Flash list (rows are `FlashRow`s: status, GiB, access, licence, about), cells
   cut with `~` by `fit`, details of the selected line below the list. `?` (or F1) opens `help_box`
   (a curses window over the screen: description, now, default, what it takes, examples, docs link).

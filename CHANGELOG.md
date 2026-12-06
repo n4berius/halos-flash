@@ -17,7 +17,7 @@ it promotes.
   Press `?` on any line for a help box with all the information and examples. **Saved settings**
   keeps the screen's settings (checkpoint, NPU models, `halogen.env`) under a name, to load
   again later. A message such as "Halogen is ready" no longer leaves the screen garbled: it
-  draws itself again (`Ctrl-L` at once) (#PR).
+  draws itself again (`Ctrl-L` at once) (#199).
 
 - halOS knows a list of Flash checkpoints: Peonist's (now also its smaller Flash-Next checkpoint,
   `qwen3.8-flash-next-ht43`) and 23 Qwen3.8-Flash-Next checkpoints from the Hugging Face authors
