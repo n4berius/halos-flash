@@ -12,8 +12,8 @@
 #   scripts/flash-catalog-update.sh moves the commits.
 # access: open, or gated (ask the author for access on Hugging Face with the account whose token
 #   is set: sudo halogenctl hf-token).
-# GiB: the checkpoint file alone (the lookup table, about 48 GiB, comes too unless it is identical
-#   to the official one, which is copied).
+# GiB: the checkpoint file alone (the lookup table, about 48 GiB for Flash-Next and 19 GiB for
+#   Qwen4-35B-A3B, comes too unless it is identical to Peonist's, which is copied).
 # Only .hgn checkpoints are listed: a repository's GGUF, safetensors, loom, basalt or strata files
 # are other formats.
 official	flash-next	Peonist	-	-	qwen38-flash-next-v2.hgn	apache-2.0	open	62.1	the default, always kept
@@ -43,3 +43,4 @@ ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	flash-next	johnlockejrr	johnlockejrr/Thi
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	f8fa18057180e957da0a618703f3dfc024a321de	model.hgn	qwen-community-1.0	gated	60.7	ThinkingCap at ht4 precision
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	1297d0599f1bfb65c690508665583e5dede91a2b	model.hgn	qwen-community-1.0	gated	53.7	ThinkingCap at ht43 precision
 unsloth-Qwen3.8-Flash-Next-HGN	flash-next	johnlockejrr	johnlockejrr/unsloth-Qwen3.8-Flash-Next-HGN	8ecfe8e867fb18ccad5c2e35e48ced0f9b78ecce	model.hgn	qwen-community-1.0	gated	62.1	Qwen's base model, from unsloth's GGUF
+Qwen4-35B-A3B-abliterated-Halogen	35b-a3b	Quat3rnion	Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen	62696bcd4b178b99073f161fc0895e6f52b7ce07	qwen4-35b-a3b-ht4-abliterated.hgn	apache-2.0	open	17.1	Qwen4-35B-A3B abliterated, text only, with its own 19 GiB lookup table
