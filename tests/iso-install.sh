@@ -72,7 +72,10 @@ python3 "$here/vm-login.py" --scripts "$out/probe"
 # it from this disk into halogen's storage (as `web-search bundled` would download it). Its image
 # index is kept, so the image is found by the same digest; only the amd64 image's files are kept.
 searxng="$(sed -n 's/^SEARXNG_IMAGE=//p' "$here/../versions.env")"
-skopeo copy -q --all --preserve-digests "docker://$searxng" "dir:$out/probe/searxng"
+# --src-no-creds: the image is public, and the workflow's `sudo -E` root podman calls keep this
+# runner's XDG_RUNTIME_DIR, so they can leave a root-only /run/user/<uid>/containers folder;
+# skopeo, run as the runner, then stops on reading the auth.json in it (permission denied).
+skopeo copy -q --all --preserve-digests --src-no-creds "docker://$searxng" "dir:$out/probe/searxng"
 python3 -I - "$out/probe/searxng" <<'PY'
 import json, os, sys
 d = sys.argv[1]
