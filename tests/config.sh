@@ -227,6 +227,16 @@ mkdir -p "$work/models/flash/Signal-Next"; printf 'repo=someone/Signal\ncheckpoi
 printf 'HGN1' > "$work/models/flash/Signal-Next/model.hgn"; echo Signal-Next > "$work/flash-checkpoint"; : > "$work/config"
 "$render" --show 2> /dev/null > "$work/out"
 grep -qx HALOGEN_MODEL_ID=Signal-Next "$work/out" || { echo "a third party's Flash-Next build didn't answer to its own name" >&2; exit 1; }
+# A third party's name that is also an NPU model's (the image's list, or an own NPU checkpoint in
+# HALOGEN_NPU_MODELS) gets the family's own name instead: Halogen refuses to start the NPU one.
+mv "$work/models/flash/Signal-Next" "$work/models/flash/decider-4b"; echo decider-4b > "$work/flash-checkpoint"
+HALOGEN_NPU_LIST="$repo/files/usr/share/halogen/npu-models.list" "$render" --show 2> "$work/log" > "$work/out"
+{ grep -qx HALOGEN_MODEL_ID=halogen-qwen3.8-flash-next "$work/out" && grep -q "also an NPU model's name" "$work/log"; } || { cat "$work/out" "$work/log" >&2; echo "a Flash name clashing with an NPU model was kept" >&2; exit 1; }
+mv "$work/models/flash/decider-4b" "$work/models/flash/OvisOCR3"; echo OvisOCR3 > "$work/flash-checkpoint"
+printf 'HALOGEN_NPU_MODELS=decider-0.8b,/models/custom/OvisOCR3\n' > "$work/config"
+"$render" --show 2> /dev/null > "$work/out"
+grep -qx HALOGEN_MODEL_ID=halogen-qwen3.8-flash-next "$work/out" || { cat "$work/out" >&2; echo "a Flash name clashing with an own NPU checkpoint was kept" >&2; exit 1; }
+mv "$work/models/flash/OvisOCR3" "$work/models/flash/Signal-Next"; : > "$work/config"
 echo official > "$work/flash-checkpoint"
 "$render" --show 2> /dev/null > "$work/out"
 ! grep -q '^HALOGEN_MODEL_ID=' "$work/out" || { echo "the official checkpoint got a model id line (Halogen's default is its name)" >&2; exit 1; }

@@ -426,6 +426,10 @@ grep -q 'Apps then name the model halogen-qwen4-35b-a3b' "$work/out" || { cat "$
 { grep -q "a third party's Qwen4-35B-A3B checkpoint" "$work/out" && grep -q 'Apps then name the model q4tune' "$work/out"; } || { cat "$work/out" >&2; echo "a third party's checkpoint wasn't named as such" >&2; exit 1; }
 if "$ctl" flash drafter q4tune off --yes > "$work/out" 2>&1; then echo "flash drafter took the 35B-A3B" >&2; exit 1; fi
 if "$ctl" flash check q4tune --yes > "$work/out" 2>&1; then echo "flash check took the 35B-A3B" >&2; exit 1; fi
+# A third party's folder under Peonist's name isn't taken for Peonist's.
+sed -i 's|^repo=.*|repo=someone/Fake|' "$fm/flash/qwen4-35b-a3b/halos.info"
+if "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1; then echo "flash use 35b-a3b took a third party's folder for Peonist's" >&2; exit 1; fi
+grep -q "not Peonist's" "$work/out" || { cat "$work/out" >&2; exit 1; }
 "$ctl" flash use flash-next --yes > /dev/null 2>&1
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use flash-next didn't choose the official checkpoint" >&2; exit 1; }
 rm -rf "$fm/flash/qwen4-35b-a3b" "$fm/flash/q4tune"

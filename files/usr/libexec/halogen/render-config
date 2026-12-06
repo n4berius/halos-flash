@@ -183,6 +183,22 @@ if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
     esac
   else
     values[HALOGEN_MODEL_ID]="$choice"
+    # The name must not be an NPU model's too: Halogen refuses to start an own NPU checkpoint whose
+    # folder has the model id's name, and two models of one name in /v1/models would be ambiguous.
+    clash=0
+    if grep -qxF -- "$choice" <(cut -f1 "${HALOGEN_NPU_LIST:-/usr/share/halogen/npu-models.list}" 2>/dev/null); then clash=1; fi
+    IFS=, read -ra npu_names <<< "${values[HALOGEN_NPU_MODELS]:-}"
+    for n in "${npu_names[@]}"; do n="${n%:fast}"; n="${n%:qad}"; [ "${n##*/}" != "$choice" ] || clash=1; done
+    if [ "$clash" = 1 ]; then
+      case "$own_fam" in
+        27b) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-27b ;;
+        35b-a3b) values[HALOGEN_MODEL_ID]=halogen-qwen4-35b-a3b ;;
+        *) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-flash-next ;;
+      esac
+      echo "halogen-config: $choice is also an NPU model's name, so apps name this checkpoint ${values[HALOGEN_MODEL_ID]} (set HALOGEN_MODEL_ID in halogen.env for another)" >&2
+    else
+      echo "halogen-config: apps name the model $choice, this third-party checkpoint's name; one that asks for halogen-qwen3.8-flash-next gets an error (set HALOGEN_MODEL_ID in halogen.env to keep one name)" >&2
+    fi
   fi
 fi
 

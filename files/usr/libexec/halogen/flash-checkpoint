@@ -1042,8 +1042,8 @@ case "${1:-}" in
     # Under the name's lock, after halogenctl asked: still there, still a plain folder, and not
     # the one chosen meanwhile (#119). As halogen, so a link can't steer the removal.
     name="${2:-}"
-    # auto: a folder pulled under that name before it became flash use auto's word.
-    valid_name "$name" || [ "$name" = auto ] || die "usage: halogenctl flash remove <name> (the official checkpoint is always kept)"
+    # auto and the family names: a folder pulled under that name before it became flash use's word.
+    valid_name "$name" || case "$name" in auto|flash-next|27b|35b-a3b) true ;; *) false ;; esac || die "usage: halogenctl flash remove <name> (the official checkpoint is always kept)"
     name_lock "$name"
     d="$models/flash/$name"
     plain_dir "$d" || die "No checkpoint called $name (any more). See: sudo halogenctl flash list"
@@ -1294,6 +1294,11 @@ if [ "$fam" = 27b ]; then
   [ ! -L "$dir/$table" ] || rm -f -- "$dir/$table"
 elif [ "$fam" = 35b-a3b ]; then
   has "$table35" || die "$checkpoint needs its lookup table ($table35) beside it, and $repo has none. It can't run."
+  # The download container had this folder: only a plain file of its own is hashed or kept (a FIFO
+  # would hang the hashing, a link would be followed).
+  if [ -L "$dir/$table35" ] || { [ -e "$dir/$table35" ] && { [ ! -f "$dir/$table35" ] || [ "$(stat -c %h "$dir/$table35")" != 1 ]; }; }; then
+    rm -rf -- "${dir:?}/$table35" || exit 1
+  fi
   if [ -e "$dir/$table35" ] && [ "$(sha256sum "$dir/$table35" | cut -d' ' -f1)" != "$(sha_of "$table35")" ]; then rm -f -- "$dir/$table35"; fi
   src35="$models/flash/qwen4-35b-a3b/$table35"
   if [ ! -e "$dir/$table35" ] && [ "$src35" != "$dir/$table35" ] && plain_dir "$models/flash/qwen4-35b-a3b" \

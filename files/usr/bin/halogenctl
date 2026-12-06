@@ -548,6 +548,8 @@ case "${1:-status}" in
             fam="$name"; name="$(peonist_name "$fam")"
             if [ -z "$(flash_info "$name" repo)" ]; then
               echo "Peonist's $(family_label "$fam") isn't downloaded yet. Download it first: sudo halogenctl flash pull $fam" >&2; exit 1
+            elif ! is_peonist "$name" || [ "$(flash_family "$name")" != "$fam" ]; then
+              echo "$name holds $(flash_info "$name" repo), not Peonist's $(family_label "$fam"). Choose it by name (sudo halogenctl flash use $name), or remove it and pull Peonist's: sudo halogenctl flash pull $fam" >&2; exit 1
             fi ;;
         esac
         # Compared with what was saved, not what auto picks: flash use official on a machine that
@@ -574,6 +576,8 @@ case "${1:-status}" in
           echo "halOS can't judge a checkpoint's answers. Compare them with the official model's before relying on it."
           echo "It is $(if is_peonist "$name"; then echo "Peonist's"; else echo "a third party's"; fi) $(family_label "$(flash_family "$name")") checkpoint."
           [ "$(flash_family "$name")" != 35b-a3b ] || echo "Halogen serves Qwen4-35B-A3B text only for now: images are refused."
+          # Only no choice (auto) skips the Flash model's download on a small machine.
+          as_owner test -f "$models/$official" || echo "Note: the Flash model isn't downloaded, and Halogen's next start downloads it first (about 118 GB), which can take hours."
         fi
         # The model id follows what is served, unless halogen.env names one.
         if [ "$name" != auto ]; then
@@ -770,7 +774,7 @@ case "${1:-status}" in
         as_halogen /usr/libexec/halogen/flash-checkpoint remove "$name" || exit 1
         names_now
         ;;
-      *) echo "usage: halogenctl flash pull <hf-repo>|27b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | convert <hf-repo> [--revision <rev>] [--as <name>] [--threads <n>] [--keep-source] [--yes] | convert-logs [lines] | convert-stop [<name>] [--yes] | list | use <name>|official|auto [--yes] | drafter [<name>] [official|official-r2|off|<file>] [--yes] | verify <name> | check <name> [--yes] | remove <name> [--yes]" >&2; exit 2 ;;
+      *) echo "usage: halogenctl flash pull <hf-repo>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | convert <hf-repo> [--revision <rev>] [--as <name>] [--threads <n>] [--keep-source] [--yes] | convert-logs [lines] | convert-stop [<name>] [--yes] | list | use <name>|flash-next|35b-a3b|27b|official|auto [--yes] | drafter [<name>] [official|official-r2|off|<file>] [--yes] | verify <name> | check <name> [--yes] | remove <name> [--yes]" >&2; exit 2 ;;
     esac
     ;;
   model)

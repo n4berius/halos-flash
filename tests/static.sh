@@ -87,7 +87,7 @@ for m in ("27B", "35B"):
     assert "tokenizer/tokenizer.json" in msums and any(f.endswith(".hgn") and not re.search("vision|ngram|drafter", f) for f in msums), f"HALOGEN_{m}_SHA256 lacks the checkpoint or the tokenizer"
     assert f'--build-arg "HALOGEN_{m}_SHA256=$HALOGEN_{m}_SHA256"' in open("scripts/build.sh").read(), f"build.sh doesn't pass the {m} pin"
     assert f'echo "HALOGEN_{m}_SHA256=\\"${{HALOGEN_{m}_SHA256}}\\""' in open("Containerfile").read(), f"release.env doesn't carry the {m} pin"
-    assert f"scripts/pin-model.sh {m}" in open("scripts/halogen-update.sh").read(), f"the Halogen update doesn't move the {m} pin"
+    assert f"pin_row {m} " in open("scripts/halogen-update.sh").read(), f"the Halogen update doesn't move the {m} pin"
 # Older Halogen images have no XRT of their own and need the host's.
 assert tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", pins["HALOGEN_VERSION"]).groups())) >= (0, 19, 1), "Halogen before 0.19.1 needs the host's XRT"
 assert "DEBIAN_IMAGE" not in pins and "XRT_MIN_VERSION" not in pins
