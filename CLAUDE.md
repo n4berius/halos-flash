@@ -134,6 +134,20 @@ name, but allows saying halOS runs Halogen.
   `COMMON` lists the "Common settings". `--batch` (stdin commands) is for `tests/settings.sh`, which
   also drives the real screen in a pty (`xterm` keypad sends `ESC O B`, so the test types `j`).
   `--editor` is setup's old step 3 (sudoedit-style).
+  Look (#199, owner asked): a title bar, column headers, family headings with a line and author
+  sub-headings in the Flash list (rows are `FlashRow`s: status, GiB, access, licence, about), cells
+  cut with `~` by `fit`, details of the selected line below the list. `?` (or F1) opens `help_box`
+  (a curses window over the screen: description, now, default, what it takes, examples, docs link).
+  Idle, `key()` repaints every 1.5 s (`redrawwin`, the help box too): wall(1) writes past curses;
+  five `get_wch` errors in a row under 0.1 s each mean a hung-up terminal and end it (it spun at 100%).
+  Ctrl-L clears and redraws. Saved settings: halogenctl copies `/srv/configs/profiles/*.env` (as
+  halogen, plain names, `sed -n 1,50p` (head under pipefail died of SIGPIPE: review), 64 KiB each,
+  `timeout 5`) into `<dir>/profiles`; the screen parses each once (`profile_values`) and loads one
+  onto the screen (values the kinds refuse are kept, said; unknown NPU names shown as items, said), and writes saves to `<dir>/profiles-out`
+  with `profile-save|profile-delete <name>` lines in `choices`, which halogenctl applies as halogen
+  (`install -d`, the `mktemp`+`mv` of halogen.env, refused when `profiles` is a link or not a
+  folder). A profile file is halogen.env's text plus `#halos flash=<name>`; draft heads aren't kept.
+  A profile change alone is saved with no restart (`needs_restart`). Batch: `profile save|load|delete`.
   What each option takes (#179): `files/usr/share/halogen/option-kinds` (tab-separated: name, kind
   `onoff|choice|int|dec|form|text`, accepted values/range/regex/length, presets, hint), read by hand
   from FLAGS.md 0.20.7 and passed as `--kinds` (halogenctl: `HALOGEN_OPTION_KINDS` test hook).
@@ -1715,12 +1729,12 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   `family_of_id/_file/_name` (`flash-next|27b|35b-a3b`), `model=` in halos.info gains
   `qwen4-35b-a3b`; `flash pull 35b-a3b` is pinned like the 27B (`HALOGEN_35B_REPO/_REVISION/_SHA256`,
   `scripts/pin-model.sh 27B|35B`, which replaced `pin-27b.sh`; `halogen-update.sh` moves both), needs
-  the table and `tokenizer/` from the repository ; one with Peonist's `tokenizer.json` and no
+  the table and `tokenizer/` from the repository (a third party's identical table is reflink-copied
+  from `flash/qwen4-35b-a3b` after re-hashing; one with Peonist's `tokenizer.json` and no
   `generation_config.json` gets Peonist's after the hash check: copied from `qwen4-35b-a3b`, or
   downloaded from `HALOGEN_35B_REPO` at the pin by a container that mounts only `.gen35/` and has
   no token; copied first, then checked against `HALOGEN_35B_SHA256`; `generation_config=peonist`
-  in halos.info (a third party's identical table is reflink-copied
-  from `flash/qwen4-35b-a3b` after re-hashing), takes only `drafter35` as drafter, no vision tower.
+  in halos.info), takes only `drafter35` as drafter, no vision tower.
   verify gets `-e HALOGEN_CHECKPOINT=<this folder's checkpoint>` (0.22.0's verify passes `--served
   $HALOGEN_CHECKPOINT`; untested against the real image) and skips both tables. `valid_name` refuses
   `flash-next`, `27b`, `35b-a3b`; `halogenctl flash use <family>` picks Peonist's (`official`,

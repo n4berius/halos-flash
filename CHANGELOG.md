@@ -10,9 +10,18 @@ it promotes.
 
 ## Unreleased
 
+- The settings screen (`sudo halogenctl settings`) looks cleaner. The Flash checkpoint list puts
+  the checkpoints of each family under who made them, in columns: status, size, access (open or
+  gated), licence and what it is; the selected one is told in full below the list. The NPU and
+  settings lists have columns too, and long values are cut with `~` and shown in full below.
+  Press `?` on any line for a help box with all the information and examples. **Saved settings**
+  keeps the screen's settings (checkpoint, NPU models, `halogen.env`) under a name, to load
+  again later. A message such as "Halogen is ready" no longer leaves the screen garbled: it
+  draws itself again (`Ctrl-L` at once) (#199).
 - A Qwen4-35B-A3B checkpoint from another author that uses Peonist's tokenizer but has no
   `generation_config.json` now gets Peonist's file when you pull it, so replies also stop at the
   model's second end-of-turn token (#202).
+
 - halOS knows a list of Flash checkpoints: Peonist's (now also its smaller Flash-Next checkpoint,
   `qwen3.8-flash-next-ht43`) and 23 Qwen3.8-Flash-Next checkpoints from the Hugging Face authors
   Quat3rnion and johnlockejrr. `sudo halogenctl flash pull <name>` downloads one at the exact
