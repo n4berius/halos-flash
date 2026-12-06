@@ -27,6 +27,7 @@ for a in $authors; do
   [[ "$a" =~ $plain ]] || { echo "odd author in the list: $a" >&2; exit 1; }
   fetch "$api/models?author=$a&limit=1000&full=true" \
     | jq -r '.[] | [.id, (.sha // ""), ((.gated // false) | tostring), ([.siblings[]?.rfilename] | join(" "))] | @tsv' \
+    | awk -F '\t' -v a="$a" '$1 ~ /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/ && index($1, a "/") == 1' \
     >> "$work/repos"
 done
 touch "$work/repos"

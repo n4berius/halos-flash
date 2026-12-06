@@ -33,8 +33,9 @@ can reach:
 - **Checks.** Halogen's `verify` and its lookup-table question run offline, with read-only
   models and no capabilities. Halogen checks the official checkpoint in the same way.
 - **halOS's list.** A checkpoint pulled by its name in halOS's list
-  (`files/usr/share/halogen/flash-catalog`) comes from one exact commit that a person looked at
-  before it went into the list, and a pull stops if Hugging Face gives another commit. The list
+  (`files/usr/share/halogen/flash-catalog`) comes from one exact commit, which changes only
+  through a reviewed pull request, and a pull stops if Hugging Face gives another commit. The
+  files' hashes still come from Hugging Face's listing for that commit. The list
   does not make the weights trusted: the authors are third parties, and the checks below apply
   in the same way.
 - **Only known files.** `flash pull` downloads only the files that Halogen loads, by name, at an

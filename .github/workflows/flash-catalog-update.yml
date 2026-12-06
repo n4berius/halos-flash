@@ -31,6 +31,8 @@ jobs:
           persist-credentials: false
       - name: Update the pins
         id: update
+        # bash's -o pipefail: a failed lookup fails the run instead of tee's exit status hiding it.
+        shell: bash
         run: |
           scripts/flash-catalog-update.sh "$RUNNER_TEMP/body.md" | tee -a "$GITHUB_STEP_SUMMARY"
           if git diff --quiet; then exit 0; fi

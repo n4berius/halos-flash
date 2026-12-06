@@ -472,6 +472,8 @@ awk -F '\t' '
   /^#/ || /^$/ { next }
   { bad = "" }
   NF != 10 { bad = "has " NF " fields, not 10" }
+  !bad && $0 ~ /[^\t -~]/ { bad = "has a character that is not printable ASCII" }
+  !bad && ($3 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || $7 !~ /^[a-z0-9][a-z0-9.-]*$/) { bad = "has an odd author or licence" }
   !bad && $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { bad = "has an odd name" }
   !bad && $1 ~ /^(off|official-r2|auto|flash-next|27b|35b-a3b)$/ { bad = "uses a word flash use or flash drafter keeps" }
   !bad && seen[$1]++ { bad = "is listed twice" }

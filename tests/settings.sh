@@ -139,6 +139,14 @@ assert rows["mine"][1] == "yours" and rows["q4"][1] == "yours"
 assert [n for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for n, *x in rs] == ["qwen4-35b-a3b", "q4"]
 m.flash_chosen = "qwen3.8-flash-next-ht43"
 assert any("downloaded first" in c for c in m.changes()), m.changes()
+# Before Halogen's first download nothing can be pulled; without the official tokenizer, no Flash-Next.
+for extra, ht43, q35 in (("flash-pull-ready no\n", False, False), ("flash-pull-tokenizer no\n", False, True)):
+    m = t.Model("", "", [], "", state.replace("listed qwen3.8-flash-next-ht43 no\n", "listed qwen3.8-flash-next-ht43 no\nlisted qwen4-35b-a3b no\n") + extra,
+                flash_catalog_text=open(sys.argv[2]).read())
+    sel = {n: s for n, s, _ in m.flash_choices()}
+    assert sel["qwen3.8-flash-next-ht43"] is ht43 and sel["qwen4-35b-a3b"] is q35, (extra, sel["qwen3.8-flash-next-ht43"], sel["qwen4-35b-a3b"])
+m = t.Model("", "", [], "", "flash half no\n")
+assert ("half", False, "not verified yet: sudo halogenctl flash verify half") in m.flash_choices(), m.flash_choices()
 PY
 ok "the screen lists halOS's Flash checkpoints by family, on disk or not, and offers one not on disk for download"
 
@@ -301,7 +309,7 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quie
 f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
 f nano 'echo "nano $*" >> "$FAKE/log"; echo "HALOGEN_KV_SLOTS=2" >> "$1"'
 # The screen, answered from a file of batch commands; FAKE_MEANWHILE stands for another admin.
-f tui 'echo "tui $*" >> "$FAKE/log"; [ -z "${FAKE_MEANWHILE:-}" ] || echo "# changed" >> "$FAKE/configs/halogen.env"
+f tui 'echo "tui $*" >> "$FAKE/log"; cp "$2/state" "$FAKE/state.seen"; [ -z "${FAKE_MEANWHILE:-}" ] || echo "# changed" >> "$FAKE/configs/halogen.env"
   [ -s "$FAKE/cmds" ] || exit 3; exec python3 -I "$FAKE_TUI" "$@" --batch < "$FAKE/cmds"'
 printf 'verified=pass\ndrafter=mine-drafter.hgn\nrepo=x\n' > "$work/models/flash/mine/halos.info"
 export PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_MODELS_DIR="$work/models" FAKE_TUI="$tui" \
@@ -326,17 +334,31 @@ fi
 grep -q 'note from render' "$work/out" || fail "render-config's notes weren't shown"
 ok "settings saves halogen.env as halogen, sets the checkpoint and draft head through flash-checkpoint, and restarts once"
 
-# A checkpoint from halOS's list that isn't on disk: downloaded first (as halogen), then chosen.
+# A checkpoint from halOS's list that isn't on disk: the screen hears it isn't, and it can't be
+# chosen before Halogen's first download; then it is downloaded first (as halogen), before the
+# file is saved or the GPU lock taken, and chosen.
+printf 'flash qwen3.8-flash-next-ht43\n' > "$work/cmds"; run
+{ grep -qx 'listed qwen3.8-flash-next-ht43 no' "$work/state.seen" && grep -qx 'listed official no' "$work/state.seen" \
+  && grep -qx 'flash-pull-ready no' "$work/state.seen" && grep -qx 'flash-pull-tokenizer no' "$work/state.seen"; } || { cat "$work/state.seen" >&2; fail "halogenctl didn't tell the screen what is on disk and that nothing can be downloaded yet"; }
+if [ "$rc" = 0 ] || grep -q 'flash-checkpoint pull\|flash-checkpoint use' "$work/log"; then cat "$work/out" "$work/log" >&2; fail "a listed checkpoint was taken before the first download"; fi
+: > "$work/hstate/fetch-stamp"; mkdir -p "$work/models/tokenizer"; echo '{}' > "$work/models/tokenizer/tokenizer.json"
+mkdir -p "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2"; printf 'repo=Quat3rnion/Signal-3.8-Flash-Next-HGN-v2\nverified=pass\n' > "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2/halos.info"
+printf 'set HALOGEN_CTX 8192\nflash qwen3.8-flash-next-ht43\n' > "$work/cmds"; exec 8> "$work/locks/gpu.lock"; flock -n 8; run; exec 8>&-
+grep -qx 'listed Signal-3.8-Flash-Next-HGN-v2 yes' "$work/state.seen" || { cat "$work/state.seen" >&2; fail "a listed checkpoint on disk wasn't marked so"; }
+{ [ "$rc" = 75 ] && grep -q 'flash-checkpoint pull qwen3.8-flash-next-ht43' "$work/log"; } || { cat "$work/out" "$work/log" >&2; fail "the download didn't come before the GPU lock (exit $rc)"; }
+grep -qx 'HALOGEN_CTX=8192' "$work/configs/halogen.env" && fail "the file was saved although the GPU lock was busy"
+rm -rf "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2"
 printf 'flash qwen3.8-flash-next-ht43\n' > "$work/cmds"; run
 [ "$rc" = 0 ] || { cat "$work/out" "$work/log" >&2; fail "settings with a listed checkpoint: exit $rc"; }
 p="$(grep -n 'flash-checkpoint pull qwen3.8-flash-next-ht43' "$work/log" | head -n 1 | cut -d: -f1)"
 u="$(grep -n 'flash-checkpoint use qwen3.8-flash-next-ht43' "$work/log" | head -n 1 | cut -d: -f1)"
 { [ -n "$p" ] && [ -n "$u" ] && [ "$p" -lt "$u" ]; } || { cat "$work/log" >&2; fail "the listed checkpoint wasn't downloaded before it was chosen"; }
 f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint pull"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
-run
-if [ "$rc" != 1 ] || grep -q 'flash-checkpoint use qwen3.8-flash-next-ht43' "$work/log"; then cat "$work/out" "$work/log" >&2; fail "a failed download still switched the checkpoint"; fi
+cp "$work/configs/halogen.env" "$work/keep2"; printf 'set HALOGEN_CTX 9999\nflash qwen3.8-flash-next-ht43\n' > "$work/cmds"; run
+if [ "$rc" != 1 ] || grep -q 'flash-checkpoint use qwen3.8-flash-next-ht43\|restart halogen.service' "$work/log"; then cat "$work/out" "$work/log" >&2; fail "a failed download still switched the checkpoint or restarted"; fi
+cmp -s "$work/keep2" "$work/configs/halogen.env" || fail "a failed download still saved halogen.env"
 f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
-ok "settings downloads a listed checkpoint before switching to it, and switches nothing when the download fails"
+ok "settings downloads a listed checkpoint (only after the first download) before it saves, locks or switches, and changes nothing when the download fails"
 
 printf 'set HALOGEN_CTX 1024\nrestart no\n' > "$work/cmds"; run
 if grep -q 'restart halogen.service' "$work/log"; then fail "restart no restarted"; fi

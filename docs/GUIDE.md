@@ -1132,8 +1132,11 @@ The settings screen shows the same list (see [The settings screen](#the-settings
   author has a Qwen4-35B-A3B or Qwen3.8-27B checkpoint in `.hgn` format yet (their other
   repositories hold GGUF, loom, basalt or strata files, which Halogen does not load).
 - **Gated.** johnlockejrr's checkpoints are gated: the author lets each Hugging Face account in.
-  Ask for access on the checkpoint's page while you are signed in. Then give halOS the token of
-  that account: `sudo halogenctl hf-token`.
+  Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
+  your user name and email address). Then give halOS the token of that account:
+  `sudo halogenctl hf-token`. Use a fine-grained token that can only read the public gated
+  repositories you can access: halOS uses the token for every download, and a "read" token can
+  also read your private repositories.
 - **Licences.** Each checkpoint has its own licence, which the list shows (for example the Qwen
   community licence). The checkpoint comes from Hugging Face directly to your machine; halOS does
   not distribute it. Read the licence on the checkpoint's page before you use it.

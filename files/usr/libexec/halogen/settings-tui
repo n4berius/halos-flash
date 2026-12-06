@@ -319,6 +319,7 @@ class Model:
         self.no_drafter = {}     # name -> model: Qwen3.8-27B and Qwen4-35B-A3B have no draft head to choose
         self.listed = parse_flash_catalog(flash_catalog_text)
         listed_there = set()
+        self.pull_ready, self.pull_tokenizer = True, True
         downloaded, own = set(), []
         for line in state_text.splitlines():
             parts = line.split()
@@ -339,6 +340,10 @@ class Model:
                 n, v = args[0].split("=", 1)
                 if NAME.match(n) and NAME.match(v):
                     self.drafter[n] = v
+            elif kind == "flash-pull-ready" and args == ["no"]:
+                self.pull_ready = False
+            elif kind == "flash-pull-tokenizer" and args == ["no"]:
+                self.pull_tokenizer = False
             elif kind == "listed" and len(args) == 2 and NAME.match(args[0]) and args[1] == "yes":
                 listed_there.add(args[0])
             elif kind == "npu-downloaded" and len(args) == 1 and NAME.match(args[0]):
@@ -434,14 +439,22 @@ class Model:
         return None
 
     @staticmethod
-    def own_note(v):
+    def own_note(name, v):
         if v == "pass":
             return True, "verified"
         if v == "fail":
             return False, "failed Halogen's verify"
         if v == "no":
-            return False, "not verified yet: sudo halogenctl flash verify"
+            return False, "not verified yet: sudo halogenctl flash verify " + name
         return False, "incomplete pull"
+
+    def pull_blocked(self, x):
+        """Why a listed checkpoint can't be downloaded now, or None (as halogenctl's pull_blocked)."""
+        if not self.pull_ready:
+            return "can be downloaded once Halogen's first download has finished"
+        if x.fam == "flash-next" and not self.pull_tokenizer:
+            return "can be downloaded once Halogen's next start has downloaded the official model"
+        return None
 
     def flash_rows(self):
         """Per family: (family label, [(name, selectable, state, by, note)]), halOS's list first
@@ -458,17 +471,19 @@ class Model:
                                  "Halogen's default, always kept" if x.there else
                                  "Halogen's default; its next start downloads it (about 118 GB)"))
                 elif x.name in self.flash:
-                    sel, note = self.own_note(self.flash[x.name][0])
+                    sel, note = self.own_note(x.name, self.flash[x.name][0])
                     if not x.there:
                         note = "this name holds another checkpoint: " + note
                     rows.append((x.name, sel, "on disk", x.by, note))
                 else:
-                    rows.append((x.name, True, "", x.by, "%s; %s GiB, downloaded when you save%s" % (
-                        x.about, x.gib, ", gated: needs your Hugging Face access" if x.access == "gated" else "")))
+                    why = self.pull_blocked(x)
+                    rows.append((x.name, why is None, "", x.by, "%s; %s GiB, %s%s" % (
+                        x.about, x.gib, why or "downloaded when you save",
+                        ", gated: needs your Hugging Face access" if x.access == "gated" else "")))
             for n in sorted(self.flash):
                 if n in seen or self.family_of(n) != fam:
                     continue
-                sel, note = self.own_note(self.flash[n][0])
+                sel, note = self.own_note(n, self.flash[n][0])
                 rows.append((n, sel, "on disk", "yours", note))
             if rows:
                 out.append((label, rows))

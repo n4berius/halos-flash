@@ -142,13 +142,32 @@ listed_repo() {
 listed_names() { awk -F'\t' -v f="$1" '!/^#/ && NF == 10 && $2 == f && $1 ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { print $1 }' "$flash_catalog" 2>/dev/null || true; }
 # A checkpoint from halOS's list, downloaded as listed. $2: what follows the download, in the
 # question. Halogen keeps serving meanwhile; the pull checks every file and runs Halogen's verify.
+# Why a listed checkpoint can't be downloaded yet, or nothing: a pull needs the pinned Halogen image
+# (there after the first download, which waits for first-boot setup), and a Flash-Next one the
+# official tokenizer.
+first_fetch_done() {
+  local st="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
+  ! as_owner test -e "$st/setup-pending" && as_owner test -f "$st/fetch-stamp"
+}
+pull_blocked() {
+  if ! first_fetch_done; then
+    echo "Halogen's first download hasn't finished yet (sudo halogenctl fetch-logs)"
+  elif [ "$(listed_field "$1" 2)" = flash-next ] && ! as_owner test -f "$models/tokenizer/tokenizer.json"; then
+    echo "it needs the official model's tokenizer, which Halogen's next start downloads"
+  fi
+}
 pull_listed() {
-  local by gib access lic about
+  local by gib access lic about why
   by="$(listed_field "$1" 3)"; gib="$(listed_field "$1" 9)"; access="$(listed_field "$1" 8)"
   lic="$(listed_field "$1" 7)"; about="$(listed_field "$1" 10)"
   echo "$1 isn't downloaded yet. It is $(if [ "$by" = Peonist ]; then echo "Peonist's"; else echo "$by's"; fi) $(family_label "$(listed_field "$1" 2)") checkpoint: $about."
   echo "Download: about $gib GiB for the checkpoint, from https://huggingface.co/$(listed_repo "$1"), under its licence ($lic)."
   [ "$access" != gated ] || echo "It is gated: its author must have let your Hugging Face account in, and halOS needs that account's token (sudo halogenctl hf-token)."
+  why="$(pull_blocked "$1")"
+  [ -z "$why" ] || { echo "It can't be downloaded now: $why." >&2; return 1; }
+  if [ "$access" = gated ] && ! as_owner test -s "$configs/hf-token"; then
+    echo "No Hugging Face token is set. Ask for access on https://huggingface.co/$(listed_repo "$1"), then: sudo halogenctl hf-token" >&2; return 1
+  fi
   if [ "${yes:-0}" != 1 ]; then
     [ -t 0 ] || { echo "Nothing changed: add --yes to confirm without a terminal." >&2; return 1; }
     read -rp "Download $1 now (Halogen keeps serving meanwhile), $2? [y/N] " answer
@@ -302,7 +321,10 @@ case "${1:-status}" in
         echo "flash $name $v $own_drafters"
         case "$(flash_family "$name")" in 27b) echo "flash-27b $name" ;; 35b-a3b) echo "flash-35b $name" ;; esac
       done
-      # The checkpoints halOS knows, and whether each is on disk as listed.
+      # The checkpoints halOS knows, whether each is on disk as listed, and whether one can be
+      # downloaded now.
+      first_fetch_done || echo "flash-pull-ready no"
+      as_owner test -f "$models/tokenizer/tokenizer.json" || echo "flash-pull-tokenizer no"
       for fam in flash-next 35b-a3b 27b; do
         while read -r name; do
           [ -n "$name" ] || continue
@@ -328,6 +350,15 @@ case "${1:-status}" in
       3) echo "Nothing changed."; exit 0 ;;
       *) echo "The settings screen stopped (exit $rc); nothing changed. Edit the file instead: sudo halogenctl settings --editor" >&2; exit 1 ;;
     esac
+    # A checkpoint chosen from halOS's list that isn't on disk is downloaded first (you chose it on
+    # the screen), while Halogen keeps serving: before the GPU lock (held until this ends) and
+    # before anything is saved, so a failed download changes nothing.
+    while read -r what name _; do
+      if [ "$what" != flash ] || ! [[ "$name" =~ $plain ]]; then continue; fi
+      if [ "$name" != official ] && [ -z "$(flash_info "$name" repo)" ] && [ -n "$(listed "$name")" ]; then
+        yes=1 pull_listed "$name" "then switch Halogen to it" || { echo "Nothing was saved." >&2; exit 1; }
+      fi
+    done < "$tmp/choices"
     restart=0; ! grep -qx 'restart yes' "$tmp/choices" || restart=1
     # Not during a flash check's measurement, and before anything changes, when it restarts.
     [ "$restart" = 0 ] || gpu_lock " Nothing was saved."
@@ -348,10 +379,6 @@ case "${1:-status}" in
           else failed=1; fi ;;
         flash)
           [[ "$name" =~ $plain ]] || continue
-          # One the screen offered from halOS's list: downloaded first (you chose it there).
-          if [ "$name" != official ] && [ -z "$(flash_info "$name" repo)" ] && [ -n "$(listed "$name")" ]; then
-            yes=1 pull_listed "$name" "then switch Halogen to it" || { failed=1; continue; }
-          fi
           if halogen_run /usr/libexec/halogen/flash-checkpoint use "$name"; then echo "Halogen serves $name from its next start."
           else failed=1; fi ;;
       esac
@@ -560,7 +587,11 @@ case "${1:-status}" in
           while read -r name; do
             case "$name" in ''|official) continue ;; esac
             # Not on disk, and no other checkpoint holds its name (that one is listed below).
-            if listed_there "$name" || [ -n "$(flash_info "$name" repo)" ]; then continue; fi
+            listed_there "$name" && continue
+            if [ -n "$(flash_info "$name" repo)" ]; then
+              [ "$all" = 0 ] || row "$name" - - "$(listed_field "$name" 3)" "name taken" "your $name holds another checkpoint; halOS lists $(listed_repo "$name")"
+              continue
+            fi
             by="$(listed_field "$name" 3)"
             if [ "$by" != Peonist ]; then missing=$((missing + 1)); [ "$all" = 1 ] || continue; fi
             note="$(listed_field "$name" 9) GiB"; [ "$(listed_field "$name" 8)" != gated ] || note+=", gated"
@@ -623,13 +654,17 @@ case "${1:-status}" in
         esac
         # One halOS knows but that isn't downloaded yet: download it first, while Halogen keeps
         # serving, then switch (one question for both).
+        pulled=0
         if [ "$name" != official ] && [ "$name" != auto ] && [ -z "$(flash_info "$name" repo)" ] && [ -n "$(listed "$name")" ]; then
           pull_listed "$name" "then switch Halogen to it" || exit 1
-          yes=1
+          yes=1; pulled=1
+        elif [ -n "$(listed "$name")" ] && [ -n "$(flash_info "$name" repo)" ] && ! listed_there "$name"; then
+          echo "Note: $name holds $(flash_info "$name" repo), not the $(listed_repo "$name") that halOS lists under this name."
         fi
         # Compared with what was saved, not what auto picks: flash use official on a machine that
         # serves the official one by memory still saves the choice, so memory no longer decides.
-        [ "$name" != "$(flash_raw)" ] || { echo "$name is already the active choice."; exit 0; }
+        # Just downloaded for a choice already saved (its folder was gone): restart to serve it.
+        [ "$name" != "$(flash_raw)" ] || [ "$pulled" = 1 ] || { echo "$name is already the active choice."; exit 0; }
         if [ "$name" = auto ]; then
           m="$(mem_gib)"
           if [ "${m:-0}" -gt 0 ] && [ "$m" -lt "$flash_min_gib" ]; then
