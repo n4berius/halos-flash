@@ -260,7 +260,7 @@ printf 'repo=someone/Mine-HGN\ncommit=0123456789abcdef\ncheckpoint=model.hgn\nve
 printf 'repo=someone/Broken\033]0;owned\007\ncheckpoint=model.hgn\nverified=fail\n' > "$fm/flash/broken/halos.info"
 export HALOGEN_MODELS_DIR="$fm"
 "$ctl" flash list > "$work/out"
-if ! grep -qE '^  official +\S+ +yes ' "$work/out" || ! grep -qE '^  mine +\S+ +no +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
+if ! grep -qE '^  official +\S+ +yes +Peonist ' "$work/out" || ! grep -qE '^  mine +\S+ +no +third party +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
    ! grep -qE '^  broken .* FAILED ' "$work/out" || ! grep -qE '^  partial .* incomplete pull' "$work/out" || ! grep -q '^ACTIVE' "$work/out"; then cat "$work/out" >&2; echo "flash list is wrong" >&2; exit 1; fi
 if grep -q $'\033' "$work/out"; then echo "flash list printed a terminal escape from halos.info" >&2; exit 1; fi
 if "$ctl" flash use mine < /dev/null > "$work/out" 2>&1; then echo "use switched without asking" >&2; exit 1; fi
@@ -398,7 +398,8 @@ ok "flash drafter is official by default, saves a choice as halogen, takes only 
 # A Qwen3.8-27B checkpoint (verify recorded model=qwen3.8-27b): marked in flash list, refused by
 # flash check and by flash drafter (but official, which only drops a line), before anything runs.
 mkdir -p "$fm/flash/q27"; printf 'repo=peonist-ai/halogen-qwen3.8-27b-ht4\ncheckpoint=qwen38-27b-ht4.hgn\nmodel=qwen3.8-27b\nverified=pass\n' > "$fm/flash/q27/halos.info"
-"$ctl" flash list > "$work/out"; grep -qE '^  q27 .*\(Qwen3.8-27B\)$' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't mark the 27B" >&2; exit 1; }
+"$ctl" flash list > "$work/out"
+awk '/^Qwen3.8-27B /{ s = 1; next } /^$/{ s = 0 } s && /^  q27 .* Peonist /{ f = 1 } END { exit !f }' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't list the 27B under its family" >&2; exit 1; }
 : > "$work/log"
 if "$ctl" flash check q27 --yes > "$work/out" 2>&1; then echo "flash check took the 27B" >&2; exit 1; fi
 if "$ctl" flash drafter q27 off --yes > "$work/out" 2>&1; then echo "flash drafter took the 27B" >&2; exit 1; fi
@@ -406,6 +407,29 @@ grep -q 'no draft head' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if grep -q -e prepare -e 'flash-checkpoint drafter' "$work/log"; then echo "a 27B refusal still ran the helper" >&2; exit 1; fi
 rm -rf "$fm/flash/q27"
 ok "a Qwen3.8-27B checkpoint is marked in flash list and refused by flash check and flash drafter"
+
+# The families (Halogen 0.22.0): flash use flash-next|27b|35b-a3b picks Peonist's own checkpoint
+# of each, a missing one says how to pull it, and the model id apps name follows the switch.
+# Qwen4-35B-A3B takes no draft head choice and no flash check.
+if "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1; then echo "flash use 35b-a3b went ahead without the download" >&2; exit 1; fi
+grep -q 'flash pull 35b-a3b' "$work/out" || { cat "$work/out" >&2; echo "flash use 35b-a3b doesn't say how to download it" >&2; exit 1; }
+mkdir -p "$fm/flash/qwen4-35b-a3b" "$fm/flash/q4tune"
+printf 'repo=peonist-ai/halogen-qwen4-35b-a3b-ht4\ncheckpoint=qwen4-35b-a3b-ht4.hgn\nmodel=qwen4-35b-a3b\nverified=pass\n' > "$fm/flash/qwen4-35b-a3b/halos.info"
+printf 'repo=someone/Q4-tune\ncheckpoint=model.hgn\nmodel=qwen4-35b-a3b\nverified=pass\n' > "$fm/flash/q4tune/halos.info"
+"$ctl" flash list > "$work/out"
+awk '/^Qwen4-35B-A3B /{ s = 1; next } /^$/{ s = 0 } s && /^  qwen4-35b-a3b .* Peonist /{ p = 1 } s && /^  q4tune .* third party /{ t = 1 } END { exit !(p && t) }' "$work/out" \
+  || { cat "$work/out" >&2; echo "flash list doesn't group the 35B-A3B checkpoints" >&2; exit 1; }
+"$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+[ "$(cat "$work/configs/flash-checkpoint")" = qwen4-35b-a3b ] || { echo "flash use 35b-a3b didn't choose Peonist's 35B-A3B" >&2; exit 1; }
+grep -q 'Apps then name the model halogen-qwen4-35b-a3b' "$work/out" || { cat "$work/out" >&2; echo "the model id change wasn't said" >&2; exit 1; }
+"$ctl" flash use q4tune --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ grep -q "a third party's Qwen4-35B-A3B checkpoint" "$work/out" && grep -q 'Apps then name the model q4tune' "$work/out"; } || { cat "$work/out" >&2; echo "a third party's checkpoint wasn't named as such" >&2; exit 1; }
+if "$ctl" flash drafter q4tune off --yes > "$work/out" 2>&1; then echo "flash drafter took the 35B-A3B" >&2; exit 1; fi
+if "$ctl" flash check q4tune --yes > "$work/out" 2>&1; then echo "flash check took the 35B-A3B" >&2; exit 1; fi
+"$ctl" flash use flash-next --yes > /dev/null 2>&1
+[ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use flash-next didn't choose the official checkpoint" >&2; exit 1; }
+rm -rf "$fm/flash/qwen4-35b-a3b" "$fm/flash/q4tune"
+ok "flash use takes the family names, flash list groups by family, and the model id follows the switch"
 
 # What another terminal does while flash use or remove asks is checked again under the
 # checkpoint's lock (#119), and a checkpoint another command holds is a busy message.

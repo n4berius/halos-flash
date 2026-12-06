@@ -189,7 +189,7 @@ echo q27 > "$work/flash-checkpoint"; : > "$work/flash-drafter"
 printf 'HALOGEN_VISION_TOWER=1\nHALOGEN_COMPOSABLE_CONTEXT=1\n' > "$work/config"
 "$render" --show 2> "$work/log" > "$work/out"
 { grep -qx HALOGEN_CHECKPOINT=/models/flash/q27/model.hgn "$work/out" && ! grep -q -e '^HALOGEN_CK_OVERLAY=' -e '^HALOGEN_MTP_GATE_RULE=' -e '^HALOGEN_VISION_TOWER=' -e '^HALOGEN_COMPOSABLE_CONTEXT=' "$work/out" \
-  && grep -qx HALOGEN_MODEL_ID=halogen-qwen3.8-27b "$work/out" && grep -q 'ignored HALOGEN_COMPOSABLE_CONTEXT' "$work/log"; } \
+  && grep -qx HALOGEN_MODEL_ID=q27 "$work/out" && grep -q 'ignored HALOGEN_COMPOSABLE_CONTEXT' "$work/log"; } \
   || { cat "$work/out" "$work/log" >&2; echo "the 27B got Flash-Next's draft head, tower or composable context, or not its name" >&2; exit 1; }
 touch "$work/models/flash/q27/qwen38-27b-vision.hgn"; printf 'HALOGEN_VISION_TOWER=1\nHALOGEN_MODEL_ID=mine\n' > "$work/config"
 "$render" --show 2> /dev/null > "$work/out"
@@ -202,8 +202,39 @@ grep -qx "HALOGEN_CK_OVERLAY=/models/qwen38-flash-next-drafter-r2-ht4.hgn" "$wor
 rm -rf "$work/models/flash/q27" "$work/flash-drafter" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; : > "$work/config"
 echo "ok: a Qwen3.8-27B checkpoint gets its own vision tower and model name, no draft head and no composable context"
 
+# Qwen4-35B-A3B (Halogen 0.22.0), by its header: no draft head named (the entrypoint finds its own
+# beside it), images off (text only), and the model id follows what is served: Halogen's name for
+# Peonist's, the checkpoint's own name for a third party's, the official one's by Halogen's default,
+# and HALOGEN_MODEL_ID in halogen.env over all of them.
+mkdir -p "$work/models/flash/qwen4-35b-a3b"
+printf 'repo=peonist-ai/halogen-qwen4-35b-a3b-ht4\ncheckpoint=qwen4-35b-a3b-ht4.hgn\nown_precision=1\nverified=pass\n' > "$work/models/flash/qwen4-35b-a3b/halos.info"
+{ printf 'HGN1'; head -c 36 /dev/zero; printf 'qwen4-35b-a3b-ht4'; head -c 47 /dev/zero; } > "$work/models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4.hgn"
+touch "$work/models/flash/qwen4-35b-a3b/qwen38-flash-next-vision.hgn"
+printf 'HGN1head' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+echo qwen4-35b-a3b > "$work/flash-checkpoint"; printf 'HALOGEN_VISION_TOWER=1\n' > "$work/config"
+"$render" --show 2> "$work/log" > "$work/out"
+{ grep -qx HALOGEN_CHECKPOINT=/models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4.hgn "$work/out" && grep -qx HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b "$work/out" \
+  && ! grep -q -e '^HALOGEN_CK_OVERLAY=' -e '^HALOGEN_MTP_GATE_RULE=' -e '^HALOGEN_VISION_TOWER=' "$work/out" && grep -q 'text only' "$work/log"; } \
+  || { cat "$work/out" "$work/log" >&2; echo "the 35B-A3B got a draft head or a tower, or not its name" >&2; exit 1; }
+sed -i 's|^repo=.*|repo=someone/Qwen4-tune|' "$work/models/flash/qwen4-35b-a3b/halos.info"
+"$render" --show 2> /dev/null > "$work/out"
+grep -qx HALOGEN_MODEL_ID=qwen4-35b-a3b "$work/out" || { echo "a third party's 35B-A3B didn't answer to its own name" >&2; exit 1; }
+printf 'HALOGEN_MODEL_ID=my-model\n' > "$work/config"
+"$render" --show 2> /dev/null > "$work/out"
+grep -qx HALOGEN_MODEL_ID=my-model "$work/out" || { echo "HALOGEN_MODEL_ID in halogen.env didn't win" >&2; exit 1; }
+# A third party's Flash-Next build answers to its name; going back to the official one, to Halogen's.
+mkdir -p "$work/models/flash/Signal-Next"; printf 'repo=someone/Signal\ncheckpoint=model.hgn\nverified=pass\n' > "$work/models/flash/Signal-Next/halos.info"
+printf 'HGN1' > "$work/models/flash/Signal-Next/model.hgn"; echo Signal-Next > "$work/flash-checkpoint"; : > "$work/config"
+"$render" --show 2> /dev/null > "$work/out"
+grep -qx HALOGEN_MODEL_ID=Signal-Next "$work/out" || { echo "a third party's Flash-Next build didn't answer to its own name" >&2; exit 1; }
+echo official > "$work/flash-checkpoint"
+"$render" --show 2> /dev/null > "$work/out"
+! grep -q '^HALOGEN_MODEL_ID=' "$work/out" || { echo "the official checkpoint got a model id line (Halogen's default is its name)" >&2; exit 1; }
+rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/Signal-Next" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; rm -f "$work/flash-checkpoint"
+echo "ok: a Qwen4-35B-A3B checkpoint gets no draft head and no tower, and the model id follows what is served unless halogen.env sets one"
+
 # No choice (or auto): by memory. Under 100 GiB, qwen3.8-27b once it is there; else the official one.
-mkdir -p "$work/models/flash/qwen3.8-27b"; printf 'repo=a/b\ncheckpoint=model.hgn\nverified=pass\n' > "$work/models/flash/qwen3.8-27b/halos.info"
+mkdir -p "$work/models/flash/qwen3.8-27b"; printf 'repo=peonist-ai/halogen-qwen3.8-27b-ht4\ncheckpoint=model.hgn\nverified=pass\n' > "$work/models/flash/qwen3.8-27b/halos.info"
 { printf 'HGN1'; head -c 36 /dev/zero; printf 'qwen3.8-27b-ht4'; head -c 49 /dev/zero; } > "$work/models/flash/qwen3.8-27b/model.hgn"
 small27=HALOGEN_CHECKPOINT=/models/flash/qwen3.8-27b/model.hgn
 auto_case() { # <MemTotal kB> <choice file content, or - for none> <expected HALOGEN_CHECKPOINT line> <what>

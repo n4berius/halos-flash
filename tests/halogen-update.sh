@@ -71,8 +71,9 @@ if [ "$HALOGEN_27B_REVISION" != "$new27" ] || [ "$HALOGEN_27B_SHA256" != "q27.hg
 fi
 grep -q "/resolve/$new27/tokenizer/tokenizer.json" "$work/curl.log" || { echo "a small 27B file wasn't read at the pinned commit" >&2; exit 1; }
 grep -qF "| \`HALOGEN_27B_REVISION\` | [\`${new27:0:12}\`]" "$work/body.md" || { echo "the description doesn't name the new 27B pin" >&2; exit 1; }
-[ "$HALOGEN_35B_REVISION" = "$new27" ] && grep -qF "| \`HALOGEN_35B_REVISION\` | [\`${new27:0:12}\`]" "$work/body.md" \
-  || { echo "the 35B-A3B pin didn't move, or the description doesn't name it" >&2; exit 1; }
+if [ "$HALOGEN_35B_REVISION" != "$new27" ] || ! grep -qF "| \`HALOGEN_35B_REVISION\` | [\`${new27:0:12}\`]" "$work/body.md"; then
+  echo "the 35B-A3B pin didn't move, or the description doesn't name it" >&2; exit 1
+fi
 echo "ok: the newest release's pins and hashes are written, the 27B pin moves, and the weights stay pinned"
 
 [ "$(cat "$here/variants/npu/usr/share/halogen/options.allowed")" = "$(printf 'HALOGEN_AGENT_GUARD\nHALOGEN_TEMPERATURE')" ]
@@ -108,6 +109,7 @@ HALOGEN_UPDATE_DIGEST="$digest" "$here/scripts/halogen-update.sh" "$up" "$work/d
 if [ "$(sed -n 's/^HALOGEN_VERSION=//p' "$here/versions.env")" != 9.1.0 ] || [ "$pin_before" != "$(grep -E '^HALOGEN_(27|35)B_' "$here/versions.env")" ]; then
   echo "with Hugging Face down, the Halogen pins weren't written or the 27B pin changed" >&2; exit 1
 fi
-grep -qF '| `HALOGEN_27B_REVISION` | **not moved**' "$work/down.md" && grep -qF '| `HALOGEN_35B_REVISION` | **not moved**' "$work/down.md" \
-  || { echo "the description doesn't say the 27B and 35B pins didn't move" >&2; exit 1; }
+if ! grep -qF '| `HALOGEN_27B_REVISION` | **not moved**' "$work/down.md" || ! grep -qF '| `HALOGEN_35B_REVISION` | **not moved**' "$work/down.md"; then
+  echo "the description doesn't say the 27B and 35B pins didn't move" >&2; exit 1
+fi
 echo "ok: a failing Hugging Face keeps the 27B pin and the update goes on"

@@ -1659,6 +1659,34 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   tags; the weights repo and revision are unchanged (Flash-Next unchanged). This session could
   read ghcr.io manifests but not blobs, so the image's `models.txt`, env and `halogen-bench.py`
   weren't compared with 0.20.7's (bench refuses a tool without `lead_line`/`ask`/`main`).
+- **Halogen 0.22.0** (#192, the update workflow's PR) and model families (#PRNUM, owner asked):
+  Qwen4-35B-A3B joins the image (engine `qwen4a3`, header id `qwen4-35b-a3b*`, model id
+  `halogen-qwen4-35b-a3b`, text only: the entrypoint exits on `HALOGEN_VISION_TOWER`; its table
+  `qwen4-35b-a3b-ht4-ngram.hgn` and draft head `qwen4-35b-a3b-drafter-v1.hgn` beside the checkpoint,
+  the entrypoint's `drafter_head` picks the head itself after `halogen-tools head-file --base` says it
+  fits; its own tokenizer, and the entrypoint refuses a Qwen 3 tokenizer with it and a Qwen4 one with
+  the others). Owner's layout choice: files stay where they are (official Flash-Next at the top,
+  everything else in `flash/<name>`), grouped by family only in the commands. `flash-checkpoint`'s
+  `family_of_id/_file/_name` (`flash-next|27b|35b-a3b`), `model=` in halos.info gains
+  `qwen4-35b-a3b`; `flash pull 35b-a3b` is pinned like the 27B (`HALOGEN_35B_REPO/_REVISION/_SHA256`,
+  `scripts/pin-model.sh 27B|35B`, which replaced `pin-27b.sh`; `halogen-update.sh` moves both), needs
+  the table and `tokenizer/` from the repository (a third party's identical table is reflink-copied
+  from `flash/qwen4-35b-a3b` after re-hashing), takes only `drafter35` as drafter, no vision tower.
+  verify gets `-e HALOGEN_CHECKPOINT=<this folder's checkpoint>` (0.22.0's verify passes `--served
+  $HALOGEN_CHECKPOINT`; untested against the real image) and skips both tables. `valid_name` refuses
+  `flash-next`, `27b`, `35b-a3b`; `halogenctl flash use <family>` picks Peonist's (`official`,
+  `qwen3.8-27b`, `qwen4-35b-a3b`), `flash list` prints a section per family with a BY column
+  (Peonist when `repo=peonist-ai/*` and no `gguf=`/`converted_with=`). Model id (owner): render-config
+  sets `HALOGEN_MODEL_ID` for every own checkpoint, Halogen's family name for Peonist's, the folder
+  name for a third party's; none for the official one (Halogen's default is its name); halogen.env's
+  wins. `status`, `flash list`, `flash use` and the selftest's `model-id` say it. `flash drafter`/`check`
+  refuse 35b; render-config names no draft head for it; preflight lets it run under 100 GiB; the
+  selftest's memory line WARNs (not FAILs) for a chosen 27B/35B. settings state `flash-35b <name>`.
+  Not checked against the real 0.22.0 image or on freyja: the qwen4 checkpoint's exact header id,
+  verify with `--served`, the 35B's start, memory and speed. Not done: 0.22.0's delta checkpoints
+  (`delta_setup`: a fine-tune's changed tensors over a base file beside it), copying Peonist's 35B
+  draft head to a third party's build, Flash-Next fine-tunes picking the official head by
+  themselves now (`drafter_head` for `qwen3.8-flash-next-*` ids; render-config still names it).
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at
   `/srv/models/adapters` or `/srv/models/flash/*/adapters` (0.21.0's `adapters_setup` runs
   `lora_to_hgn.py --scan` on the folder beside the checkpoint at every start, 27B only today;

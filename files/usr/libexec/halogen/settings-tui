@@ -292,7 +292,7 @@ class Model:
         self.flash_chosen = "official"
         self.flash = {}          # name -> (verified, [drafter files])
         self.drafter = {}        # name -> official|off|<file>
-        self.no_drafter = set()  # Qwen3.8-27B checkpoints: no draft head file to choose
+        self.no_drafter = {}     # name -> model: Qwen3.8-27B and Qwen4-35B-A3B have no draft head to choose
         downloaded, own = set(), []
         for line in state_text.splitlines():
             parts = line.split()
@@ -306,7 +306,9 @@ class Model:
             elif kind == "flash" and len(args) >= 2 and NAME.match(args[0]) and args[0] != "official":
                 self.flash[args[0]] = (args[1], [a for a in args[2:] if NAME.match(a)])
             elif kind == "flash-27b" and len(args) == 1 and NAME.match(args[0]):
-                self.no_drafter.add(args[0])
+                self.no_drafter[args[0]] = "Qwen3.8-27B"
+            elif kind == "flash-35b" and len(args) == 1 and NAME.match(args[0]):
+                self.no_drafter[args[0]] = "Qwen4-35B-A3B"
             elif kind == "drafter" and len(args) == 1 and "=" in args[0]:
                 n, v = args[0].split("=", 1)
                 if NAME.match(n) and NAME.match(v):
@@ -865,12 +867,12 @@ class Screen:
         def rows():
             if not names:
                 return [("You have no checkpoints of your own. The official one always uses Halogen's draft head.", 0, False)]
-            return [("%-28s %s" % (n, "none (Qwen3.8-27B takes no draft head)" if n in self.m.no_drafter else self.m.drafter_of(n)), self.attr(2) if self.m.drafter_of(n) != self.m.orig_drafter.get(n, "official") else 0, True) for n in names]
+            return [("%-28s %s" % (n, "no choice (a %s checkpoint)" % self.m.no_drafter[n] if n in self.m.no_drafter else self.m.drafter_of(n)), self.attr(2) if self.m.drafter_of(n) != self.m.orig_drafter.get(n, "official") else 0, True) for n in names]
 
         def act(k, pos):
             if k in ("enter", " ") and names:
                 if names[pos] in self.m.no_drafter:
-                    self.msg = "%s is a Qwen3.8-27B checkpoint, which takes no draft head" % names[pos]
+                    self.msg = "%s is a %s checkpoint: Halogen drafts for it as it ships, with no choice here" % (names[pos], self.m.no_drafter[names[pos]])
                 else:
                     self.m.cycle_drafter(names[pos])
             return None

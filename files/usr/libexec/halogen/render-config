@@ -19,6 +19,10 @@
 # halogenctl flash drafter <name> ...) says off (the checkpoint's built-in head), official-r2
 # (Halogen 0.20.6's qwen38-flash-next-drafter-r2.hgn, still in /srv/models) or names a draft head
 # file the checkpoint's repository ships.
+# The model id (HALOGEN_MODEL_ID, what /v1/models lists and apps name) follows the checkpoint
+# served: Halogen's own name for Peonist's models (halogen-qwen3.8-flash-next,
+# halogen-qwen3.8-27b, halogen-qwen4-35b-a3b), the checkpoint's name for a third party's. A
+# HALOGEN_MODEL_ID in halogen.env wins.
 # Prints the path of the result. With --show, prints its contents instead.
 set -uo pipefail
 config="${HALOGEN_CONFIG_FILE:-/srv/configs/halogen.env}"
@@ -136,12 +140,20 @@ case "$choice" in
       if [ "$(timeout 5 head -c 4 -- "$own_dir/$own_file" 2>/dev/null)" = HGN1 ]; then
         mid="$(timeout 5 head -c 104 -- "$own_dir/$own_file" 2>/dev/null | tail -c 64 | tr -d '\0')"
       fi
+      # The family, as the entrypoint picks the engine: Qwen3.8-27B (0.21.0) by qwen3.8-27b-*,
+      # Qwen4-35B-A3B (0.22.0) by qwen4-35b-a3b*, else Flash-Next.
+      own_fam=flash-next
+      case "$mid" in qwen3.8-27b-*) own_fam=27b ;; qwen4-35b-a3b*) own_fam=35b-a3b ;; esac
       own_27b=0
-      [[ "$mid" != qwen3.8-27b-* ]] || own_27b=1
+      [ "$own_fam" != 27b ] || own_27b=1
       tower=qwen38-flash-next-vision.hgn
       [ "$own_27b" = 0 ] || tower=qwen38-27b-vision.hgn
       # HALOGEN_VISION_TOWER=1 looks beside the checkpoint, and a missing tower stops Halogen.
-      if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
+      # Halogen 0.22.0 serves Qwen4-35B-A3B text only, and refuses to start with a tower set.
+      if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ "$own_fam" = 35b-a3b ]; then
+        ignore HALOGEN_VISION_TOWER "Halogen serves Qwen4-35B-A3B text only for now, so images stay off"
+        unset 'values[HALOGEN_VISION_TOWER]'
+      elif [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
         ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off"
         unset 'values[HALOGEN_VISION_TOWER]'
       fi
@@ -154,9 +166,24 @@ if [ "${own_27b:-0}" = 1 ]; then
     ignore HALOGEN_COMPOSABLE_CONTEXT "Qwen3.8-27B can't use it in Halogen 0.21.0 (the prompt cache works as usual)"
     unset 'values[HALOGEN_COMPOSABLE_CONTEXT]'
   fi
-  # The name Halogen gives the 27B when none is set (its entrypoint's own default), said here so
-  # that halogenctl config and the benchmarks name the model being served.
-  values[HALOGEN_MODEL_ID]="${values[HALOGEN_MODEL_ID]:-halogen-qwen3.8-27b}"
+fi
+# The model id follows what is served, said here so that halogenctl config and the benchmarks
+# name it. Peonist's models keep the names Halogen gives them (its entrypoint's defaults); a third
+# party's checkpoint answers to its own name (its folder under /srv/models/flash), so an app sees
+# which model it talks to. A HALOGEN_MODEL_ID in halogen.env wins (one name, whatever is served).
+# The official Flash-Next checkpoint needs no line: Halogen's own default is its name.
+if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
+  # Peonist's own files: pulled from its repositories, not converted here.
+  if [[ "$(sed -n 's/^repo=//p' "$own_dir/halos.info" 2>/dev/null | tail -n 1)" == peonist-ai/* ]] \
+       && ! grep -qE '^(gguf|converted_with)=' "$own_dir/halos.info" 2>/dev/null; then
+    case "$own_fam" in
+      27b) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-27b ;;
+      35b-a3b) values[HALOGEN_MODEL_ID]=halogen-qwen4-35b-a3b ;;
+      *) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-flash-next ;;
+    esac
+  else
+    values[HALOGEN_MODEL_ID]="$choice"
+  fi
 fi
 
 # The draft head for your own checkpoint. Halogen's entrypoint picks the official one up only
@@ -167,9 +194,10 @@ fi
 # halos.info after checking its hash). HALOGEN_CK_OVERLAY holds one file, so a checkpoint with a
 # quality sidecar (<checkpoint>.overlay.hgn) keeps the sidecar, and HALOGEN_CK_OVERLAY=none in
 # halogen.env wins.
-if [ -n "${own_dir:-}" ] && [ "$own_27b" = 1 ]; then
-  # The 27B's engine takes no draft head file (the entrypoint's drafter_head skips it), so
-  # nothing is named. A line left in flash-drafter changes nothing.
+if [ -n "${own_dir:-}" ] && [ "$own_fam" != flash-next ]; then
+  # The 27B's engine takes no draft head file (the entrypoint's drafter_head skips it), and the
+  # 35B-A3B's entrypoint finds its own (qwen4-35b-a3b-drafter-v1.hgn) beside the checkpoint and
+  # checks that it fits, so nothing is named. A line left in flash-drafter changes nothing.
   :
 elif [ -n "${own_dir:-}" ]; then
   want="$(N="$choice" awk -F= '$1 == ENVIRON["N"] { v = substr($0, length($1) + 2) } END { print v }' "$drafter_choice" 2>/dev/null)"

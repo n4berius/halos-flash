@@ -1028,6 +1028,40 @@ can be a community conversion, or your own fine-tune or quantization in Halogen'
 The official checkpoint always stays on disk. So one command goes back to it, and downloads
 nothing.
 
+### Model families
+
+Since 0.22.0, one Halogen image serves three models. halOS calls them families. Each family has
+Peonist's own checkpoint, and you can add builds from other people (third-party checkpoints):
+
+| Family | Peonist's checkpoint | Get it | Choose it | Model name for apps |
+|---|---|---|---|---|
+| `flash-next` (Qwen3.8-Flash-Next) | the official files, always on disk | the download at each start | `flash use flash-next` | `halogen-qwen3.8-flash-next` |
+| `35b-a3b` (Qwen4-35B-A3B) | `qwen4-35b-a3b` | `flash pull 35b-a3b` | `flash use 35b-a3b` | `halogen-qwen4-35b-a3b` |
+| `27b` (Qwen3.8-27B) | `qwen3.8-27b` | `flash pull 27b` | `flash use 27b` | `halogen-qwen3.8-27b` |
+
+`flash pull <repository>` adds a third-party checkpoint. halOS puts it in a family from the model
+name inside its file, as Halogen does to choose its engine. `sudo halogenctl flash list` shows the
+checkpoints by family, and shows which ones are Peonist's. All of them stay in
+`/srv/models/flash/<name>/`. `flash use <name>` chooses a third-party checkpoint.
+
+**The model name follows the checkpoint.** Apps ask for a model by its name (`/v1/models` lists
+it). halOS gives Halogen the name of the checkpoint that it serves:
+
+- For Peonist's checkpoints, Halogen's own name (the table above).
+- For a third-party checkpoint, the checkpoint's name in `flash list`, for example
+  `Signal-3.8-Flash-Next-HGN-v2`. So an app sees which model answers.
+
+So after `flash use`, apps must ask for the new name. `flash use` tells you the new name. A request
+for the name of one of Halogen's own models that isn't served gets a 404 error. To keep one name
+for all checkpoints, set it in `halogen.env`:
+
+```bash
+HALOGEN_MODEL_ID=my-model
+```
+
+Then the name doesn't change with `flash use`. `sudo halogenctl status` and `halogenctl config`
+show the name that apps must use.
+
 There are three ways to get one:
 
 - [`flash pull`](#pulling-a-hgn-checkpoint) downloads a `.hgn` checkpoint.
@@ -1064,6 +1098,7 @@ Things to know for every checkpoint of your own:
   images stay off, and `halogenctl config` tells why.
 - **Qwen3.8-27B.** Halogen can also serve a smaller model. See
   [Qwen3.8-27B, when memory is short](#qwen38-27b-when-memory-is-short).
+- **Qwen4-35B-A3B.** See [Qwen4-35B-A3B](#qwen4-35b-a3b).
 - **The model name in the file.** Since 0.21.0, Halogen reads the model name inside a checkpoint
   file and refuses a name that it doesn't know. Then the check after the update fails, and halOS
   serves the official checkpoint. `sudo halogenctl status` tells you this.
@@ -1120,7 +1155,8 @@ budget to the log: `sudo halogenctl logs 300 | grep 'KV budget'`.
 For the 27B:
 
 - Apps must ask for the model `halogen-qwen3.8-27b`, not `halogen-qwen3.8-flash-next` (unless
-  you set `HALOGEN_MODEL_ID`). `halogenctl config` shows the name.
+  you set `HALOGEN_MODEL_ID`). A 27B from another repository has its own name (see
+  [Model families](#model-families)). `halogenctl config` shows the name.
 - It has its own vision tower (`qwen38-27b-vision.hgn`), which `flash pull 27b` downloads.
 - Each halOS release pins the 27B to one commit of Peonist's repository, and to the sha256 of
   each of its files (`HALOGEN_27B_REVISION` and `HALOGEN_27B_SHA256` in `versions.env`). So every
@@ -1142,6 +1178,37 @@ For the 27B:
 - When memory chose the 27B, halOS doesn't download the Flash model. `flash use official` then
   downloads it at the next start (about 118 GB), before Halogen starts.
 - Its speed and its answers are those of a different model. halOS hasn't measured them yet.
+
+### Qwen4-35B-A3B
+
+Since 0.22.0, Halogen can also serve Qwen4-35B-A3B. It is a mixture-of-experts model: it has 35B
+parameters, and uses about 3B for each token. Halogen's
+[Qwen4-35B-A3B page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)
+has its speed with many sessions at the same time.
+
+```bash
+sudo halogenctl flash pull 35b-a3b       # Peonist's own, peonist-ai/halogen-qwen4-35b-a3b-ht4 (about 39 GB)
+sudo halogenctl flash use 35b-a3b        # switch; asks first, then restarts Halogen
+sudo halogenctl flash use flash-next     # back to the Flash model
+```
+
+For the 35B-A3B:
+
+- Apps must ask for the model `halogen-qwen4-35b-a3b` (unless you set `HALOGEN_MODEL_ID`).
+- It is text only in Halogen 0.22.0. Halogen refuses a request with an image. halOS ignores
+  `HALOGEN_VISION_TOWER=1` for it, because Halogen doesn't start with it.
+- Its lookup table (`qwen4-35b-a3b-ht4-ngram.hgn`, 20.5 GB) and its draft head
+  (`qwen4-35b-a3b-drafter-v1.hgn`) are beside the checkpoint. Halogen finds them there, and
+  checks that the draft head fits. So `flash drafter` and `flash check` don't apply.
+- It has its own tokenizer. A 35B-A3B from another repository must supply `tokenizer/` and the
+  lookup table. If the table is the same as Peonist's, halOS copies it from `qwen4-35b-a3b`, and
+  doesn't download it again.
+- Memory, from Halogen's page: about 17 GiB for the weights, about 25 GiB for the context and
+  working memory with the defaults, and up to 20.5 GB of file cache for the lookup table. So it
+  also runs on a machine with less than 100 GiB, when you choose it.
+- Each halOS release pins it to one commit and to the sha256 of each file, as for the 27B
+  (`HALOGEN_35B_REVISION` and `HALOGEN_35B_SHA256` in `versions.env`).
+- Its speed and its answers on halOS aren't measured yet.
 
 ### Pulling a `.hgn` checkpoint
 
