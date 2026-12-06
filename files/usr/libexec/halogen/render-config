@@ -197,7 +197,7 @@ if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
       esac
       echo "halogen-config: $choice is also an NPU model's name, so apps name this checkpoint ${values[HALOGEN_MODEL_ID]} (set HALOGEN_MODEL_ID in halogen.env for another)" >&2
     else
-      echo "halogen-config: apps name the model $choice, this third-party checkpoint's name; one that asks for halogen-qwen3.8-flash-next gets an error (set HALOGEN_MODEL_ID in halogen.env to keep one name)" >&2
+      echo "halogen-config: apps name the model $choice, this third-party checkpoint's name; one that asks for $(case "$own_fam" in 27b) echo halogen-qwen3.8-27b;; 35b-a3b) echo halogen-qwen4-35b-a3b;; *) echo halogen-qwen3.8-flash-next;; esac) gets an error (set HALOGEN_MODEL_ID in halogen.env to keep one name)" >&2
     fi
   fi
 fi
