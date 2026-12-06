@@ -21,6 +21,9 @@ it promotes.
 - The settings screen's Flash checkpoint list now works like its NPU list: it shows every
   checkpoint halOS knows by family, and whether each one is on disk. Choose one that isn't, and
   halOS downloads it when you save, while Halogen keeps serving, then switches to it (#196).
+- halOS now keeps the hash of every file of each checkpoint in its list, and a pull by the
+  checkpoint's name checks Hugging Face's answer and each downloaded file against them, instead
+  of trusting the hashes Hugging Face gives on the day (#197).
 
 - Flash checkpoints are grouped in three model families, as Halogen 0.22.0 serves three models
   from one image (#194): Qwen3.8-Flash-Next, Qwen4-35B-A3B and Qwen3.8-27B. Each family has
