@@ -4,7 +4,8 @@
 #
 #   endpoint            the host: Let's Encrypt's public name, else this machine's full name (its
 #                       host name when that has a domain, else the host name plus the domain DHCP
-#                       gave, else hostname -f), else its first IPv4 address, else the host name
+#                       gave when DNS resolves it to this machine, else hostname -f), else its
+#                       first IPv4 address, else the host name
 #   endpoint url        the same as http(s)://<host>:8731
 #   endpoint fqdn       only the full name from the host name and DHCP (nothing without a domain),
 #                       for the https helper's self-signed names
@@ -18,36 +19,54 @@ LC_ALL=C
 port="${HALOGEN_API_PORT:-8731}"
 https="${HALOS_HTTPS_HELPER:-/usr/libexec/halogen/https}"
 
-name_ok() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]]; }
+# Host-name labels of 1 to 63 characters, 253 at most in all.
+label='[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+name_ok() { [ "${#1}" -le 253 ] && [[ "$1" =~ ^$label(\.$label)*$ ]]; }
 # A name only this machine or its own link knows is no use to another machine.
 local_only() { case "${1,,}" in *.localdomain|*.localhost|localhost|*.local) return 0 ;; esac; return 1; }
 
 # The domain NetworkManager's DHCP lease gave the link holding the default route: option 15
-# (domain_name), else the first of the link's DNS search domains (which DHCP fills in too).
+# (domain_name), else the first plain DNS search domain of that link's IPv4 setup (DHCP fills it
+# in; never IPv6's, which any host on the LAN can set with a router advertisement).
 dhcp_domain() {
-  local dev d=""
+  local dev d="" c
   command -v nmcli > /dev/null || return 0
   dev="$(ip -4 route show default 2> /dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')"
-  [ -z "$dev" ] && dev="$(ip -6 route show default 2> /dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')"
   [ -n "$dev" ] || return 0
   d="$(timeout 3 nmcli -t -g DHCP4.OPTION device show "$dev" 2> /dev/null | tr '|' '\n' \
     | sed -n 's/^[[:space:]]*domain_name[[:space:]]*=[[:space:]]*//p' | head -n 1 | awk '{print $1}')" || d=""
   if [ -z "$d" ]; then
-    d="$(timeout 3 nmcli -t -g IP4.DOMAIN,IP6.DOMAIN device show "$dev" 2> /dev/null | tr '|' '\n' \
-      | tr -d ' ' | grep -m 1 . || true)"
+    for c in $(timeout 3 nmcli -t -g IP4.DOMAIN device show "$dev" 2> /dev/null | tr '|' ' ' || true); do
+      case "$c" in '~'*) continue ;; esac
+      d="$c"; break
+    done
   fi
   d="${d%.}"
-  if [ -n "$d" ] && name_ok "$d" && [[ "$d" == *[A-Za-z]* ]] && ! local_only "x.$d"; then echo "${d,,}"; fi
+  # A domain needs a last label with a letter (not an address) and mustn't be local-only.
+  if [ -n "$d" ] && name_ok "$d" && [[ "${d##*.}" == *[A-Za-z]* ]] && ! local_only "x.$d"; then echo "${d,,}"; fi
+}
+
+# True when NAME resolves to one of this machine's own IPv4 addresses: DHCP's domain is shown
+# only where the network's DNS really knows this machine by it (many routers give a domain but
+# register no client names), and a domain nobody's DNS serves never sends apps elsewhere.
+resolves_here() {
+  local mine a
+  mine=" $(hostname -I 2> /dev/null || true) "
+  for a in $(timeout 2 getent ahostsv4 "$1" 2> /dev/null | awk '{print $1}' | sort -u || true); do
+    [[ "$mine" == *" $a "* ]] && return 0
+  done
+  return 1
 }
 
 fqdn() {
-  local h d n
+  local h d n=""
   h="$(hostname 2> /dev/null || true)"; h="${h%.}"
   name_ok "$h" || return 0
   if [[ "$h" == *.* ]]; then n="$h"
   else
     d="$(dhcp_domain)"
-    if [ -n "$d" ]; then n="$h.$d"; else n="$(timeout 2 hostname -f 2> /dev/null || true)"; n="${n%.}"; fi
+    if [ -n "$d" ] && resolves_here "$h.$d"; then n="$h.$d"
+    else n="$(timeout 2 hostname -f 2> /dev/null || true)"; n="${n%.}"; fi
   fi
   if [[ "$n" == *.* ]] && name_ok "$n" && ! local_only "$n"; then echo "$n"; fi
 }

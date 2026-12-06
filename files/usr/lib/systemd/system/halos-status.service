@@ -16,7 +16,8 @@ ProtectHome=read-only
 PrivateTmp=yes
 NoNewPrivileges=yes
 RestrictSUIDSGID=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# AF_NETLINK: ip route and hostname -I (the endpoint helper: the address the status line shows).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 IPAddressDeny=any
 IPAddressAllow=localhost
 ProtectKernelTunables=yes

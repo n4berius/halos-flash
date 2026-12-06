@@ -13,8 +13,9 @@ StartLimitIntervalSec=0
 # as a user of its own, with no access to Halogen's files, models or tokens.
 ExecStartPre=+/usr/libexec/halogen/dashboard-key
 # The address the page shows as "Halogen URL" (http(s)://<name or address>:8731): the dashboard
-# itself reads Halogen at 127.0.0.1:18731, which no other machine can use.
-ExecStartPre=+/usr/libexec/halogen/endpoint dashboard
+# itself reads Halogen at 127.0.0.1:18731, which no other machine can use. Only a label: a
+# failure ("-") doesn't stop the dashboard.
+ExecStartPre=-+/usr/libexec/halogen/endpoint dashboard
 ExecStart=/usr/libexec/halogen/dashboard-run
 Environment=HALOGEN_URL=http://127.0.0.1:18731
 # On this machine only: halos-proxy.service (Caddy) answers the network on 8732 and lets only

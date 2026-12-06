@@ -15,6 +15,9 @@ f ip 'case "$*" in "-4 route show default") [ -z "${FAKE_NODEV:-}" ] && echo "de
 f nmcli 'echo "nmcli $*" >> "$FAKE/log"; case "$*" in
   *DHCP4.OPTION*enp1s0*) [ -n "${FAKE_DHCP_DOMAIN:-}" ] && echo "dhcp_server_identifier = 192.0.2.1 | domain_name = $FAKE_DHCP_DOMAIN | expiry = 1"; [ -n "${FAKE_DHCP_DOMAIN:-}" ] || echo "dhcp_server_identifier = 192.0.2.1" ;;
   *IP4.DOMAIN*enp1s0*) echo "${FAKE_SEARCH:-}" ;; esac'
+# getent ahostsv4: names in FAKE_DNS resolve to this machine, FAKE_ELSEWHERE to another one.
+f getent 'case " ${FAKE_DNS-freyja.lan.example freyja.home.example freyja.corp.example} " in *" $2 "*) echo "192.0.2.7 STREAM $2"; echo "192.0.2.7 DGRAM"; exit 0 ;; esac
+  case " ${FAKE_ELSEWHERE:-} " in *" $2 "*) echo "198.51.100.9 STREAM $2"; exit 0 ;; esac; exit 2'
 f https 'case "$1" in public) echo "${FAKE_PUBLIC:-}" ;; mode) echo "${FAKE_MODE:-off}" ;; esac'
 f chown 'exit 0'
 export FAKE="$work" PATH="$work/bin:$PATH" HALOS_HTTPS_HELPER="$work/bin/https"
@@ -35,9 +38,15 @@ FAKE_MODE=self-signed is https://freyja.lan.example:8731 url
 FAKE_DHCP_DOMAIN='Home.Example. other.example' is freyja.home.example
 ok "the host name plus the domain DHCP gave (option 15), with https when HTTPS is on"
 
+FAKE_DNS='' is 192.0.2.7
+FAKE_DNS='' FAKE_ELSEWHERE=freyja.lan.example is 192.0.2.7
+ok "only when the network's DNS resolves that name to this machine; else the address"
+
 unset FAKE_DHCP_DOMAIN
 FAKE_SEARCH='corp.example | ts.example' is freyja.corp.example
-ok "without option 15, the link's first DHCP search domain"
+FAKE_SEARCH='~. | ~lan | corp.example' is freyja.corp.example
+grep -q 'IP6.DOMAIN' "$work/log" && fail "IPv6 search domains (router advertisements) were asked"
+ok "without option 15, the link's first plain IPv4 search domain"
 
 FAKE_HOST=freyja.static.example FAKE_DHCP_DOMAIN=lan.example is freyja.static.example
 FAKE_FQDN=freyja.hosts.example is freyja.hosts.example
@@ -47,6 +56,9 @@ FAKE_FQDN=freyja.localdomain is 192.0.2.7
 FAKE_NODEV=1 FAKE_DHCP_DOMAIN=lan.example is 192.0.2.7
 FAKE_DHCP_DOMAIN='lan;rm -rf' is 192.0.2.7
 FAKE_DHCP_DOMAIN='$(id)' is 192.0.2.7
+FAKE_DHCP_DOMAIN='a..b' is 192.0.2.7
+FAKE_DHCP_DOMAIN='lan.123' is 192.0.2.7
+FAKE_DHCP_DOMAIN="$(printf 'x%.0s' {1..64}).example" is 192.0.2.7
 ok "a host name with a domain wins; local-only or malformed domains fall back to the address"
 
 FAKE_PUBLIC=halos.example.com FAKE_MODE=letsencrypt FAKE_DHCP_DOMAIN=lan.example is https://halos.example.com:8731 url

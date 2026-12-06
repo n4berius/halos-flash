@@ -531,7 +531,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$w
 : > "$work/log"; "$ctl" https > "$work/out"; has '^HTTPS: off. Apps use http://192.0.2.7:8731/v1' "$work/out"
 if "$ctl" https self-signed < /dev/null > "$work/out" 2>&1; then echo "switched without --yes or a terminal" >&2; exit 1; fi
 "$ctl" https self-signed laptop.example --yes > "$work/out"
-has 'restart halos-proxy.service' "$work/log"; has 'https +off -> self-signed' "$work/history"
+has 'restart halos-proxy.service' "$work/log"; has 'https +off -> self-signed' "$work/history" && has 'try-restart halos-dashboard.service' "$work/log"
 has '^HTTPS: on, with halOS.s own authority' "$work/out"; has 'Authority.s fingerprint \(SHA-256\): ([0-9A-F]{2}:){31}[0-9A-F]{2}' "$work/out"
 has 'Names and addresses covered: .*192\.0\.2\.7.*laptop\.example' "$work/out"
 "$ctl" https ca > "$work/out"; has 'BEGIN CERTIFICATE' "$work/out"

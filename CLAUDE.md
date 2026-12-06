@@ -1354,7 +1354,12 @@ name, but allows saying halOS runs Halogen.
 - Shown address (owner asked): `/usr/libexec/halogen/endpoint` prints where other machines reach
   Halogen: Let's Encrypt's public name, else the host name when it has a domain, else host name +
   DHCP's domain (nmcli on the default route's link: `DHCP4.OPTION` `domain_name`, else its first
-  `IP4/6.DOMAIN`; `.local`/`.localdomain` refused), else `hostname -f`, else the first IPv4.
+  plain `IP4.DOMAIN`; never `IP6.DOMAIN`, which any LAN host sets by router advertisement;
+  `.local`/`.localdomain` and malformed labels refused) only when `getent ahostsv4` gives one of
+  `hostname -I`'s addresses (code review and audit: many routers give a domain but register no
+  names, and an unchecked domain would send API keys elsewhere), else `hostname -f`, else the
+  first IPv4. halos-status gained `AF_NETLINK` (ip route, hostname -I); the dashboard's step is
+  `ExecStartPre=-+` (a label never stops it).
   login-status, halosctl's `addr` and the dashboard use it (`endpoint dashboard`, root
   `ExecStartPre=+`, writes `halogen-url` in its runtime folder; `dashboard-run` exports
   `HALOS_HALOGEN_URL_SHOWN`, which halOS's one-line `sed` patch of the collector's `Info` uses for

@@ -12,7 +12,8 @@ it promotes.
 
 - The dashboard's "Halogen URL" now shows the address apps use, such as
   `http://freyja.lan:8731`, not the internal `127.0.0.1:18731` (#193). halOS takes this machine's
-  full name (its host name plus the domain your DHCP server gives), else its first IPv4 address.
+  full name (its host name plus the domain your DHCP server gives, when your DNS knows this machine
+  by it), else its first IPv4 address.
   The login screen's SSH message and `halosctl https`/`dashboard` use the same name, and with
   self-signed HTTPS its certificate covers that name too.
 - halOS can watch a UPS through a NUT server on your network, such as TrueNAS's UPS service

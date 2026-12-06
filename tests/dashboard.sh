@@ -67,7 +67,7 @@ ok "dashboard-run starts the dashboard not dumpable, with the key, and refuses w
 # The unit: never asks systemd (root) to read a file in halogen's folder; its own user; local Halogen.
 u="$repo/files/usr/lib/systemd/system/halos-dashboard.service"
 if grep -qE '^(LoadCredential|EnvironmentFile|ReadOnlyPaths|BindReadOnlyPaths)=.*(srv|configs)' "$u"; then fail "the unit reads halogen's folder as root"; fi
-for want in '^ExecStartPre=\+/usr/libexec/halogen/dashboard-key$' '^ExecStartPre=\+/usr/libexec/halogen/endpoint dashboard$' '^After=network-online.target' '^DynamicUser=yes$' '^Environment=HALOGEN_URL=http://127.0.0.1:18731$' \
+for want in '^ExecStartPre=\+/usr/libexec/halogen/dashboard-key$' '^ExecStartPre=-\+/usr/libexec/halogen/endpoint dashboard$' '^After=network-online.target' '^DynamicUser=yes$' '^Environment=HALOGEN_URL=http://127.0.0.1:18731$' \
   '^Environment=HALOGEN_DASHBOARD_LISTEN=127.0.0.1:18732$' '^CapabilityBoundingSet=$' '^ProtectSystem=strict$' '^ProtectHome=yes$' '^MemoryMax=' \
   '^CPUQuota=100%$' '^IPAddressDeny=any$' '^IPAddressAllow=localhost$' '^LimitCORE=0$' '^PrivateUsers=yes$' '^IPAccounting=yes$' '^SocketBindAllow=tcp:18732$' '^SocketBindDeny=any$'; do
   grep -qE "$want" "$u" || fail "the unit lacks $want"
