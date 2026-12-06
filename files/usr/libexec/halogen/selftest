@@ -169,7 +169,15 @@ mem_choice="$(as_owner head -n 1 "$configs/flash-checkpoint" | tr -cd 'A-Za-z0-9
 if [ "${mem_gib:-0}" -ge 100 ]; then say PASS memory "the OS sees ${mem_gib} GiB"
 elif [ -z "$mem_choice" ] || [ "$mem_choice" = auto ]; then
   say WARN memory "the OS sees ${mem_gib:-0} GiB, too little for the Flash model, so Halogen serves Qwen3.8-27B; on a 128 GB machine, set the BIOS UMA frame buffer to its minimum, not Auto"
-else say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halogenctl flash use auto)"; fi
+else
+  # A smaller model you chose (Qwen3.8-27B, or Qwen4-35B-A3B since Halogen 0.22.0) fits there.
+  mem_model=""
+  [[ ! "$mem_choice" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || mem_model="$(as_owner sed -n 's/^model=//p' "$models/flash/$mem_choice/halos.info" | tail -n 1 | tr -cd 'a-z0-9.-')"
+  case "$mem_model" in
+    qwen3.8-27b|qwen4-35b-a3b) say WARN memory "the OS sees ${mem_gib:-0} GiB, too little for the Flash model; you chose $mem_choice, which fits. On a 128 GB machine, set the BIOS UMA frame buffer to its minimum, not Auto" ;;
+    *) say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halogenctl flash use auto, or Qwen4-35B-A3B: sudo halogenctl flash use 35b-a3b)" ;;
+  esac
+fi
 
 # --- System health
 if have systemctl; then
@@ -613,6 +621,15 @@ else
   elif [ "${running:-1}" = 1 ]; then say INFO flash "serving your own Flash checkpoint $flash${from:+ ($from)}"
   else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halogenctl logs), go back: sudo halogenctl flash use official"; fi
 fi
+# The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
+# models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
+[ -n "${rendered:-}" ] || rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+model_id="$(sed -n 's/^HALOGEN_MODEL_ID=//p' <<< "$rendered" | tail -n 1 | tr -cd '[:print:]' | cut -c1-128)"
+say INFO model-id "apps name the model ${model_id:-halogen-qwen3.8-flash-next}"
+# The family of your own checkpoint served (what its verify recorded), for the draft head line.
+served_dir="$(sed -n 's|^HALOGEN_CHECKPOINT=/models/flash/\([A-Za-z0-9._-]*\)/.*|\1|p' <<< "$rendered" | tail -n 1)"
+served_model=""
+[ -z "$served_dir" ] || served_model="$(as_owner sed -n 's/^model=//p' "$models/flash/$served_dir/halos.info" | tail -n 1 | tr -cd 'a-z0-9.-')"
 # Which draft head Halogen drafts with, as its start this time printed it (Halogen 0.20.7's
 # entrypoint: "draft head <file>" when it found one beside the official checkpoint, "draft head:
 # the checkpoint's own (...)" when not, "overlay <path>" when render-config named one for your own
@@ -628,13 +645,15 @@ if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
   case "$dh" in
     "halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn"*|"halogen: overlay /models/qwen38-flash-next-drafter-r2-ht4.hgn")
       say PASS draft-head "Halogen drafts with the official draft head (qwen38-flash-next-drafter-r2-ht4.hgn)" ;;
+    "halogen: draft head qwen4-35b-a3b-drafter-v1.hgn"*)
+      say PASS draft-head "Halogen drafts with Qwen4-35B-A3B's own draft head (qwen4-35b-a3b-drafter-v1.hgn)" ;;
     "halogen: overlay /models/qwen38-flash-next-drafter-r2.hgn")
       say INFO draft-head "Halogen drafts with Halogen 0.20.6's official draft head (qwen38-flash-next-drafter-r2.hgn, flash drafter official-r2; sudo halogenctl flash drafter <name> official goes back)" ;;
     "halogen: overlay /models/flash/"*)
       say INFO draft-head "Halogen drafts with ${dh#halogen: overlay /models/flash/}, a draft head shipped with your checkpoint (sudo halogenctl flash drafter <name> official goes back)" ;;
     *"is not in"*)
       if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halogenctl restart fetches it"; fi ;;
-    "") if grep -qx 'HALOGEN_MODEL_ID=halogen-qwen3.8-27b' <<< "${rendered:-}" && grep -q '^HALOGEN_CHECKPOINT=/models/flash/' <<< "${rendered:-}"; then
+    "") if [ "$served_model" = qwen3.8-27b ]; then
           say INFO draft-head "Qwen3.8-27B is served, which takes no draft head file"
         else say INFO draft-head "the checkpoint's built-in draft head (Halogen names no draft head file at its start: sudo halogenctl config says why)" ; fi ;;
     *) say INFO draft-head "${dh#halogen: }" ;;

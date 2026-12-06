@@ -19,6 +19,8 @@ DEFAULTS = {"RECORD_TEXT": "none on halOS (counts only; recording is off until: 
             "CACHE_PRUNE_OLD": "1 on halOS (an upgrade removes the previous version's cache files; 0 keeps them for a rollback)",
             # Halogen takes a path here; halOS (render-config) accepts only none, the way back to the
             # checkpoint's own draft head (0.20.6). A path would reach files halOS doesn't check.
+            # render-config sets it from the checkpoint served (#194); a value here keeps one name.
+            "MODEL_ID": "follows the checkpoint served on halOS (halogen-qwen3.8-flash-next for the official one, Halogen's own name for Peonist's Qwen4-35B-A3B and Qwen3.8-27B, the checkpoint's name for a third party's; sudo halogenctl status shows it). Set it to keep one name whatever is served",
             "CONC_MODE": "unset (the concurrency mode wherever it can run); 0 starts the previous default mode",
             "CK_OVERLAY": "unset (the draft head beside the checkpoint). On halOS only none is accepted: the checkpoint's own head; with a checkpoint that uses a quality sidecar (.overlay.hgn), none also runs it without the sidecar (lower quality). halOS gives your own Flash checkpoints the official draft head itself; choose per checkpoint with: sudo halogenctl flash drafter <name>"}
 NPU_ONLY = re.compile(r"^(NPU_|GUARD_|AGENT_GUARD$)")

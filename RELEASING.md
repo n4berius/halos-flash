@@ -183,8 +183,10 @@ request does these things:
 
 It also moves `HALOGEN_27B_REVISION` (the Qwen3.8-27B that `flash pull 27b` downloads) to the
 newest commit of `HALOGEN_27B_REPO`, and writes `HALOGEN_27B_SHA256` again with
-`scripts/pin-27b.sh`. Its description says whether the pin moved. To move it by hand, run
-`scripts/pin-27b.sh` (or `scripts/pin-27b.sh <commit>`).
+`scripts/pin-model.sh 27B`. It does the same for `HALOGEN_35B_REVISION` and `HALOGEN_35B_SHA256`
+(the Qwen4-35B-A3B that `flash pull 35b-a3b` downloads) with `scripts/pin-model.sh 35B`. Its
+description says whether each pin moved. To move one by hand, run `scripts/pin-model.sh 27B` (or
+`scripts/pin-model.sh 27B <commit>`; `35B` for the other).
 
 It does not change `HALOGEN_WEIGHTS_REVISION`. If the notes say that the Flash checkpoints
 changed, change it manually. To ask for a version now, open **Actions > Halogen update > Run

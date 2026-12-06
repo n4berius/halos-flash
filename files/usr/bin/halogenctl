@@ -96,6 +96,34 @@ duplicate_settings() {
 # under way, by the next one). Never waited for, and never an error.
 names_now() { systemctl start --no-block halos-status.service > /dev/null 2>&1 || true; }
 flash_info() { as_owner sed -n "s/^$2=//p" "$models/flash/$1/halos.info" 2>/dev/null | tail -n 1 | tr -cd '[:print:]' || true; }
+# The model families Halogen serves (each from Peonist, or a third party's build of it), by what
+# the checkpoint's verify recorded (model=); a pull from before that is Flash-Next.
+flash_family() { case "$(flash_info "$1" model)" in qwen3.8-27b) echo 27b ;; qwen4-35b-a3b) echo 35b-a3b ;; *) echo flash-next ;; esac; }
+family_label() { case "$1" in 27b) echo Qwen3.8-27B ;; 35b-a3b) echo Qwen4-35B-A3B ;; *) echo Qwen3.8-Flash-Next ;; esac; }
+# Peonist's own checkpoint of a family: the official files for Flash-Next, the folder flash pull
+# 27b or 35b-a3b makes for the others.
+peonist_name() { case "$1" in 27b) echo qwen3.8-27b ;; 35b-a3b) echo qwen4-35b-a3b ;; *) echo official ;; esac; }
+# Whether one of your checkpoints is Peonist's own files (pulled from its repositories, not
+# converted here), as render-config tells them apart for the model id.
+is_peonist() {
+  [[ "$(flash_info "$1" repo)" == peonist-ai/* ]] && [ -z "$(flash_info "$1" gguf)" ] && [ -z "$(flash_info "$1" converted_with)" ]
+}
+# The model id apps name for a checkpoint when halogen.env sets none (render-config's rule):
+# Halogen's own name for Peonist's models, the checkpoint's own name for a third party's.
+default_model_id() {
+  if [ "$1" = official ]; then echo halogen-qwen3.8-flash-next; return; fi
+  if is_peonist "$1"; then
+    case "$(flash_family "$1")" in 27b) echo halogen-qwen3.8-27b ;; 35b-a3b) echo halogen-qwen4-35b-a3b ;; *) echo halogen-qwen3.8-flash-next ;; esac
+  else echo "$1"; fi
+}
+# The model id Halogen answers to now, as render-config gives it (Halogen's default when none).
+model_id_now() {
+  local id
+  id="$( { halogen_run /usr/libexec/halogen/render-config --show 2>/dev/null || true; } | sed -n 's/^HALOGEN_MODEL_ID=//p' | tail -n 1 | tr -cd '[:print:]')"
+  echo "${id:-halogen-qwen3.8-flash-next}"
+}
+# Whether halogen.env names the model id itself (then it stays, whatever is served).
+model_id_set() { as_owner grep -qE '^[[:space:]]*HALOGEN_MODEL_ID=.' "$configs/halogen.env" 2>/dev/null; }
 
 case "${1:-status}" in
   status)
@@ -119,6 +147,7 @@ case "${1:-status}" in
         echo "Flash checkpoint: you chose $c, but Halogen serves the official one: $(sed -n 2p <<< "$s")"
       fi
     fi
+    printf '\nModel id (what apps name): %s%s\n' "$(model_id_now)" "$(if model_id_set; then echo ", set in halogen.env"; fi)"
     [ ! -f "${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}" ] \
       || printf '\nAPI key: off. Anyone who can reach port 8731 can use the API. On again: sudo halogenctl api-key on\n'
     duplicate_settings ;;
@@ -227,7 +256,7 @@ case "${1:-status}" in
         v="$(flash_info "$name" verified)"; [[ "$v" =~ $plain ]] || v=none
         own_drafters="$( { as_owner head -c 65536 -- "$models/flash/$name/halos.info" 2>/dev/null < /dev/null || true; } | sed -n 's/^drafter=//p' | { grep -E "$plain" || true; } | tr '\n' ' ')"
         echo "flash $name $v $own_drafters"
-        [ "$(flash_info "$name" model)" != qwen3.8-27b ] || echo "flash-27b $name"
+        case "$(flash_family "$name")" in 27b) echo "flash-27b $name" ;; 35b-a3b) echo "flash-35b $name" ;; esac
       done
       { as_owner grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' "$configs/flash-drafter" 2>/dev/null || true; } | sed 's/^/drafter /'
       { as_owner find "$models/npu" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null || true; } | { grep -E "$plain" || true; } | sed 's/^/npu-downloaded /'
@@ -405,8 +434,8 @@ case "${1:-status}" in
         name="${3:-}"
         if ! valid "$name" || [ "$name" = official ]; then echo "usage: halogenctl flash check <name> [--yes]" >&2; exit 2; fi
         [ -n "$(flash_info "$name" repo)" ] || { echo "No checkpoint called $name. See: sudo halogenctl flash list" >&2; exit 1; }
-        if [ "$(flash_info "$name" model)" = qwen3.8-27b ]; then
-          echo "$name is a Qwen3.8-27B checkpoint. flash check compares a checkpoint with the official Qwen3.8-Flash-Next one, so it can't check this model." >&2; exit 1
+        if [ "$(flash_family "$name")" != flash-next ]; then
+          echo "$name is a $(family_label "$(flash_family "$name")") checkpoint. flash check compares a checkpoint with the official Qwen3.8-Flash-Next one, so it can't check this model." >&2; exit 1
         fi
         if [ "$(unit is-active halogen-fetch.service 2>/dev/null)" = activating ]; then
           echo "Halogen is downloading models (sudo halogenctl fetch-logs). Check $name when that is done." >&2; exit 1
@@ -441,29 +470,48 @@ case "${1:-status}" in
         halogen_run --unit=halogen-flash-check --collect -p RuntimeMaxSec=3h /usr/libexec/halogen/flash-checkpoint check "$name"
         ;;
       list)
+        # Grouped by model family: Halogen serves Qwen3.8-Flash-Next, Qwen3.8-27B and
+        # Qwen4-35B-A3B from one image, each from Peonist (official) or a third party's build.
         c="$(chosen_flash)"; s="$(served_flash)"; served="$(head -n 1 <<< "$s")"
         if [ "$(flash_raw)" = auto ]; then
-          echo "Chosen by memory (the OS sees $(mem_gib) GiB; Qwen3.8-27B below ${flash_min_gib} GiB): $c. To choose yourself: sudo halogenctl flash use <name>|official"
+          echo "Chosen by memory (the OS sees $(mem_gib) GiB; Qwen3.8-27B below ${flash_min_gib} GiB): $c. To choose yourself: sudo halogenctl flash use <name>|flash-next|27b|35b-a3b"
         fi
         mark() { if [ "$1" = "$served" ]; then echo yes; else echo no; fi; }
-        printf '  %-24s %-8s %-7s %-22s %s\n' NAME SIZE ACTIVE VERIFIED SOURCE
-        size="$( { as_owner du -ch "$models/$official" "$models/qwen38-flash-next-ngram.hgn" "$models/qwen38-flash-next-drafter-r2-ht4.hgn" "$models/qwen38-flash-next-drafter-r2.hgn" 2>/dev/null || true; } | tail -n 1 | cut -f1)"
-        ov="at every start"; as_owner test -f "$models/$official" || ov="not downloaded"
-        printf '  %-24s %-8s %-7s %-22s %s\n' official "${size:-?}" "$(mark official)" "$ov" \
-          "$(sed -n 's/^HALOGEN_WEIGHTS_REPO=//p' "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}" 2>/dev/null)"
+        row() { printf '  %-24s %-8s %-7s %-12s %-22s %s\n' "$@"; }
+        own_names=()
         for dir in "$models"/flash/*/; do
           [ -d "$dir" ] || continue
           name="$(basename "$dir")"; valid "$name" || continue
-          case "$(flash_info "$name" verified)" in
-            pass) v="yes, with $(flash_info "$name" verified_with)" ;;
-            fail) v="FAILED" ;;
-            no) v="not yet" ;;
-            *) v="incomplete pull" ;;
+          own_names+=("$name")
+        done
+        for fam in flash-next 35b-a3b 27b; do
+          echo
+          case "$fam" in
+            flash-next) echo "$(family_label "$fam") (sudo halogenctl flash use flash-next for Peonist's)" ;;
+            *) echo "$(family_label "$fam") (sudo halogenctl flash use $fam for Peonist's)" ;;
           esac
-          commit="$(flash_info "$name" commit)"
-          m=""; [ "$(flash_info "$name" model)" != qwen3.8-27b ] || m=" (Qwen3.8-27B)"
-          printf '  %-24s %-8s %-7s %-22s %s\n' "$name" "$( { as_owner du -sh "$dir" 2>/dev/null || true; } | cut -f1)" "$(mark "$name")" "$v" \
-            "$(flash_info "$name" repo)${commit:+ at ${commit:0:12}}$m"
+          row NAME SIZE ACTIVE BY VERIFIED SOURCE
+          if [ "$fam" = flash-next ]; then
+            size="$( { as_owner du -ch "$models/$official" "$models/qwen38-flash-next-ngram.hgn" "$models/qwen38-flash-next-drafter-r2-ht4.hgn" "$models/qwen38-flash-next-drafter-r2.hgn" 2>/dev/null || true; } | tail -n 1 | cut -f1)"
+            ov="at every start"; as_owner test -f "$models/$official" || ov="not downloaded"
+            row official "${size:-?}" "$(mark official)" Peonist "$ov" \
+              "$(sed -n 's/^HALOGEN_WEIGHTS_REPO=//p' "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}" 2>/dev/null)"
+          elif ! as_owner test -f "$models/flash/$(peonist_name "$fam")/halos.info"; then
+            row "$(peonist_name "$fam")" - no Peonist "not downloaded" "sudo halogenctl flash pull $fam"
+          fi
+          for name in "${own_names[@]}"; do
+            [ "$(flash_family "$name")" = "$fam" ] || continue
+            case "$(flash_info "$name" verified)" in
+              pass) v="yes, with $(flash_info "$name" verified_with)" ;;
+              fail) v="FAILED" ;;
+              no) v="not yet" ;;
+              *) v="incomplete pull" ;;
+            esac
+            commit="$(flash_info "$name" commit)"
+            by="third party"; ! is_peonist "$name" || by=Peonist
+            row "$name" "$( { as_owner du -sh "$models/flash/$name" 2>/dev/null || true; } | cut -f1)" "$(mark "$name")" "$by" "$v" \
+              "$(flash_info "$name" repo)${commit:+ at ${commit:0:12}}"
+          done
         done
         checks=""
         for dir in "$models"/flash/*/; do
@@ -485,12 +533,25 @@ case "${1:-status}" in
         if compgen -G "$models/flash/*/halos.info" > /dev/null; then
           echo "Your checkpoints draft with Halogen's official draft head${drafted:+, except: ${drafted% }} (sudo halogenctl flash drafter <name>)."
         fi
-        echo "ACTIVE: the checkpoint Halogen serves. Switch with: sudo halogenctl flash use <name>"
-        echo "Add one with: sudo halogenctl flash pull <Hugging Face repo>"
+        echo "ACTIVE: the checkpoint Halogen serves. Apps name it $(model_id_now)$(if model_id_set; then echo " (HALOGEN_MODEL_ID in halogen.env)"; fi)."
+        echo "Switch with: sudo halogenctl flash use <name>|flash-next|27b|35b-a3b"
+        echo "Add one with: sudo halogenctl flash pull <Hugging Face repo>|27b|35b-a3b"
         ;;
       use)
         name="${3:-}"
-        valid "$name" || { echo "usage: halogenctl flash use <name>|official|auto [--yes]" >&2; exit 2; }
+        valid "$name" || { echo "usage: halogenctl flash use <name>|flash-next|27b|35b-a3b|official|auto [--yes]" >&2; exit 2; }
+        # A family's name picks Peonist's own checkpoint of it: flash-next the official files,
+        # 27b and 35b-a3b the folders flash pull 27b and flash pull 35b-a3b make.
+        case "$name" in
+          flash-next) name=official ;;
+          27b|35b-a3b)
+            fam="$name"; name="$(peonist_name "$fam")"
+            if [ -z "$(flash_info "$name" repo)" ]; then
+              echo "Peonist's $(family_label "$fam") isn't downloaded yet. Download it first: sudo halogenctl flash pull $fam" >&2; exit 1
+            elif ! is_peonist "$name" || [ "$(flash_family "$name")" != "$fam" ]; then
+              echo "$name holds $(flash_info "$name" repo), not Peonist's $(family_label "$fam"). Choose it by name (sudo halogenctl flash use $name), or remove it and pull Peonist's: sudo halogenctl flash pull $fam" >&2; exit 1
+            fi ;;
+        esac
         # Compared with what was saved, not what auto picks: flash use official on a machine that
         # serves the official one by memory still saves the choice, so memory no longer decides.
         [ "$name" != "$(flash_raw)" ] || { echo "$name is already the active choice."; exit 0; }
@@ -499,7 +560,7 @@ case "${1:-status}" in
           if [ "${m:-0}" -gt 0 ] && [ "$m" -lt "$flash_min_gib" ]; then
             echo "The OS sees ${m} GiB, less than the ${flash_min_gib} GiB the Flash model needs, so Halogen serves Qwen3.8-27B (qwen3.8-27b)."
             as_owner test -f "$models/flash/qwen3.8-27b/halos.info" || echo "It isn't downloaded yet: the next start downloads it (or now: sudo halogenctl flash pull 27b)."
-            echo "Apps then name the model halogen-qwen3.8-27b (unless HALOGEN_MODEL_ID sets another)."
+            model_id_set || echo "Apps then name the model halogen-qwen3.8-27b."
           else
             echo "The OS sees ${m:-?} GiB, enough for the Flash model, so Halogen serves the official checkpoint."
           fi
@@ -513,8 +574,16 @@ case "${1:-status}" in
           fi
           echo "$name: $(flash_info "$name" checkpoint) from $(flash_info "$name" repo), commit $(flash_info "$name" commit | cut -c1-12)."
           echo "halOS can't judge a checkpoint's answers. Compare them with the official model's before relying on it."
-          if [ "$(flash_info "$name" model)" = qwen3.8-27b ]; then
-            echo "It is a Qwen3.8-27B checkpoint: apps then name the model halogen-qwen3.8-27b (unless HALOGEN_MODEL_ID sets another), not halogen-qwen3.8-flash-next."
+          echo "It is $(if is_peonist "$name"; then echo "Peonist's"; else echo "a third party's"; fi) $(family_label "$(flash_family "$name")") checkpoint."
+          [ "$(flash_family "$name")" != 35b-a3b ] || echo "Halogen serves Qwen4-35B-A3B text only for now: images are refused."
+          # Only no choice (auto) skips the Flash model's download on a small machine.
+          as_owner test -f "$models/$official" || echo "Note: the Flash model isn't downloaded, and Halogen's next start downloads it first (about 118 GB), which can take hours."
+        fi
+        # The model id follows what is served, unless halogen.env names one.
+        if [ "$name" != auto ]; then
+          if model_id_set; then echo "Apps keep naming the model $(model_id_now) (HALOGEN_MODEL_ID in halogen.env)."
+          elif [ "$(default_model_id "$(chosen_flash)")" != "$(default_model_id "$name")" ]; then
+            echo "Apps then name the model $(default_model_id "$name"), not $(default_model_id "$(chosen_flash)"). To keep one name whatever is served, set HALOGEN_MODEL_ID in halogen.env."
           fi
         fi
         restart_now "Switch Halogen to $name?"
@@ -551,8 +620,10 @@ case "${1:-status}" in
         fi
         [ -n "$(flash_info "$name" repo)" ] || { echo "No checkpoint called $name. See: sudo halogenctl flash list" >&2; exit 1; }
         # official only drops a line left from before (the helper checks the header again).
-        if [ "$(flash_info "$name" model)" = qwen3.8-27b ] && [ "$want" != official ]; then
+        if [ "$(flash_family "$name")" = 27b ] && [ "$want" != official ]; then
           echo "$name is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships." >&2; exit 1
+        elif [ "$(flash_family "$name")" = 35b-a3b ] && [ "$want" != official ]; then
+          echo "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the qwen4-35b-a3b-drafter-v1.hgn beside it when there is one." >&2; exit 1
         fi
         # shellcheck disable=SC2016 # awk expands them.
         now="$( { as_owner awk -F= -v n="$name" '$1 == n { v = substr($0, length($1) + 2) } END { print v }' "$configs/flash-drafter" 2> /dev/null || true; } | tr -cd 'A-Za-z0-9._-')"
@@ -703,7 +774,7 @@ case "${1:-status}" in
         as_halogen /usr/libexec/halogen/flash-checkpoint remove "$name" || exit 1
         names_now
         ;;
-      *) echo "usage: halogenctl flash pull <hf-repo>|27b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | convert <hf-repo> [--revision <rev>] [--as <name>] [--threads <n>] [--keep-source] [--yes] | convert-logs [lines] | convert-stop [<name>] [--yes] | list | use <name>|official|auto [--yes] | drafter [<name>] [official|official-r2|off|<file>] [--yes] | verify <name> | check <name> [--yes] | remove <name> [--yes]" >&2; exit 2 ;;
+      *) echo "usage: halogenctl flash pull <hf-repo>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | convert <hf-repo> [--revision <rev>] [--as <name>] [--threads <n>] [--keep-source] [--yes] | convert-logs [lines] | convert-stop [<name>] [--yes] | list | use <name>|flash-next|35b-a3b|27b|official|auto [--yes] | drafter [<name>] [official|official-r2|off|<file>] [--yes] | verify <name> | check <name> [--yes] | remove <name> [--yes]" >&2; exit 2 ;;
     esac
     ;;
   model)

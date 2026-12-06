@@ -1,19 +1,27 @@
 #!/bin/bash
-# Pins the Qwen3.8-27B download (halogenctl flash pull 27b, and the fetch on a machine short of
-# memory) to one commit of HALOGEN_27B_REPO, with the sha256 of every file the pull can take: the
-# .hgn files in the top folder and the tokenizer/ files. Writes HALOGEN_27B_REVISION and
-# HALOGEN_27B_SHA256 in versions.env. Needs the network.
-# Usage: scripts/pin-27b.sh [<branch, tag or commit>]   (default main)
-# scripts/halogen-update.sh runs it, so every Halogen update moves the pin to the newest commit.
+# Pins one of Peonist's other models to one commit of its repository, with the sha256 of every
+# file the pull can take: the .hgn files in the top folder and the tokenizer/ files.
+#   27B: Qwen3.8-27B (halogenctl flash pull 27b, and the fetch on a machine short of memory),
+#        HALOGEN_27B_REPO, _REVISION, _SHA256 in versions.env
+#   35B: Qwen4-35B-A3B (halogenctl flash pull 35b-a3b), HALOGEN_35B_REPO, _REVISION, _SHA256
+# Writes <model>_REVISION and <model>_SHA256 in versions.env. Needs the network.
+# Usage: scripts/pin-model.sh 27B|35B [<branch, tag or commit>]   (default main)
+# scripts/halogen-update.sh runs it for both, so every Halogen update moves the pins to the
+# newest commits.
 # Large files: Hugging Face's LFS sha256. Small ones: downloaded at that commit, checked against
 # their git blob id from the same listing, then hashed here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
 . ./versions.env
-repo="$HALOGEN_27B_REPO" rev="${1:-main}"
+case "${1:-}" in
+  27B) repo="$HALOGEN_27B_REPO" ;;
+  35B) repo="$HALOGEN_35B_REPO" ;;
+  *) echo "usage: scripts/pin-model.sh 27B|35B [<branch, tag or commit>]" >&2; exit 2 ;;
+esac
+key="HALOGEN_$1"; rev="${2:-main}"
 hub=https://huggingface.co
-[[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "odd HALOGEN_27B_REPO: $repo" >&2; exit 1; }
+[[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "odd ${key}_REPO: $repo" >&2; exit 1; }
 [[ "$rev" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "odd revision: $rev" >&2; exit 1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 # One request: the commit the revision names and every file at it, with LFS hashes and blob ids.
@@ -52,9 +60,9 @@ while read -r path lfs blob; do
     sums+=("$path:$(sha256sum < "$tmp/f" | cut -d' ' -f1)")
   fi
 done < "$tmp/list"
-line="HALOGEN_27B_SHA256=\"${sums[*]}\""
-sed -i -e "s|^HALOGEN_27B_REVISION=.*|HALOGEN_27B_REVISION=$commit|" -e "s|^HALOGEN_27B_SHA256=.*|$line|" versions.env
-if ! grep -qx "HALOGEN_27B_REVISION=$commit" versions.env || ! grep -qxF "$line" versions.env; then
-  echo "versions.env has no HALOGEN_27B_REVISION or HALOGEN_27B_SHA256 line to set" >&2; exit 1
+line="${key}_SHA256=\"${sums[*]}\""
+sed -i -e "s|^${key}_REVISION=.*|${key}_REVISION=$commit|" -e "s|^${key}_SHA256=.*|$line|" versions.env
+if ! grep -qx "${key}_REVISION=$commit" versions.env || ! grep -qxF "$line" versions.env; then
+  echo "versions.env has no ${key}_REVISION or ${key}_SHA256 line to set" >&2; exit 1
 fi
 echo "pinned $repo at $commit (${#sums[@]} files)"

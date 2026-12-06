@@ -11,7 +11,7 @@ the app trust halOS's certificate. The [command reference](CLI.md) has the comma
 | Address (OpenAI-style APIs) | `http://<machine>:8731/v1`, or `https://…` with HTTPS on |
 | Address (Anthropic Messages API, Claude Code) | `http://<machine>:8731`, or `https://…`, without `/v1` |
 | API key | `sudo halogenctl api-key` on the machine. If the key is [off](GUIDE.md#the-api-key), apps need no key |
-| Model name | `halogen-qwen3.8-flash-next`. Each name that is not the name of an NPU model goes to this model. `GET /v1/models` lists all the models |
+| Model name | It follows the checkpoint that Halogen serves: `halogen-qwen3.8-flash-next` for the official one, and another name for the other models and third-party checkpoints (see [Model families](GUIDE.md#model-families)). `sudo halogenctl status` shows it, and `GET /v1/models` lists all the models. A request for one of Halogen's own model names that isn't served gets an error. To keep one name, set `HALOGEN_MODEL_ID` in `halogen.env` |
 
 Halogen supports the OpenAI Chat Completions, Completions and Responses APIs and the Anthropic
 Messages API ([Halogen's API reference](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/api.md)).

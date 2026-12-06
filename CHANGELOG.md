@@ -10,6 +10,21 @@ it promotes.
 
 ## Unreleased
 
+- Flash checkpoints are grouped in three model families, as Halogen 0.22.0 serves three models
+  from one image (#194): Qwen3.8-Flash-Next, Qwen4-35B-A3B and Qwen3.8-27B. Each family has
+  Peonist's own checkpoint and the third-party ones you pulled. `sudo halogenctl flash list`
+  shows them by family, and `sudo halogenctl flash use flash-next|35b-a3b|27b` chooses Peonist's
+  checkpoint of a family. No files move.
+- Qwen4-35B-A3B, Halogen 0.22.0's new model (#194). `sudo halogenctl flash pull 35b-a3b`
+  downloads Peonist's checkpoint with its lookup table, draft head and tokenizer, at one commit
+  that each halOS release pins, and checks each file against the pinned sha256. It is text only
+  for now, and fits on a machine with less than 100 GiB of memory.
+- The model name that apps use now follows the checkpoint that Halogen serves (#194):
+  Halogen's own name for Peonist's checkpoints (`halogen-qwen3.8-flash-next`,
+  `halogen-qwen4-35b-a3b`, `halogen-qwen3.8-27b`), and the checkpoint's own name for a
+  third-party one. **An app that asks for `halogen-qwen3.8-flash-next` while a third-party
+  checkpoint is served must change its model name**, or you set `HALOGEN_MODEL_ID` in
+  `halogen.env` to keep one name. `flash use` and `sudo halogenctl status` show the name.
 - The dashboard's "Halogen URL" now shows the address apps use, such as
   `http://freyja.lan:8731`, not the internal `127.0.0.1:18731` (#193). halOS takes this machine's
   full name (its host name plus the domain your DHCP server gives, when your DNS knows this machine

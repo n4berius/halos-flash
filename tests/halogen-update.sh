@@ -36,7 +36,7 @@ sed -i -e 's/^HALOGEN_VERSION=.*/HALOGEN_VERSION=9.0.0/' \
   -e "s/^HALOGEN_SOURCE_COMMIT=.*/HALOGEN_SOURCE_COMMIT=$(g -C "$up" rev-parse v9.0.0)/" "$here/versions.env"
 g -C "$here" init -q && g -C "$here" add -A && g -C "$here" commit -qm base
 
-# A fake Hugging Face (curl) for scripts/pin-27b.sh: the 27B repository at a newer commit.
+# A fake Hugging Face (curl) for scripts/pin-model.sh: the 27B (and 35B) repository at a newer commit.
 mkdir -p "$work/bin"; export FAKE="$work" PATH="$work/bin:$PATH"
 printf 'tok' > "$work/small"
 new27="$(printf '%040d' 27)"; lfs27="$(printf '%064d' 5)"
@@ -71,6 +71,9 @@ if [ "$HALOGEN_27B_REVISION" != "$new27" ] || [ "$HALOGEN_27B_SHA256" != "q27.hg
 fi
 grep -q "/resolve/$new27/tokenizer/tokenizer.json" "$work/curl.log" || { echo "a small 27B file wasn't read at the pinned commit" >&2; exit 1; }
 grep -qF "| \`HALOGEN_27B_REVISION\` | [\`${new27:0:12}\`]" "$work/body.md" || { echo "the description doesn't name the new 27B pin" >&2; exit 1; }
+if [ "$HALOGEN_35B_REVISION" != "$new27" ] || ! grep -qF "| \`HALOGEN_35B_REVISION\` | [\`${new27:0:12}\`]" "$work/body.md"; then
+  echo "the 35B-A3B pin didn't move, or the description doesn't name it" >&2; exit 1
+fi
 echo "ok: the newest release's pins and hashes are written, the 27B pin moves, and the weights stay pinned"
 
 [ "$(cat "$here/variants/npu/usr/share/halogen/options.allowed")" = "$(printf 'HALOGEN_AGENT_GUARD\nHALOGEN_TEMPERATURE')" ]
@@ -90,8 +93,8 @@ HALOGEN_UPDATE_DIGEST="$digest" "$here/scripts/halogen-update.sh" "$up" "$work/a
 [ "$before" = "$(cat "$here/versions.env")" ] && [ ! -e "$work/again.md" ]
 # A small 27B file that doesn't match its blob id stops the update.
 printf 'bad' > "$work/small"
-if (cd "$here" && scripts/pin-27b.sh) > /dev/null 2>&1; then echo "pin-27b took a file that doesn't match its blob id" >&2; exit 1; fi
-[ "$before" = "$(cat "$here/versions.env")" ] || { echo "a failed pin-27b changed versions.env" >&2; exit 1; }
+if (cd "$here" && scripts/pin-model.sh 27B) > /dev/null 2>&1; then echo "pin-model took a file that doesn't match its blob id" >&2; exit 1; fi
+[ "$before" = "$(cat "$here/versions.env")" ] || { echo "a failed pin-model changed versions.env" >&2; exit 1; }
 if HALOGEN_UPDATE_DIGEST=bad "$here/scripts/halogen-update.sh" "$up" "$work/x.md" 9.9.9 >/dev/null 2>&1; then
   echo "accepted a version upstream does not have" >&2; exit 1
 fi
@@ -99,12 +102,14 @@ echo "ok: nothing changes when already up to date, and an unknown version fails"
 
 # Hugging Face failing doesn't stop a Halogen update: the 27B pin stays and the description says so.
 git -C "$here" reset -q --hard HEAD~1
-pin_before="$(grep '^HALOGEN_27B_' "$here/versions.env")"
+pin_before="$(grep -E '^HALOGEN_(27|35)B_' "$here/versions.env")"
 mv "$work/hf27.json" "$work/hf27.off"
 HALOGEN_UPDATE_DIGEST="$digest" "$here/scripts/halogen-update.sh" "$up" "$work/down.md" > /dev/null \
   || { echo "a failing Hugging Face stopped the Halogen update" >&2; exit 1; }
-if [ "$(sed -n 's/^HALOGEN_VERSION=//p' "$here/versions.env")" != 9.1.0 ] || [ "$pin_before" != "$(grep '^HALOGEN_27B_' "$here/versions.env")" ]; then
+if [ "$(sed -n 's/^HALOGEN_VERSION=//p' "$here/versions.env")" != 9.1.0 ] || [ "$pin_before" != "$(grep -E '^HALOGEN_(27|35)B_' "$here/versions.env")" ]; then
   echo "with Hugging Face down, the Halogen pins weren't written or the 27B pin changed" >&2; exit 1
 fi
-grep -qF '| `HALOGEN_27B_REVISION` | **not moved**' "$work/down.md" || { echo "the description doesn't say the 27B pin didn't move" >&2; exit 1; }
+if ! grep -qF '| `HALOGEN_27B_REVISION` | **not moved**' "$work/down.md" || ! grep -qF '| `HALOGEN_35B_REVISION` | **not moved**' "$work/down.md"; then
+  echo "the description doesn't say the 27B and 35B pins didn't move" >&2; exit 1
+fi
 echo "ok: a failing Hugging Face keeps the 27B pin and the update goes on"

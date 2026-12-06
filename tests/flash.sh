@@ -21,15 +21,17 @@ listing() {
     printf 'file\t%s\t%s\t%s\t%s\n' "$f" "$size" "$sha" "$blob"
   done
 }
-# release.env pins flash pull 27b to the fake repository as it is now (every .hgn at the top and
-# tokenizer/ file), at $commit, as scripts/pin-27b.sh would.
-pin27() {
-  local sums=() f
-  sed -i '/^HALOGEN_27B_/d' "$work/release.env"
+# release.env pins flash pull 27b (or 35b-a3b) to the fake repository as it is now (every .hgn at
+# the top and tokenizer/ file), at $commit, as scripts/pin-model.sh would.
+pin_model() {
+  local key="$1" sums=() f
+  sed -i "/^HALOGEN_${key}_/d" "$work/release.env"
   while read -r f; do sums+=("$f:$(sha256sum "$work/repo/$f" | cut -d' ' -f1)"); done \
     < <(cd "$work/repo" && find . -type f | sed 's|^\./||' | grep -E '^([^/]+\.hgn|tokenizer/[^/]+)$' | sort)
-  printf 'HALOGEN_27B_REPO=%s\nHALOGEN_27B_REVISION=%s\nHALOGEN_27B_SHA256="%s"\n' "$1" "${2:-$commit}" "${sums[*]}" >> "$work/release.env"
+  printf 'HALOGEN_%s_REPO=%s\nHALOGEN_%s_REVISION=%s\nHALOGEN_%s_SHA256="%s"\n' "$key" "$2" "$key" "${3:-$commit}" "$key" "${sums[*]}" >> "$work/release.env"
 }
+pin27() { pin_model 27B "$@"; }
+pin35() { pin_model 35B "$@"; }
 reset_repo() {
   rm -rf "$work/repo"; mkdir -p "$work/repo"
   put model.hgn checkpoint; put qwen38-flash-next-ngram.hgn table; put qwen38-flash-next-vision.hgn eyes
@@ -450,6 +452,54 @@ if HALOGEN_RENDER="$work/render-show" "$tool" remove s27 > "$work/out" 2>&1 || [
 echo official > "$work/flash-checkpoint"
 rm -rf "$work/models/flash/q27" "$work/models/flash/r27" "$work/models/flash/odd" "$work/models/flash/nt27" "$work/models/flash/comp" "$work/models/flash/s27" "$work/models/flash/nf"; reset_repo
 ok "Qwen3.8-27B checkpoints pull with their own vision tower, no table or draft head, by header or name"
+
+# Qwen4-35B-A3B (Halogen 0.22.0's third engine), by its header: its lookup table and draft head
+# beside it under the names the entrypoint looks for, its own tokenizer, no vision tower (text only)
+# and none of Flash-Next's companions. flash pull 35b-a3b is Peonist's, named qwen4-35b-a3b.
+q4_repo() {
+  rm -rf "$work/repo"; mkdir -p "$work/repo"
+  hdr qwen4-35b-a3b-ht4 > "$work/repo/qwen4-35b-a3b-ht4.hgn"; put qwen4-35b-a3b-ht4-ngram.hgn table4
+  put qwen4-35b-a3b-drafter-v1.hgn drafter4; put qwen38-flash-next-vision.hgn eyes
+  put tokenizer/tokenizer.json '{"qwen4": true}'; put tokenizer/chat_template.jinja '<|im_start|>tool'
+}
+q4_repo; pin35 peonist-ai/halogen-qwen4-35b-a3b-ht4; : > "$work/podman.log"
+pull 35b-a3b || fail "Peonist's 35B-A3B wasn't pulled"
+{ grep -q 'from peonist-ai/halogen-qwen4-35b-a3b-ht4' "$work/out" && grep -qx 'name=qwen4-35b-a3b' "$work/out"; } || fail "35b-a3b didn't name Peonist's repository"
+d4="$work/models/flash/qwen4-35b-a3b"
+{ [ "$(cat "$d4/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ] && [ "$(cat "$d4/qwen4-35b-a3b-drafter-v1.hgn")" = drafter4 ] \
+  && [ ! -e "$d4/qwen38-flash-next-vision.hgn" ] && [ ! -e "$d4/qwen38-flash-next-ngram.hgn" ] \
+  && [ "$(cat "$d4/tokenizer/tokenizer.json")" = '{"qwen4": true}' ]; } || fail "the 35B-A3B didn't get its own companions and tokenizer: $(ls "$d4")"
+{ [ "$(info qwen4-35b-a3b model)" = qwen4-35b-a3b ] && [ "$(info qwen4-35b-a3b verified)" = pass ] && [ "$(info qwen4-35b-a3b checkpoint)" = qwen4-35b-a3b-ht4.hgn ]; } \
+  || fail "the 35B-A3B wasn't recorded"
+grep -q 'text only' "$work/out" || fail "the pull didn't say the 35B-A3B answers text only"
+if grep -q flash_serve "$work/podman.log"; then fail "Flash-Next's server binary was asked about the 35B-A3B"; fi
+# Halogen's verify checks the checkpoint, served beside itself, not the table or the draft head.
+if grep -q -e 'verify /models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4-ngram' -e 'verify /models/flash/qwen4-35b-a3b/qwen4-35b-a3b-drafter' "$work/podman.log"; then fail "verify was run on the 35B-A3B's table or draft head"; fi
+grep -q 'HALOGEN_CHECKPOINT=/models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4.hgn .*verify /models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4.hgn' "$work/podman.log" \
+  || fail "verify didn't name the checkpoint it serves beside"
+if "$tool" drafter qwen4-35b-a3b off > "$work/out" 2>&1; then fail "a draft head choice was taken for the 35B-A3B"; fi
+if "$tool" check-prepare qwen4-35b-a3b > "$work/out" 2>&1; then fail "flash check took the 35B-A3B"; fi
+grep -q 'Qwen4-35B-A3B' "$work/out" || fail "the check refusal wasn't explained"
+# A third party's build that ships Peonist's lookup table gets a copy of qwen4-35b-a3b's, not a download.
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn"; hdr qwen4-35b-a3b-ht4-tuned > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+pull someone/Q4-Tuned --as q4t || fail "a third party's 35B-A3B wasn't pulled"
+{ grep -q 'copied rather than downloaded' "$work/out" && ! grep -q ngram "$work/hf.log" && [ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ]; } \
+  || fail "the shared table was downloaded again: $(cat "$work/hf.log")"
+[ "$(info q4t model)" = qwen4-35b-a3b ] || fail "a 35B-A3B by header wasn't recorded as one"
+# No table, or no tokenizer of its own: it can't run, so it is refused.
+q4_repo; rm "$work/repo/qwen4-35b-a3b-ht4-ngram.hgn"
+if pull someone/Q4-No-Table --as q4nt; then fail "a 35B-A3B without its lookup table was pulled"; fi
+grep -q 'needs its lookup table' "$work/out" || fail "the missing table wasn't explained"
+q4_repo; rm -r "$work/repo/tokenizer"
+if pull someone/Q4-No-Tok --as q4nk; then fail "a 35B-A3B was given Flash-Next's tokenizer"; fi
+grep -q "not Qwen4-35B-A3B's" "$work/out" || fail "the missing 35B-A3B tokenizer wasn't explained"
+# The family names are flash use's words, never checkpoint names.
+if pull someone/X --as 35b-a3b; then fail "a checkpoint was named after a family"; fi
+sed -i '/^HALOGEN_35B_/d' "$work/release.env"
+if pull 35b-a3b --as p4; then fail "flash pull 35b-a3b ran without a pin"; fi
+grep -q 'pins no Qwen4-35B-A3B' "$work/out" || fail "the missing pin wasn't explained"
+rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/q4t" "$work/models/flash/q4nt" "$work/models/flash/q4nk" "$work/models/flash/p4"; reset_repo
+ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head and tokenizer, no tower, Peonist's pinned"
 
 # Pulling again: never the one Halogen serves, and unchecked from the first byte until it passes.
 echo mine > "$work/flash-checkpoint"
