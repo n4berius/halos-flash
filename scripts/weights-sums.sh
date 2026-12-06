@@ -3,7 +3,8 @@
 # downloads (the Flash checkpoint, its lookup table and vision tower, and tokenizer/), at the
 # weights revision versions.env pins. fetch-models checks the files against it after a download.
 # Needs the network. Run it whenever HALOGEN_WEIGHTS_REVISION changes (tests/static.sh fails
-# until then). Large files: Hugging Face's LFS sha256. Small ones: downloaded at that commit,
+# until then), and scripts/flash-catalog-sums.sh qwen3.8-flash-next-ht43 too (the list's ht43
+# line follows the same revision; tests/static.sh fails until then as well). Large files: Hugging Face's LFS sha256. Small ones: downloaded at that commit,
 # checked against their git blob id from the same listing, then hashed here.
 set -euo pipefail
 cd "$(dirname "$0")/.."

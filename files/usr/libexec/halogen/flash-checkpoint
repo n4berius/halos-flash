@@ -1112,7 +1112,7 @@ if [ -n "$cat_line" ]; then
       [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die "halOS's list gives no exact commit for $c_name."
       cat_rev="$revision"
       # The hash of every file this pull may take, as halOS reviewed them (flash-catalog.sums).
-      cat_pins="$(awk -F '\t' -v n="$c_name" '!/^#/ && NF == 4 && $1 == n { print $2 "\t" $3 "\t" $4 }' "$catalog_sums" 2>/dev/null || true)"
+      cat_pins="$(awk -F '\t' -v n="$c_name" '!/^#/ && NF == 4 && $1 == n && $2 != "@commit" { print $2 "\t" $3 "\t" $4 }' "$catalog_sums" 2>/dev/null || true)"
       [ -n "$cat_pins" ] || die "halOS's list has no file hashes for $c_name, so it can't be pulled by its name."
       if [ "$c_access" = gated ] && [ ! -s "$hf_token" ]; then
         die "$c_repo is gated: its author lets each Hugging Face account in by hand. Ask for access on https://huggingface.co/$c_repo while signed in, then give halOS that account's token: sudo halogenctl hf-token"

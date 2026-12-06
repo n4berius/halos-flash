@@ -863,12 +863,21 @@ reset_repo
 # flash-catalog.sums: the hashes of the files a listed pull takes, from the listing as it is now
 # (as scripts/flash-catalog-sums.sh writes them).
 sums_for() {
-  listing | awk -F '\t' -v n="$1" '$1 == "file" && ($2 == "model.hgn" || $2 ~ /^[^\/]*(ngram|vision|mtp|drafter)[^\/]*\.hgn$/ || $2 ~ /^tokenizer\//) {
+  printf '%s\t@commit\t%s\t-\n' "$1" "$commit"
+  listing | awk -F '\t' -v n="$1" '$1 == "file" && ($2 == "model.hgn" || $2 ~ /^[^\/]*(ngram|vision|drafter)[^\/]*\.hgn$/ || $2 ~ /^tokenizer\//) {
     if ($4 != "-") print n "\t" $2 "\t" $4 "\t-"; else print n "\t" $2 "\t-\t" $5 }'
 }
 { echo "# a comment"; sums_for Listed-One; sums_for Listed-Gated; sums_for Listed-Moved; } > "$work/catalog.sums"
 pull Listed-One || fail "a listed pull failed"
 grep -q "against the hashes in halOS's list" "$work/out" || fail "a listed pull didn't check against the list's hashes: $(cat "$work/out")"
+# A file the list has no hash for is never taken, even one the pull would otherwise want.
+rm -rf "$work/models/flash/Listed-One"; put qwen38-flash-next-drafter-x.hgn other-drafter; put tokenizer/extra.json '{}'
+pull Listed-One || fail "a listed pull failed beside files the list doesn't name: $(cat "$work/out")"
+if grep -qE 'drafter-x|extra.json' "$work/hf.log" || [ -e "$work/models/flash/Listed-One/qwen38-flash-next-drafter-x.hgn" ] \
+  || [ -e "$work/models/flash/Listed-One/tokenizer/extra.json" ] || grep -q 'drafter-x' "$work/models/flash/Listed-One/halos.info"; then
+  fail "a listed pull took a file the list has no hash for"
+fi
+reset_repo
 { [ "$(info Listed-One repo)" = someone/Listed-HGN ] && [ "$(info Listed-One commit)" = "$commit" ] && [ "$(info Listed-One checkpoint)" = model.hgn ]; } || fail "a listed pull didn't take the listed repository, commit and file"
 grep -q "^hf $commit model.hgn" "$work/hf.log" || fail "a listed pull didn't fetch at the listed commit: $(cat "$work/hf.log")"
 for extra in "--revision main" "--as other" "--file model.hgn"; do
@@ -894,6 +903,10 @@ cp "$work/sums.keep" "$work/catalog.sums"
 put model.hgn changed-checkpoint
 if pull Listed-One || [ -s "$work/hf.log" ]; then fail "a listed pull went ahead with a hash that differs from the list"; fi
 grep -q "model.hgn in someone/Listed-HGN at $commit doesn't match the hash in halOS's list" "$work/out" || fail "the differing hash wasn't said: $(cat "$work/out")"
+# A small file whose git blob id Hugging Face lists differently: stopped before any download too.
+reset_repo; put tokenizer/chat_template.jinja '{{ z }}'
+if pull Listed-One || [ -s "$work/hf.log" ]; then fail "a listed pull went ahead with a small file's blob id that differs from the list"; fi
+grep -q "chat_template.jinja in someone/Listed-HGN at $commit doesn't match the hash in halOS's list" "$work/out" || fail "the small file's differing blob id wasn't said: $(cat "$work/out")"
 # Hugging Face lists the reviewed hash but sends other bytes: the check after the download stops it.
 reset_repo; listing > "$work/listing.old"; put model.hgn changed-checkpoint
 cp "$work/listing.old" "$work/listing"; : > "$work/hf.log"; : > "$work/verify.log"

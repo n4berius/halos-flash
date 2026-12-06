@@ -489,18 +489,24 @@ awk -F '\t' '
   bad { print "flash-catalog line " NR " (" $1 ") " bad; err = 1 }
   END { exit err }' files/usr/share/halogen/flash-catalog || { echo "files/usr/share/halogen/flash-catalog is malformed" >&2; exit 1; }
 # Its file hashes (flash-catalog.sums, scripts/flash-catalog-sums.sh): four fields, a sha256 or a
-# git blob id, only listed names, and every name a pull takes by commit has its checkpoint there.
-awk -F '\t' '
-  FILENAME == ARGV[1] { if (!/^#/ && NF == 10 && $4 ~ /\//) { pulled[$1] = $6 } next }
+# git blob id, only listed names, and every name a pull takes by commit has its checkpoint there
+# and the commit they were taken at.
+# Each name's hashes were taken at the list's commit (weights: versions.env's weights revision).
+# shellcheck source=/dev/null
+wrev="$(. ./versions.env && echo "$HALOGEN_WEIGHTS_REVISION")"
+awk -F '\t' -v wrev="$wrev" '
+  FILENAME == ARGV[1] { if (!/^#/ && NF == 10 && $4 ~ /\//) { pulled[$1] = $6; rev[$1] = ($5 == "weights" ? wrev : $5) } next }
   /^#/ || /^$/ { next }
   { bad = "" }
   NF != 4 { bad = "has " NF " fields, not 4" }
   !bad && !($1 in pulled) { bad = "names a checkpoint the list doesn\047t pull by commit" }
+  !bad && $2 == "@commit" { if ($3 != rev[$1] || $4 != "-") bad = "was hashed at " $3 ", not the list\047s commit " rev[$1]; else if (at[$1]++) bad = "has two commits"; if (!bad) next }
   !bad && $2 !~ /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)?$/ { bad = "has an odd path" }
   !bad && !(($3 ~ /^[0-9a-f]{64}$/ && $4 == "-") || ($3 == "-" && $4 ~ /^[0-9a-f]{40}$/)) { bad = "has an odd hash" }
   !bad && seen[$1 "\t" $2]++ { bad = "is there twice" }
   bad { print "flash-catalog.sums line " FNR " (" $1 " " $2 ") " bad; err = 1; next }
   $2 == pulled[$1] { has[$1] = 1 }
-  END { for (n in pulled) if (!(n in has)) { print "flash-catalog.sums has no hash for " n "\047s checkpoint"; err = 1 } exit err }' \
+  END { for (n in pulled) { if (!(n in has)) { print "flash-catalog.sums has no hash for " n "\047s checkpoint"; err = 1 }
+          if (!(n in at)) { print "flash-catalog.sums has no @commit line for " n; err = 1 } } exit err }' \
   files/usr/share/halogen/flash-catalog files/usr/share/halogen/flash-catalog.sums \
   || { echo "files/usr/share/halogen/flash-catalog.sums doesn't match the list" >&2; exit 1; }

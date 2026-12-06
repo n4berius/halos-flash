@@ -6,10 +6,12 @@
 # listed name then checks every file against these instead of the hashes Hugging Face gives on the
 # day (a changed answer stops it before the download).
 # The files: the listed checkpoint, its own <checkpoint>.overlay.hgn, the top folder's companion
-# files (lookup table, vision tower, MTP and draft heads) and everything in tokenizer/. Peonist's
+# files (lookup table, vision tower, draft heads) and the plain files in tokenizer/ (what the pull
+# can take; any other name it never takes is left out). Peonist's
 # 27B and 35B-A3B are pinned in versions.env instead, and the official checkpoint by
 # weights.sha256.
-# Format: name, path, sha256 or -, git blob id or -, tab-separated. Hugging Face's listing gives
+# Format: name, path, sha256 or -, git blob id or -, tab-separated; and per name one line
+# name, @commit, the commit hashed, - (tests/static.sh checks it is the list's commit). Hugging Face's listing gives
 # both for gated repositories too, without a token.
 # Usage: scripts/flash-catalog-sums.sh [<name>...]   (default: every line; other names' lines are
 #        kept as they are, lines of names no longer listed are dropped)
@@ -56,7 +58,7 @@ d = json.load(open(path))
 if d.get("sha") != rev:
     sys.exit(f"{name}: Hugging Face answered with commit {d.get('sha')!r}, not {rev}")
 plain = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
-companion = re.compile(r"[A-Za-z0-9._-]*(ngram|vision|mtp|drafter)[A-Za-z0-9._-]*\.hgn")
+companion = re.compile(r"[A-Za-z0-9._-]*(ngram|vision|drafter)[A-Za-z0-9._-]*\.hgn")
 overlay = ckpt[:-4] + ".overlay.hgn"
 rows = []
 for s in d.get("siblings") or []:
@@ -64,7 +66,7 @@ for s in d.get("siblings") or []:
     if not (p == ckpt or p == overlay or companion.fullmatch(p) or p.startswith("tokenizer/")):
         continue
     if not plain.fullmatch(p):
-        sys.exit(f"{name}: {p!r} is a file name the pull doesn't take")
+        continue  # the pull never takes it (a folder inside tokenizer/, a space)
     lfs = (s.get("lfs") or {}).get("sha256") or "-"
     blob = s.get("blobId") or "-"
     if lfs != "-" and not re.fullmatch(r"[0-9a-f]{64}", lfs):
@@ -74,6 +76,7 @@ for s in d.get("siblings") or []:
     rows.append((p, lfs, blob if lfs == "-" else "-"))
 if not any(r[0] == ckpt for r in rows):
     sys.exit(f"{name}: {ckpt} isn't in the repository at {rev}")
+print(f"{name}\t@commit\t{rev}\t-")
 for p, lfs, blob in sorted(rows):
     print(f"{name}\t{p}\t{lfs}\t{blob}")
 PY
@@ -86,4 +89,4 @@ while IFS=$'\t' read -r name _; do
   awk -F '\t' -v n="$name" '$1 == n' "$work/all"
 done < "$work/pulled" >> "$work/out"
 cp "$work/out" "$sums"
-echo "wrote $(grep -vc '^#' "$sums") file hashes for $(cut -f1 "$work/pulled" | wc -l) checkpoints"
+echo "wrote $(grep -v "^#" "$sums" | grep -vc "	@commit	") file hashes for $(cut -f1 "$work/pulled" | wc -l) checkpoints"
