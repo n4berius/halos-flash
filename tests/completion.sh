@@ -78,6 +78,20 @@ expect "mine" _halogenctl halogenctl flash pull x --as m
 expect "" _halogenctl halogenctl flash convert x --as ''
 expect "off official official-r2 their-drafter.hgn" _halogenctl halogenctl flash drafter mine ''
 echo "ok: halogenctl offers options and the plain names of your own checkpoints; a crafted folder name never runs"
+# halOS's list of Flash checkpoints completes for flash pull and flash use; only plain names.
+cp "$repo/files/usr/share/halogen/flash-catalog" "$work/catalog"
+# shellcheck disable=SC2016 # meant literally
+printf '%s\t%s\n' '$(touch${IFS}pwned3)' x 'Signal-3.8-Fake' x >> "$work/catalog"
+sed "s|catalog=/usr/share/halogen/flash-catalog|catalog=$work/catalog|" "$work/c" > "$work/c3"
+# shellcheck source=/dev/null
+. "$work/c3"
+expect "Signal-3.8-Fake Signal-3.8-Flash-Next-HGN-v2 Signal-3.8-Flash-Next-HGN-v2-abliterated" _halogenctl halogenctl flash pull Sig
+expect "qwen3.8-27b qwen3.8-flash-next-ht43" _halogenctl halogenctl flash use qwen3.8
+expect "27b" _halogenctl halogenctl flash pull 27
+[ ! -e "$work/pwned3" ] || fail "a name in the list ran as a command during completion"
+# shellcheck source=/dev/null
+. "$work/c"
+echo "ok: flash pull and flash use offer the names in halOS's list of checkpoints"
 
 # Under sudo, completion runs as you and can't read /srv/models: the names come from the list
 # root's model-names writes, built here from the same folders (setpriv stands in as a pass-through).

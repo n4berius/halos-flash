@@ -124,6 +124,50 @@ model_id_now() {
 }
 # Whether halogen.env names the model id itself (then it stays, whatever is served).
 model_id_set() { as_owner grep -qE '^[[:space:]]*HALOGEN_MODEL_ID=.' "$configs/halogen.env" 2>/dev/null; }
+# halOS's list of the checkpoints it knows (flash-catalog, in the image): name, family, by,
+# repository, revision, file, licence, access, GiB, about. flash pull <name> takes one as listed.
+flash_catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
+listed() { awk -F'\t' -v n="$1" '!/^#/ && NF == 10 && $1 == n { print; exit }' "$flash_catalog" 2>/dev/null || true; }
+listed_field() { listed "$1" | cut -f"$2"; }
+# The repository a listed checkpoint comes from (release.env's for Peonist's pinned ones).
+listed_repo() {
+  local r; r="$(listed_field "$1" 4)"
+  case "$r" in
+    27b) r="$(sed -n 's/^HALOGEN_27B_REPO=//p' "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}" 2>/dev/null | tail -n 1)" ;;
+    35b-a3b) r="$(sed -n 's/^HALOGEN_35B_REPO=//p' "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}" 2>/dev/null | tail -n 1)" ;;
+    -) r="$(sed -n 's/^HALOGEN_WEIGHTS_REPO=//p' "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}" 2>/dev/null | tail -n 1)" ;;
+  esac
+  tr -cd 'A-Za-z0-9._/-' <<< "$r"
+}
+listed_names() { awk -F'\t' -v f="$1" '!/^#/ && NF == 10 && $2 == f && $1 ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { print $1 }' "$flash_catalog" 2>/dev/null || true; }
+# A checkpoint from halOS's list, downloaded as listed. $2: what follows the download, in the
+# question. Halogen keeps serving meanwhile; the pull checks every file and runs Halogen's verify.
+pull_listed() {
+  local by gib access lic about
+  by="$(listed_field "$1" 3)"; gib="$(listed_field "$1" 9)"; access="$(listed_field "$1" 8)"
+  lic="$(listed_field "$1" 7)"; about="$(listed_field "$1" 10)"
+  echo "$1 isn't downloaded yet. It is $(if [ "$by" = Peonist ]; then echo "Peonist's"; else echo "$by's"; fi) $(family_label "$(listed_field "$1" 2)") checkpoint: $about."
+  echo "Download: about $gib GiB for the checkpoint, from https://huggingface.co/$(listed_repo "$1"), under its licence ($lic)."
+  [ "$access" != gated ] || echo "It is gated: its author must have let your Hugging Face account in, and halOS needs that account's token (sudo halogenctl hf-token)."
+  if [ "${yes:-0}" != 1 ]; then
+    [ -t 0 ] || { echo "Nothing changed: add --yes to confirm without a terminal." >&2; return 1; }
+    read -rp "Download $1 now (Halogen keeps serving meanwhile), $2? [y/N] " answer
+    [ "$answer" = y ] || [ "$answer" = Y ] || { echo "Nothing changed."; return 1; }
+  fi
+  halogen_run /usr/libexec/halogen/flash-checkpoint pull "$1" || { echo "The download didn't finish, so nothing was switched." >&2; return 1; }
+  names_now
+}
+# Whether a listed checkpoint is on disk: the official files, or its folder pulled from the listed
+# repository (Peonist's for flash pull 27b and 35b-a3b).
+listed_there() {
+  local r; r="$(listed_field "$1" 4)"
+  case "$r" in
+    '') return 1 ;;
+    -) as_owner test -f "$models/$official" ;;
+    27b|35b-a3b) [ -n "$(flash_info "$1" repo)" ] && is_peonist "$1" ;;
+    *) [ "$(flash_info "$1" repo)" = "$r" ] ;;
+  esac
+}
 
 case "${1:-status}" in
   status)
@@ -258,6 +302,13 @@ case "${1:-status}" in
         echo "flash $name $v $own_drafters"
         case "$(flash_family "$name")" in 27b) echo "flash-27b $name" ;; 35b-a3b) echo "flash-35b $name" ;; esac
       done
+      # The checkpoints halOS knows, and whether each is on disk as listed.
+      for fam in flash-next 35b-a3b 27b; do
+        while read -r name; do
+          [ -n "$name" ] || continue
+          if listed_there "$name"; then echo "listed $name yes"; else echo "listed $name no"; fi
+        done <<< "$(listed_names "$fam")"
+      done
       { as_owner grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' "$configs/flash-drafter" 2>/dev/null || true; } | sed 's/^/drafter /'
       { as_owner find "$models/npu" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null || true; } | { grep -E "$plain" || true; } | sed 's/^/npu-downloaded /'
       for kind in decider LFM custom; do
@@ -270,6 +321,7 @@ case "${1:-status}" in
       --template "${HALOGEN_ENV_TEMPLATE:-/usr/share/halogen/halogen.env.default}" \
       --allowed "${HALOGEN_ALLOWED_FILE:-/usr/share/halogen/options.allowed}" \
       --catalog "${HALOGEN_NPU_CATALOG:-/usr/share/halogen/npu-models.list}" \
+      --flash-catalog "$flash_catalog" \
       --kinds "${HALOGEN_OPTION_KINDS:-/usr/share/halogen/option-kinds}" "${no_restart[@]}" || rc=$?
     case "$rc" in
       0) ;;
@@ -296,6 +348,10 @@ case "${1:-status}" in
           else failed=1; fi ;;
         flash)
           [[ "$name" =~ $plain ]] || continue
+          # One the screen offered from halOS's list: downloaded first (you chose it there).
+          if [ "$name" != official ] && [ -z "$(flash_info "$name" repo)" ] && [ -n "$(listed "$name")" ]; then
+            yes=1 pull_listed "$name" "then switch Halogen to it" || { failed=1; continue; }
+          fi
           if halogen_run /usr/libexec/halogen/flash-checkpoint use "$name"; then echo "Halogen serves $name from its next start."
           else failed=1; fi ;;
       esac
@@ -476,6 +532,8 @@ case "${1:-status}" in
         if [ "$(flash_raw)" = auto ]; then
           echo "Chosen by memory (the OS sees $(mem_gib) GiB; Qwen3.8-27B below ${flash_min_gib} GiB): $c. To choose yourself: sudo halogenctl flash use <name>|flash-next|27b|35b-a3b"
         fi
+        # --all also lists every checkpoint halOS knows that isn't on disk (Peonist's always are).
+        all=0; [ "${3:-}" != --all ] || all=1
         mark() { if [ "$1" = "$served" ]; then echo yes; else echo no; fi; }
         row() { printf '  %-24s %-8s %-7s %-12s %-22s %s\n' "$@"; }
         own_names=()
@@ -496,9 +554,18 @@ case "${1:-status}" in
             ov="at every start"; as_owner test -f "$models/$official" || ov="not downloaded"
             row official "${size:-?}" "$(mark official)" Peonist "$ov" \
               "$(sed -n 's/^HALOGEN_WEIGHTS_REPO=//p' "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}" 2>/dev/null)"
-          elif ! as_owner test -f "$models/flash/$(peonist_name "$fam")/halos.info"; then
-            row "$(peonist_name "$fam")" - no Peonist "not downloaded" "sudo halogenctl flash pull $fam"
           fi
+          # Listed checkpoints not on disk: Peonist's always, the others with --all.
+          missing=0
+          while read -r name; do
+            case "$name" in ''|official) continue ;; esac
+            # Not on disk, and no other checkpoint holds its name (that one is listed below).
+            if listed_there "$name" || [ -n "$(flash_info "$name" repo)" ]; then continue; fi
+            by="$(listed_field "$name" 3)"
+            if [ "$by" != Peonist ]; then missing=$((missing + 1)); [ "$all" = 1 ] || continue; fi
+            note="$(listed_field "$name" 9) GiB"; [ "$(listed_field "$name" 8)" != gated ] || note+=", gated"
+            row "$name" - no "$by" "not downloaded" "sudo halogenctl flash pull $name ($note)"
+          done <<< "$(listed_names "$fam")"
           for name in "${own_names[@]}"; do
             [ "$(flash_family "$name")" = "$fam" ] || continue
             case "$(flash_info "$name" verified)" in
@@ -508,10 +575,14 @@ case "${1:-status}" in
               *) v="incomplete pull" ;;
             esac
             commit="$(flash_info "$name" commit)"
-            by="third party"; ! is_peonist "$name" || by=Peonist
+            # The repository's owner, when it is a plain Hugging Face name.
+            by="$(flash_info "$name" repo)"; by="${by%%/*}"
+            [[ "$by" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,11}$ ]] || by="third party"
+            ! is_peonist "$name" || by=Peonist
             row "$name" "$( { as_owner du -sh "$models/flash/$name" 2>/dev/null || true; } | cut -f1)" "$(mark "$name")" "$by" "$v" \
               "$(flash_info "$name" repo)${commit:+ at ${commit:0:12}}"
           done
+          [ "$all" = 1 ] || [ "$missing" = 0 ] || echo "  ($missing more that halOS knows: sudo halogenctl flash list --all)"
         done
         checks=""
         for dir in "$models"/flash/*/; do
@@ -535,7 +606,7 @@ case "${1:-status}" in
         fi
         echo "ACTIVE: the checkpoint Halogen serves. Apps name it $(model_id_now)$(if model_id_set; then echo " (HALOGEN_MODEL_ID in halogen.env)"; fi)."
         echo "Switch with: sudo halogenctl flash use <name>|flash-next|27b|35b-a3b"
-        echo "Add one with: sudo halogenctl flash pull <Hugging Face repo>|27b|35b-a3b"
+        echo "Add one with: sudo halogenctl flash pull <name above>|<Hugging Face repo>|27b|35b-a3b"
         ;;
       use)
         name="${3:-}"
@@ -546,12 +617,16 @@ case "${1:-status}" in
           flash-next) name=official ;;
           27b|35b-a3b)
             fam="$name"; name="$(peonist_name "$fam")"
-            if [ -z "$(flash_info "$name" repo)" ]; then
-              echo "Peonist's $(family_label "$fam") isn't downloaded yet. Download it first: sudo halogenctl flash pull $fam" >&2; exit 1
-            elif ! is_peonist "$name" || [ "$(flash_family "$name")" != "$fam" ]; then
+            if [ -n "$(flash_info "$name" repo)" ] && { ! is_peonist "$name" || [ "$(flash_family "$name")" != "$fam" ]; }; then
               echo "$name holds $(flash_info "$name" repo), not Peonist's $(family_label "$fam"). Choose it by name (sudo halogenctl flash use $name), or remove it and pull Peonist's: sudo halogenctl flash pull $fam" >&2; exit 1
             fi ;;
         esac
+        # One halOS knows but that isn't downloaded yet: download it first, while Halogen keeps
+        # serving, then switch (one question for both).
+        if [ "$name" != official ] && [ "$name" != auto ] && [ -z "$(flash_info "$name" repo)" ] && [ -n "$(listed "$name")" ]; then
+          pull_listed "$name" "then switch Halogen to it" || exit 1
+          yes=1
+        fi
         # Compared with what was saved, not what auto picks: flash use official on a machine that
         # serves the official one by memory still saves the choice, so memory no longer decides.
         [ "$name" != "$(flash_raw)" ] || { echo "$name is already the active choice."; exit 0; }

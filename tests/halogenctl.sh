@@ -31,6 +31,7 @@ printf 'HALOGEN_IMAGE=x\nHALOGEN_VERSION=0.19.1\n' > "$work/release.env"
 f render-show 'grep -E "^HALOGEN_NPU_MODELS=" "$FAKE/configs/halogen.env" || true'
 export HALOGEN_ALLOWED_FILE="$repo/variants/npu/usr/share/halogen/options.allowed"
 export HALOGEN_LOCKED_FILE="$repo/files/usr/share/halogen/locked.env"
+export HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
 ctl="$repo/files/usr/bin/halogenctl"
 # Enough memory for the Flash model unless a test says otherwise.
 printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; export HALOGEN_MEMINFO="$work/meminfo"
@@ -250,7 +251,10 @@ f systemd-run 'case "$*" in
       [ -z "${FAKE_FALLBACK:-}" ] || echo "halogen-config: $c has not passed Halogens verify; using the official one" >&2
       echo HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn
     else echo "HALOGEN_CHECKPOINT=/models/flash/$c/model.hgn"; fi ;;
-  *flash-checkpoint*pull*) echo "Downloading..."; echo "name=mine" ;;
+  *flash-checkpoint*pull*) echo "pull $*" >> "$FAKE/log"; [ -z "${FAKE_PULL_FAILS:-}" ] || exit 1
+    case "$*" in *" pull qwen4-35b-a3b") mkdir -p "$HALOGEN_MODELS_DIR/flash/qwen4-35b-a3b"
+      printf "repo=peonist-ai/halogen-qwen4-35b-a3b-ht4\ncheckpoint=x.hgn\nmodel=qwen4-35b-a3b\nverified=pass\n" > "$HALOGEN_MODELS_DIR/flash/qwen4-35b-a3b/halos.info" ;; esac
+    echo "Downloading..."; echo "name=mine" ;;
   *flash-checkpoint*verify*) echo "verify $*" >> "$FAKE/log" ;;
   *flash-checkpoint\ check-prepare*) echo "prepare $*" >> "$FAKE/log"; [ -z "${FAKE_PREPARE_FAILS:-}" ] || exit 1 ;;
   *flash-checkpoint\ check*) echo "check $*" >> "$FAKE/log"; echo $'"'"'measured \e[2J'"'"'; [ -z "${FAKE_CHECK_FAILS:-}" ] || exit 1 ;;
@@ -260,7 +264,7 @@ printf 'repo=someone/Mine-HGN\ncommit=0123456789abcdef\ncheckpoint=model.hgn\nve
 printf 'repo=someone/Broken\033]0;owned\007\ncheckpoint=model.hgn\nverified=fail\n' > "$fm/flash/broken/halos.info"
 export HALOGEN_MODELS_DIR="$fm"
 "$ctl" flash list > "$work/out"
-if ! grep -qE '^  official +\S+ +yes +Peonist ' "$work/out" || ! grep -qE '^  mine +\S+ +no +third party +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
+if ! grep -qE '^  official +\S+ +yes +Peonist ' "$work/out" || ! grep -qE '^  mine +\S+ +no +someone +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
    ! grep -qE '^  broken .* FAILED ' "$work/out" || ! grep -qE '^  partial .* incomplete pull' "$work/out" || ! grep -q '^ACTIVE' "$work/out"; then cat "$work/out" >&2; echo "flash list is wrong" >&2; exit 1; fi
 if grep -q $'\033' "$work/out"; then echo "flash list printed a terminal escape from halos.info" >&2; exit 1; fi
 if "$ctl" flash use mine < /dev/null > "$work/out" 2>&1; then echo "use switched without asking" >&2; exit 1; fi
@@ -409,15 +413,22 @@ rm -rf "$fm/flash/q27"
 ok "a Qwen3.8-27B checkpoint is marked in flash list and refused by flash check and flash drafter"
 
 # The families (Halogen 0.22.0): flash use flash-next|27b|35b-a3b picks Peonist's own checkpoint
-# of each, a missing one says how to pull it, and the model id apps name follows the switch.
-# Qwen4-35B-A3B takes no draft head choice and no flash check.
-if "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1; then echo "flash use 35b-a3b went ahead without the download" >&2; exit 1; fi
-grep -q 'flash pull 35b-a3b' "$work/out" || { cat "$work/out" >&2; echo "flash use 35b-a3b doesn't say how to download it" >&2; exit 1; }
+# of each, a missing one (from halOS's list) is downloaded first, and the model id apps name
+# follows the switch. Qwen4-35B-A3B takes no draft head choice and no flash check.
+: > "$work/log"
+if FAKE_PULL_FAILS=1 "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1; then echo "flash use 35b-a3b went ahead after a failed download" >&2; exit 1; fi
+{ grep -q "nothing was switched" "$work/out" && grep -q 'flash-checkpoint pull qwen4-35b-a3b$' "$work/log" && ! grep -q 'restart halogen.service' "$work/log"; } \
+  || { cat "$work/out" "$work/log" >&2; echo "a failed download for flash use 35b-a3b wasn't said, or still switched" >&2; exit 1; }
+if "$ctl" flash use 35b-a3b < /dev/null > "$work/out" 2>&1 || [ -d "$fm/flash/qwen4-35b-a3b" ]; then echo "flash use 35b-a3b downloaded without being asked" >&2; exit 1; fi
+"$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ grep -q "Peonist's Qwen4-35B-A3B checkpoint: text only" "$work/out" && grep -q 'licence (apache-2.0)' "$work/out" \
+  && [ "$(cat "$work/configs/flash-checkpoint")" = qwen4-35b-a3b ]; } || { cat "$work/out" >&2; echo "flash use 35b-a3b didn't download and choose it" >&2; exit 1; }
+echo official > "$work/configs/flash-checkpoint"
 mkdir -p "$fm/flash/qwen4-35b-a3b" "$fm/flash/q4tune"
 printf 'repo=peonist-ai/halogen-qwen4-35b-a3b-ht4\ncheckpoint=qwen4-35b-a3b-ht4.hgn\nmodel=qwen4-35b-a3b\nverified=pass\n' > "$fm/flash/qwen4-35b-a3b/halos.info"
 printf 'repo=someone/Q4-tune\ncheckpoint=model.hgn\nmodel=qwen4-35b-a3b\nverified=pass\n' > "$fm/flash/q4tune/halos.info"
 "$ctl" flash list > "$work/out"
-awk '/^Qwen4-35B-A3B /{ s = 1; next } /^$/{ s = 0 } s && /^  qwen4-35b-a3b .* Peonist /{ p = 1 } s && /^  q4tune .* third party /{ t = 1 } END { exit !(p && t) }' "$work/out" \
+awk '/^Qwen4-35B-A3B /{ s = 1; next } /^$/{ s = 0 } s && /^  qwen4-35b-a3b .* Peonist /{ p = 1 } s && /^  q4tune .* someone /{ t = 1 } END { exit !(p && t) }' "$work/out" \
   || { cat "$work/out" >&2; echo "flash list doesn't group the 35B-A3B checkpoints" >&2; exit 1; }
 "$ctl" flash use 35b-a3b --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/configs/flash-checkpoint")" = qwen4-35b-a3b ] || { echo "flash use 35b-a3b didn't choose Peonist's 35B-A3B" >&2; exit 1; }

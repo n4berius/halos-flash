@@ -1,0 +1,70 @@
+name: Flash checkpoint list update
+# Opens a pull request when a third party's checkpoint in halOS's list
+# (files/usr/share/halogen/flash-catalog) has a newer commit: a listed pull takes exactly the
+# pinned commit, so the authors' fixes reach machines only when the pin moves. The description
+# also names new Halogen checkpoints by the same authors. Merging stays a person's decision.
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+
+# Nothing by default. The checkout keeps no token and only the last step hands one to git, so the
+# tests and the update script (which read upstream's files) can't leak it by accident. A step
+# that ran hostile code could still reach it later in the same job (through $GITHUB_ENV, say):
+# this is no wall against that.
+permissions: {}
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Update the pins
+        id: update
+        run: |
+          scripts/flash-catalog-update.sh "$RUNNER_TEMP/body.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet; then exit 0; fi
+          echo "branch=flash-catalog-update/$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Check the new pins
+        if: steps.update.outputs.branch != ''
+        run: tests/run.sh
+      - name: Open the pull request
+        if: steps.update.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.update.outputs.branch }}
+        run: |
+          # The token for git, for this step only (the checkout kept none), through the environment
+          # rather than git's argv, and with no hooks from the checkout.
+          b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64" GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "$BRANCH already exists, so its pull request is already open or was closed on purpose." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Only the list goes in: anything else the tests changed stops the run.
+          changed="$(git status --porcelain | cut -c4-)"
+          [ "$changed" = files/usr/share/halogen/flash-catalog ] || { echo "more than the list changed: $changed" >&2; exit 1; }
+          git switch -c "$BRANCH"
+          git add files/usr/share/halogen/flash-catalog
+          git commit -qm "Flash checkpoint list: move the third parties' pins" -m "Each repository's newest commit that still has the listed checkpoint, by the Flash checkpoint list update workflow."
+          git push -q origin "$BRANCH"
+          url="$(gh pr create --base main --head "$BRANCH" --title "Flash checkpoint list: move the third parties' pins" --body-file "$RUNNER_TEMP/body.md")"
+          echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+          # A pull request opened with this workflow's token starts no workflows by itself, so
+          # start the image build (main's required checks) on its branch.
+          gh workflow run build.yml --ref "$BRANCH"

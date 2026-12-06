@@ -848,3 +848,33 @@ HALOGEN_PROGRESS_S=3 run conv || fail "a conversion with progress failed"
 flock -n "$work/state/pull-flash-conv.lock" true || fail "the lock outlived the conversion (its progress loop held it)"
 ok "convert-prepare and convert-run take the name's lock, and let go of it when they end"
 
+
+# halOS's list (flash-catalog): a listed name pulls its repository at the listed commit and file,
+# into a folder of that name, and nothing else; a gated one needs a token first.
+cat > "$work/catalog" <<C
+# name family by repo revision file licence access GiB about
+official	flash-next	Peonist	-	-	qwen38-flash-next-v2.hgn	apache-2.0	open	62.1	the default
+Listed-One	flash-next	someone	someone/Listed-HGN	$commit	model.hgn	apache-2.0	open	1.0	a test
+Listed-Gated	flash-next	someone	someone/Gated-HGN	$commit	model.hgn	apache-2.0	gated	1.0	a test
+Listed-Moved	flash-next	someone	someone/Moved-HGN	1111111111111111111111111111111111111111	model.hgn	apache-2.0	open	1.0	a test
+C
+export HALOGEN_FLASH_CATALOG="$work/catalog"
+reset_repo
+pull Listed-One || fail "a listed pull failed"
+{ [ "$(info Listed-One repo)" = someone/Listed-HGN ] && [ "$(info Listed-One commit)" = "$commit" ] && [ "$(info Listed-One checkpoint)" = model.hgn ]; } || fail "a listed pull didn't take the listed repository, commit and file"
+grep -q "^hf $commit model.hgn" "$work/hf.log" || fail "a listed pull didn't fetch at the listed commit: $(cat "$work/hf.log")"
+for extra in "--revision main" "--as other" "--file model.hgn"; do
+  # shellcheck disable=SC2086 # two words each
+  if pull Listed-One $extra; then fail "a listed pull took $extra"; fi
+  grep -q 'is pulled as halOS lists it' "$work/out" || fail "a listed pull with $extra wasn't explained"
+done
+if pull Listed-Gated || [ -s "$work/hf.log" ]; then fail "a gated listed pull went ahead without a token"; fi
+grep -q 'sudo halogenctl hf-token' "$work/out" || fail "a gated pull didn't say how to give a token"
+if pull Listed-Moved || [ -d "$work/models/flash/Listed-Moved" ]; then fail "a pull took another commit than the listed one"; fi
+grep -q "not 1111111111111111111111111111111111111111, which halOS's list names" "$work/out" || fail "the commit mismatch wasn't said"
+if pull official; then fail "pull official went ahead"; fi
+grep -q 'Nothing to pull' "$work/out" || fail "pull official wasn't explained"
+if pull No-Such-One; then fail "an unknown name was pulled"; fi
+grep -q 'halOS knows no checkpoint called No-Such-One' "$work/out" || fail "an unknown name wasn't explained"
+rm -rf "$work/models/flash/Listed-One"; unset HALOGEN_FLASH_CATALOG
+ok "flash pull <listed name> takes the listed repository, commit and file, refuses changes to them, a gated one without a token, and another commit"

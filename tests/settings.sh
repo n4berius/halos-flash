@@ -110,6 +110,38 @@ for c in 'drafter q27 off' 'drafter q27 their-drafter.hgn'; do
 done
 ok "a Qwen3.8-27B checkpoint is offered no draft head"
 
+# halOS's list of Flash checkpoints: each one is offered, on disk or not; one not on disk is
+# chosen for download (halogenctl pulls it first), a name the list doesn't have is refused.
+fc="$repo/files/usr/share/halogen/flash-catalog"
+batchf() { cp "$1" "$d/env"; printf '%s' "$2" > "$d/state"; rc=0
+  printf '%s\n' "$3" | python3 -I "$tui" --dir "$d" --template "$tmpl" --allowed "$allowed" --catalog "$catalog" --kinds "$kinds" \
+    --flash-catalog "$fc" --batch > "$d/out" 2>&1 || rc=$?; }
+statec=$'flash-chosen official\nlisted official yes\nlisted qwen3.8-flash-next-ht43 no\nlisted Signal-3.8-Flash-Next-HGN-v2 yes\nflash Signal-3.8-Flash-Next-HGN-v2 pass\n'
+for n in qwen3.8-flash-next-ht43 Signal-3.8-Flash-Next-HGN-v2 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN qwen4-35b-a3b qwen3.8-27b; do
+  batchf "$work/env" "$statec" "flash $n"
+  { [ "$rc" = 0 ] && grep -qx "flash $n" "$d/choices"; } || { cat "$d/out" >&2; fail "the listed checkpoint $n wasn't offered (exit $rc)"; }
+done
+batchf "$work/env" "$statec" 'flash Not-Listed'
+[ "$rc" = 2 ] || fail "a name neither listed nor on disk was offered"
+python3 -I -B - "$tui" "$fc" <<'PY' || fail "the screen's rows for halOS's list are wrong"
+import importlib.machinery, importlib.util, sys
+spec = importlib.util.spec_from_loader("tui", importlib.machinery.SourceFileLoader("tui", sys.argv[1]))
+t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+state = "flash-chosen official\nlisted official yes\nlisted qwen3.8-flash-next-ht43 no\nflash mine pass\nflash q4 pass\nflash-35b q4\n"
+m = t.Model("", "", [], "", state, flash_catalog_text=open(sys.argv[2]).read())
+fams = [label for label, _ in m.flash_rows()]
+assert fams == ["Qwen3.8-Flash-Next", "Qwen4-35B-A3B", "Qwen3.8-27B"], fams
+rows = {n: (disk, by, note) for _, rs in m.flash_rows() for n, sel, disk, by, note in rs}
+assert rows["official"][0] == "on disk" and rows["official"][1] == "Peonist", rows["official"]
+assert rows["qwen3.8-flash-next-ht43"][0] == "" and "downloaded when you save" in rows["qwen3.8-flash-next-ht43"][2]
+assert "gated" in rows["Qwen3.8-Flash-Next-HGN"][2] and rows["Qwen3.8-Flash-Next-HGN"][1] == "johnlockejrr"
+assert rows["mine"][1] == "yours" and rows["q4"][1] == "yours"
+assert [n for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for n, *x in rs] == ["qwen4-35b-a3b", "q4"]
+m.flash_chosen = "qwen3.8-flash-next-ht43"
+assert any("downloaded first" in c for c in m.changes()), m.changes()
+PY
+ok "the screen lists halOS's Flash checkpoints by family, on disk or not, and offers one not on disk for download"
+
 # Names from halogen's folders are taken only when plain.
 evil=$'flash $(touch '"$work"$'/pwned) pass\nflash bad\033]0;x pass\nnpu-downloaded a;b\nown LFM/../../configs\nown custom/ok-one\ndrafter x=$(id)\n'
 batch "$work/env" "$evil" 'npu on /models/custom/ok-one'
@@ -274,7 +306,8 @@ f tui 'echo "tui $*" >> "$FAKE/log"; [ -z "${FAKE_MEANWHILE:-}" ] || echo "# cha
 printf 'verified=pass\ndrafter=mine-drafter.hgn\nrepo=x\n' > "$work/models/flash/mine/halos.info"
 export PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_MODELS_DIR="$work/models" FAKE_TUI="$tui" \
   HALOS_LOCK_DIR="$work/locks" HALOGEN_STATE_DIR="$work/hstate" HALOGEN_SETTINGS_TUI="$work/bin/tui" \
-  HALOGEN_ENV_TEMPLATE="$tmpl" HALOGEN_ALLOWED_FILE="$allowed" HALOGEN_NPU_CATALOG="$catalog" HALOGEN_OPTION_KINDS="$kinds"
+  HALOGEN_ENV_TEMPLATE="$tmpl" HALOGEN_ALLOWED_FILE="$allowed" HALOGEN_NPU_CATALOG="$catalog" HALOGEN_OPTION_KINDS="$kinds" \
+  HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
 ctl="$repo/files/usr/bin/halogenctl"
 cp "$tmpl" "$work/configs/halogen.env"; chmod 0640 "$work/configs/halogen.env"
 run() { : > "$work/log"; rc=0; script -qec "$ctl settings $*" /dev/null > "$work/out" 2>&1 || rc=$?; }
@@ -292,6 +325,18 @@ fi
 [ "$(grep -c 'restart halogen.service' "$work/log")" = 1 ] || { cat "$work/log" >&2; fail "not exactly one restart"; }
 grep -q 'note from render' "$work/out" || fail "render-config's notes weren't shown"
 ok "settings saves halogen.env as halogen, sets the checkpoint and draft head through flash-checkpoint, and restarts once"
+
+# A checkpoint from halOS's list that isn't on disk: downloaded first (as halogen), then chosen.
+printf 'flash qwen3.8-flash-next-ht43\n' > "$work/cmds"; run
+[ "$rc" = 0 ] || { cat "$work/out" "$work/log" >&2; fail "settings with a listed checkpoint: exit $rc"; }
+p="$(grep -n 'flash-checkpoint pull qwen3.8-flash-next-ht43' "$work/log" | head -n 1 | cut -d: -f1)"
+u="$(grep -n 'flash-checkpoint use qwen3.8-flash-next-ht43' "$work/log" | head -n 1 | cut -d: -f1)"
+{ [ -n "$p" ] && [ -n "$u" ] && [ "$p" -lt "$u" ]; } || { cat "$work/log" >&2; fail "the listed checkpoint wasn't downloaded before it was chosen"; }
+f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint pull"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
+run
+if [ "$rc" != 1 ] || grep -q 'flash-checkpoint use qwen3.8-flash-next-ht43' "$work/log"; then cat "$work/out" "$work/log" >&2; fail "a failed download still switched the checkpoint"; fi
+f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
+ok "settings downloads a listed checkpoint before switching to it, and switches nothing when the download fails"
 
 printf 'set HALOGEN_CTX 1024\nrestart no\n' > "$work/cmds"; run
 if grep -q 'restart halogen.service' "$work/log"; then fail "restart no restarted"; fi
