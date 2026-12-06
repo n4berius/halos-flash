@@ -66,7 +66,9 @@ case "$entry" in
   python3) cat > /dev/null
            if [ -n "${FAKE_HUB_ERROR:-}" ]; then echo "error $FAKE_HUB_ERROR"
            elif [ -f "$FAKE/listing-${2//\//_}" ]; then cat "$FAKE/listing-${2//\//_}"; else cat "$FAKE/listing"; fi ;;
-  hf) shift; from="$FAKE/repo"; [ "$1" != weights/repo ] || from="$FAKE/weights"; shift; files=(); dir=""; rev=""
+  hf) shift; from="$FAKE/repo"; [ "$1" != weights/repo ] || from="$FAKE/weights"
+      [ "$1" != peonist-ai/halogen-qwen4-35b-a3b-ht4 ] || [ ! -d "$FAKE/peonist35" ] || from="$FAKE/peonist35"
+      echo "hf-repo $1" >> "$FAKE/hf.log"; shift; files=(); dir=""; rev=""
       while [ $# -gt 0 ]; do case "$1" in
         --local-dir) dir="${2/\/models/$FAKE/models}"; shift 2 ;; --revision) rev="$2"; shift 2 ;;
         *) files+=("$1"); shift ;; esac; done
@@ -461,6 +463,7 @@ q4_repo() {
   hdr qwen4-35b-a3b-ht4 > "$work/repo/qwen4-35b-a3b-ht4.hgn"; put qwen4-35b-a3b-ht4-ngram.hgn table4
   put qwen4-35b-a3b-drafter-v1.hgn drafter4; put qwen38-flash-next-vision.hgn eyes
   put tokenizer/tokenizer.json '{"qwen4": true}'; put tokenizer/chat_template.jinja '<|im_start|>tool'
+  put tokenizer/generation_config.json '{"eos_token_id": [248046, 248044]}'
 }
 q4_repo; pin35 peonist-ai/halogen-qwen4-35b-a3b-ht4; : > "$work/podman.log"
 pull 35b-a3b || fail "Peonist's 35B-A3B wasn't pulled"
@@ -486,6 +489,26 @@ pull someone/Q4-Tuned --as q4t || fail "a third party's 35B-A3B wasn't pulled"
 { grep -q 'copied rather than downloaded' "$work/out" && ! grep -q ngram "$work/hf.log" && [ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ]; } \
   || fail "the shared table was downloaded again: $(cat "$work/hf.log")"
 [ "$(info q4t model)" = qwen4-35b-a3b ] || fail "a 35B-A3B by header wasn't recorded as one"
+# A third party's 35B-A3B with Peonist's tokenizer but no generation_config.json gets Peonist's:
+# copied from qwen4-35b-a3b when it is there, else downloaded from the pinned repository and commit.
+gen='{"eos_token_id": [248046, 248044]}'
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn" "$work/repo/tokenizer/generation_config.json"; hdr qwen4-35b-a3b-ht4-abl > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+pull someone/Q4-Abl --as q4g || fail "a 35B-A3B without generation_config.json wasn't pulled"
+{ [ "$(cat "$work/models/flash/q4g/tokenizer/generation_config.json")" = "$gen" ] && grep -q 'was copied in' "$work/out" \
+  && ! grep -q generation_config "$work/hf.log" && [ "$(info q4g generation_config)" = peonist ]; } || fail "Peonist's generation_config.json wasn't copied in: $(cat "$work/out")"
+mv "$work/models/flash/qwen4-35b-a3b" "$work/q4-aside"; mkdir -p "$work/peonist35/tokenizer"; printf '%s' "$gen" > "$work/peonist35/tokenizer/generation_config.json"
+pull someone/Q4-Abl --as q4g || fail "a 35B-A3B without generation_config.json wasn't pulled again"
+p35rev="$(sed -n 's/^HALOGEN_35B_REVISION=//p' "$work/release.env")"
+{ [ "$(cat "$work/models/flash/q4g/tokenizer/generation_config.json")" = "$gen" ] && grep -q 'downloaded and added' "$work/out" \
+  && grep -qx 'hf-repo peonist-ai/halogen-qwen4-35b-a3b-ht4' "$work/hf.log" && grep -qx "hf $p35rev tokenizer/generation_config.json" "$work/hf.log" \
+  && [ ! -e "$work/models/flash/q4g/.gen35" ]; } || fail "Peonist's generation_config.json wasn't downloaded at the pin: $(cat "$work/hf.log")"
+printf '{"eos_token_id": 1}' > "$work/peonist35/tokenizer/generation_config.json"
+if pull someone/Q4-Abl --as q4h; then fail "a generation_config.json that differs from the pin was taken"; fi
+{ grep -q "didn't match the hash this release pins" "$work/out" && [ ! -e "$work/models/flash/q4h/tokenizer/generation_config.json" ]; } || fail "the differing generation_config.json wasn't refused"
+put tokenizer/tokenizer.json '{"qwen4": "own"}'
+pull someone/Q4-Own-Tok --as q4o || fail "a 35B-A3B with its own tokenizer wasn't pulled"
+{ [ ! -e "$work/models/flash/q4o/tokenizer/generation_config.json" ] && grep -q "tokenizer isn't Peonist's" "$work/out"; } || fail "Peonist's generation_config.json was added beside another tokenizer"
+rm -rf "$work/peonist35" "$work/models/flash/q4g" "$work/models/flash/q4h" "$work/models/flash/q4o"; mv "$work/q4-aside" "$work/models/flash/qwen4-35b-a3b"
 # No table, or no tokenizer of its own: it can't run, so it is refused.
 q4_repo; rm "$work/repo/qwen4-35b-a3b-ht4-ngram.hgn"
 if pull someone/Q4-No-Table --as q4nt; then fail "a 35B-A3B without its lookup table was pulled"; fi
@@ -499,7 +522,7 @@ sed -i '/^HALOGEN_35B_/d' "$work/release.env"
 if pull 35b-a3b --as p4; then fail "flash pull 35b-a3b ran without a pin"; fi
 grep -q 'pins no Qwen4-35B-A3B' "$work/out" || fail "the missing pin wasn't explained"
 rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/q4t" "$work/models/flash/q4nt" "$work/models/flash/q4nk" "$work/models/flash/p4"; reset_repo
-ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head and tokenizer, no tower, Peonist's pinned"
+ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head and tokenizer, no tower, Peonist's pinned; Peonist's generation_config.json fills in beside its tokenizer"
 
 # Pulling again: never the one Halogen serves, and unchecked from the first byte until it passes.
 echo mine > "$work/flash-checkpoint"

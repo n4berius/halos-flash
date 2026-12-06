@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- A Qwen4-35B-A3B checkpoint from another author that uses Peonist's tokenizer but has no
+  `generation_config.json` now gets Peonist's file when you pull it, so replies also stop at the
+  model's second end-of-turn token (#PR).
 - halOS knows a list of Flash checkpoints: Peonist's (now also its smaller Flash-Next checkpoint,
   `qwen3.8-flash-next-ht43`) and 23 Qwen3.8-Flash-Next checkpoints from the Hugging Face authors
   Quat3rnion and johnlockejrr. `sudo halogenctl flash pull <name>` downloads one at the exact

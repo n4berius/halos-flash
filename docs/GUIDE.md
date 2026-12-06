@@ -1291,6 +1291,12 @@ For the 35B-A3B:
 - It has its own tokenizer. A 35B-A3B from another repository must supply `tokenizer/` and the
   lookup table. If the table is the same as Peonist's, halOS copies it from `qwen4-35b-a3b`, and
   doesn't download it again.
+- Halogen reads `tokenizer/generation_config.json` for the model's second end-of-turn token
+  (`<|endoftext|>`). A 35B-A3B from another repository that has Peonist's `tokenizer.json` but no
+  `generation_config.json` gets Peonist's file: halOS copies it from `qwen4-35b-a3b`, or
+  downloads it from Peonist's repository at the pinned commit, and checks its sha256 first. With
+  another tokenizer halOS adds nothing. Then Halogen starts with a note, and only `<|im_end|>`
+  ends a reply.
 - Memory, from Halogen's page: about 17 GiB for the weights, about 25 GiB for the context and
   working memory with the defaults, and up to 20.5 GB of file cache for the lookup table. So it
   also runs on a machine with less than 100 GiB, when you choose it.
