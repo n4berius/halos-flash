@@ -161,7 +161,7 @@ pull_listed() {
   by="$(listed_field "$1" 3)"; gib="$(listed_field "$1" 9)"; access="$(listed_field "$1" 8)"
   lic="$(listed_field "$1" 7)"; about="$(listed_field "$1" 10)"
   echo "$1 isn't downloaded yet. It is $(if [ "$by" = Peonist ]; then echo "Peonist's"; else echo "$by's"; fi) $(family_label "$(listed_field "$1" 2)") checkpoint: $about."
-  echo "Download: about $gib GiB for the checkpoint, from https://huggingface.co/$(listed_repo "$1"), under its licence ($lic)."
+  echo "Download: about $gib GiB for the checkpoint$(case "$(listed_field "$1" 2)" in flash-next|35b-a3b) echo ", plus its lookup table unless it is the official one";; esac), from https://huggingface.co/$(listed_repo "$1"), under its licence ($lic)."
   [ "$access" != gated ] || echo "It is gated: its author must have let your Hugging Face account in, and halOS needs that account's token (sudo halogenctl hf-token)."
   why="$(pull_blocked "$1")"
   [ -z "$why" ] || { echo "It can't be downloaded now: $why." >&2; return 1; }

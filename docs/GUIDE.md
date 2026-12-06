@@ -1140,17 +1140,19 @@ The settings screen shows the same list (see [The settings screen](#the-settings
   downloaded file against it. A weekly workflow opens a pull request when an author publishes a newer commit, so a
   person looks at the change first. The same pull request adds a new checkpoint from the same
   authors when its repository has the file, the file's first bytes name a model family halOS
-  knows, and its model card names a licence. An empty repository is not added. Quat3rnion's
-  `Qwen4-35B-A3B-HGN-abliterated` has no checkpoint file yet (December 2026), so it comes this way
-  when its author uploads one. To get another commit, use the repository:
+  knows, and its model card names a licence. An empty repository is not added. To get another commit, use the repository:
   `flash pull <repository> --revision <commit> --as <name>`.
 - **Peonist's.** `official` (always on disk), `qwen3.8-flash-next-ht43` (Peonist's smaller
   Flash-Next checkpoint: about 8 GiB less memory, prompts are read 6 to 10% slower; see
   [precision.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/precision.md)),
   `qwen4-35b-a3b` and `qwen3.8-27b`.
-- **Third parties.** Today all of them are Qwen3.8-Flash-Next fine-tunes and conversions. Neither
-  author has a Qwen4-35B-A3B or Qwen3.8-27B checkpoint in `.hgn` format yet (their other
-  repositories hold GGUF, loom, basalt or strata files, which Halogen does not load).
+- **Third parties.** Most of them are Qwen3.8-Flash-Next fine-tunes and conversions. For
+  Qwen4-35B-A3B there is Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` (text only, with its
+  own lookup table and tokenizer; Halogen 0.22.1 or later). Its `tokenizer/` has no
+  `generation_config.json`, so Halogen's start log has a note about it, and only `<|im_end|>`
+  ends a reply (Peonist's 35B also stops at `<|endoftext|>`). Chat replies end with `<|im_end|>`. Neither author has a Qwen3.8-27B
+  checkpoint in `.hgn` format yet (their other repositories hold GGUF, loom, basalt, strata or
+  HipFire files, which Halogen does not load).
 - **Gated.** johnlockejrr's checkpoints are gated: the author lets each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
   your user name and email address). Then give halOS the token of that account:
