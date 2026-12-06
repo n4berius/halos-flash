@@ -1351,6 +1351,22 @@ name, but allows saying halOS runs Halogen.
   `tests/searxng-update.sh` fakes curl and skopeo and checks each refusal's message. The workflow
   (`searxng-update.yml`, like kernel-next's) commits only `versions.env` and stops if anything else
   changed.
+- Shown address (owner asked): `/usr/libexec/halogen/endpoint` prints where other machines reach
+  Halogen: Let's Encrypt's public name, else the host name when it has a domain, else host name +
+  DHCP's domain (nmcli on the default route's link: `DHCP4.OPTION` `domain_name`, else its first
+  plain `IP4.DOMAIN`; never `IP6.DOMAIN`, which any LAN host sets by router advertisement;
+  `.local`/`.localdomain` and malformed labels refused) only when `getent ahostsv4` gives one of
+  `hostname -I`'s addresses (code review and audit: many routers give a domain but register no
+  names, and an unchecked domain would send API keys elsewhere), else `hostname -f`, else the
+  first IPv4. halos-status gained `AF_NETLINK` (ip route, hostname -I); the dashboard's step is
+  `ExecStartPre=-+` (a label never stops it).
+  login-status, halosctl's `addr` and the dashboard use it (`endpoint dashboard`, root
+  `ExecStartPre=+`, writes `halogen-url` in its runtime folder; `dashboard-run` exports
+  `HALOS_HALOGEN_URL_SHOWN`, which halOS's one-line `sed` patch of the collector's `Info` uses for
+  the page's "Halogen URL"; the build stops if the line moves; `HALOS-CHANGES.txt` in its licences).
+  The https helper's self-signed names and `uncovered` include `endpoint fqdn`, so the shown name
+  has a certificate and refresh restarts Caddy once DHCP gives the domain. `halosctl https`
+  try-restarts the dashboard after a switch (the scheme). Not run on freyja yet.
 - UPS (owner asked: NUT client only, the UPS hangs off TrueNAS): Fedora's `nut-client` (2.8.5,
   upsmon/upsc only; the build refuses `nut`/`nut-server`, needs `nut-monitor.service` disabled by
   and `nut.target` disabled by preset, and `/sbin/shutdown`; the package's `nut` user keeps `tty`:

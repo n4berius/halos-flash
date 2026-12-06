@@ -45,6 +45,8 @@ printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\
 export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner
 # The release workflow sets HALOS_RELEASE for its build; halosctl must read only the image's file.
 export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
+export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
+f nmcli 'exit 0'  # no DHCP domain (tests/endpoint.sh covers it)
 ctl="$repo/files/usr/bin/halosctl"
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
@@ -529,7 +531,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$w
 : > "$work/log"; "$ctl" https > "$work/out"; has '^HTTPS: off. Apps use http://192.0.2.7:8731/v1' "$work/out"
 if "$ctl" https self-signed < /dev/null > "$work/out" 2>&1; then echo "switched without --yes or a terminal" >&2; exit 1; fi
 "$ctl" https self-signed laptop.example --yes > "$work/out"
-has 'restart halos-proxy.service' "$work/log"; has 'https +off -> self-signed' "$work/history"
+has 'restart halos-proxy.service' "$work/log"; has 'https +off -> self-signed' "$work/history" && has 'try-restart halos-dashboard.service' "$work/log"
 has '^HTTPS: on, with halOS.s own authority' "$work/out"; has 'Authority.s fingerprint \(SHA-256\): ([0-9A-F]{2}:){31}[0-9A-F]{2}' "$work/out"
 has 'Names and addresses covered: .*192\.0\.2\.7.*laptop\.example' "$work/out"
 "$ctl" https ca > "$work/out"; has 'BEGIN CERTIFICATE' "$work/out"

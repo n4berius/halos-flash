@@ -36,10 +36,15 @@ RUN set -eu; \
     [ "$(git rev-parse HEAD)" = "$HALOGEN_DASHBOARD_COMMIT" ]; \
     mkdir -p "$(realpath /root)"; \
     (cd web && pnpm install --frozen-lockfile --ignore-scripts && pnpm build); \
+    sed -i 's|^\( *\)halogen_url: url.into(),$|\1halogen_url: std::env::var("HALOS_HALOGEN_URL_SHOWN").unwrap_or_else(\|_\| url.into()),|' \
+      crates/collector/src/collector.rs; \
+    [ "$(grep -c 'HALOS_HALOGEN_URL_SHOWN' crates/collector/src/collector.rs)" = 1 ] \
+      || { echo "halOS's Halogen URL patch no longer applies to the dashboard" >&2; exit 1; }; \
     cargo build --release --locked --bin halogen-dashboard; \
     ./target/release/halogen-dashboard --version; \
     lic=/out/licenses; mkdir -p "$lic/web"; \
     cp LICENSE-MIT LICENSE-APACHE "$lic/"; \
+    echo "halOS changed crates/collector/src/collector.rs: the page's \"Halogen URL\" is HALOS_HALOGEN_URL_SHOWN when set (the address other machines use), else the address the collector reads." > "$lic/HALOS-CHANGES.txt"; \
     svelte_deps="$(realpath web/node_modules/svelte)/.."; \
     for p in @fontsource-variable/ibm-plex-sans uplot svelte clsx esm-env; do \
       d="web/node_modules/$p"; case "$p" in clsx|esm-env) d="$svelte_deps/$p" ;; esac; \

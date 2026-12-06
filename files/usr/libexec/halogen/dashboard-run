@@ -5,6 +5,10 @@
 set -euo pipefail
 HALOGEN_API_KEY="$(cat "${RUNTIME_DIRECTORY:?run by halos-dashboard.service}/api-key")"
 export HALOGEN_API_KEY
+# The address the page shows (halOS's patch of the collector, Containerfile.helpers), written by the
+# endpoint helper; without it the page shows the one it reads, 127.0.0.1:18731.
+shown="$(head -c 512 "$RUNTIME_DIRECTORY/halogen-url" 2> /dev/null || true)"
+if [[ "$shown" =~ ^https?://[A-Za-z0-9.-]+:[0-9]+$ ]]; then export HALOS_HALOGEN_URL_SHOWN="$shown"; fi
 # Not dumpable (src/dashboard-nodump.c): a crash then never writes the environment, key included,
 # to the journal. It doesn't start unless the library loads: ld.so would skip a broken one quietly.
 nodump="${HALOS_DASHBOARD_NODUMP:-/usr/lib64/halos/dashboard-nodump.so}"
