@@ -35,8 +35,7 @@ it promotes.
   checkpoint of a family. No files move.
 - Qwen4-35B-A3B, Halogen 0.22.0's new model (#194). `sudo halogenctl flash pull 35b-a3b`
   downloads Peonist's checkpoint with its lookup table, draft head and tokenizer, at one commit
-  that each halOS release pins, and checks each file against the pinned sha256. It is text only
-  for now, and fits on a machine with less than 100 GiB of memory.
+  that each halOS release pins, and checks each file against the pinned sha256. It fits on a machine with less than 100 GiB of memory.
 - The model name that apps use now follows the checkpoint that Halogen serves (#194):
   Halogen's own name for Peonist's checkpoints (`halogen-qwen3.8-flash-next`,
   `halogen-qwen4-35b-a3b`, `halogen-qwen3.8-27b`), and the checkpoint's own name for a

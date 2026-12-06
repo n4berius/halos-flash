@@ -155,7 +155,12 @@ case "$choice" in
       esac
       # HALOGEN_VISION_TOWER=1 looks beside the checkpoint, and a missing tower stops Halogen.
       if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
-        ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off"
+        if [ "$own_fam" = 35b-a3b ]; then
+          # Pulled before Halogen 0.22.2 gave the 35B-A3B images: a pull again adds the tower.
+          ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off (to get it: switch to another checkpoint, then sudo halogenctl flash pull 35b-a3b, or pull $choice's repository again)"
+        else
+          ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off"
+        fi
         unset 'values[HALOGEN_VISION_TOWER]'
       fi
     fi ;;

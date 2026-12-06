@@ -1735,14 +1735,19 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   themselves now (`drafter_head` for `qwen3.8-flash-next-*` ids; render-config still names it).
 - **Halogen 0.22.2** (#201, the update workflow's PR; #204): Qwen4-35B-A3B reads images with
   `qwen4-35b-a3b-vision.hgn` (893 MB) beside the checkpoint and `HALOGEN_VISION_TOWER=1` (the
-  entrypoint's `vision_name` already named it in 0.22.1's image; the engine is 0.22.1's).
+  engine is 0.22.1's). The image's `/usr/local/bin/entrypoint.sh` differs from the public
+  `deploy/entrypoint.sh` at 7640781, which is still 0.22.1's: the image drops `check_vision`'s
+  `qwen4a3` refusal and adds the tower to `download_plan` (read from the image layer, anonymously
+  from ghcr.io, whose blobs are readable now). Lesson: at a Halogen pin, compare the image's
+  entrypoint, not only the repository's.
   `HALOGEN_35B_REVISION` moved to `468cccd`, which adds the tower to `HALOGEN_35B_SHA256` (every other
   file's hash unchanged). `flash-checkpoint`'s `companions` gives the 35B `vision35`, the space check
   counts it, and the pull says "text only" only when the repository has no tower; render-config
   picks the tower by family and drops the 0.22.0 rule that ignored `HALOGEN_VISION_TOWER` for the
   35B; GUIDE.md says to pull again for the tower (a re-pull of the same repo keeps the hashed files).
   Between source commits 49cb9d8 and 7640781 only docs, CHANGELOG, compose files and image tags
-  changed: FLAGS.md, `deploy/entrypoint.sh` and host-setup's requirements are unchanged, so
+  changed: FLAGS.md and host-setup's requirements are unchanged (and the image's entrypoint only as
+  above; `models.txt` is the same layer as 0.22.1's), so
   `options.allowed`, the templates, option-kinds, the Quadlet and kernel arguments stay. The weights
   revision and the 27B pin are unchanged. Not checked: the 35B's start with the tower, its memory
   and image speed (freyja).
