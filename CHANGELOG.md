@@ -15,6 +15,10 @@ it promotes.
   it, and then powers this machine off cleanly when the server says the UPS battery is about to
   run out. It is off until you turn it on, opens no port, and only the NUT client (`upsmon`) is
   in the image, not NUT's server or UPS drivers. `sudo halogenctl selftest` shows the UPS's state.
+- The UPS watch is locked down further (#190): the NUT client may reach only addresses on your
+  local network (GUIDE.md shows how to add a public one), and runs under a tighter sandbox. The
+  selftest's new `ups-login` line says whether the NUT client is really logged in on the server,
+  which it must be to get the order to power off.
 - `sudo halogenctl flash pull 27b` now downloads Qwen3.8-27B at one commit that each halOS release
   pins, and checks each file against the sha256 that the release pins (#187). Before, it took
   the newest files in Peonist's repository. Each Halogen update moves the pin to the newest
