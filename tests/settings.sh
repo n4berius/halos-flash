@@ -136,7 +136,9 @@ assert rows["official"][0] == "on disk" and rows["official"][1] == "Peonist", ro
 assert rows["qwen3.8-flash-next-ht43"][0] == "" and "downloaded when you save" in rows["qwen3.8-flash-next-ht43"][2]
 assert "gated" in rows["Qwen3.8-Flash-Next-HGN"][2] and rows["Qwen3.8-Flash-Next-HGN"][1] == "johnlockejrr"
 assert rows["mine"][1] == "yours" and rows["q4"][1] == "yours"
-assert [n for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for n, *x in rs] == ["qwen4-35b-a3b", "q4"]
+q35rows = [n for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for n, *x in rs]
+assert q35rows == ["qwen4-35b-a3b", "Qwen4-35B-A3B-abliterated-Halogen", "q4"], q35rows
+assert rows["Qwen4-35B-A3B-abliterated-Halogen"][1] == "Quat3rnion", rows["Qwen4-35B-A3B-abliterated-Halogen"]
 m.flash_chosen = "qwen3.8-flash-next-ht43"
 assert any("downloaded first" in c for c in m.changes()), m.changes()
 # Before Halogen's first download nothing can be pulled; without the official tokenizer, no Flash-Next.
