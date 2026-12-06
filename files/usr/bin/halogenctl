@@ -337,6 +337,16 @@ case "${1:-status}" in
         { as_owner find "$models/$kind" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null || true; } | { grep -E "$plain" || true; } | sed "s|^|own $kind/|"
       done
     } > "$tmp/state"
+    # Saved settings (/srv/configs/profiles/<name>.env, halogen's): copies of at most 50 plain
+    # files, each at most 1 MiB, read as halogen as halogen.env is.
+    profiles="$configs/profiles"
+    mkdir -m 0700 "$tmp/profiles"
+    { as_owner find "$profiles" -mindepth 1 -maxdepth 1 -type f -name '*.env' -printf '%f\n' 2>/dev/null < /dev/null || true; } \
+      | { grep -E '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.env$' || true; } | sort | head -n 50 | while read -r pf; do
+      # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
+      as_owner sh -c '[ -f "$1" ] && [ ! -L "$1" ] && head -c 1048577 -- "$1"' sh "$profiles/$pf" < /dev/null > "$tmp/profiles/$pf" 2>/dev/null \
+        && [ "$(stat -c %s "$tmp/profiles/$pf")" -le 1048576 ] || rm -f "$tmp/profiles/$pf"
+    done
     rc=0
     # shellcheck disable=SC2086 # the tests' hook may hold a command and its arguments
     ${HALOGEN_SETTINGS_TUI:-/usr/bin/python3 -I /usr/libexec/halogen/settings-tui} --dir "$tmp" \
@@ -369,6 +379,25 @@ case "${1:-status}" in
       save_env "$tmp/env.new" || exit 1
       echo "Saved $configs/halogen.env."
     fi
+    # Saved settings: written and deleted as halogen, in their own folder (never through a link).
+    while read -r what name _; do
+      [[ "$what" == profile-* && "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || continue
+      if as_owner test -L "$profiles" || { as_owner test -e "$profiles" && ! as_owner test -d "$profiles"; }; then
+        echo "$profiles isn't a folder, so saved settings weren't changed." >&2; failed=1; break
+      fi
+      case "$what" in
+        profile-save)
+          src="$tmp/profiles-out/$name.env"
+          if [ -f "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %s "$src")" -le 1048576 ] \
+            && as_owner install -d -m 0750 "$profiles" \
+            && as_owner sh -c 'umask 027; t="$(mktemp "$1.XXXXXX")" && cat > "$t" && chmod 0640 "$t" && mv -fT "$t" "$1" || { rm -f "$t"; exit 1; }' sh "$profiles/$name.env" < "$src"; then
+            echo "Saved settings as $name ($profiles/$name.env)."
+          else echo "Could not save the settings $name." >&2; failed=1; fi ;;
+        profile-delete)
+          if as_owner rm -f -- "$profiles/$name.env"; then echo "Deleted the saved settings $name."
+          else echo "Could not delete the saved settings $name." >&2; failed=1; fi ;;
+      esac
+    done < "$tmp/choices"
     # The checkpoint and draft heads, through the same helper as flash use and flash drafter: it
     # checks again, under the checkpoint's lock, that the choice still stands.
     while read -r what name value; do

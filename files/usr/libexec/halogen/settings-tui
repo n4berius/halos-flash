@@ -283,8 +283,19 @@ class Listed:
 
     def __init__(self, f):
         self.name, self.fam, self.by = f[0], f[1], f[2]
-        self.licence, self.access, self.gib, self.about = f[6], f[7], f[8], f[9]
+        self.repo, self.licence, self.access, self.gib, self.about = f[3], f[6], f[7], f[8], f[9]
         self.there = False
+
+
+class FlashRow:
+    """One line of the Flash checkpoint screen. disk: on disk, at start (the official one, fetched
+    at Halogen's start) or empty; status: the short word the screen shows; note: the whole story."""
+
+    def __init__(self, name, sel, disk, by, note, listed=None, status=""):
+        self.name, self.sel, self.disk, self.by, self.note = name, sel, disk, by, note
+        self.listed = listed     # the Listed entry, for size, access, licence and what it is
+        self.status = status
+        self.why = ""            # one not on disk: what happens on save, or why it can't be had yet
 
 
 def parse_flash_catalog(text):
@@ -375,6 +386,97 @@ class Model:
         self.values = {o.key: self.env.get(o.key) for o in self.options}
         self.orig_values = dict(self.values)
         self.restart = not no_restart
+        # Saved settings: name -> the file's text, as halogenctl copied them (plain names only).
+        self.profiles = {}
+        self.profile_saves = {}      # name -> text to write
+        self.profile_deletes = set()
+
+    PROFILE_MAX = 50
+
+    def read_profiles(self, folder):
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return
+        for f in names:
+            n = f[:-4] if f.endswith(".env") else ""
+            path = os.path.join(folder, f)
+            if not NAME.match(n) or os.path.islink(path) or not os.path.isfile(path) or len(self.profiles) >= self.PROFILE_MAX:
+                continue
+            if os.path.getsize(path) <= 1048576:
+                self.profiles[n] = read_text(path)
+
+    @staticmethod
+    def profile_flash(text):
+        """The Flash checkpoint a saved file names (its #halos flash= line), or None."""
+        m = re.search(r"^#halos flash=([A-Za-z0-9][A-Za-z0-9._-]*)$", text, re.M)
+        return m.group(1) if m else None
+
+    def profile_text(self, name):
+        """The screen as it stands, as a saved file: halogen.env with the choices made here, and the
+        checkpoint on a line of its own."""
+        body = self.new_env()
+        return ("# halOS saved settings \"%s\": sudo halogenctl settings, Saved settings, loads them.\n"
+                "#halos flash=%s\n" % (name, self.flash_chosen)) + body
+
+    def saved_profiles(self):
+        """The names there will be after saving, with their texts."""
+        out = {n: t for n, t in self.profiles.items() if n not in self.profile_deletes}
+        out.update(self.profile_saves)
+        return dict(sorted(out.items()))
+
+    def save_profile(self, name):
+        if not NAME.match(name) or len(name) > 64:
+            return "a name takes letters, digits, '.', '_' and '-' (64 at most), starting with a letter or digit"
+        if name not in self.saved_profiles() and len(self.saved_profiles()) >= self.PROFILE_MAX:
+            return "there are %d saved settings already; delete one first" % self.PROFILE_MAX
+        self.profile_deletes.discard(name)
+        self.profile_saves[name] = self.profile_text(name)
+        return None
+
+    def delete_profile(self, name):
+        if name not in self.saved_profiles():
+            return "no saved settings of that name"
+        self.profile_saves.pop(name, None)
+        if name in self.profiles:
+            self.profile_deletes.add(name)
+        return None
+
+    def load_profile(self, name):
+        """Put saved settings on the screen (saved only with Review and save). Returns notes."""
+        text = self.saved_profiles().get(name)
+        if text is None:
+            return ["no saved settings of that name"]
+        env, notes = EnvFile(text), []
+        for o in self.options:
+            v = env.get(o.key)
+            bad = v is not None and (value_ok(v) or (o.kind.check(v) if o.kind else None))
+            if bad:
+                notes.append("%s kept as it is: the saved value %s" % (o.key[len("HALOGEN_"):], bad))
+                continue
+            self.values[o.key] = v
+        if self.npu_edition:
+            self.npu_on = [i for i in self.npu_list(env.get(NPU_KEY)) if NAME.match(i) or OWN.match(i)]
+        fl = self.profile_flash(text)
+        if fl is not None:
+            ok = [n for n, sel, _ in self.flash_choices() if sel]
+            if fl in ok:
+                self.flash_chosen = fl
+            else:
+                notes.append("the Flash checkpoint %s can't be used now; it stays %s" % (fl, self.flash_chosen))
+        return notes
+
+    def profile_differences(self, name):
+        """How many settings the saved ones change from the screen as it stands."""
+        text = self.saved_profiles().get(name, "")
+        env = EnvFile(text)
+        n = sum(1 for o in self.options if env.get(o.key) != self.values[o.key])
+        if self.npu_edition and self.npu_list(env.get(NPU_KEY)) != self.npu_on:
+            n += 1
+        fl = self.profile_flash(text)
+        if fl is not None and fl != self.flash_chosen:
+            n += 1
+        return n
 
     @staticmethod
     def npu_list(value):
@@ -457,8 +559,8 @@ class Model:
         return None
 
     def flash_rows(self):
-        """Per family: (family label, [(name, selectable, state, by, note)]), halOS's list first
-        (Peonist's, then the others), then your own that it doesn't list."""
+        """Per family: (family label, [FlashRow]), halOS's list first (Peonist's, then the others,
+        in the list's order), then your own that it doesn't list."""
         out = []
         for fam, label in FAMILIES:
             rows, seen = [], set()
@@ -466,34 +568,44 @@ class Model:
                 if x.fam != fam:
                     continue
                 seen.add(x.name)
+                r = FlashRow(x.name, True, "", x.by, "", x)
                 if x.name == "official":
-                    rows.append((x.name, True, "on disk" if x.there else "at start", x.by,
-                                 "Halogen's default, always kept" if x.there else
-                                 "Halogen's default; its next start downloads it (about 118 GB)"))
+                    r.disk, r.status = ("on disk", "on disk") if x.there else ("at start", "at start")
+                    r.note = ("Halogen's default, always kept" if x.there else
+                              "Halogen's default; its next start downloads it (about 118 GB)")
                 elif x.name in self.flash:
-                    sel, note = self.own_note(x.name, self.flash[x.name][0])
+                    r.sel, r.note = self.own_note(x.name, self.flash[x.name][0])
+                    r.disk, r.status = "on disk", self.own_status(self.flash[x.name][0])
                     if not x.there:
-                        note = "this name holds another checkpoint: " + note
-                    rows.append((x.name, sel, "on disk", x.by, note))
+                        r.note = "this name holds another checkpoint: " + r.note
                 else:
                     why = self.pull_blocked(x)
-                    rows.append((x.name, why is None, "", x.by, "%s; %s GiB, %s%s" % (
+                    r.sel = why is None
+                    r.status = "download" if why is None else "later"
+                    r.why = why or "downloaded when you save, while Halogen keeps serving"
+                    r.note = "%s; %s GiB, %s%s" % (
                         x.about, x.gib, why or "downloaded when you save",
-                        ", gated: needs your Hugging Face access" if x.access == "gated" else "")))
+                        ", gated: needs your Hugging Face access" if x.access == "gated" else "")
+                rows.append(r)
             for n in sorted(self.flash):
                 if n in seen or self.family_of(n) != fam:
                     continue
                 sel, note = self.own_note(n, self.flash[n][0])
-                rows.append((n, sel, "on disk", "yours", note))
+                rows.append(FlashRow(n, sel, "on disk", "yours", note, status=self.own_status(self.flash[n][0])))
             if rows:
                 out.append((label, rows))
-        if not any(n == "official" for _, rows in out for n, *_ in rows):
-            out.insert(0, ("Qwen3.8-Flash-Next", [("official", True, "", "Peonist", "Halogen's default, always kept")]))
+        if not any(r.name == "official" for _, rows in out for r in rows):
+            out.insert(0, ("Qwen3.8-Flash-Next", [FlashRow("official", True, "", "Peonist", "Halogen's default, always kept",
+                                                           status="")]))
         return out
+
+    @staticmethod
+    def own_status(v):
+        return {"pass": "on disk", "fail": "failed", "no": "unverified"}.get(v, "incomplete")
 
     def flash_choices(self):
         """(name, selectable, note) for every row, the official checkpoint first."""
-        return [(n, sel, note) for _, rows in self.flash_rows() for n, sel, _, _, note in rows]
+        return [(r.name, r.sel, r.note) for _, rows in self.flash_rows() for r in rows]
 
     def drafter_choices(self, name):
         if name in self.no_drafter:
@@ -538,7 +650,15 @@ class Model:
             a, b = self.orig_values[o.key], self.values[o.key]
             if a != b:
                 out.append("%s: %s -> %s" % (o.key, "default" if a is None else a, "default" if b is None else b))
+        for n in sorted(self.profile_saves):
+            out.append("Saved settings %s: %s" % (n, "replaced" if n in self.profiles else "new"))
+        for n in sorted(self.profile_deletes):
+            out.append("Saved settings %s: deleted" % n)
         return [shown(c) for c in out]
+
+    def needs_restart(self):
+        """Whether Halogen would serve anything differently (saved settings alone change nothing)."""
+        return self.env_changed() or self.flash_chosen != self.orig_flash or self.drafter != self.orig_drafter
 
     def env_changed(self):
         return (self.npu_edition and self.npu_on != self.orig_npu) or any(
@@ -570,14 +690,23 @@ class Model:
                 a, b = self.orig_drafter.get(n, "official"), self.drafter.get(n, "official")
                 if a != b:
                     f.write("drafter %s %s\n" % (n, b))
-            f.write("restart %s\n" % ("yes" if self.restart and not self.no_restart else "no"))
+            for n in sorted(self.profile_deletes):
+                f.write("profile-delete %s\n" % n)
+            if self.profile_saves:
+                os.makedirs(os.path.join(outdir, "profiles-out"), mode=0o700, exist_ok=True)
+            for n, text in sorted(self.profile_saves.items()):
+                with open(os.path.join(outdir, "profiles-out", n + ".env"), "w", encoding="utf-8",
+                          errors="surrogateescape") as p:
+                    p.write(text)
+                f.write("profile-save %s\n" % n)
+            f.write("restart %s\n" % ("yes" if self.restart and not self.no_restart and self.needs_restart() else "no"))
 
 
 # ----------------------------------------------------------------------------- batch (tests)
 
 def run_batch(model, lines):
     """One command per line: set K V | reset K | default K | npu on|off ID | flash NAME |
-    drafter NAME VALUE | restart yes|no | npu default (the d key). Errors go to stderr and stop with exit 2."""
+    drafter NAME VALUE | restart yes|no | npu default (the d key) | profile save|load|delete NAME. Errors go to stderr and stop with exit 2."""
     for raw in lines:
         line = raw.rstrip("\n")
         if not line.strip() or line.startswith("#"):
@@ -622,6 +751,19 @@ def run_batch(model, lines):
         elif cmd == "restart":
             model.restart = rest == "yes"
             err = None
+        elif cmd == "profile":
+            how, _, n = rest.partition(" ")
+            if how == "save":
+                err = model.save_profile(n)
+            elif how == "delete":
+                err = model.delete_profile(n)
+            elif how == "load":
+                notes = model.load_profile(n)
+                err = "; ".join(notes) if notes and notes[0].startswith("no saved") else None
+                for x in notes:
+                    print("settings-tui: " + shown(x), file=sys.stderr)
+            else:
+                err = "unknown command"
         else:
             err = "unknown command"
         if err:
@@ -652,6 +794,22 @@ def check_kinds(model, problems):
 # ----------------------------------------------------------------------------- the screen
 
 HELP = "Up/Down move  Enter choose  Space tick  q back"
+# How often an idle screen paints itself again: wall(1) messages (login-status's "Halogen is ready")
+# write straight onto the terminal, over the screen, and curses doesn't know.
+REPAINT_MS = 1500
+FLAGS_URL = "https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md"
+NPU_URL = "https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/NPU.md"
+LICENCES = {"apache-2.0": "Apache", "qwen-community-1.0": "Qwen", "swift-open-1.0": "Swift", "mit": "MIT"}
+
+
+def fit(text, n):
+    """text in exactly n columns: padded, or cut with ~ at the end."""
+    text = shown(text)
+    if n <= 0:
+        return ""
+    if len(text) <= n:
+        return text + " " * (n - len(text))
+    return text[: n - 1] + "~"
 
 
 class Screen:
@@ -659,16 +817,21 @@ class Screen:
         self.s = stdscr
         self.m = model
         self.msg = ""
+        self.overlay = None      # the help box, while it is open
         self.cursor(0)
         self.s.keypad(True)
+        self.s.timeout(REPAINT_MS)
         self.color = False
         if curses.has_colors():
             try:
                 curses.start_color()
                 curses.use_default_colors()
                 curses.init_pair(1, curses.COLOR_CYAN, -1)    # headings
-                curses.init_pair(2, curses.COLOR_YELLOW, -1)  # changed
-                curses.init_pair(3, curses.COLOR_GREEN, -1)   # on
+                curses.init_pair(2, curses.COLOR_YELLOW, -1)  # changed, gated
+                curses.init_pair(3, curses.COLOR_GREEN, -1)   # on, on disk
+                curses.init_pair(4, curses.COLOR_RED, -1)     # failed
+                curses.init_pair(5, curses.COLOR_MAGENTA, -1)  # who made it
+                curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_CYAN)  # the title bar
                 self.color = True
             except curses.error:
                 self.color = False
@@ -688,22 +851,59 @@ class Screen:
         h, w = self.s.getmaxyx()
         if y < 0 or y >= h or x >= w:
             return
-        text = shown(text)[: max(0, w - x - (1 if y == h - 1 else 0))]
+        room = max(0, w - x - (1 if y == h - 1 else 0))
+        text = shown(text)
+        if len(text) > room:
+            text = text[: max(0, room - 1)] + "~" if room > 1 else text[:room]
         try:
             self.s.addstr(y, x, text, attr)
         except curses.error:
             pass
 
+    def segs(self, y, x, parts, extra=0, fill=False):
+        """A line of (text, attr) parts, cut at the screen's edge; fill: to the edge (the cursor bar)."""
+        w = self.s.getmaxyx()[1]
+        for text, a in parts:
+            if x >= w - 1:
+                return
+            self.put(y, x, text, a | extra)
+            x += len(shown(text))
+        if fill and x < w - 1:
+            self.put(y, x, " " * (w - 1 - x), extra)
+
+    def rule(self, y, x, a=0):
+        h, w = self.s.getmaxyx()
+        if 0 <= y < h and x < w - 1:
+            try:
+                self.s.hline(y, x, curses.ACS_HLINE | a, w - 1 - x)
+            except curses.error:
+                pass
+
+    def footer(self, text):
+        """Key hints: each "key action" pair with the key stood out."""
+        h, w = self.s.getmaxyx()
+        x = 1
+        for item in text.split("  "):
+            k, _, what = item.partition(" ")
+            if x + len(k) + len(what) + 3 >= w:
+                break
+            self.put(h - 1, x, " %s " % k, curses.A_REVERSE)
+            x += len(k) + 2
+            self.put(h - 1, x, " " + what, curses.A_DIM)
+            x += len(what) + 3
+
     def frame(self, title, footer=HELP):
         self.s.erase()
         h, w = self.s.getmaxyx()
         n = len(self.m.changes())
-        right = "%d change%s" % (n, "" if n == 1 else "s") if n else "no changes"
-        self.put(0, 0, " halOS settings: " + title, curses.A_BOLD | self.attr(1))
-        self.put(0, max(0, w - len(right) - 1), right, self.attr(2) if n else 0)
-        self.put(h - 1, 0, footer, curses.A_DIM)
+        right = " %d change%s " % (n, "" if n == 1 else "s") if n else " no changes "
+        bar = curses.A_BOLD | (self.attr(6) if self.color else curses.A_REVERSE)
+        self.put(0, 0, " " * (w - 1), bar)
+        self.put(0, 0, " halOS settings  >  " + title, bar)
+        self.put(0, max(0, w - len(right) - 1), right, bar)
+        self.footer(footer)
         if self.msg:
-            self.put(h - 2, 0, self.msg, curses.A_BOLD)
+            self.put(h - 2, 1, self.msg, curses.A_BOLD | self.attr(2))
             self.msg = ""
 
     def small(self):
@@ -716,14 +916,34 @@ class Screen:
         return False
 
     def key(self):
-        k = self.s.get_wch()
-        if k == curses.KEY_RESIZE:
-            return "resize"
-        return k
+        while True:
+            try:
+                k = self.s.get_wch()
+            except curses.error:
+                # No key for a while: paint every line again, over anything written past curses
+                # (and the help box on top, when one is open).
+                self.s.redrawwin()
+                self.s.noutrefresh()
+                if self.overlay is not None:
+                    self.overlay.redrawwin()
+                    self.overlay.noutrefresh()
+                curses.doupdate()
+                continue
+            if k == curses.KEY_RESIZE:
+                return "resize"
+            if k == "\x0c":     # Ctrl-L: clear and draw again
+                self.s.clearok(True)
+                return "resize"
+            return k
 
-    # A list screen: rows (text, attr, selectable); returns the chosen row, or None for back.
-    def pick(self, title, rows_fn, on_key=None, header=None, detail=None, footer=HELP, start=0):
+    # A list screen: rows (text or [(text, attr)...], attr, selectable[, style]); style "head" is a
+    # heading with a line after it, "sub" a sub-heading. columns() gives a fixed line of column
+    # names above the rows. Returns the chosen row, or None for back.
+    def pick(self, title, rows_fn, on_key=None, header=None, detail=None, footer=HELP, start=0, columns=None,
+             help=None):
         pos, top = start, 0
+        if help is not None:
+            footer += "  ? help"
         while True:
             if self.small():
                 if self.key() in ("q", "\x1b"):
@@ -739,9 +959,12 @@ class Screen:
             h, w = self.s.getmaxyx()
             y0 = 2
             for line in (header() if header else []):
-                self.put(y0, 1, line, curses.A_DIM)
+                self.put(y0, 2, line, curses.A_DIM)
                 y0 += 1
             if header:
+                y0 += 1
+            if columns:
+                self.segs(y0, 1, columns(), curses.A_BOLD | self.attr(1))
                 y0 += 1
             dlines = detail(pos) if detail and rows else []
             room = h - y0 - 2 - (len(dlines) + 1 if dlines else 0)
@@ -750,22 +973,42 @@ class Screen:
                 top = pos
             if pos >= top + room:
                 top = pos - room + 1
-            for j, (text, attr, _) in enumerate(rows[top: top + room]):
+            # Keep the heading above the first choice in view.
+            if top > 0 and pos == min(sel or [0]):
+                top = 0
+            for j, row in enumerate(rows[top: top + room]):
                 i = top + j
-                a = attr | (curses.A_REVERSE if i == pos and sel else 0)
-                self.put(y0 + j, 1, (text + " " * w)[: w - 2] if i == pos and sel else text, a)
+                text, attr = row[0], row[1]
+                style = row[3] if len(row) > 3 else None
+                on = i == pos and sel
+                if style == "head":
+                    self.put(y0 + j, 1, text + " ", curses.A_BOLD | self.attr(1))
+                    self.rule(y0 + j, 2 + len(shown(text)), self.attr(1) | curses.A_DIM)
+                    continue
+                if style == "sub":
+                    self.put(y0 + j, 3, text, curses.A_BOLD | self.attr(5))
+                    continue
+                parts = text if isinstance(text, list) else [(text, 0)]
+                self.segs(y0 + j, 1, [(t, a | attr) for t, a in parts], curses.A_REVERSE if on else 0, fill=on)
             if top > 0:
-                self.put(y0, w - 3, "^", curses.A_DIM)
+                self.put(y0, w - 3, "^", curses.A_BOLD)
             if top + room < len(rows):
-                self.put(y0 + room - 1, w - 3, "v", curses.A_DIM)
+                self.put(y0 + room - 1, w - 3, "v", curses.A_BOLD)
             if dlines:
                 y = h - 2 - len(dlines)
+                self.rule(y - 1, 1, curses.A_DIM)
                 for line in dlines:
-                    self.put(y, 1, line)
+                    if isinstance(line, list):
+                        self.segs(y, 2, line)
+                    else:
+                        self.put(y, 2, line)
                     y += 1
             self.s.refresh()
             k = self.key()
             if k == "resize":
+                continue
+            if help is not None and k in ("?", curses.KEY_F1) and sel:
+                self.help_box(*help(pos))
                 continue
             if k in (curses.KEY_UP, "k") and sel:
                 before = [i for i in sel if i < pos]
@@ -795,9 +1038,15 @@ class Screen:
                     return r
 
     def wrap(self, text, width, limit=3):
-        words, lines, cur = shown(text).split(), [], ""
+        words, lines, cur = [], [], ""
+        for wd in shown(text).split():
+            # A word longer than the line (a long value) is cut into pieces that fit.
+            while len(wd) > width:
+                words.append(wd[:width])
+                wd = wd[width:]
+            words.append(wd)
         for wd in words:
-            if len(cur) + len(wd) + 1 > width:
+            if cur and len(cur) + len(wd) + 1 > width:
                 lines.append(cur)
                 cur = wd
             else:
@@ -818,12 +1067,13 @@ class Screen:
                 h, w = self.s.getmaxyx()
                 self.put(h - 2, 0, " " * (w - 1))
                 self.put(h - 1, 0, " " * (w - 1))
-                self.put(h - 2, 0, prompt, curses.A_BOLD)
-                room = max(10, w - 3)
+                self.put(h - 2, 1, prompt, curses.A_BOLD | self.attr(1))
+                room = max(10, w - 4)
                 start = max(0, cur - room + 1)
-                self.put(h - 1, 1, "".join(buf[start:start + room]))
+                self.put(h - 1, 1, "> ", curses.A_BOLD)
+                self.put(h - 1, 3, "".join(buf[start:start + room]))
                 try:
-                    self.s.move(h - 1, 1 + cur - start)
+                    self.s.move(h - 1, 3 + cur - start)
                 except curses.error:
                     pass
                 self.s.refresh()
@@ -860,12 +1110,186 @@ class Screen:
     def confirm(self, question):
         h, w = self.s.getmaxyx()
         self.put(h - 2, 0, " " * (w - 1))
-        self.put(h - 2, 0, question + " [y/N] ", curses.A_BOLD)
+        self.put(h - 2, 1, question + " [y/N] ", curses.A_BOLD | self.attr(2))
         self.s.refresh()
         while True:
             k = self.key()
             if k != "resize":
                 return k in ("y", "Y")
+
+
+    # --- the help box: ? on any line
+
+    def help_box(self, title, paras):
+        """A box over the screen with the whole story of a line. paras: text or (text, attr), "" a gap.
+        Up/Down scroll; any other key closes it."""
+        top = 0
+        while True:
+            h, w = self.s.getmaxyx()
+            bw = min(w - 4, 104)
+            if bw < 30 or h < 10:
+                return
+            lines = []
+            for p in paras:
+                text, a = (p, 0) if isinstance(p, str) else p
+                if text == "":
+                    lines.append(("", 0))
+                    continue
+                indent = len(text) - len(text.lstrip(" "))
+                for i, ln in enumerate(self.wrap(text, bw - 4 - indent, 1000)):
+                    lines.append((" " * indent + ln, a))
+            room = min(len(lines), h - 6)
+            bh = room + 4
+            y0, x0 = max(1, (h - bh) // 2), (w - bw) // 2
+            top = max(0, min(top, len(lines) - room))
+            try:
+                win = curses.newwin(bh, bw, y0, x0)
+            except curses.error:
+                return
+            win.erase()
+            win.attrset(self.attr(1))
+            win.box()
+            win.attrset(0)
+            def wput(y, x, text, a=0):
+                try:
+                    win.addstr(y, x, shown(text)[: bw - x - 1], a)
+                except curses.error:
+                    pass
+            wput(0, 2, " %s " % title, curses.A_BOLD | self.attr(1))
+            for j, (text, a) in enumerate(lines[top: top + room]):
+                wput(2 + j, 2, text, a)
+            more = "Up/Down scroll  " if len(lines) > room else ""
+            wput(bh - 1, max(2, bw - len(more) - 18), " %sany key closes " % more, curses.A_DIM)
+            if top > 0:
+                wput(1, bw - 4, "^", curses.A_BOLD)
+            if top + room < len(lines):
+                wput(bh - 2, bw - 4, "v", curses.A_BOLD)
+            win.refresh()
+            self.overlay = win
+            try:
+                k = self.key()
+            finally:
+                self.overlay = None
+            if k == "resize":
+                # A new size, or Ctrl-L: the screen below is drawn again, then the box.
+                self.s.touchwin()
+                self.s.refresh()
+                continue
+            if k in (curses.KEY_UP, "k"):
+                top = max(0, top - 1)
+            elif k in (curses.KEY_DOWN, "j"):
+                top += 1
+            elif k == curses.KEY_PPAGE:
+                top = max(0, top - room)
+            elif k == curses.KEY_NPAGE:
+                top += room
+            else:
+                del win
+                self.s.touchwin()
+                return
+
+    @staticmethod
+    def example_value(o):
+        """A value to show in an example line: a choice or preset other than the default, else halOS's,
+        else what the hint names (e.g. ...)."""
+        k = o.kind
+        cands = []
+        if k is not None:
+            cands += [v for v, _ in k.choices] + list(k.presets)
+        cands = [v for v in cands if v != o.halos_value and v != o.halogen_default]
+        if cands:
+            return cands[0]
+        if o.halos_value:
+            return o.halos_value
+        m = re.search(r"e\.g\. (\S+)", (k.hint if k else "") or "")
+        return m.group(1).rstrip(".,;") if m else None
+
+    def option_help(self, key):
+        o = self.m.option[key]
+        k = o.kind
+        v = self.m.values[key]
+        B, H = curses.A_BOLD, self.attr(1) | curses.A_BOLD
+        out = [(o.desc or "No description in the template.", 0), ""]
+        out.append(("Now: " + ("not set in your file (%s)" % o.unset_text() if v is None else v), B))
+        out.append("Default: " + o.default_text())
+        if o.halos_value is not None:
+            out.append("  halOS's template sets %s; Halogen's own default is %s." % (o.halos_value, o.halogen_default or "unset"))
+        bad = self.m.problem(key)
+        if bad:
+            out.append(("Your file's value %s." % bad, self.attr(4)))
+        if k is not None:
+            out += ["", ("What it takes", H), "  " + k.describe()[0].upper() + k.describe()[1:] + "."]
+            for val, label in k.choices:
+                out.append("  %-10s %s" % (val, label) if label and label != val else "  " + val)
+            if k.presets:
+                out.append("  Presets in the list: " + ", ".join(k.presets))
+            if k.hint:
+                out.append("  " + k.hint)
+        ex = self.example_value(o)
+        out += ["", ("Examples", H)]
+        if ex is not None:
+            out.append("  In halogen.env:    %s=%s" % (key, ex))
+        out.append("  Back to default:   r on this line, or remove the line from halogen.env")
+        out.append("  What Halogen gets: sudo halogenctl config")
+        out.append("  Edit by hand:      sudo halogenctl settings --editor")
+        out += ["", ("Halogen's docs: " + FLAGS_URL, curses.A_DIM)]
+        return key, out
+
+    def flash_help(self, r):
+        lst = r.listed
+        H = self.attr(1) | curses.A_BOLD
+        out = []
+        if r.by != "yours":
+            out.append(("By %s%s" % (r.by, "  (huggingface.co/%s)" % lst.repo if lst and lst.repo else ""), self.attr(5)))
+        else:
+            out.append(("Your own checkpoint (pulled or converted on this machine)", self.attr(5)))
+        if lst and lst.about:
+            out.append(lst.about)
+        out.append("")
+        out.append(("Status: " + (r.status or "-"), curses.A_BOLD))
+        out.append("  " + (r.why or r.note))
+        if lst:
+            out += ["", ("Facts", H), "  Size: %s GiB on disk" % lst.gib, "  Licence: " + lst.licence,
+                    "  Access: " + ("gated: accept its terms on Hugging Face, then sudo halogenctl hf-token"
+                                    if lst.access == "gated" else "open: no Hugging Face account needed")]
+        out += ["", ("Examples", H), "  Choose it here: Enter or Space, then Review and save",
+                "  Same from a shell: sudo halogenctl flash use %s" % r.name]
+        if lst and r.name != "official" and r.disk == "":
+            out.append("  Download only:    sudo halogenctl flash pull %s" % r.name)
+        if r.name != "official":
+            out.append("  Test its quality: sudo halogenctl flash check %s" % r.name)
+            out.append("  Remove it:        sudo halogenctl flash remove %s" % r.name)
+        out.append("  All of them:      sudo halogenctl flash list --all")
+        return r.name, out
+
+    def npu_help(self, it):
+        H = self.attr(1) | curses.A_BOLD
+        on = self.m.is_on(it.ident)
+        out = [it.desc, ""]
+        out.append(("Now: %s%s" % ("on" if on else "off", ", on disk" if it.downloaded else ""), curses.A_BOLD))
+        if it.mem:
+            out.append("Host memory while in use: " + it.mem)
+        out += ["", ("Examples", H), "  Tick it here: Space, then Review and save",
+                "  In halogen.env:  HALOGEN_NPU_MODELS=%s" % ",".join(
+                    (self.m.npu_on + [it.ident]) if not on else self.m.npu_on),
+                "  Apps call it by its name (%s) on the same port as the Flash model." % it.ident]
+        if it.ident.startswith("/models/"):
+            out.append("  Remove it: sudo halogenctl model remove %s" % it.ident.rsplit("/", 1)[-1])
+        else:
+            out.append("  Your own NPU checkpoints: sudo halogenctl model pull <Hugging Face repo>")
+        out += ["", ("Halogen's docs: " + NPU_URL, curses.A_DIM)]
+        return it.ident, out
+
+    MENU_HELP = {
+        "flash": "The model Halogen serves on the GPU: Peonist's official Qwen3.8-Flash-Next by default, a smaller or other family, or a fine-tune by a third party. One not on disk is downloaded when you save, while Halogen keeps serving.",
+        "drafter": "The draft head guesses tokens ahead for your own Flash checkpoints. Answers stay the same; only the speed changes.",
+        "npu": "Small models on the NPU beside the Flash model: decisions, embeddings, reranking, moderation, speech and pictures. Each takes host memory while in use.",
+        "common": "The settings most people change: context size, slots, the model name apps see, sampling, thinking and token limits.",
+        "all": "Every setting Halogen takes on this edition, by section. / searches names and descriptions.",
+        "profiles": "Keep the screen's settings under a name and go back to them later: the Flash checkpoint, the NPU models and halogen.env's settings (not the draft heads). Loading puts them on the screen; Review and save makes them real. They live in /srv/configs/profiles.",
+        "apply": "Shows every change, then saves them together. You choose whether Halogen restarts now.",
+        "quit": "Leaves without saving anything.",
+    }
 
     # --- the menus
 
@@ -873,13 +1297,15 @@ class Screen:
         items = [("flash", "Flash checkpoint"), ("drafter", "Draft heads")]
         if self.m.npu_edition:
             items.append(("npu", "NPU models"))
-        items += [("common", "Common settings"), ("all", "All settings"), ("apply", "Review and save"),
+        items += [("common", "Common settings"), ("all", "All settings"), ("profiles", "Saved settings"),
+                  ("apply", "Review and save"),
                   ("quit", "Quit without saving")]
 
         def summary(what):
             m = self.m
             if what == "flash":
-                return m.flash_chosen
+                x = m.to_download(m.flash_chosen)
+                return m.flash_chosen + (" (downloaded when you save)" if x else "")
             if what == "drafter":
                 return "%d of your own checkpoints" % len(m.flash) if m.flash else "none of your own checkpoints yet"
             if what == "npu":
@@ -889,13 +1315,21 @@ class Screen:
                 n = sum(1 for k in keys if m.values[k] is not None)
                 c = sum(1 for k in keys if m.values[k] != m.orig_values[k])
                 return "%d set in your file%s" % (n, ", %d changed" % c if c else "")
+            if what == "profiles":
+                n = len(m.saved_profiles())
+                return "%d saved" % n if n else "none yet: keep this screen's settings under a name"
             if what == "apply":
                 n = len(m.changes())
                 return "%d change%s" % (n, "" if n == 1 else "s") if n else "nothing changed yet"
             return ""
 
         def rows():
-            return [("%-22s %s" % (label, summary(what)), 0, True) for what, label in items]
+            out = []
+            for what, label in items:
+                s = summary(what)
+                busy = what == "apply" and self.m.changes()
+                out.append(([("  " + fit(label, 22), curses.A_BOLD), (s, self.attr(2) if busy else curses.A_DIM)], 0, True))
+            return out
 
         def header():
             return ["Each setting shows its default. Nothing changes until you save.",
@@ -903,8 +1337,9 @@ class Screen:
 
         pos = 0
         while True:
-            r = self.pick("menu", rows, header=header, start=pos,
-                          footer="Up/Down move  Enter open  q quit")
+            r = self.pick("Main menu", rows, header=header, start=pos,
+                          footer="Up/Down move  Enter open  q quit",
+                          help=lambda p: (items[p][1], [self.MENU_HELP.get(items[p][0], "")]))
             if r is None:
                 what = "quit"
             else:
@@ -920,6 +1355,8 @@ class Screen:
                 self.settings_menu("Common settings", self.common_keys())
             elif what == "all":
                 self.settings_menu("All settings", [o.key for o in self.m.options], sections=True)
+            elif what == "profiles":
+                self.profiles_menu()
             elif what == "apply":
                 if self.review():
                     return True
@@ -931,54 +1368,132 @@ class Screen:
         return [k for k in COMMON if k in self.m.option]
 
     def flash_menu(self):
-        # Family names as headings, then each checkpoint: on disk or not, who made it, a note.
+        # Each family a heading, who made them a sub-heading (Peonist's first, then the others in
+        # the list's order, your own last), then one line per checkpoint in columns; the line under
+        # the cursor is told in full at the bottom.
         entries = []
         for label, rows in self.m.flash_rows():
-            entries.append((label, None))
+            entries.append(("head", label, len(rows)))
+            by_order = []
             for r in rows:
-                entries.append((None, r))
+                if r.by not in by_order:
+                    by_order.append(r.by)
+            by_order.sort(key=lambda b: (b != "Peonist", b == "yours"))
+            for by in by_order:
+                entries.append(("sub", "Your own" if by == "yours" else ("Peonist (Halogen's maker)" if by == "Peonist" else by), None))
+                entries += [("row", r, None) for r in rows if r.by == by]
+        names = [e[1].name for e in entries if e[0] == "row"]
+
+        def widths():
+            w = self.s.getmaxyx()[1]
+            fixed = 1 + 4 + 2 + 10 + 2 + 5 + 2 + 6 + 2 + 7 + 2
+            namew = min(max(len(n) for n in names) + 1, max(20, w - fixed - 24))
+            return namew, max(0, w - fixed - namew - 2)
+
+        def columns():
+            namew, aboutw = widths()
+            return [("    " + fit("CHECKPOINT", namew) + "  " + fit("STATUS", 10) + "  " + "  GiB" + "  "
+                     + fit("ACCESS", 6) + "  " + fit("LICENCE", 7) + "  " + fit("ABOUT", aboutw), 0)]
+
+        def status_attr(r, chosen):
+            if r.status == "on disk":
+                return self.attr(3)
+            if r.status in ("failed", "incomplete", "unverified"):
+                return self.attr(4)
+            return self.attr(2) if chosen else curses.A_DIM
 
         def rows():
+            namew, aboutw = widths()
             out = []
-            for label, r in entries:
-                if label is not None:
-                    out.append((label, curses.A_BOLD, False))
+            for kind, x, n in entries:
+                if kind == "head":
+                    out.append(("%s  (%d)" % (x, n), 0, False, "head"))
                     continue
-                n, sel, disk, by, note = r
-                chosen = n == self.m.flash_chosen
-                if chosen and not disk:
-                    disk = "to download"
-                out.append(("(%s) %-11s %-12s %s  %s" % ("*" if chosen else " ", disk, by, n, note),
-                            (0 if sel else curses.A_DIM) | (self.attr(3) if chosen and n != self.m.orig_flash else 0), True))
+                if kind == "sub":
+                    out.append((x, 0, False, "sub"))
+                    continue
+                r = x
+                chosen = r.name == self.m.flash_chosen
+                lst = r.listed
+                dim = 0 if r.sel else curses.A_DIM
+                parts = [
+                    ("(*) " if chosen else "( ) ", self.attr(3) | curses.A_BOLD if chosen else dim),
+                    (fit(r.name, namew), (curses.A_BOLD if chosen else 0) | dim),
+                    ("  ", 0),
+                    (fit(r.status, 10), status_attr(r, chosen)),
+                    ("  ", 0),
+                    ((lst.gib if lst else "").rjust(5), dim),
+                    ("  ", 0),
+                    (fit(lst.access if lst else "", 6), self.attr(2) if lst and lst.access == "gated" else curses.A_DIM),
+                    ("  ", 0),
+                    (fit(LICENCES.get(lst.licence.lower(), lst.licence) if lst else "", 7), curses.A_DIM),
+                    ("  ", 0),
+                    (fit(lst.about if lst and lst.name != "official" else r.note, aboutw), curses.A_DIM),
+                ]
+                out.append((parts, 0, True))
+            return out
+
+        def detail(pos):
+            if not (0 <= pos < len(entries)) or entries[pos][0] != "row":
+                return []
+            r = entries[pos][1]
+            lst = r.listed
+            w = self.s.getmaxyx()[1] - 4
+            top = [(r.name, curses.A_BOLD)]
+            if r.by != "yours":
+                top.append(("  by " + r.by, self.attr(5)))
+            if lst and lst.repo:
+                top.append(("  huggingface.co/" + lst.repo, curses.A_DIM))
+            out = [top]
+            if lst and lst.name != "official":
+                out += self.wrap(lst.about, w, 1)
+            facts = []
+            if lst:
+                facts.append("%s GiB" % lst.gib)
+                facts.append("licence " + lst.licence)
+                facts.append("gated: needs your Hugging Face access (sudo halogenctl hf-token)" if lst.access == "gated" else "open")
+            facts.append(r.why or r.note)
+            out += self.wrap("; ".join(facts), w, 2)
             return out
 
         def act(k, pos):
-            if k in ("enter", " ") and entries[pos][1] is not None:
-                n, sel, _, _, note = entries[pos][1]
-                if not sel:
-                    self.msg = "%s can't be used: %s" % (n, note)
+            if k in ("enter", " ") and entries[pos][0] == "row":
+                r = entries[pos][1]
+                if not r.sel:
+                    self.msg = "%s can't be used: %s" % (r.name, r.note)
                 else:
-                    self.m.flash_chosen = n
-                    x = self.m.to_download(n)
+                    self.m.flash_chosen = r.name
+                    x = self.m.to_download(r.name)
                     if x:
-                        self.msg = "%s is downloaded when you save (about %s GiB), then Halogen switches to it." % (n, x.gib)
+                        self.msg = "%s is downloaded when you save (about %s GiB), then Halogen switches to it." % (r.name, x.gib)
             return None
 
         def header():
             return ["The model Halogen serves on the GPU. Default: official (Peonist's Qwen3.8-Flash-Next).",
-                    "halOS lists Peonist's checkpoints and third parties' it knows; one not on disk is downloaded",
-                    "when you save, while Halogen keeps serving. Others: sudo halogenctl flash pull <Hugging Face repo>"]
-        start = next((i for i, (_, r) in enumerate(entries) if r is not None and r[0] == self.m.flash_chosen), 1)
-        self.pick("Flash checkpoint", rows, on_key=act, header=header, start=start,
-                  footer="Up/Down move  Enter/Space choose  q back")
+                    "One not on disk is downloaded when you save. Others: sudo halogenctl flash pull <Hugging Face repo>"]
+        start = next((i for i, e in enumerate(entries) if e[0] == "row" and e[1].name == self.m.flash_chosen), 2)
+        self.pick("Flash checkpoint", rows, on_key=act, header=header, start=start, detail=detail, columns=columns,
+                  footer="Up/Down move  Enter/Space choose  q back", help=lambda p: self.flash_help(entries[p][1]))
 
     def drafter_menu(self):
         names = sorted(self.m.flash)
 
+        def columns():
+            return [("  " + fit("CHECKPOINT", 44) + "  DRAFT HEAD", 0)] if names else []
+
         def rows():
             if not names:
                 return [("You have no checkpoints of your own. The official one always uses Halogen's draft head.", 0, False)]
-            return [("%-28s %s" % (n, "no choice (a %s checkpoint)" % self.m.no_drafter[n] if n in self.m.no_drafter else self.m.drafter_of(n)), self.attr(2) if self.m.drafter_of(n) != self.m.orig_drafter.get(n, "official") else 0, True) for n in names]
+            out = []
+            for n in names:
+                now = self.m.drafter_of(n)
+                changed = now != self.m.orig_drafter.get(n, "official")
+                if n in self.m.no_drafter:
+                    val, a = "no choice (a %s checkpoint)" % self.m.no_drafter[n], curses.A_DIM
+                else:
+                    val, a = now, (self.attr(2) if changed else 0)
+                out.append(([("* " if changed else "  ", self.attr(2)), (fit(n, 44), 0), ("  " + val, a)], 0, True))
+            return out
 
         def act(k, pos):
             if k in ("enter", " ") and names:
@@ -992,20 +1507,36 @@ class Screen:
             return ["The draft head guesses tokens ahead for the GPU model; answers stay the same, only the speed",
                     "changes. official (default): Halogen's own. off: the checkpoint's built-in head.",
                     "Other names: a draft head file shipped with that checkpoint."]
-        self.pick("Draft heads", rows, on_key=act, header=header,
-                  footer="Up/Down move  Enter/Space next choice  q back")
+        def help(pos):
+            n = names[pos]
+            out = ["The draft head guesses tokens ahead for the GPU model; Halogen checks every guess, so answers stay the same and only the speed changes.", "",
+                   ("Now: " + self.m.drafter_of(n), curses.A_BOLD),
+                   "Choices: " + ", ".join(self.m.drafter_choices(n)), "",
+                   ("Examples", self.attr(1) | curses.A_BOLD),
+                   "  Next choice here: Enter or Space",
+                   "  From a shell:     sudo halogenctl flash drafter %s official" % n,
+                   "                    sudo halogenctl flash drafter %s off" % n]
+            return n, out
+        self.pick("Draft heads", rows, on_key=act, header=header, columns=columns,
+                  footer="Up/Down move  Enter/Space next choice  q back", help=help if names else None)
 
     def npu_menu(self):
         items = self.m.npu
+        namew = min(34, max([len(it.ident) for it in items] + [10]) + 1)
+
+        def columns():
+            return [("    " + fit("MODEL", namew) + "  " + fit("STATUS", 8) + "  " + fit("MEMORY", 10) + "  WHAT IT DOES", 0)]
 
         def rows():
             out = []
             for it in items:
                 on = self.m.is_on(it.ident)
-                note = it.desc + (", " + it.mem if it.mem else "")
                 disk = "on disk" if it.downloaded else ("to fetch" if on else "")
-                out.append(("[%s] %-27s %-9s %s" % ("x" if on else " ", it.ident, disk, note),
-                            self.attr(3) if on else 0, True))
+                out.append(([("[x] " if on else "[ ] ", self.attr(3) | curses.A_BOLD if on else curses.A_DIM),
+                             (fit(it.ident, namew), curses.A_BOLD if on else 0), ("  ", 0),
+                             (fit(disk, 8), self.attr(3) if it.downloaded else self.attr(2)), ("  ", 0),
+                             (fit(it.mem, 10), curses.A_DIM), ("  ", 0),
+                             (it.desc, 0 if it.known else self.attr(2))], 0, True))
             return out
 
         def act(k, pos):
@@ -1017,30 +1548,111 @@ class Screen:
             return None
 
         def header():
-            return ["Small models that run on the NPU beside the Flash model, on the same port.",
-                    "Default: %s" % (", ".join(self.default_npu()) or "none"),
-                    "Each takes host memory while in use; tick only the ones you use. \"to fetch\": downloaded",
-                    "before Halogen's next start. halogen-spotter-0.6b isn't here: HALOGEN_AGENT_GUARD",
-                    "(watch or hold, under All settings) adds it, and hold also decider-4b."]
-        self.pick("NPU models (%d on)" % len(self.m.npu_shown_on()), rows, on_key=act, header=header,
-                  footer="Up/Down move  Space tick  d default list  q back")
+            w = self.s.getmaxyx()[1] - 4
+            return self.wrap("Small models that run on the NPU beside the Flash model, on the same port. Each takes "
+                             "host memory while in use: tick only the ones you use. \"to fetch\": downloaded before "
+                             "Halogen's next start. halogen-spotter-0.6b isn't here: HALOGEN_AGENT_GUARD (watch or "
+                             "hold, under All settings) adds it, and hold also decider-4b.", w, 3) + \
+                self.wrap("Default: %s" % (", ".join(self.default_npu()) or "none"), w, 2)
+        self.pick("NPU models (%d on)" % len(self.m.npu_shown_on()), rows, on_key=act, header=header, columns=columns,
+                  footer="Up/Down move  Space tick  d default list  q back", help=lambda p: self.npu_help(items[p]))
+
+    def profiles_menu(self):
+        """Saved settings: Enter on one puts it on the screen; s saves the screen under a name; x deletes."""
+        def names():
+            return list(self.m.saved_profiles())
+
+        def columns():
+            return [("  " + fit("NAME", 30) + "  " + fit("FLASH CHECKPOINT", 44) + "  AGAINST THE SCREEN", 0)]
+
+        def rows():
+            out = [([("  + ", self.attr(3) | curses.A_BOLD), ("Save the screen as new saved settings...", curses.A_BOLD)], 0, True)]
+            for n in names():
+                text = self.m.saved_profiles()[n]
+                d = self.m.profile_differences(n)
+                tag = " (new, saved with Review and save)" if n in self.m.profile_saves and n not in self.m.profiles else \
+                      (" (replaced on save)" if n in self.m.profile_saves else "")
+                out.append(([("    ", 0), (fit(n, 30), curses.A_BOLD), ("  ", 0),
+                             (fit(self.m.profile_flash(text) or "-", 44), curses.A_DIM), ("  ", 0),
+                             ("the same" if d == 0 else "%d difference%s" % (d, "" if d == 1 else "s"),
+                              self.attr(3) if d == 0 else self.attr(2)),
+                             (tag, curses.A_DIM)], 0, True))
+            for n in sorted(self.m.profile_deletes):
+                out.append(([("    ", 0), (fit(n, 30), curses.A_DIM), ("  deleted when you save", self.attr(4))], 0, False))
+            return out
+
+        def save():
+            n = self.ask_line("Name for these settings (letters, digits, . _ -):", "")
+            if n is None or not n.strip():
+                return
+            n = n.strip()
+            if n in self.m.saved_profiles() and not self.confirm("Replace the saved settings %s?" % n):
+                return
+            err = self.m.save_profile(n)
+            self.msg = ("Not saved: " + err) if err else "%s is saved together with your other changes (Review and save)." % n
+
+        def act(k, pos):
+            ns = names()
+            n = ns[pos - 1] if 1 <= pos <= len(ns) else None
+            if k == "s" or (k in ("enter", " ") and pos == 0):
+                save()
+            elif k in ("enter", " ") and n:
+                notes = self.m.load_profile(n)
+                self.msg = ("Loaded %s: Review and save makes it real." % n) + (" " + notes[0] if notes else "")
+            elif k in ("x", curses.KEY_DC) and n:
+                if self.confirm("Delete the saved settings %s?" % n):
+                    self.m.delete_profile(n)
+                    self.msg = "%s is deleted when you save." % n
+            return None
+
+        def header():
+            return ["Keep the screen's settings under a name and go back to them later: the Flash checkpoint,",
+                    "the NPU models and halogen.env's settings. Loading puts them on the screen to review and save."]
+
+        def help(pos):
+            ns = names()
+            out = [self.MENU_HELP["profiles"], "", ("Keys", self.attr(1) | curses.A_BOLD),
+                   "  Enter  on a name: put its settings on the screen (nothing is saved yet)",
+                   "  s      save the screen as it stands under a new or existing name",
+                   "  x      delete a saved name (when you save)",
+                   "", ("Examples", self.attr(1) | curses.A_BOLD),
+                   "  long-context: CTX=1048576 with YaRN, fewer slots",
+                   "  agents: the agent guard on, more cache branches",
+                   "  The files: /srv/configs/profiles/<name>.env (halogen.env's form, plus a #halos flash= line)"]
+            if 1 <= pos <= len(ns):
+                text = self.m.saved_profiles()[ns[pos - 1]]
+                env = EnvFile(text)
+                sets = ["%s=%s" % (o.key, env.get(o.key)) for o in self.m.options if env.get(o.key) is not None]
+                out = [("Checkpoint: " + (self.m.profile_flash(text) or "-"), curses.A_BOLD)]
+                if self.m.npu_edition:
+                    out.append("NPU models: " + (env.get(NPU_KEY) or "none"))
+                out += ["", ("Settings it sets (%d)" % len(sets), self.attr(1) | curses.A_BOLD)] + ["  " + x for x in sets]
+                return ns[pos - 1], out
+            return "Saved settings", out
+        self.pick("Saved settings", rows, on_key=act, header=header, columns=columns,
+                  footer="Up/Down move  Enter load  s save as  x delete  q back", help=help)
 
     def default_npu(self):
         return self.m.npu_list(self.m.npu_default)
 
     def settings_menu(self, title, keys, sections=False):
         flt = [""]
+        namew = min(34, max([len(k) - len("HALOGEN_") for k in keys] + [10]) + 2)
 
         def visible():
             f = flt[0].lower()
             return [k for k in keys if not f or f in k.lower() or f in self.m.option[k].desc.lower()]
 
+        def columns():
+            return [("  " + fit("SETTING", namew) + "  VALUE" + ("   (search: %s)" % flt[0] if flt[0] else ""), 0)]
+
         def build():
             out, idx, last = [], [], None
+            w = self.s.getmaxyx()[1]
             for k in visible():
                 o = self.m.option[k]
                 if sections and o.section != last and not flt[0]:
-                    out.append(("-- %s --" % o.section, curses.A_BOLD | self.attr(1), False))
+                    out.append((o.section, 0, False, "head"))
                     idx.append(None)
                     last = o.section
                 v = self.m.values[k]
@@ -1048,8 +1660,12 @@ class Screen:
                 val = o.unset_text() if v is None else v
                 if v is not None and v == o.halos_value:
                     val += " (halOS default)"
-                out.append(("%s %-34s %s" % ("*" if changed else " ", k[len("HALOGEN_"):], val),
-                            self.attr(2) if changed else (0 if v is None else curses.A_BOLD), True))
+                va = self.attr(2) if changed else (curses.A_DIM if v is None else curses.A_BOLD)
+                if self.m.problem(k):
+                    va = self.attr(4) | curses.A_BOLD
+                out.append(([("* " if changed else "  ", self.attr(2) | curses.A_BOLD),
+                             (fit(k[len("HALOGEN_"):], namew), curses.A_BOLD if v is not None or changed else 0),
+                             ("  ", 0), (fit(val, max(10, w - namew - 7)), va)], 0, True))
                 idx.append(k)
             if not out:
                 out.append(("Nothing matches \"%s\". Press / to search again." % flt[0], 0, False))
@@ -1068,14 +1684,18 @@ class Screen:
             if not k:
                 return []
             o = self.m.option[k]
-            w = self.s.getmaxyx()[1] - 3
-            out = self.wrap(o.desc, w, 2)
-            out.append(shown("%s. Default: %s" % (k, o.default_text()))[:w])
+            w = self.s.getmaxyx()[1] - 4
+            out = [[(k, curses.A_BOLD | self.attr(1))]]
+            out += self.wrap(o.desc, w, 2)
+            v = self.m.values[k]
+            if v is not None and len(v) > w - namew - 10:
+                out += self.wrap("Now: " + v, w, 3)
+            out += self.wrap("Default: " + o.default_text(), w, 2)
             if o.kind:
                 out += self.wrap("Takes %s%s" % (o.kind.describe(), "; " + o.kind.hint if o.kind.hint else ""), w, 2)
             bad = self.m.problem(k)
             if bad:
-                out.append(shown("Your file's value %s: Enter to choose another" % bad)[:w])
+                out.append([(shown("Your file's value %s: Enter to choose another" % bad)[:w], self.attr(4))])
             return out
 
         def act(k, pos):
@@ -1097,8 +1717,11 @@ class Screen:
                 self.msg = "%s back to what your file had." % key
             return None
 
-        self.pick(title, rows, on_key=act, detail=detail,
-                  footer="Enter edit  r default  u undo  / search  q back")
+        def help(pos):
+            k = key_at(pos)
+            return self.option_help(k) if k else ("", [])
+        self.pick(title, rows, on_key=act, detail=detail, columns=columns,
+                  footer="Enter edit  r default  u undo  / search  q back", help=help)
 
     def edit_option(self, key):
         """On/off and choices: a list to pick from. Numbers and forms: presets, or type one.
@@ -1150,7 +1773,7 @@ class Screen:
 
         start = next((i for i, (what, v) in enumerate(entries) if what == "value" and v == cur), 0)
         r = self.pick(key, rows, header=header, start=start,
-                      footer="Up/Down move  Enter choose  q back without a change")
+                      footer="Up/Down move  Enter choose  q back without a change", help=lambda p: self.option_help(key))
         if r is None:
             return
         what, v = entries[r]
@@ -1191,7 +1814,7 @@ class Screen:
         if not changes:
             self.msg = "Nothing changed yet."
             return False
-        if self.m.no_restart:
+        if self.m.no_restart or not self.m.needs_restart():
             acts = [("save", "Save")]
         elif self.m.running:
             acts = [("restart", "Save and restart Halogen now (it stops answering for a few minutes)"),
@@ -1250,6 +1873,7 @@ def main():
     model = Model(read_text(os.path.join(a.dir, "env")), template, allowed, read_text(a.catalog),
                   read_text(os.path.join(a.dir, "state")), a.no_restart, kinds,
                   read_text(a.flash_catalog) if os.path.exists(a.flash_catalog) else "")
+    model.read_profiles(os.path.join(a.dir, "profiles"))
     m = re.search(r"^%s=(.*)$" % NPU_KEY, template, re.M)
     model.npu_default = m.group(1) if m else ""
     for name in ("env.new", "choices"):
@@ -1257,6 +1881,9 @@ def main():
             os.unlink(os.path.join(a.dir, name))
         except FileNotFoundError:
             pass
+    if os.path.isdir(os.path.join(a.dir, "profiles-out")):
+        print("settings-tui: %s/profiles-out is already there" % a.dir, file=sys.stderr)
+        return 2
     if a.batch:
         run_batch(model, sys.stdin)
         save = True

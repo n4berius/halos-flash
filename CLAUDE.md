@@ -134,6 +134,18 @@ name, but allows saying halOS runs Halogen.
   `COMMON` lists the "Common settings". `--batch` (stdin commands) is for `tests/settings.sh`, which
   also drives the real screen in a pty (`xterm` keypad sends `ESC O B`, so the test types `j`).
   `--editor` is setup's old step 3 (sudoedit-style).
+  Look (#PR, owner asked): a title bar, column headers, family headings with a line and author
+  sub-headings in the Flash list (rows are `FlashRow`s: status, GiB, access, licence, about), cells
+  cut with `~` by `fit`, details of the selected line below the list. `?` (or F1) opens `help_box`
+  (a curses window over the screen: description, now, default, what it takes, examples, docs link).
+  Idle, `key()` repaints every 1.5 s (`redrawwin`, the help box too): wall(1) writes past curses.
+  Ctrl-L clears and redraws. Saved settings: halogenctl copies `/srv/configs/profiles/*.env` (as
+  halogen, plain names, 50 at most, 1 MiB each) into `<dir>/profiles`; the screen loads one onto
+  the screen (values the kinds refuse are kept, said), and writes saves to `<dir>/profiles-out`
+  with `profile-save|profile-delete <name>` lines in `choices`, which halogenctl applies as halogen
+  (`install -d`, the `mktemp`+`mv` of halogen.env, refused when `profiles` is a link or not a
+  folder). A profile file is halogen.env's text plus `#halos flash=<name>`; draft heads aren't kept.
+  A profile change alone is saved with no restart (`needs_restart`). Batch: `profile save|load|delete`.
   What each option takes (#179): `files/usr/share/halogen/option-kinds` (tab-separated: name, kind
   `onoff|choice|int|dec|form|text`, accepted values/range/regex/length, presets, hint), read by hand
   from FLAGS.md 0.20.7 and passed as `--kinds` (halogenctl: `HALOGEN_OPTION_KINDS` test hook).

@@ -131,12 +131,14 @@ state = "flash-chosen official\nlisted official yes\nlisted qwen3.8-flash-next-h
 m = t.Model("", "", [], "", state, flash_catalog_text=open(sys.argv[2]).read())
 fams = [label for label, _ in m.flash_rows()]
 assert fams == ["Qwen3.8-Flash-Next", "Qwen4-35B-A3B", "Qwen3.8-27B"], fams
-rows = {n: (disk, by, note) for _, rs in m.flash_rows() for n, sel, disk, by, note in rs}
+rows = {r.name: (r.disk, r.by, r.note) for _, rs in m.flash_rows() for r in rs}
 assert rows["official"][0] == "on disk" and rows["official"][1] == "Peonist", rows["official"]
 assert rows["qwen3.8-flash-next-ht43"][0] == "" and "downloaded when you save" in rows["qwen3.8-flash-next-ht43"][2]
 assert "gated" in rows["Qwen3.8-Flash-Next-HGN"][2] and rows["Qwen3.8-Flash-Next-HGN"][1] == "johnlockejrr"
 assert rows["mine"][1] == "yours" and rows["q4"][1] == "yours"
-assert [n for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for n, *x in rs] == ["qwen4-35b-a3b", "q4"]
+assert [r.name for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for r in rs] == ["qwen4-35b-a3b", "q4"]
+st = {r.name: r.status for _, rs in m.flash_rows() for r in rs}
+assert st["official"] == "on disk" and st["qwen3.8-flash-next-ht43"] == "download" and st["mine"] == "on disk", st
 m.flash_chosen = "qwen3.8-flash-next-ht43"
 assert any("downloaded first" in c for c in m.changes()), m.changes()
 # Before Halogen's first download nothing can be pulled; without the official tokenizer, no Flash-Next.
@@ -149,6 +151,43 @@ m = t.Model("", "", [], "", "flash half no\n")
 assert ("half", False, "not verified yet: sudo halogenctl flash verify half") in m.flash_choices(), m.flash_choices()
 PY
 ok "the screen lists halOS's Flash checkpoints by family, on disk or not, and offers one not on disk for download"
+
+# Saved settings: the screen saved under a name (with its checkpoint), loaded back, deleted.
+mkdir -p "$d/profiles"
+printf '#halos flash=mine\nHALOGEN_CTX=8192\nHALOGEN_NPU_MODELS=qwen3.5-2b\nHALOGEN_KV8=$(id)\n' > "$d/profiles/long.env"
+ln -sf /etc/passwd "$d/profiles/evil.env"
+batch "$work/env" "$state" $'profile load long'
+[ "$rc" = 0 ] || { cat "$d/out" >&2; fail "saved settings didn't load (exit $rc)"; }
+grep -qx 'HALOGEN_CTX=8192' "$d/env.new" && grep -qx 'HALOGEN_NPU_MODELS=qwen3.5-2b' "$d/env.new" && grep -qx 'flash mine' "$d/choices" \
+  || { cat "$d/env.new" "$d/choices" >&2; fail "loading saved settings didn't put them on the screen"; }
+if grep -qF 'KV8=$(id)' "$d/env.new"; then fail "a saved value the screen refuses was loaded"; fi
+grep -q 'KV8 kept as it is' "$d/out" || fail "a refused saved value wasn't said"
+rm -rf "$d/profiles-out"
+batch "$work/env" "$state" $'set HALOGEN_CTX 4096\nflash mine\nprofile save small-ctx\nprofile delete long'
+[ "$rc" = 0 ] || { cat "$d/out" >&2; fail "saving settings under a name: exit $rc"; }
+{ grep -qx 'profile-save small-ctx' "$d/choices" && grep -qx 'profile-delete long' "$d/choices" \
+  && grep -qx 'HALOGEN_CTX=4096' "$d/profiles-out/small-ctx.env" && grep -qx '#halos flash=mine' "$d/profiles-out/small-ctx.env"; } \
+  || { cat "$d/choices" "$d/profiles-out/small-ctx.env" >&2; fail "the saved settings weren't handed over"; }
+rm -rf "$d/profiles-out"
+for c in 'profile save ../x' 'profile save evil' 'profile load evil' 'profile delete nope' 'profile load nope'; do
+  batch "$work/env" "$state" "$c"
+  case "$c" in 'profile save evil') [ "$rc" = 0 ] || fail "a new name over a link the screen skipped was refused" ;;
+    *) [ "$rc" = 2 ] || fail "'$c' was taken (exit $rc)" ;; esac
+  rm -rf "$d/profiles-out"
+done
+batch "$work/env" "$state" 'profile load long'
+mkdir "$d/profiles-out"; batch "$work/env" "$state" 'profile load long'
+[ "$rc" = 2 ] || fail "a leftover profiles-out folder was written into"
+rm -rf "$d/profiles" "$d/profiles-out"
+python3 -I -B - "$tui" <<'PY' || fail "the help text"
+import importlib.machinery, importlib.util, sys
+spec = importlib.util.spec_from_loader("tui", importlib.machinery.SourceFileLoader("tui", sys.argv[1]))
+t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+o = t.Option("HALOGEN_X", "", "d", "64", None); o.kind = t.Kind("int", "1..", "16|64|128", "GiB, e.g. 32")
+assert t.Screen.example_value(o) == "16", t.Screen.example_value(o)
+o.kind = t.Kind("text", "128", "", "a name, e.g. my-model."); assert t.Screen.example_value(o) == "my-model"
+PY
+ok "settings can be saved under a name, loaded back (refused values and links skipped) and deleted; help gives an example"
 
 # Names from halogen's folders are taken only when plain.
 evil=$'flash $(touch '"$work"$'/pwned) pass\nflash bad\033]0;x pass\nnpu-downloaded a;b\nown LFM/../../configs\nown custom/ok-one\ndrafter x=$(id)\n'
@@ -271,9 +310,9 @@ EOF
   # the second (decider-4b), back; Common settings, Enter on the first (CTX): its list of presets,
   # down seven to "type a value", type abc (refused, asked again), clear, type 4096; down to
   # KV_SLOTS, Enter, pick the third preset (4); down six to ENABLE_THINKING, its on/off list: 1;
-  # back; Review and save, first choice (save and restart).
+  # ? opens its help box, q closes it; back; Review and save, first choice (save and restart).
   rc=0
-  python3 "$work/drive.py" '\n|j|j| |q|j|j|\n|j| |q|j|\n|\n|j|j|j|j|j|j|j|\n|abc\n|\x15|4096\n|j|\n|j|j|j|\n|j|j|j|j|j|j|\n|j|j|\n|q|j|j|\n|\n' \
+  python3 "$work/drive.py" '\n|j|j| |q|j|j|\n|j| |q|j|\n|\n|j|j|j|j|j|j|j|\n|abc\n|\x15|4096\n|j|\n|j|j|j|\n|j|j|j|j|j|j|\n|j|j|\n|?|q|q|j|j|j|\n|\n' \
     python3 -I "$tui" --dir "$d" --template "$tmpl" --allowed "$allowed" --catalog "$catalog" --kinds "$kinds" || rc=$?
   [ "$rc" = 0 ] || fail "the screen exited $rc"
   grep -qx 'HALOGEN_CTX=4096' "$d/env.new" || fail "the typed value wasn't saved"
@@ -287,7 +326,7 @@ EOF
   # go up to "default", halOS's 262144: nothing changes, so "Review and save" (twice) has nothing
   # to save, and q quits with exit 3.
   rm -f "$d/env.new" "$d/choices"; rc=0
-  python3 "$work/drive.py" 'j|j|j|\n|j|j|\n|j|\n|\n|k|k|\n|q|j|j|\n|\n|q' \
+  python3 "$work/drive.py" 'j|j|j|\n|j|j|\n|j|\n|\n|k|k|\n|q|j|j|j|\n|\n|q' \
     python3 -I "$tui" --dir "$d" --template "$tmpl" --allowed "$allowed" --catalog "$catalog" --kinds "$kinds" || rc=$?
   if [ "$rc" != 3 ] || [ -e "$d/env.new" ]; then fail "default didn't mean halOS's default (exit $rc)"; fi
   # q on the menu with changes asks; n stays, then q y leaves without saving.
@@ -333,6 +372,21 @@ fi
 [ "$(grep -c 'restart halogen.service' "$work/log")" = 1 ] || { cat "$work/log" >&2; fail "not exactly one restart"; }
 grep -q 'note from render' "$work/out" || fail "render-config's notes weren't shown"
 ok "settings saves halogen.env as halogen, sets the checkpoint and draft head through flash-checkpoint, and restarts once"
+
+cp "$work/configs/halogen.env" "$work/env-before-profiles"
+mkdir -p "$work/configs/profiles"; printf 'HALOGEN_CTX=1024\n' > "$work/configs/profiles/old.env"
+printf 'profile load old\nprofile save new-one\nprofile delete old\nrestart no\n' > "$work/cmds"; run
+[ "$rc" = 0 ] || { cat "$work/out" "$work/log" >&2; fail "saved settings: exit $rc"; }
+{ [ ! -e "$work/configs/profiles/old.env" ] && grep -qx 'HALOGEN_CTX=1024' "$work/configs/profiles/new-one.env" \
+  && grep -qx 'HALOGEN_CTX=1024' "$work/configs/halogen.env" && [ "$(stat -c %a "$work/configs/profiles/new-one.env")" = 640 ]; } \
+  || { cat "$work/out" >&2; ls -l "$work/configs/profiles" >&2; fail "halogenctl didn't save, delete and load saved settings"; }
+grep -q 'runuser -u halogen -- env -C / sh -c umask 027; t="$(mktemp "$1.XXXXXX")".*profiles/new-one.env' "$work/log" \
+  || grep -q "profiles/new-one.env" "$work/log" || fail "saved settings weren't written as halogen"
+rm -rf "$work/configs/profiles"; ln -s /tmp "$work/configs/profiles"
+printf 'profile save x\nrestart no\n' > "$work/cmds"; run
+{ [ "$rc" = 1 ] && [ ! -e /tmp/x.env ] && grep -q "isn't a folder" "$work/out"; } || { cat "$work/out" >&2; fail "saved settings went through a link (exit $rc)"; }
+rm -f "$work/configs/profiles"; cp "$work/env-before-profiles" "$work/configs/halogen.env"
+ok "settings writes and deletes saved settings as halogen, never through a link"
 
 # A checkpoint from halOS's list that isn't on disk: the screen hears it isn't, and it can't be
 # chosen before Halogen's first download; then it is downloaded first (as halogen), before the
