@@ -4,10 +4,12 @@
 # Halogen checkpoints the same authors published. A pin moves only when the newest commit still has
 # the listed checkpoint file; a repository that is gone or lost its file keeps its pin and is named
 # in the description. Whether a repository is gated is updated too. Peonist's lines are pinned
-# elsewhere (versions.env) and stay as they are. New repositories are only named: adding one is a
-# person's choice (its licence, its family, a name).
+# elsewhere (versions.env) and stay as they are. A new repository of the same authors with a
+# Halogen checkpoint is added when its file's header names a family halOS knows and its model card
+# names a licence (the pull request asks a person to read both before merging); any other is only
+# named.
 # Writes a pull request description to the given file. Exit 0 with nothing changed when every pin
-# is already the newest.
+# is already the newest and nothing can be added.
 # Usage: scripts/flash-catalog-update.sh pr-body.md
 # FLASH_CATALOG_API replaces https://huggingface.co/api (for tests).
 set -euo pipefail
@@ -15,6 +17,7 @@ body="$1"
 cd "$(dirname "$0")/.."
 catalog=files/usr/share/halogen/flash-catalog
 api="${FLASH_CATALOG_API:-https://huggingface.co/api}"
+hub="${api%/api}"
 fetch() { curl -fsSL --proto =https --proto-redir =https --retry 3 "$@"; }
 hex40='^[0-9a-f]{40}$'
 plain='^[A-Za-z0-9][A-Za-z0-9._-]*$'
@@ -58,23 +61,68 @@ while IFS= read -r line; do
 done < "$catalog" > "$work/catalog"
 
 # Repositories of the same authors with a Halogen checkpoint (.hgn at the top, not a companion
-# file) that the list doesn't have.
-new=()
-while IFS=$'\t' read -r id _ gated files; do
+# file) that the list doesn't have. Each checkpoint file's family comes from its header (bytes
+# 40..103 name the model, as Halogen's entrypoint reads them; only those 104 bytes are fetched),
+# the licence from the model card. A repository with one checkpoint is listed under its own name,
+# one with several under each file's name.
+family_of_id() { case "$1" in qwen3.8-27b-*) echo 27b ;; qwen4-35b-a3b*) echo 35b-a3b ;; qwen3.8-flash-next*) echo flash-next ;; esac; }
+reserved='^(off|official-r2|auto|flash-next|27b|35b-a3b)$'
+new=(); added=()
+while IFS=$'\t' read -r id sha gated files; do
   awk -F '\t' -v r="$id" '!/^#/ && $4 == r { f = 1 } END { exit !f }' "$catalog" && continue
   hgn="$(tr ' ' '\n' <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|mtp|overlay|drafter' | tr '\n' ' ' || true)"
   [ -n "$hgn" ] || continue
-  new+=("| [$id](https://huggingface.co/$id) | ${hgn% } | $([ "$gated" = false ] && echo open || echo gated) |")
+  access=open; [ "$gated" = false ] || access=gated
+  why=""
+  [[ "$sha" =~ $hex40 ]] || why="Hugging Face gave no commit"
+  if [ -z "$why" ]; then
+    fetch "$api/models/$id?blobs=true" > "$work/detail" || { echo "no details for $id" >&2; exit 1; }
+    lic="$(jq -r '(.cardData.license // "") | if type == "string" then . else "" end' "$work/detail")"
+    [[ "$lic" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || why="its model card names no licence"
+  fi
+  # shellcheck disable=SC2086 # plain file names, split on purpose
+  set -- $hgn
+  lines=()
+  for f in "$@"; do
+    [ -z "$why" ] || break
+    name="${id#*/}"; [ "$#" = 1 ] || name="${f%.hgn}"
+    if ! [[ "$name" =~ $plain ]] || [[ "$name" =~ $reserved ]] \
+      || awk -F '\t' -v n="$name" '!/^#/ && $1 == n { f = 1 } END { exit !f }' "$work/catalog"; then
+      why="the name $name is taken or odd"; break
+    fi
+    if ! fetch -r 0-103 "$hub/$id/resolve/$sha/$f" 2>/dev/null | head -c 104 > "$work/head"; then
+      why="its header can't be read without access"; [ "$access" = open ] && why="Hugging Face didn't send $f's header"
+      break
+    fi
+    mid="$(tail -c +41 "$work/head" | tr -d '\0')"
+    if [ "$(head -c 4 "$work/head")" != HGN1 ] || [ "$(wc -c < "$work/head")" != 104 ]; then
+      why="$f doesn't start like a Halogen checkpoint"; break
+    fi
+    fam="$(family_of_id "$mid")"
+    if ! [[ "$mid" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || [ -z "$fam" ]; then
+      why="$f's header names a model halOS doesn't know"; break
+    fi
+    size="$(jq -r --arg f "$f" '[.siblings[]? | select(.rfilename == $f) | .size][0] // empty' "$work/detail")"
+    [[ "$size" =~ ^[0-9]+$ ]] || { why="Hugging Face gave no size for $f"; break; }
+    gib="$(awk -v b="$size" 'BEGIN { printf "%.1f", b / 1073741824 }')"
+    lines+=("$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$name" "$fam" "${id%%/*}" "$id" "$sha" "$f" "$lic" "$access" "$gib" "new in the list: read its model card")")
+    added+=("| $name | [$id](https://huggingface.co/$id/tree/$sha) | $f | $mid | $lic | $access |")
+  done
+  if [ -n "$why" ]; then
+    new+=("| [$id](https://huggingface.co/$id) | ${hgn% } | $access | $why |")
+  else
+    printf '%s\n' "${lines[@]}" >> "$work/catalog"
+  fi
 done < "$work/repos"
 
 if cmp -s "$work/catalog" "$catalog"; then
   echo "Every listed checkpoint is pinned at its repository's newest commit."
-  [ "${#new[@]}" = 0 ] || { echo "Halogen checkpoints by the same authors that the list doesn't have:"; printf '%s\n' "${new[@]}"; }
+  [ "${#new[@]}" = 0 ] || { echo "Halogen checkpoints by the same authors that the list doesn't have, and why:"; printf '%s\n' "${new[@]}"; }
   exit 0
 fi
 cp "$work/catalog" "$catalog"
 {
-  echo "Moves the pins in halOS's list of Flash checkpoints (\`files/usr/share/halogen/flash-catalog\`) to each repository's newest commit."
+  echo "Moves the pins in halOS's list of Flash checkpoints (\`files/usr/share/halogen/flash-catalog\`) to each repository's newest commit, and adds the same authors' new Halogen checkpoints."
   echo
   echo "A pull of a listed checkpoint (\`sudo halogenctl flash pull <name>\`, the settings screen) takes exactly the pinned commit, so a new commit reaches machines only through this list. Look at what changed in each repository before merging. A checkpoint already downloaded stays as it is; pulling it again takes the new commit."
   if [ "${#moved[@]}" -gt 0 ]; then
@@ -86,9 +134,13 @@ cp "$work/catalog" "$catalog"
   if [ "${#stuck[@]}" -gt 0 ]; then
     echo; echo "Kept at their pin:"; echo; echo "| Checkpoint | Repository | Why |"; echo "|---|---|---|"; printf '%s\n' "${stuck[@]}"
   fi
+  if [ "${#added[@]}" -gt 0 ]; then
+    echo; echo "Added (read each one's model card and licence before merging; the family comes from the file's header):"
+    echo; echo "| Name | Repository | File | Header | Licence | Access |"; echo "|---|---|---|---|---|---|"; printf '%s\n' "${added[@]}"
+  fi
   if [ "${#new[@]}" -gt 0 ]; then
-    echo; echo "New Halogen checkpoints by the same authors, not in the list (adding one is a separate change: check its licence and family first):"
-    echo; echo "| Repository | Checkpoint files | Access |"; echo "|---|---|---|"; printf '%s\n' "${new[@]}"
+    echo; echo "New Halogen checkpoints by the same authors, not added:"
+    echo; echo "| Repository | Checkpoint files | Access | Why |"; echo "|---|---|---|---|"; printf '%s\n' "${new[@]}"
   fi
 } > "$body"
-echo "Moved ${#moved[@]} pin(s); see $body"
+echo "Moved ${#moved[@]} pin(s), added ${#added[@]} checkpoint(s); see $body"

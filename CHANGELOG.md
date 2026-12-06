@@ -16,7 +16,8 @@ it promotes.
   commit in the list, `sudo halogenctl flash list --all` shows them all, and `flash use <name>`
   downloads one that isn't on disk before it switches. johnlockejrr's checkpoints are gated:
   ask for access on Hugging Face and set your token (`sudo halogenctl hf-token`). A weekly
-  workflow proposes newer commits (#196).
+  workflow proposes newer commits, and adds the same authors' new checkpoints once their
+  repositories have the files (#196).
 - The settings screen's Flash checkpoint list now works like its NPU list: it shows every
   checkpoint halOS knows by family, and whether each one is on disk. Choose one that isn't, and
   halOS downloads it when you save, while Halogen keeps serving, then switches to it (#196).

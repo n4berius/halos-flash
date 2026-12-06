@@ -1122,7 +1122,11 @@ The settings screen shows the same list (see [The settings screen](#the-settings
 - **Pinned.** For each checkpoint, the list gives one repository, one exact commit and one file.
   A pull by the name takes only that commit. If Hugging Face gives a different commit, the pull
   stops. A weekly workflow opens a pull request when an author publishes a newer commit, so a
-  person looks at the change first. To get another commit, use the repository:
+  person looks at the change first. The same pull request adds a new checkpoint from the same
+  authors when its repository has the file, the file's first bytes name a model family halOS
+  knows, and its model card names a licence. An empty repository is not added. Quat3rnion's
+  `Qwen4-35B-A3B-HGN-abliterated` has no checkpoint file yet (December 2026), so it comes this way
+  when its author uploads one. To get another commit, use the repository:
   `flash pull <repository> --revision <commit> --as <name>`.
 - **Peonist's.** `official` (always on disk), `qwen3.8-flash-next-ht43` (Peonist's smaller
   Flash-Next checkpoint: about 8 GiB less memory, prompts are read 6 to 10% slower; see
