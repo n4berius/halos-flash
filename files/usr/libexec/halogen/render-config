@@ -146,14 +146,15 @@ case "$choice" in
       case "$mid" in qwen3.8-27b-*) own_fam=27b ;; qwen4-35b-a3b*) own_fam=35b-a3b ;; esac
       own_27b=0
       [ "$own_fam" != 27b ] || own_27b=1
-      tower=qwen38-flash-next-vision.hgn
-      [ "$own_27b" = 0 ] || tower=qwen38-27b-vision.hgn
+      # Each family's vision tower, under the name the entrypoint's vision_name looks for (the
+      # 35B-A3B's since Halogen 0.22.2).
+      case "$own_fam" in
+        27b) tower=qwen38-27b-vision.hgn ;;
+        35b-a3b) tower=qwen4-35b-a3b-vision.hgn ;;
+        *) tower=qwen38-flash-next-vision.hgn ;;
+      esac
       # HALOGEN_VISION_TOWER=1 looks beside the checkpoint, and a missing tower stops Halogen.
-      # Halogen 0.22.0 serves Qwen4-35B-A3B text only, and refuses to start with a tower set.
-      if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ "$own_fam" = 35b-a3b ]; then
-        ignore HALOGEN_VISION_TOWER "Halogen serves Qwen4-35B-A3B text only for now, so images stay off"
-        unset 'values[HALOGEN_VISION_TOWER]'
-      elif [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
+      if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
         ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off"
         unset 'values[HALOGEN_VISION_TOWER]'
       fi

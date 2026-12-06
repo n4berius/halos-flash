@@ -1182,7 +1182,8 @@ Things to know for every checkpoint of your own:
   or if it needs more memory than is free. `sudo halogenctl status` and the selftest then tell
   you. `sudo halogenctl flash use official` brings back the official model.
 - **Images.** With `HALOGEN_VISION_TOWER=1`, images work only if the checkpoint has a vision tower
-  (`qwen38-flash-next-vision.hgn`, or `qwen38-27b-vision.hgn` for Qwen3.8-27B). Without one,
+  (`qwen38-flash-next-vision.hgn`, `qwen38-27b-vision.hgn` for Qwen3.8-27B, or
+  `qwen4-35b-a3b-vision.hgn` for Qwen4-35B-A3B). Without one,
   images stay off, and `halogenctl config` tells why.
 - **Qwen3.8-27B.** Halogen can also serve a smaller model. See
   [Qwen3.8-27B, when memory is short](#qwen38-27b-when-memory-is-short).
@@ -1283,8 +1284,12 @@ sudo halogenctl flash use flash-next     # back to the Flash model
 For the 35B-A3B:
 
 - Apps must ask for the model `halogen-qwen4-35b-a3b` (unless you set `HALOGEN_MODEL_ID`).
-- It is text only in Halogen 0.22.0. Halogen refuses a request with an image. halOS ignores
-  `HALOGEN_VISION_TOWER=1` for it, because Halogen doesn't start with it.
+- It reads images since Halogen 0.22.2. `flash pull 35b-a3b` downloads its vision tower
+  (`qwen4-35b-a3b-vision.hgn`, 893 MB). Set `HALOGEN_VISION_TOWER=1` to turn images on, as for
+  the other models ([Halogen's page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)).
+  If you pulled it before, pull it again to get the tower: switch to another checkpoint first,
+  then `sudo halogenctl flash pull 35b-a3b`. The files you have are kept, and only the tower is
+  downloaded. Without the tower, halOS keeps images off and `halogenctl config` tells why.
 - Its lookup table (`qwen4-35b-a3b-ht4-ngram.hgn`, 20.5 GB) and its draft head
   (`qwen4-35b-a3b-drafter-v1.hgn`) are beside the checkpoint. Halogen finds them there, and
   checks that the draft head fits. So `flash drafter` and `flash check` don't apply.

@@ -1706,7 +1706,7 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   weren't compared with 0.20.7's (bench refuses a tool without `lead_line`/`ask`/`main`).
 - **Halogen 0.22.0** (#192, the update workflow's PR) and model families (#194, owner asked):
   Qwen4-35B-A3B joins the image (engine `qwen4a3`, header id `qwen4-35b-a3b*`, model id
-  `halogen-qwen4-35b-a3b`, text only: the entrypoint exits on `HALOGEN_VISION_TOWER`; its table
+  `halogen-qwen4-35b-a3b`, text only until 0.22.2 (see below); its table
   `qwen4-35b-a3b-ht4-ngram.hgn` and draft head `qwen4-35b-a3b-drafter-v1.hgn` beside the checkpoint,
   the entrypoint's `drafter_head` picks the head itself after `halogen-tools head-file --base` says it
   fits; its own tokenizer, and the entrypoint refuses a Qwen 3 tokenizer with it and a Qwen4 one with
@@ -1716,7 +1716,8 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   `qwen4-35b-a3b`; `flash pull 35b-a3b` is pinned like the 27B (`HALOGEN_35B_REPO/_REVISION/_SHA256`,
   `scripts/pin-model.sh 27B|35B`, which replaced `pin-27b.sh`; `halogen-update.sh` moves both), needs
   the table and `tokenizer/` from the repository (a third party's identical table is reflink-copied
-  from `flash/qwen4-35b-a3b` after re-hashing), takes only `drafter35` as drafter, no vision tower.
+  from `flash/qwen4-35b-a3b` after re-hashing), takes only `drafter35` as drafter, and (0.22.2)
+  `vision35` (`qwen4-35b-a3b-vision.hgn`) as its vision tower.
   verify gets `-e HALOGEN_CHECKPOINT=<this folder's checkpoint>` (0.22.0's verify passes `--served
   $HALOGEN_CHECKPOINT`; untested against the real image) and skips both tables. `valid_name` refuses
   `flash-next`, `27b`, `35b-a3b`; `halogenctl flash use <family>` picks Peonist's (`official`,
@@ -1732,6 +1733,19 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   (`delta_setup`: a fine-tune's changed tensors over a base file beside it), copying Peonist's 35B
   draft head to a third party's build, Flash-Next fine-tunes picking the official head by
   themselves now (`drafter_head` for `qwen3.8-flash-next-*` ids; render-config still names it).
+- **Halogen 0.22.2** (#201, the update workflow's PR; #202): Qwen4-35B-A3B reads images with
+  `qwen4-35b-a3b-vision.hgn` (893 MB) beside the checkpoint and `HALOGEN_VISION_TOWER=1` (the
+  entrypoint's `vision_name` already named it in 0.22.1's image; the engine is 0.22.1's).
+  `HALOGEN_35B_REVISION` moved to `468cccd`, which adds the tower to `HALOGEN_35B_SHA256` (every other
+  file's hash unchanged). `flash-checkpoint`'s `companions` gives the 35B `vision35`, the space check
+  counts it, and the pull says "text only" only when the repository has no tower; render-config
+  picks the tower by family and drops the 0.22.0 rule that ignored `HALOGEN_VISION_TOWER` for the
+  35B; GUIDE.md says to pull again for the tower (a re-pull of the same repo keeps the hashed files).
+  Between source commits 49cb9d8 and 7640781 only docs, CHANGELOG, compose files and image tags
+  changed: FLAGS.md, `deploy/entrypoint.sh` and host-setup's requirements are unchanged, so
+  `options.allowed`, the templates, option-kinds, the Quadlet and kernel arguments stay. The weights
+  revision and the 27B pin are unchanged. Not checked: the 35B's start with the tower, its memory
+  and image speed (freyja).
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at
   `/srv/models/adapters` or `/srv/models/flash/*/adapters` (0.21.0's `adapters_setup` runs
   `lora_to_hgn.py --scan` on the folder beside the checkpoint at every start, 27B only today;

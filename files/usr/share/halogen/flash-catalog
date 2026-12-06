@@ -18,7 +18,7 @@
 # are other formats.
 official	flash-next	Peonist	-	-	qwen38-flash-next-v2.hgn	apache-2.0	open	62.1	the default, always kept
 qwen3.8-flash-next-ht43	flash-next	Peonist	peonist-ai/halogen-qwen3.8-flash-next	weights	qwen38-flash-next-ht43.hgn	apache-2.0	open	53.7	smaller: about 8 GiB less memory, prompts read 6 to 10% slower
-qwen4-35b-a3b	35b-a3b	Peonist	35b-a3b	-	-	apache-2.0	open	17.1	text only for now
+qwen4-35b-a3b	35b-a3b	Peonist	35b-a3b	-	-	apache-2.0	open	17.1	fast with many sessions at once; reads images
 qwen3.8-27b	27b	Peonist	27b	-	-	apache-2.0	open	12.8	for a machine with less than 100 GiB of memory
 CYBER-FROST-3.8-HGN	flash-next	Quat3rnion	Quat3rnion/CYBER-FROST-3.8-HGN	03b64836b1fbd4104fb258e1b1eb23e3567dfb96	model.hgn	qwen-community-1.0	open	62.1	Blackfrost-AI's CYBER-FROST 3.8 fine-tune
 halogen-qwen3.8-flash-next-ht43-abliterated	flash-next	Quat3rnion	Quat3rnion/halogen-qwen3.8-flash-next-v2-abliterated	2fd96054e10fd12ac5d667a5be897fd58ab6b6ad	qwen38-flash-next-ht43-abliterated.hgn	qwen-community-1.0	open	53.7	Peonist's smaller ht43 with refusals removed (abliterated)
