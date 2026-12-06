@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
+  GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU.
 - halOS knows a list of Flash checkpoints: Peonist's (now also its smaller Flash-Next checkpoint,
   `qwen3.8-flash-next-ht43`) and 23 Qwen3.8-Flash-Next checkpoints from the Hugging Face authors
   Quat3rnion and johnlockejrr. `sudo halogenctl flash pull <name>` downloads one at the exact

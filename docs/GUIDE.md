@@ -320,6 +320,7 @@ The OS is small, but it includes these tools for maintenance:
 | `amd-smi metric` | GPU temperature, power and clocks. On Strix Halo, some fields show N/A |
 | `nvtop` | Live GPU use, and which process holds GPU memory |
 | `htop` | Live CPU and memory use |
+| `btop` | Live CPU, memory, disks, network, processes and GPU use in one screen. It doesn't show the NPU |
 | `tmux` | Lets a long command continue if your SSH connection stops |
 | `lspci`, `lsusb` | Show the hardware |
 | `nvme list`, `sudo nvme smart-log /dev/nvme0` | Disk health |

@@ -34,9 +34,12 @@ ARG HALOGEN_35B_SHA256
 # halosctl ups on: it watches a UPS that a NUT server on the network shares, and powers this
 # machine off when the server says so.
 # httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halogenctl bench tools).
+# btop: a live view of CPU, memory, disks, network and processes. It shows the GPU only through
+# ROCm SMI's library, which it opens at run time (librocm_smi64.so.1.0 is one of the names btop 1.4
+# tries) and which Fedora's btop only recommends, so rocm-smi is named here (weak dependencies are off).
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
-      amdsmi nvtop htop pciutils usbutils tmux wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
+      amdsmi nvtop htop btop rocm-smi pciutils usbutils tmux wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
       python3-httpx python3-pyyaml python3-rich python3-dotenv && \
     dnf -y remove \
       nvidia-gpu-firmware intel-gpu-firmware intel-npu-firmware intel-audio-firmware \
@@ -48,6 +51,7 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim && \
     dnf clean all && \
     rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf && \
+    rpm -q btop rocm-smi > /dev/null && ls /usr/lib64/librocm_smi64.so.1.0 > /dev/null && \
     rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware realtek-firmware mt7xxx-firmware atheros-firmware && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
