@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Halogen 0.22.2 (#201, #202): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull
+- Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull
   35b-a3b` also downloads its vision tower (893 MB), and `HALOGEN_VISION_TOWER=1` turns images on
   for it, as for the other models. If you pulled it before, pull it again to get the tower.
 - halOS knows a list of Flash checkpoints: Peonist's (now also its smaller Flash-Next checkpoint,

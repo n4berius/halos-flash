@@ -1733,7 +1733,7 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   (`delta_setup`: a fine-tune's changed tensors over a base file beside it), copying Peonist's 35B
   draft head to a third party's build, Flash-Next fine-tunes picking the official head by
   themselves now (`drafter_head` for `qwen3.8-flash-next-*` ids; render-config still names it).
-- **Halogen 0.22.2** (#201, the update workflow's PR; #202): Qwen4-35B-A3B reads images with
+- **Halogen 0.22.2** (#201, the update workflow's PR; #204): Qwen4-35B-A3B reads images with
   `qwen4-35b-a3b-vision.hgn` (893 MB) beside the checkpoint and `HALOGEN_VISION_TOWER=1` (the
   entrypoint's `vision_name` already named it in 0.22.1's image; the engine is 0.22.1's).
   `HALOGEN_35B_REVISION` moved to `468cccd`, which adds the tower to `HALOGEN_35B_SHA256` (every other
