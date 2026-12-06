@@ -456,12 +456,12 @@ rm -rf "$work/models/flash/q27" "$work/models/flash/r27" "$work/models/flash/odd
 ok "Qwen3.8-27B checkpoints pull with their own vision tower, no table or draft head, by header or name"
 
 # Qwen4-35B-A3B (Halogen 0.22.0's third engine), by its header: its lookup table and draft head
-# beside it under the names the entrypoint looks for, its own tokenizer, no vision tower (text only)
-# and none of Flash-Next's companions. flash pull 35b-a3b is Peonist's, named qwen4-35b-a3b.
+# beside it under the names the entrypoint looks for, its own tokenizer, its own vision tower
+# (Halogen 0.22.2) and none of Flash-Next's companions. flash pull 35b-a3b is Peonist's, named qwen4-35b-a3b.
 q4_repo() {
   rm -rf "$work/repo"; mkdir -p "$work/repo"
   hdr qwen4-35b-a3b-ht4 > "$work/repo/qwen4-35b-a3b-ht4.hgn"; put qwen4-35b-a3b-ht4-ngram.hgn table4
-  put qwen4-35b-a3b-drafter-v1.hgn drafter4; put qwen38-flash-next-vision.hgn eyes
+  put qwen4-35b-a3b-drafter-v1.hgn drafter4; put qwen38-flash-next-vision.hgn eyes; put qwen4-35b-a3b-vision.hgn eyes4
   put tokenizer/tokenizer.json '{"qwen4": true}'; put tokenizer/chat_template.jinja '<|im_start|>tool'
   put tokenizer/generation_config.json '{"eos_token_id": [248046, 248044]}'
 }
@@ -470,11 +470,12 @@ pull 35b-a3b || fail "Peonist's 35B-A3B wasn't pulled"
 { grep -q 'from peonist-ai/halogen-qwen4-35b-a3b-ht4' "$work/out" && grep -qx 'name=qwen4-35b-a3b' "$work/out"; } || fail "35b-a3b didn't name Peonist's repository"
 d4="$work/models/flash/qwen4-35b-a3b"
 { [ "$(cat "$d4/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ] && [ "$(cat "$d4/qwen4-35b-a3b-drafter-v1.hgn")" = drafter4 ] \
+  && [ "$(cat "$d4/qwen4-35b-a3b-vision.hgn")" = eyes4 ] \
   && [ ! -e "$d4/qwen38-flash-next-vision.hgn" ] && [ ! -e "$d4/qwen38-flash-next-ngram.hgn" ] \
   && [ "$(cat "$d4/tokenizer/tokenizer.json")" = '{"qwen4": true}' ]; } || fail "the 35B-A3B didn't get its own companions and tokenizer: $(ls "$d4")"
 { [ "$(info qwen4-35b-a3b model)" = qwen4-35b-a3b ] && [ "$(info qwen4-35b-a3b verified)" = pass ] && [ "$(info qwen4-35b-a3b checkpoint)" = qwen4-35b-a3b-ht4.hgn ]; } \
   || fail "the 35B-A3B wasn't recorded"
-grep -q 'text only' "$work/out" || fail "the pull didn't say the 35B-A3B answers text only"
+if grep -q 'text only' "$work/out"; then fail "the pull said a 35B-A3B with its vision tower answers text only"; fi
 if grep -q flash_serve "$work/podman.log"; then fail "Flash-Next's server binary was asked about the 35B-A3B"; fi
 # Halogen's verify checks the checkpoint, served beside itself, not the table or the draft head.
 if grep -q -e 'verify /models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4-ngram' -e 'verify /models/flash/qwen4-35b-a3b/qwen4-35b-a3b-drafter' "$work/podman.log"; then fail "verify was run on the 35B-A3B's table or draft head"; fi
@@ -489,6 +490,16 @@ pull someone/Q4-Tuned --as q4t || fail "a third party's 35B-A3B wasn't pulled"
 { grep -q 'copied rather than downloaded' "$work/out" && ! grep -q ngram "$work/hf.log" && [ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ]; } \
   || fail "the shared table was downloaded again: $(cat "$work/hf.log")"
 [ "$(info q4t model)" = qwen4-35b-a3b ] || fail "a 35B-A3B by header wasn't recorded as one"
+[ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-vision.hgn")" = eyes4 ] || fail "a third party's 35B-A3B didn't get its vision tower"
+# A 35B-A3B under a name that guesses Flash-Next gets its own tower once the header decides, never
+# Flash-Next's; one with no tower of its own says it answers text only.
+q4_repo; mv "$work/repo/qwen4-35b-a3b-ht4.hgn" "$work/repo/model.hgn"
+pull someone/Q4-Named --as q4m || fail "a 35B-A3B named model.hgn wasn't pulled"
+{ [ "$(cat "$work/models/flash/q4m/qwen4-35b-a3b-vision.hgn" 2>/dev/null)" = eyes4 ] && [ ! -e "$work/models/flash/q4m/qwen38-flash-next-vision.hgn" ]; } \
+  || fail "a 35B-A3B found by its header didn't swap to its own tower: $(ls "$work/models/flash/q4m")"
+q4_repo; rm "$work/repo/qwen4-35b-a3b-vision.hgn"
+pull someone/Q4-No-Eyes --as q4ne || fail "a 35B-A3B without a tower wasn't pulled"
+{ grep -q 'has no vision tower' "$work/out" && [ ! -e "$work/models/flash/q4ne/qwen38-flash-next-vision.hgn" ]; } || fail "a 35B-A3B without its tower didn't say it answers text only"
 # A third party's 35B-A3B with Peonist's tokenizer but no generation_config.json gets Peonist's:
 # copied from qwen4-35b-a3b when it is there, else downloaded from the pinned repository and commit.
 gen='{"eos_token_id": [248046, 248044]}'
@@ -531,8 +542,8 @@ if pull someone/X --as 35b-a3b; then fail "a checkpoint was named after a family
 sed -i '/^HALOGEN_35B_/d' "$work/release.env"
 if pull 35b-a3b --as p4; then fail "flash pull 35b-a3b ran without a pin"; fi
 grep -q 'pins no Qwen4-35B-A3B' "$work/out" || fail "the missing pin wasn't explained"
-rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/q4t" "$work/models/flash/q4nt" "$work/models/flash/q4nk" "$work/models/flash/p4"; reset_repo
-ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head and tokenizer, no tower, Peonist's pinned; Peonist's generation_config.json fills in beside its tokenizer"
+rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/q4t" "$work/models/flash/q4nt" "$work/models/flash/q4nk" "$work/models/flash/p4" "$work/models/flash/q4m" "$work/models/flash/q4ne"; reset_repo
+ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head, vision tower and tokenizer, Peonist's pinned; Peonist's generation_config.json fills in beside its tokenizer"
 
 # Pulling again: never the one Halogen serves, and unchecked from the first byte until it passes.
 echo mine > "$work/flash-checkpoint"

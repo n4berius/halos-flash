@@ -717,7 +717,6 @@ case "${1:-status}" in
           echo "$name: $(flash_info "$name" checkpoint) from $(flash_info "$name" repo), commit $(flash_info "$name" commit | cut -c1-12)."
           echo "halOS can't judge a checkpoint's answers. Compare them with the official model's before relying on it."
           echo "It is $(if is_peonist "$name"; then echo "Peonist's"; else echo "a third party's"; fi) $(family_label "$(flash_family "$name")") checkpoint."
-          [ "$(flash_family "$name")" != 35b-a3b ] || echo "Halogen serves Qwen4-35B-A3B text only for now: images are refused."
           # Only no choice (auto) skips the Flash model's download on a small machine.
           as_owner test -f "$models/$official" || echo "Note: the Flash model isn't downloaded, and Halogen's next start downloads it first (about 118 GB), which can take hours."
         fi
