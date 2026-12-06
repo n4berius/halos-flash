@@ -138,10 +138,12 @@ name, but allows saying halOS runs Halogen.
   sub-headings in the Flash list (rows are `FlashRow`s: status, GiB, access, licence, about), cells
   cut with `~` by `fit`, details of the selected line below the list. `?` (or F1) opens `help_box`
   (a curses window over the screen: description, now, default, what it takes, examples, docs link).
-  Idle, `key()` repaints every 1.5 s (`redrawwin`, the help box too): wall(1) writes past curses.
+  Idle, `key()` repaints every 1.5 s (`redrawwin`, the help box too): wall(1) writes past curses;
+  five `get_wch` errors in a row under 0.1 s each mean a hung-up terminal and end it (it spun at 100%).
   Ctrl-L clears and redraws. Saved settings: halogenctl copies `/srv/configs/profiles/*.env` (as
-  halogen, plain names, 50 at most, 1 MiB each) into `<dir>/profiles`; the screen loads one onto
-  the screen (values the kinds refuse are kept, said), and writes saves to `<dir>/profiles-out`
+  halogen, plain names, `sed -n 1,50p` (head under pipefail died of SIGPIPE: review), 64 KiB each,
+  `timeout 5`) into `<dir>/profiles`; the screen parses each once (`profile_values`) and loads one
+  onto the screen (values the kinds refuse are kept, said; unknown NPU names shown as items, said), and writes saves to `<dir>/profiles-out`
   with `profile-save|profile-delete <name>` lines in `choices`, which halogenctl applies as halogen
   (`install -d`, the `mktemp`+`mv` of halogen.env, refused when `profiles` is a link or not a
   folder). A profile file is halogen.env's text plus `#halos flash=<name>`; draft heads aren't kept.

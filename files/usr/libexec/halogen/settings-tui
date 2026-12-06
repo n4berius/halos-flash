@@ -24,6 +24,7 @@ import curses
 import os
 import re
 import sys
+import time
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 OWN = re.compile(r"^/models/(decider|LFM|custom)/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -34,6 +35,8 @@ NPU_KEY = "HALOGEN_NPU_MODELS"
 # file already names is kept as it is.
 GUARD_ONLY = {"halogen-spotter-0.6b"}
 MAX_VALUE = 4096
+PROFILE_BYTES = 65536    # a saved settings file at most (the templates are about 15 KB)
+NPU_ID = re.compile(r"^[A-Za-z0-9/][A-Za-z0-9._:/-]*$")
 # Shown first, in this order, when the template has them: what most people change.
 COMMON = [
     "HALOGEN_CTX", "HALOGEN_KV_SLOTS", "HALOGEN_KV_POOL_POSITIONS", "HALOGEN_MODEL_ID",
@@ -390,6 +393,7 @@ class Model:
         self.profiles = {}
         self.profile_saves = {}      # name -> text to write
         self.profile_deletes = set()
+        self._pcache = {}
 
     PROFILE_MAX = 50
 
@@ -403,8 +407,15 @@ class Model:
             path = os.path.join(folder, f)
             if not NAME.match(n) or os.path.islink(path) or not os.path.isfile(path) or len(self.profiles) >= self.PROFILE_MAX:
                 continue
-            if os.path.getsize(path) <= 1048576:
+            if os.path.getsize(path) <= PROFILE_BYTES:
                 self.profiles[n] = read_text(path)
+
+    def profile_values(self, text):
+        """A saved file's values of this release's options (and the NPU list), read once."""
+        if text not in self._pcache:
+            env = EnvFile(text)
+            self._pcache[text] = {k: env.get(k) for k in list(self.option) + [NPU_KEY]}
+        return self._pcache[text]
 
     @staticmethod
     def profile_flash(text):
@@ -430,8 +441,11 @@ class Model:
             return "a name takes letters, digits, '.', '_' and '-' (64 at most), starting with a letter or digit"
         if name not in self.saved_profiles() and len(self.saved_profiles()) >= self.PROFILE_MAX:
             return "there are %d saved settings already; delete one first" % self.PROFILE_MAX
+        text = self.profile_text(name)
+        if len(text.encode("utf-8", "surrogateescape")) > PROFILE_BYTES:
+            return "your halogen.env is too large to keep (64 KiB at most)"
         self.profile_deletes.discard(name)
-        self.profile_saves[name] = self.profile_text(name)
+        self.profile_saves[name] = text
         return None
 
     def delete_profile(self, name):
@@ -447,16 +461,25 @@ class Model:
         text = self.saved_profiles().get(name)
         if text is None:
             return ["no saved settings of that name"]
-        env, notes = EnvFile(text), []
+        vals, notes = self.profile_values(text), []
         for o in self.options:
-            v = env.get(o.key)
+            v = vals[o.key]
             bad = v is not None and (value_ok(v) or (o.kind.check(v) if o.kind else None))
             if bad:
                 notes.append("%s kept as it is: the saved value %s" % (o.key[len("HALOGEN_"):], bad))
                 continue
             self.values[o.key] = v
         if self.npu_edition:
-            self.npu_on = [i for i in self.npu_list(env.get(NPU_KEY)) if NAME.match(i) or OWN.match(i)]
+            # Every name is kept and shown; one this machine doesn't know is said, so it can be unticked.
+            self.npu_on = []
+            for i in self.npu_list(vals[NPU_KEY]):
+                if not NPU_ID.match(i) or i in self.npu_on:
+                    notes.append("the NPU model %s isn't a name the screen takes; left off" % i)
+                    continue
+                self.npu_on.append(i)
+                if i not in GUARD_ONLY and not any(x.ident == i for x in self.npu):
+                    self.npu.append(NpuItem(i, "in your saved settings, not in halOS's list", "", False, False))
+                    notes.append("the NPU model %s isn't in halOS's list or on this machine; untick it if it's gone" % i)
         fl = self.profile_flash(text)
         if fl is not None:
             ok = [n for n, sel, _ in self.flash_choices() if sel]
@@ -469,9 +492,9 @@ class Model:
     def profile_differences(self, name):
         """How many settings the saved ones change from the screen as it stands."""
         text = self.saved_profiles().get(name, "")
-        env = EnvFile(text)
-        n = sum(1 for o in self.options if env.get(o.key) != self.values[o.key])
-        if self.npu_edition and self.npu_list(env.get(NPU_KEY)) != self.npu_on:
+        vals = self.profile_values(text)
+        n = sum(1 for o in self.options if vals[o.key] != self.values[o.key])
+        if self.npu_edition and self.npu_list(vals[NPU_KEY]) != self.npu_on:
             n += 1
         fl = self.profile_flash(text)
         if fl is not None and fl != self.flash_chosen:
@@ -916,10 +939,17 @@ class Screen:
         return False
 
     def key(self):
+        quick = 0
         while True:
+            t0 = time.monotonic()
             try:
                 k = self.s.get_wch()
             except curses.error:
+                # A timeout comes after REPAINT_MS; one at once means the terminal is gone (hung up
+                # with SIGHUP ignored): stop rather than spin.
+                quick = quick + 1 if time.monotonic() - t0 < 0.1 else 0
+                if quick >= 5:
+                    raise
                 # No key for a while: paint every line again, over anything written past curses
                 # (and the help box on top, when one is open).
                 self.s.redrawwin()
@@ -1210,7 +1240,7 @@ class Screen:
         v = self.m.values[key]
         B, H = curses.A_BOLD, self.attr(1) | curses.A_BOLD
         out = [(o.desc or "No description in the template.", 0), ""]
-        out.append(("Now: " + ("not set in your file (%s)" % o.unset_text() if v is None else v), B))
+        out.append(("Now: " + ("not set in your file" if v is None else v), B))
         out.append("Default: " + o.default_text())
         if o.halos_value is not None:
             out.append("  halOS's template sets %s; Halogen's own default is %s." % (o.halos_value, o.halogen_default or "unset"))
@@ -1621,11 +1651,11 @@ class Screen:
                    "  The files: /srv/configs/profiles/<name>.env (halogen.env's form, plus a #halos flash= line)"]
             if 1 <= pos <= len(ns):
                 text = self.m.saved_profiles()[ns[pos - 1]]
-                env = EnvFile(text)
-                sets = ["%s=%s" % (o.key, env.get(o.key)) for o in self.m.options if env.get(o.key) is not None]
+                vals = self.m.profile_values(text)
+                sets = ["%s=%s" % (o.key, vals[o.key]) for o in self.m.options if vals[o.key] is not None]
                 out = [("Checkpoint: " + (self.m.profile_flash(text) or "-"), curses.A_BOLD)]
                 if self.m.npu_edition:
-                    out.append("NPU models: " + (env.get(NPU_KEY) or "none"))
+                    out.append("NPU models: " + (vals[NPU_KEY] or "none"))
                 out += ["", ("Settings it sets (%d)" % len(sets), self.attr(1) | curses.A_BOLD)] + ["  " + x for x in sets]
                 return ns[pos - 1], out
             return "Saved settings", out

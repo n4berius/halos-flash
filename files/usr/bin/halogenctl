@@ -338,14 +338,16 @@ case "${1:-status}" in
       done
     } > "$tmp/state"
     # Saved settings (/srv/configs/profiles/<name>.env, halogen's): copies of at most 50 plain
-    # files, each at most 1 MiB, read as halogen as halogen.env is.
+    # files, each at most 64 KiB, read as halogen as halogen.env is (with a time limit: halogen
+    # could swap a FIFO in after the check). sed reads all of the list, so a huge one can't end
+    # this with SIGPIPE under pipefail.
     profiles="$configs/profiles"
     mkdir -m 0700 "$tmp/profiles"
     { as_owner find "$profiles" -mindepth 1 -maxdepth 1 -type f -name '*.env' -printf '%f\n' 2>/dev/null < /dev/null || true; } \
-      | { grep -E '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.env$' || true; } | sort | head -n 50 | while read -r pf; do
+      | { grep -E '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.env$' || true; } | sort | sed -n '1,50p' | while read -r pf; do
       # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
-      as_owner sh -c '[ -f "$1" ] && [ ! -L "$1" ] && head -c 1048577 -- "$1"' sh "$profiles/$pf" < /dev/null > "$tmp/profiles/$pf" 2>/dev/null \
-        && [ "$(stat -c %s "$tmp/profiles/$pf")" -le 1048576 ] || rm -f "$tmp/profiles/$pf"
+      { timeout 5 runuser -u halogen -- env -C / sh -c '[ -f "$1" ] && [ ! -L "$1" ] && head -c 65537 -- "$1"' sh "$profiles/$pf" < /dev/null > "$tmp/profiles/$pf" 2>/dev/null \
+        && [ "$(stat -c %s "$tmp/profiles/$pf")" -le 65536 ]; } || rm -f "$tmp/profiles/$pf"
     done
     rc=0
     # shellcheck disable=SC2086 # the tests' hook may hold a command and its arguments
@@ -388,7 +390,8 @@ case "${1:-status}" in
       case "$what" in
         profile-save)
           src="$tmp/profiles-out/$name.env"
-          if [ -f "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %s "$src")" -le 1048576 ] \
+          # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
+          if [ -f "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %s "$src")" -le 65536 ] \
             && as_owner install -d -m 0750 "$profiles" \
             && as_owner sh -c 'umask 027; t="$(mktemp "$1.XXXXXX")" && cat > "$t" && chmod 0640 "$t" && mv -fT "$t" "$1" || { rm -f "$t"; exit 1; }' sh "$profiles/$name.env" < "$src"; then
             echo "Saved settings as $name ($profiles/$name.env)."

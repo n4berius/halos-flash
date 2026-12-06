@@ -158,10 +158,20 @@ printf '#halos flash=mine\nHALOGEN_CTX=8192\nHALOGEN_NPU_MODELS=qwen3.5-2b\nHALO
 ln -sf /etc/passwd "$d/profiles/evil.env"
 batch "$work/env" "$state" $'profile load long'
 [ "$rc" = 0 ] || { cat "$d/out" >&2; fail "saved settings didn't load (exit $rc)"; }
-grep -qx 'HALOGEN_CTX=8192' "$d/env.new" && grep -qx 'HALOGEN_NPU_MODELS=qwen3.5-2b' "$d/env.new" && grep -qx 'flash mine' "$d/choices" \
+{ grep -qx 'HALOGEN_CTX=8192' "$d/env.new" && grep -qx 'HALOGEN_NPU_MODELS=qwen3.5-2b' "$d/env.new" && grep -qx 'flash mine' "$d/choices"; } \
   || { cat "$d/env.new" "$d/choices" >&2; fail "loading saved settings didn't put them on the screen"; }
 if grep -qF 'KV8=$(id)' "$d/env.new"; then fail "a saved value the screen refuses was loaded"; fi
 grep -q 'KV8 kept as it is' "$d/out" || fail "a refused saved value wasn't said"
+rm -rf "$d/profiles-out"
+# A name the machine doesn't know is kept, shown and said, so it can be unticked.
+printf 'HALOGEN_NPU_MODELS=/models/custom/Gone,qwen3.5-2b\n' > "$d/profiles/gone.env"
+batch "$work/env" "$state" $'profile load gone\nnpu off /models/custom/Gone'
+{ [ "$rc" = 0 ] && grep -q "Gone isn't in halOS's list" "$d/out" && grep -qx 'HALOGEN_NPU_MODELS=qwen3.5-2b' "$d/env.new"; } \
+  || { cat "$d/out" "$d/env.new" >&2; fail "an unknown NPU model in saved settings wasn't shown and said (exit $rc)"; }
+rm -rf "$d/profiles-out" "$d/profiles/gone.env"
+# Saving only saved settings changes nothing Halogen serves: no restart.
+batch "$work/env" "$state" 'profile save just-this'
+{ [ "$rc" = 0 ] && grep -qx 'restart no' "$d/choices" && [ ! -e "$d/env.new" ]; } || { cat "$d/choices" >&2; fail "a saved-settings change alone asked for a restart"; }
 rm -rf "$d/profiles-out"
 batch "$work/env" "$state" $'set HALOGEN_CTX 4096\nflash mine\nprofile save small-ctx\nprofile delete long'
 [ "$rc" = 0 ] || { cat "$d/out" >&2; fail "saving settings under a name: exit $rc"; }
@@ -334,6 +344,27 @@ EOF
   python3 "$work/drive.py" 'j|j|\n| |q|q|n|q|y' \
     python3 -I "$tui" --dir "$d" --template "$tmpl" --allowed "$allowed" --catalog "$catalog" --kinds "$kinds" || rc=$?
   if [ "$rc" != 3 ] || [ -e "$d/env.new" ]; then fail "quitting saved something (exit $rc)"; fi
+  # A terminal that goes away (SIGHUP ignored, as under nohup) ends the screen; it doesn't spin.
+  cat > "$work/hangup.py" <<'EOF2'
+import os, pty, signal, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm"
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    os.execvp(sys.argv[1], sys.argv[1:])
+time.sleep(1.0)
+os.close(fd)
+end = time.time() + 8
+while time.time() < end:
+    p, st = os.waitpid(pid, os.WNOHANG)
+    if p:
+        sys.exit(0)
+    time.sleep(0.1)
+os.kill(pid, 9); os.waitpid(pid, 0)
+sys.exit(1)
+EOF2
+  python3 "$work/hangup.py" python3 -I "$tui" --dir "$d" --template "$tmpl" --allowed "$allowed" --catalog "$catalog" --kinds "$kinds" \
+    || fail "the screen kept running after its terminal went away"
   ok "the screen works with keys: checkpoint, NPU checklist, a typed value (checked), a preset, an on/off list, default, review and save; quitting asks and saves nothing"
 else
   echo "skip: no xterm terminfo here, so the screen itself isn't driven"
@@ -380,8 +411,12 @@ printf 'profile load old\nprofile save new-one\nprofile delete old\nrestart no\n
 { [ ! -e "$work/configs/profiles/old.env" ] && grep -qx 'HALOGEN_CTX=1024' "$work/configs/profiles/new-one.env" \
   && grep -qx 'HALOGEN_CTX=1024' "$work/configs/halogen.env" && [ "$(stat -c %a "$work/configs/profiles/new-one.env")" = 640 ]; } \
   || { cat "$work/out" >&2; ls -l "$work/configs/profiles" >&2; fail "halogenctl didn't save, delete and load saved settings"; }
-grep -q 'runuser -u halogen -- env -C / sh -c umask 027; t="$(mktemp "$1.XXXXXX")".*profiles/new-one.env' "$work/log" \
-  || grep -q "profiles/new-one.env" "$work/log" || fail "saved settings weren't written as halogen"
+grep -q 'runuser -u halogen -- env -C / sh -c umask 027; t="$(mktemp "$1.XXXXXX").*profiles/new-one.env' "$work/log" \
+  || { cat "$work/log" >&2; fail "saved settings weren't written as halogen"; }
+grep -q 'restart halogen.service' "$work/log" && fail "saved settings with restart no restarted"
+printf 'profile save only\n' > "$work/cmds"; run
+{ [ "$rc" = 0 ] && [ -f "$work/configs/profiles/only.env" ]; } || { cat "$work/out" >&2; fail "saving only saved settings failed (exit $rc)"; }
+if grep -q 'restart halogen.service' "$work/log"; then fail "saving only saved settings restarted Halogen"; fi
 rm -rf "$work/configs/profiles"; ln -s /tmp "$work/configs/profiles"
 printf 'profile save x\nrestart no\n' > "$work/cmds"; run
 { [ "$rc" = 1 ] && [ ! -e /tmp/x.env ] && grep -q "isn't a folder" "$work/out"; } || { cat "$work/out" >&2; fail "saved settings went through a link (exit $rc)"; }

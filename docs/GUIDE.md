@@ -107,8 +107,8 @@ the screen draws itself again after a short time. `Ctrl-L` draws it again at onc
   parties that halOS knows (see [Checkpoints that halOS knows](#checkpoints-that-halos-knows)) and
   your own. Each line shows the status (`on disk`, `download`, `failed`), the size in GiB, the
   access (`open`, or `gated`: you need access on Hugging Face), the licence and what the
-  checkpoint is. Under the list, the screen tells more about the selected checkpoint. When you
-  choose a checkpoint that is not on disk, when you save, halOS downloads and checks it
+  checkpoint is. Under the list, the screen tells more about the selected checkpoint. If you
+  choose a checkpoint that is not on disk, then when you save, halOS downloads and checks it
   first, while Halogen continues to serve, and then switches to it. If the download fails, the
   checkpoint does not change. A checkpoint that did not pass Halogen's verify is shown but you
   cannot choose it.
@@ -140,9 +140,11 @@ the screen draws itself again after a short time. `Ctrl-L` draws it again at onc
   Saved settings hold the Flash checkpoint, the NPU models and the settings of `halogen.env` (not
   the draft heads). Press `s` to save the screen under a name, Enter on a name to put its settings
   on the screen, and `x` to delete a name. Each line shows how many settings are different from the
-  screen. A loaded name changes nothing until you use **Review and save**. A value that the screen
-  does not accept stays as it is, and the screen tells you. The files are
-  `/srv/configs/profiles/<name>.env` (50 at most).
+  screen. Loading replaces all the settings: a setting that the saved file does not name goes back
+  to its default. A loaded name changes nothing until you use **Review and save**. A value that
+  the screen does not accept stays as it is, and the screen tells you. An NPU model that is not on
+  this machine is shown, and the screen tells you. Saving only names does not restart Halogen. The
+  files are `/srv/configs/profiles/<name>.env` (64 KiB each; the screen shows the first 50 names).
 - **Review and save.** Shows all changes. Then save and restart Halogen one time, or save and
   restart later with `sudo halogenctl restart`.
 
