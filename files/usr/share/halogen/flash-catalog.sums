@@ -212,3 +212,11 @@ unsloth-Qwen3.8-Flash-Next-HGN	tokenizer/merges.txt	-	a494e019ca1502219fd0128658
 unsloth-Qwen3.8-Flash-Next-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 unsloth-Qwen3.8-Flash-Next-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 unsloth-Qwen3.8-Flash-Next-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
+Qwen4-35B-A3B-abliterated-Halogen	@commit	62696bcd4b178b99073f161fc0895e6f52b7ce07	-
+Qwen4-35B-A3B-abliterated-Halogen	qwen4-35b-a3b-ht4-abliterated.hgn	11782ee7e90195303c5f5edd16591d97c3901e68a72b15b6cdac1e70e576ef8c	-
+Qwen4-35B-A3B-abliterated-Halogen	qwen4-35b-a3b-ht4-ngram.hgn	8635809d65b04dc5c64ad541cb926c3355f8d0d08ee554af62c4eeed90439316	-
+Qwen4-35B-A3B-abliterated-Halogen	tokenizer/chat_template.jinja	-	b197b4ac286fe3d94b5958305738eb4467f7fd0c
+Qwen4-35B-A3B-abliterated-Halogen	tokenizer/merges.txt	-	082fa0b34cdf962184f3a67d538477c5dc2ee7d8
+Qwen4-35B-A3B-abliterated-Halogen	tokenizer/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
+Qwen4-35B-A3B-abliterated-Halogen	tokenizer/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
+Qwen4-35B-A3B-abliterated-Halogen	tokenizer/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1

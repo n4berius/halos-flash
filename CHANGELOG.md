@@ -33,6 +33,10 @@ it promotes.
 - halOS now keeps the hash of every file of each checkpoint in its list, and a pull by the
   checkpoint's name checks Hugging Face's answer and each downloaded file against them, instead
   of trusting the hashes Hugging Face gives on the day (#197).
+- The list has its first third-party Qwen4-35B-A3B checkpoint: Quat3rnion's
+  `Qwen4-35B-A3B-abliterated-Halogen` (text only, about 17 GiB plus its own 19 GiB lookup
+  table). `sudo halogenctl flash use Qwen4-35B-A3B-abliterated-Halogen` downloads it and switches
+  (#200).
 
 - Flash checkpoints are grouped in three model families, as Halogen 0.22.0 serves three models
   from one image (#194): Qwen3.8-Flash-Next, Qwen4-35B-A3B and Qwen3.8-27B. Each family has
