@@ -7,8 +7,9 @@
 #   pins with every file's sha256 (HALOGEN_27B_*, HALOGEN_35B_*); or - for the official
 #   checkpoint, which the fetch keeps at the top of /srv/models.
 # revision: the exact commit pulled (40 hex), or "weights" for HALOGEN_WEIGHTS_REVISION. Each pull
-#   lists the repository at that commit and checks every file against Hugging Face's hashes, then
-#   runs Halogen's verify. scripts/flash-catalog-update.sh moves the commits.
+#   lists the repository at that commit and checks every file against the hashes in
+#   flash-catalog.sums (taken at that commit), then runs Halogen's verify.
+#   scripts/flash-catalog-update.sh moves the commits.
 # access: open, or gated (ask the author for access on Hugging Face with the account whose token
 #   is set: sudo halogenctl hf-token).
 # GiB: the checkpoint file alone (the lookup table, about 48 GiB, comes too unless it is identical

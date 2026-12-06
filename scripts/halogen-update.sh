@@ -105,7 +105,7 @@ Moves Halogen from **$old_version** to **$want**. Opened by the Halogen update w
 | Clock script, license, notices | hashes updated from that commit |
 | \`HALOGEN_27B_REVISION\` | $row_27b |
 | \`HALOGEN_35B_REVISION\` | $row_35b |
-| \`HALOGEN_WEIGHTS_REVISION\` | unchanged (\`$HALOGEN_WEIGHTS_REVISION\`): check the notes below say the Flash checkpoints are unchanged (if they changed, set the new revision and run \`scripts/weights-sums.sh\`) |
+| \`HALOGEN_WEIGHTS_REVISION\` | unchanged (\`$HALOGEN_WEIGHTS_REVISION\`): check the notes below say the Flash checkpoints are unchanged (if they changed, set the new revision and run \`scripts/weights-sums.sh\` and \`scripts/flash-catalog-sums.sh qwen3.8-flash-next-ht43\`) |
 
 ### Settings
 
