@@ -1715,10 +1715,11 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   `family_of_id/_file/_name` (`flash-next|27b|35b-a3b`), `model=` in halos.info gains
   `qwen4-35b-a3b`; `flash pull 35b-a3b` is pinned like the 27B (`HALOGEN_35B_REPO/_REVISION/_SHA256`,
   `scripts/pin-model.sh 27B|35B`, which replaced `pin-27b.sh`; `halogen-update.sh` moves both), needs
-  the table and `tokenizer/` from the repository (one with Peonist's `tokenizer.json` and no
-  `generation_config.json` gets Peonist's: copied from `qwen4-35b-a3b` or downloaded from
-  `HALOGEN_35B_REPO` at the pin into `.gen35/`, checked against `HALOGEN_35B_SHA256`, recorded as
-  `generation_config=peonist` in halos.info) (a third party's identical table is reflink-copied
+  the table and `tokenizer/` from the repository ; one with Peonist's `tokenizer.json` and no
+  `generation_config.json` gets Peonist's after the hash check: copied from `qwen4-35b-a3b`, or
+  downloaded from `HALOGEN_35B_REPO` at the pin by a container that mounts only `.gen35/` and has
+  no token; copied first, then checked against `HALOGEN_35B_SHA256`; `generation_config=peonist`
+  in halos.info (a third party's identical table is reflink-copied
   from `flash/qwen4-35b-a3b` after re-hashing), takes only `drafter35` as drafter, no vision tower.
   verify gets `-e HALOGEN_CHECKPOINT=<this folder's checkpoint>` (0.22.0's verify passes `--served
   $HALOGEN_CHECKPOINT`; untested against the real image) and skips both tables. `valid_name` refuses

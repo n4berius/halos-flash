@@ -1296,7 +1296,9 @@ For the 35B-A3B:
   `generation_config.json` gets Peonist's file: halOS copies it from `qwen4-35b-a3b`, or
   downloads it from Peonist's repository at the pinned commit, and checks its sha256 first. With
   another tokenizer halOS adds nothing. Then Halogen starts with a note, and only `<|im_end|>`
-  ends a reply.
+  ends a reply (see Halogen's
+  [Qwen4-35B-A3B page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)).
+  A checkpoint pulled before halOS did this gets the file when you pull it again.
 - Memory, from Halogen's page: about 17 GiB for the weights, about 25 GiB for the context and
   working memory with the defaults, and up to 20.5 GB of file cache for the lookup table. So it
   also runs on a machine with less than 100 GiB, when you choose it.

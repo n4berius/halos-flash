@@ -1448,7 +1448,7 @@ fi
 # from Peonist's repository at the commit this release pins, and checked against the pinned hash.
 gen35=""
 fill_gen35() {
-  local p tok_pin="" gen_pin="" tok_sha src stage
+  local p e tok_pin="" gen_pin="" src stage dest="$dir/tokenizer/generation_config.json"
   read -ra p <<< "${HALOGEN_35B_SHA256:-}"
   for e in "${p[@]}"; do
     case "$e" in
@@ -1461,36 +1461,55 @@ fill_gen35() {
     echo "Its tokenizer/ has no generation_config.json, and this release pins none of Peonist's to add. Halogen starts with a note, and only <|im_end|> ends a reply."
     return 0
   fi
-  tok_sha="$(sha256sum < "$dir/tokenizer/tokenizer.json" | cut -d' ' -f1)"
-  if [ -L "$dir/tokenizer/tokenizer.json" ] || [ "$tok_sha" != "$tok_pin" ]; then
+  if [ -L "$dir/tokenizer/tokenizer.json" ] || [ ! -f "$dir/tokenizer/tokenizer.json" ] \
+     || [ "$(sha256sum < "$dir/tokenizer/tokenizer.json" | cut -d' ' -f1)" != "$tok_pin" ]; then
     echo "Its tokenizer/ has no generation_config.json, and its tokenizer isn't Peonist's, so none is added. Halogen starts with a note, and only <|im_end|> ends a reply."
     return 0
   fi
+  # Copied first and checked after, so what is checked is what stays: the source can change
+  # meanwhile (only this pull's name is locked). 64 KiB at most; the real file is a few hundred bytes.
+  take_gen() {
+    [ ! -L "$dir/tokenizer" ] && [ -d "$dir/tokenizer" ] || return 1
+    timeout 10 head -c 65537 -- "$1" | write_new "$dest" || { rm -f -- "$dest"; return 1; }
+    if [ "$(stat -c %s "$dest")" -gt 65536 ] || [ "$(sha256sum < "$dest" | cut -d' ' -f1)" != "$gen_pin" ]; then
+      rm -f -- "$dest"; return 2
+    fi
+  }
   src="$models/flash/qwen4-35b-a3b/tokenizer/generation_config.json"
   if [ "$name" != qwen4-35b-a3b ] && plain_dir "$models/flash/qwen4-35b-a3b" && plain_dir "$models/flash/qwen4-35b-a3b/tokenizer" \
-     && [ -f "$src" ] && [ ! -L "$src" ] && [ "$(sha256sum < "$src" | cut -d' ' -f1)" = "$gen_pin" ]; then
-    write_new "$dir/tokenizer/generation_config.json" < "$src" || return 1
+     && [ -f "$src" ] && [ ! -L "$src" ] && take_gen "$src"; then
     echo "Its tokenizer/ has no generation_config.json, so Peonist's for Qwen4-35B-A3B was copied in (it names <|endoftext|> as a second end)."
   else
+    # Downloaded by a container that gets only its own empty folder, never the checkpoint's
+    # (whose files are already checked), and no token: Peonist's repository is public.
     stage="$dir/.gen35"
     open_up "$stage"; rm -rf -- "$stage" || return 1
     mkdir -m 0700 "$stage" || return 1
+    local mounts=(-v "$stage:/models/flash/$name/.gen35") token_args=()
     online hf download "$HALOGEN_35B_REPO" tokenizer/generation_config.json --revision "$HALOGEN_35B_REVISION" \
-      --local-dir "/models/flash/$name/.gen35" < /dev/null > /dev/null 2>&1 || { open_up "$stage"; rm -rf -- "$stage"; echo "Peonist's generation_config.json couldn't be downloaded." >&2; return 1; }
+      --local-dir "/models/flash/$name/.gen35" < /dev/null 2>&1 \
+      | grep --line-buffered -v -e '^Hint: ' -e 'hf update' -e 'sending unauthenticated requests' -e "^/models/flash/$name/.gen35\$" >&2
+    if [ "${PIPESTATUS[0]}" != 0 ]; then
+      open_up "$stage"; rm -rf -- "$stage"; echo "Peonist's generation_config.json couldn't be downloaded (above)." >&2; return 1
+    fi
     open_up "$stage"
     src="$stage/tokenizer/generation_config.json"
-    if [ -L "$stage/tokenizer" ] || [ -L "$src" ] || [ ! -f "$src" ] || [ "$(stat -c %s "$src")" -gt 65536 ] \
-       || [ "$(sha256sum < "$src" | cut -d' ' -f1)" != "$gen_pin" ]; then
-      rm -rf -- "$stage"; echo "Peonist's generation_config.json didn't match the hash this release pins." >&2; return 1
+    if [ -L "$stage/tokenizer" ] || [ -L "$src" ] || [ ! -f "$src" ]; then
+      rm -rf -- "$stage"; echo "The download left no plain generation_config.json." >&2; return 1
     fi
-    write_new "$dir/tokenizer/generation_config.json" < "$src" || return 1
+    take_gen "$src"; e=$?
     rm -rf -- "$stage" || return 1
+    if [ "$e" = 2 ]; then
+      echo "Peonist's generation_config.json at the pinned commit doesn't match the hash this release pins, so it wasn't added. Please report this: the release's pin looks wrong." >&2; return 1
+    elif [ "$e" != 0 ]; then return 1; fi
     echo "Its tokenizer/ has no generation_config.json, so Peonist's for Qwen4-35B-A3B was downloaded and added (it names <|endoftext|> as a second end)."
   fi
   gen35=peonist
 }
+# A staging folder an earlier pull left (stopped during that download) goes, whatever runs now.
+open_up "$dir/.gen35"; rm -rf -- "$dir/.gen35" || exit 1
 if [ "$fam" = 35b-a3b ] && [ ! -e "$dir/tokenizer/generation_config.json" ] && [ ! -L "$dir/tokenizer/generation_config.json" ]; then
-  fill_gen35 || die "Adding Peonist's generation_config.json failed (above). Run the same command again."
+  fill_gen35 || die "Adding Peonist's generation_config.json failed (above), so $name can't be used yet."
 fi
 
 { echo "repo=$repo"

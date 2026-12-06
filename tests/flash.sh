@@ -502,13 +502,23 @@ p35rev="$(sed -n 's/^HALOGEN_35B_REVISION=//p' "$work/release.env")"
 { [ "$(cat "$work/models/flash/q4g/tokenizer/generation_config.json")" = "$gen" ] && grep -q 'downloaded and added' "$work/out" \
   && grep -qx 'hf-repo peonist-ai/halogen-qwen4-35b-a3b-ht4' "$work/hf.log" && grep -qx "hf $p35rev tokenizer/generation_config.json" "$work/hf.log" \
   && [ ! -e "$work/models/flash/q4g/.gen35" ]; } || fail "Peonist's generation_config.json wasn't downloaded at the pin: $(cat "$work/hf.log")"
+# That container gets only its own staging folder (the checkpoint's files are already checked), and no token.
+grep 'tokenizer/generation_config.json' "$work/podman.log" | tail -n 1 > "$work/genrun"
+{ grep -q -- "-v $work/models/flash/q4g/.gen35:/models/flash/q4g/.gen35 " "$work/genrun" && ! grep -q -- "-v $work/models/flash/q4g:" "$work/genrun" \
+  && ! grep -q hf-token "$work/genrun"; } || fail "the generation_config.json download saw more than its own folder: $(cat "$work/genrun")"
 printf '{"eos_token_id": 1}' > "$work/peonist35/tokenizer/generation_config.json"
 if pull someone/Q4-Abl --as q4h; then fail "a generation_config.json that differs from the pin was taken"; fi
-{ grep -q "didn't match the hash this release pins" "$work/out" && [ ! -e "$work/models/flash/q4h/tokenizer/generation_config.json" ]; } || fail "the differing generation_config.json wasn't refused"
+{ grep -q "doesn't match the hash this release pins, so it wasn't added" "$work/out" && [ ! -e "$work/models/flash/q4h/tokenizer/generation_config.json" ]; } || fail "the differing generation_config.json wasn't refused"
 put tokenizer/tokenizer.json '{"qwen4": "own"}'
 pull someone/Q4-Own-Tok --as q4o || fail "a 35B-A3B with its own tokenizer wasn't pulled"
 { [ ! -e "$work/models/flash/q4o/tokenizer/generation_config.json" ] && grep -q "tokenizer isn't Peonist's" "$work/out"; } || fail "Peonist's generation_config.json was added beside another tokenizer"
-rm -rf "$work/peonist35" "$work/models/flash/q4g" "$work/models/flash/q4h" "$work/models/flash/q4o"; mv "$work/q4-aside" "$work/models/flash/qwen4-35b-a3b"
+# A repository's own generation_config.json stays, and a staging folder a stopped pull left goes.
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn"; put tokenizer/generation_config.json '{"own": 1}'
+mkdir -p "$work/models/flash/q4s/.gen35"
+pull someone/Q4-Own-Gen --as q4s || fail "a 35B-A3B with its own generation_config.json wasn't pulled"
+{ [ "$(cat "$work/models/flash/q4s/tokenizer/generation_config.json")" = '{"own": 1}' ] && [ -z "$(info q4s generation_config)" ] \
+  && [ ! -e "$work/models/flash/q4s/.gen35" ]; } || fail "the repository's own generation_config.json wasn't kept, or a leftover staging folder stayed"
+rm -rf "$work/peonist35" "$work/models/flash/q4g" "$work/models/flash/q4h" "$work/models/flash/q4o" "$work/models/flash/q4s"; mv "$work/q4-aside" "$work/models/flash/qwen4-35b-a3b"
 # No table, or no tokenizer of its own: it can't run, so it is refused.
 q4_repo; rm "$work/repo/qwen4-35b-a3b-ht4-ngram.hgn"
 if pull someone/Q4-No-Table --as q4nt; then fail "a 35B-A3B without its lookup table was pulled"; fi
