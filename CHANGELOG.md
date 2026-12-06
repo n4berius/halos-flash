@@ -11,7 +11,7 @@ it promotes.
 ## Unreleased
 
 - The dashboard's "Halogen URL" now shows the address apps use, such as
-  `http://freyja.lan:8731`, not the internal `127.0.0.1:18731` (#PR). halOS takes this machine's
+  `http://freyja.lan:8731`, not the internal `127.0.0.1:18731` (#193). halOS takes this machine's
   full name (its host name plus the domain your DHCP server gives), else its first IPv4 address.
   The login screen's SSH message and `halosctl https`/`dashboard` use the same name, and with
   self-signed HTTPS its certificate covers that name too.
