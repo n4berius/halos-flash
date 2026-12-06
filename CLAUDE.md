@@ -1659,7 +1659,7 @@ and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the ord
   tags; the weights repo and revision are unchanged (Flash-Next unchanged). This session could
   read ghcr.io manifests but not blobs, so the image's `models.txt`, env and `halogen-bench.py`
   weren't compared with 0.20.7's (bench refuses a tool without `lead_line`/`ask`/`main`).
-- **Halogen 0.22.0** (#192, the update workflow's PR) and model families (#PRNUM, owner asked):
+- **Halogen 0.22.0** (#192, the update workflow's PR) and model families (#194, owner asked):
   Qwen4-35B-A3B joins the image (engine `qwen4a3`, header id `qwen4-35b-a3b*`, model id
   `halogen-qwen4-35b-a3b`, text only: the entrypoint exits on `HALOGEN_VISION_TOWER`; its table
   `qwen4-35b-a3b-ht4-ngram.hgn` and draft head `qwen4-35b-a3b-drafter-v1.hgn` beside the checkpoint,
