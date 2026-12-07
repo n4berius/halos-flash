@@ -17,9 +17,16 @@ ARG HALOGEN_35B_REPO
 ARG HALOGEN_35B_REVISION
 ARG HALOGEN_35B_SHA256
 
-# A headless AMD server: AMD GPU, NPU and CPU firmware, the network firmware Strix Halo boards
-# use (Realtek, MediaTek, Qualcomm), the Wi-Fi channel rules (wireless-regdb, small, with iw;
-# the Wi-Fi driver asks for them at boot) and a few admin tools. fwupd stays for firmware updates,
+# A headless AMD server: AMD GPU, NPU and CPU firmware, the wired network firmware (Realtek's
+# rtl_nic, in linux-firmware) and a few admin tools. User space has no Wi-Fi stack (no NetworkManager
+# Wi-Fi plugin, wpa_supplicant or bluez), but the kernel's drivers still probe a card at boot, and
+# freyja's MT7925 (#39) then asks for its firmware and the channel rules: mt7xxx-firmware and
+# wireless-regdb (which needs iw) stay so the selftest's firmware check stays quiet. Qualcomm/Atheros and Realtek
+# Wi-Fi/Bluetooth firmware goes. Packages nothing in halOS uses go too (image-slimming report,
+# Dec 2026): libicu (nothing links to it), rpm-ostree and dnf's Python bindings (bootc does updates),
+# cloud, NFS, crash-dump, RAID-check and desktop extras, and passim (fwupd's cache that announces
+# itself on the LAN). console-login-helper-messages stays (SSH host keys on the login screen, failed
+# units at login). nvme-cli stays for disk health. fwupd stays for firmware updates,
 # with udisks2: fwupd finds the EFI partition only through it (EspLocation only picks among what it
 # lists), so without it the Secure Boot revocation list (dbx) can't be updated. It starts on demand.
 # auditd (#107): Fedora's default rules file turns syscall auditing, and file watches with it, off,
@@ -34,12 +41,12 @@ ARG HALOGEN_35B_SHA256
 # halosctl ups on: it watches a UPS that a NUT server on the network shares, and powers this
 # machine off when the server says so.
 # httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halogenctl bench tools).
-# btop: a live view of CPU, memory, disks, network and processes. It shows the GPU only through
-# ROCm SMI's library, which it opens at run time (librocm_smi64.so.1.0 is one of the names btop 1.4
-# tries) and which Fedora's btop only recommends, so rocm-smi is named here (weak dependencies are off).
+# No btop, nvtop, htop, amd-smi, rocm-smi, tmux or vim (owner's choice, image-slimming report): the
+# console (halos console) shows CPU, memory, GPU, disks and network, reading the GPU from sysfs, and
+# Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
-      amdsmi nvtop htop btop rocm-smi pciutils usbutils tmux wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
+      pciutils usbutils wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
       python3-httpx python3-pyyaml python3-rich python3-dotenv && \
     dnf -y remove \
       nvidia-gpu-firmware intel-gpu-firmware intel-npu-firmware intel-audio-firmware \
@@ -48,11 +55,20 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       'qemu-user-static*' toolbox sos python3-boto3 python3-botocore python3-s3transfer \
       'sssd*' adcli libsmbclient 'samba-*' nfs-utils \
       btrfs-progs nilfs-utils f2fs-tools ntfsprogs ntfs-3g exfatprogs udftools \
-      fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim && \
+      fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim \
+      atheros-firmware realtek-firmware \
+      libicu icu-tzdata glibc-gconv-extra fwupd-plugin-uefi-capsule-data \
+      rpm-ostree python3-libdnf5 chunkah 7zip criu socat net-tools bind-utils lsof sg3_utils \
+      kexec-tools kdump-utils makedumpfile stalld WALinuxAgent-udev NetworkManager-cloud-setup \
+      passim flatpak-session-helper iptables-services zram-generator \
+      'nfs*-utils' nfs-common-utils rpcbind gssproxy quota quota-nls squashfs-tools \
+      ntfs-3g-libs ntfs-3g-system-compression unzip whois-nls mkpasswd pinentry \
+      libibverbs rdma-core-common vim-minimal vim-data man-db groff-base && \
     dnf clean all && \
     rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf && \
-    rpm -q btop rocm-smi > /dev/null && ls /usr/lib64/librocm_smi64.so.1.0 > /dev/null && \
-    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware realtek-firmware mt7xxx-firmware atheros-firmware && \
+    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli mt7xxx-firmware wireless-regdb console-login-helper-messages-profile && \
+    ls /usr/lib/firmware/rtl_nic > /dev/null && \
+    for p in atheros-firmware realtek-firmware libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
     python3 -I -c 'import curses' && \
@@ -373,7 +389,10 @@ RUN set -eu; \
       rm -rf /usr/lib/systemd/system/halogen-fabric-clock.service /usr/libexec/halogen/halogen-fabric-clock; \
     fi; \
     systemctl mask bootc-fetch-apply-updates.timer; \
-    systemctl disable systemd-homed.service systemd-homed-activate.service
+    systemctl disable systemd-homed.service systemd-homed-activate.service; \
+    # No RAID to watch, and systemd-oomd has no unit or slice with a ManagedOOM policy to act on
+    # (image-slimming report): three services that would only run idle.
+    systemctl disable mdmonitor.service raid-check.timer systemd-oomd.service systemd-oomd.socket
 
 # Rebuild the initramfs with LUKS, TPM2 and LVM support, SSH and tang unlock, and fail the build
 # without them.
@@ -402,7 +421,14 @@ RUN set -eu; \
 
 # The base image's own OSTree copy of its files, which still holds everything removed above.
 # A flattened image does not use it; Fedora's rechunker drops it the same way.
-RUN rm -rf /sysroot/ostree && bootc container lint
+# Then man pages, package documentation and translations: nobody reads them on a server with no
+# shell, and halOS and its console speak English (about 180 MB, image-slimming report). Licences stay
+# in /usr/share/licenses; English and locale.alias stay in /usr/share/locale.
+RUN rm -rf /sysroot/ostree && \
+    rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/* && \
+    find /usr/share/locale -mindepth 1 -maxdepth 1 -type d ! -name 'en' ! -name 'en_*' ! -name 'en@*' -exec rm -rf {} + && \
+    [ -s /usr/share/licenses/halos-flash/LICENSE ] && [ -s /usr/share/licenses/halogen/LICENSE.md ] && \
+    bootc container lint
 
 # One layer, so the files removed above are not shipped in the base image's layers
 # underneath. This keeps the installer ISO small. Labels and start-up as in the base image.
