@@ -418,8 +418,8 @@ If somebody could take or tamper with the machine itself, make those two ways in
    2. The menu shows for 5 seconds. As soon as it shows, press an arrow key, then `e`. The
       machine must ask for the password. Press Esc twice to continue.
 
-   If the normal boot starts to ask for the password, remove it with
-   `sudo halos recovery off`.
+   Nobody has tested this on halOS hardware yet. If the normal boot starts to ask for the
+   password, remove it with `sudo halos recovery off`.
 
 These steps make it more difficult to take the key of the disk, but not impossible. The boot files
 on the disk have no encryption. So a person who can open the case can change them and put the

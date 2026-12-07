@@ -492,7 +492,7 @@ fi
 # halos.recovery, which only the password-protected boot menu entry puts there.
 r=files/usr/lib/systemd/system/halos-recovery.service
 # shellcheck disable=SC2016 # GRUB's and the toml's own $ text
-if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || ! grep -qx 'TTYPath=/dev/tty1' "$r" \
+if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || grep -q '^Conflicts=.*halos-kiosk' "$r" || ! grep -qx 'TTYPath=/dev/tty1' "$r" \
   || ! grep -qx 'ConditionKernelCommandLine=!halos.recovery' "$k" || grep -q -- '--unrestricted' files/usr/share/halos/grub/custom.cfg \
   || ! grep -q 'if \[ -n "${superusers}" \]; then' files/usr/share/halos/grub/custom.cfg; then
   echo "the recovery shell lost its kernel-line condition, or its GRUB entry its password" >&2; exit 1

@@ -189,7 +189,7 @@ func recoveryState(c Config) recoveryInfo {
 	if b, err := readSmall(filepath.Join(c.grubDir(), "grubenv"), envblkSize); err == nil {
 		if lines, err := parseEnvblk(b); err == nil {
 			for _, l := range lines {
-				r.Next = r.Next || strings.HasPrefix(l, recoveryVar+"=")
+				r.Next = r.Next || l == recoveryVar+"="+recoveryArgs
 			}
 		}
 	}
@@ -402,7 +402,17 @@ func editEnvblk(dir, value string) error {
 	if err != nil {
 		return err
 	}
-	return writeMode(p, blk, 0o644)
+	// In place, as GRUB's save_env and grub2-editenv's block do: GRUB reads /boot without
+	// replaying the XFS log, so a renamed file could look old to it after a power cut.
+	f, err := os.OpenFile(p, os.O_WRONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.WriteAt(blk, 0); err != nil {
+		return err
+	}
+	return f.Sync()
 }
 
 // --- halos recovery --------------------------------------------------------------------------
@@ -603,11 +613,15 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	if out, code := sys("stop", "sshd.service", "sshd.socket"); code != 0 {
 		failed = append(failed, "sshd: "+cut(out, 200))
 	}
-	if out, code := sys("stop", "getty@*.service", "autovt@*.service", "serial-getty@*.service"); code != 0 {
-		failed = append(failed, "login prompts: "+cut(out, 200))
+	// Only prompts nobody is logged in at: after a login the unit's main process is login (or
+	// the shell), and stopping it would end that console session mid-command.
+	if idle := idleGettys(ctx, c); len(idle) > 0 {
+		if out, code := sys(append([]string{"stop"}, idle...)...); code != 0 {
+			failed = append(failed, "login prompts: "+cut(out, 200))
+		}
 	}
-	msg := "Lockdown is on: no new SSH logins (sessions already open stay until they end) and no login prompt on " +
-		"the other screens. The ways in are the console on the display (sign in with L), enrolled laptops and the " +
+	msg := "Lockdown is on: no new SSH logins and no new login prompts on the other screens (sessions already " +
+		"open, over SSH or at a screen, stay until they end). The ways in are the console on the display (sign in with L), enrolled laptops and the " +
 		"recovery boot."
 	admins := 0
 	cs, _ := loadClients(c.apiDir())
@@ -623,4 +637,33 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 		msg += "\nSome didn't stop now (they won't start again): " + strings.Join(failed, "; ")
 	}
 	return msg, nil
+}
+
+// idleGettys: the running login-prompt units whose main process is still agetty.
+func idleGettys(ctx context.Context, c Config) []string {
+	out, code := runAction(ctx, 30*time.Second, []string{c.Systemctl, "list-units", "--plain", "--no-legend", "--state=active",
+		"getty@*.service", "autovt@*.service", "serial-getty@*.service"}, "")
+	if code != 0 {
+		return nil
+	}
+	var idle []string
+	for _, l := range strings.Split(out, "\n") {
+		u := firstField(l)
+		if !strings.HasSuffix(u, ".service") || len(idle) == 64 {
+			continue
+		}
+		pid, _ := runAction(ctx, 10*time.Second, []string{c.Systemctl, "show", "-p", "MainPID", "--value", u}, "")
+		comm, err := os.ReadFile(filepath.Join(c.Proc, strings.TrimSpace(pid), "comm"))
+		if err == nil && strings.TrimSpace(string(comm)) == "agetty" {
+			idle = append(idle, u)
+		}
+	}
+	return idle
+}
+
+func firstField(s string) string {
+	if f := strings.Fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return ""
 }

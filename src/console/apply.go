@@ -127,8 +127,8 @@ func effect(req Request) string {
 		if req.Args[0] == "off" {
 			return "SSH (if it is enabled) and the login prompts on the other screens come back, now and at every boot."
 		}
-		return "New SSH logins stop at once (open sessions stay until they end) and the other screens lose their login " +
-			"prompts. The ways in are then this console (sign in with L), enrolled laptops and the recovery boot " +
+		return "New SSH logins stop at once and the other screens lose their login prompts (sessions already open, " +
+			"over SSH or at a screen, stay until they end). The ways in are then this console (sign in with L), enrolled laptops and the recovery boot " +
 			"(the boot menu's halOS recovery entry, behind its password). It refuses without the recovery boot."
 	case "records", "cache", "flash-use":
 		return "It restarts Halogen if it is running: requests in progress stop."

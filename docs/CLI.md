@@ -360,7 +360,11 @@ edit a boot entry, or for its command line. Older releases that are still on the
 the recovery boot, if they have the `$halos_recovery` boot argument (releases from phase 5 on).
 
 The password protects against a person at the keyboard. It does not protect against a person
-who removes the disk: `/boot` is not encrypted (INSTALL.md, section 8).
+who removes the disk, or who starts the machine from another drive: `/boot` is not encrypted.
+Set a BIOS password and allow boot only from the internal disk too (INSTALL.md, section 8).
+
+Nobody has used the boot menu entry on halOS hardware yet. The VM test makes a recovery boot
+with `halos recovery next-boot`, which writes the same switch.
 
 ### Lockdown
 
@@ -377,7 +381,8 @@ You can also use the console's Settings screen (group "Lockdown and recovery") o
 laptop (`halos remote <machine> lockdown on`).
 
 - Lockdown needs the recovery boot. Without it, `lockdown on` stops with a message.
-- SSH sessions that are open stay open until they end. New SSH logins are refused.
+- Sessions that are open, over SSH or at a screen, stay open until they end. New logins are
+  refused.
 - Lockdown is off by default. It stays off until you have used remote access from a laptop on
   your machine. A later release makes it the default.
 - The SSH unlock of the disk at boot (`halosctl ssh-unlock`) is not changed. It only asks for

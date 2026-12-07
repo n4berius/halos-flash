@@ -208,8 +208,9 @@ RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
     "echo RECBOOT $(systemctl is-active halos-recovery.service) $(systemctl is-active halos-kiosk.service) "
     "$(grep -c halos_recovery /boot/grub2/grubenv); "
     "halos recovery status; "
-    "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service; "
-    "echo LOCKDOWN $(systemctl is-active sshd.service) $(systemctl is-active getty@tty3.service) $(cat /etc/halos/lockdown); "
+    "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service autovt@tty4.service; "
+    "echo LOCKDOWN $(systemctl is-active sshd.service) $(systemctl is-active getty@tty3.service) "
+    "$(systemctl is-active autovt@tty4.service) $(cat /etc/halos/lockdown); "
     "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|lockdown|kiosk):' /tmp/rst; "
     "halos do lockdown off --yes; echo LOCKOFF-RC=$?; "
     "echo UNLOCK $(systemctl is-active sshd.service) $(test -e /etc/halos/lockdown && echo flag || echo noflag); "
@@ -414,7 +415,7 @@ while time.time() < deadline:
     low = text.lower()
     # A recovery boot: tty1 is a root shell already (halos-recovery.service), nothing to log in.
     if mode == "recovery":
-        if "recovery boot" in low:
+        if "sudo is not needed here" in low:
             break
         if "sign in" in low or "overview" in low:
             print(text)
