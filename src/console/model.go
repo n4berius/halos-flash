@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -13,12 +14,13 @@ import (
 
 const (
 	screenOverview = iota
+	screenEngine
 	screenLogs
 	screenHealth
 	screens
 )
 
-var screenNames = []string{"Overview", "Logs", "Health"}
+var screenNames = []string{"Overview", "Engine", "Logs", "Health"}
 
 const (
 	sysEvery = 2 * time.Second
@@ -62,10 +64,12 @@ type model struct {
 	profile    string
 	npu        bool
 	disks      []Disk
-	genHist    []float64
-	prefHist   []float64
+	hist       map[string][]float64 // tile numbers, one per new dashboard sample
+	lastT      int64
 	cpuHist    []float64
 	gpuHist    []float64
+
+	off [screens]int // lines scrolled down, per screen (Overview and Engine)
 
 	logSrc    int
 	logs      []LogLine
@@ -88,7 +92,8 @@ type model struct {
 func newModel(ctx context.Context, cfg Config) *model {
 	h, _ := os.Hostname()
 	ctx, cancel := context.WithCancel(ctx) // quitting ends every command still running
-	return &model{cfg: cfg, ctx: ctx, cancel: cancel, now: time.Now, host: cut(clean(h), 40), w: 100, h: 30}
+	return &model{cfg: cfg, ctx: ctx, cancel: cancel, now: time.Now, host: cut(clean(h), 40), w: 100, h: 30,
+		hist: map[string][]float64{}}
 }
 
 // --- messages -----------------------------------------------------------------------------
@@ -114,6 +119,7 @@ type halMsg struct {
 	err error
 }
 type halTick struct{}
+type seriesMsg map[string][]float64
 type osMsg struct {
 	info     OSInfo
 	err      error
@@ -148,7 +154,7 @@ func (m *model) readSys() tea.Cmd {
 		s.cpuTemp, s.hasTemp = readCPUTemp(cfg.Sys)
 		s.profile = readWord(cfg.Sys + "/firmware/acpi/platform_profile")
 		s.npu = npuPresent(cfg.Dev)
-		s.disks = readDisks(cfg.Volumes)
+		s.disks = readDisks(cfg.Mounts)
 		s.snap, s.snapErr = readSnapshot(ctx, cfg)
 		if s.snapErr != nil {
 			s.healthOK = healthUp(ctx, cfg)
@@ -218,8 +224,19 @@ func (m *model) startSelftest() tea.Cmd {
 	return waitCheck(ch, done)
 }
 
+func (m *model) readSeries() tea.Cmd {
+	cfg, ctx, now := m.cfg, m.ctx, m.now()
+	return func() tea.Msg {
+		h, err := readSeries(ctx, cfg, now, histLen, sysEvery)
+		if err != nil {
+			return nil
+		}
+		return seriesMsg(h)
+	}
+}
+
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.readSys(), m.readHal(), m.readOS(), m.startLogs())
+	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs())
 }
 
 func push(h []float64, v float64) []float64 {
@@ -252,12 +269,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.snap, m.snapErr = Snapshot{}, cut(clean(msg.snapErr.Error()), 120)
 		} else {
 			m.snap, m.snapErr = msg.snap, ""
-			if l := m.snap.Latest; l != nil {
-				m.genHist = push(m.genHist, val(l.Throughput))
-				m.prefHist = push(m.prefHist, val(l.PrefillThroughput))
+			if l := m.snap.Latest; l != nil && l.T != m.lastT {
+				m.lastT = l.T
+				for _, f := range tileFields {
+					v := math.NaN()
+					if p := l.field(f); p != nil {
+						v = *p
+					}
+					m.hist[f] = push(m.hist[f], v)
+				}
 			}
 		}
 		return m, after(sysEvery, sysTick{})
+	case seriesMsg:
+		// The past, under whatever came live meanwhile.
+		for f, h := range msg {
+			m.hist[f] = append(h, m.hist[f]...)
+			if len(m.hist[f]) > histLen {
+				m.hist[f] = m.hist[f][len(m.hist[f])-histLen:]
+			}
+		}
 	case halTick:
 		return m, m.readHal()
 	case halMsg:
@@ -321,7 +352,7 @@ func (m *model) key(k string) tea.Cmd {
 	case "q", "ctrl+c":
 		m.cancel()
 		return tea.Quit
-	case "1", "2", "3":
+	case "1", "2", "3", "4":
 		m.screen = int(k[0] - '1')
 		return nil
 	case "tab":
@@ -334,10 +365,26 @@ func (m *model) key(k string) tea.Cmd {
 		return tea.ClearScreen
 	}
 	switch m.screen {
-	case screenOverview:
-		if k == "r" {
+	case screenOverview, screenEngine:
+		switch k {
+		case "r":
 			return tea.Batch(m.readHal(), m.readOS())
 		}
+		switch k {
+		case "up", "k":
+			m.off[m.screen]--
+		case "down", "j":
+			m.off[m.screen]++
+		case "pgup", "b":
+			m.off[m.screen] -= 10
+		case "pgdown", "space":
+			m.off[m.screen] += 10
+		case "home", "g":
+			m.off[m.screen] = 0
+		case "end", "G":
+			m.off[m.screen] = 1 << 30 // the view keeps it within the text
+		}
+		m.off[m.screen] = max(0, m.off[m.screen]) // scrolled caps it at the bottom
 	case screenLogs:
 		page := m.logRows() - 1
 		switch k {
@@ -433,6 +480,8 @@ func (m *model) render() string {
 	bodyH := m.h - lipgloss.Height(top) - lipgloss.Height(foot)
 	var body string
 	switch m.screen {
+	case screenEngine:
+		body = m.viewEngine(bodyH)
 	case screenLogs:
 		body = m.viewLogs(bodyH)
 	case screenHealth:

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,8 +119,61 @@ func TestProcAndSys(t *testing.T) {
 	if !npuPresent(d+"/dev") || npuPresent(d+"/nodev") {
 		t.Fatal("npu")
 	}
-	if len(readDisks([]Volume{{"a", d}, {"same", d}, {"gone", d + "/missing"}})) != 1 {
-		t.Fatal("disks: one file system, once")
+	// One device mounted three times (its top folder wins over binds of subfolders), a second
+	// device with a space in its path, and what isn't on a block device.
+	os.MkdirAll(d+"/a b/c", 0o755)
+	write(t, d+"/mountinfo", strings.Join([]string{
+		"1 0 0:30 / / ro - composefs composefs ro",
+		"2 1 253:0 /ostree/deploy/default/etc " + d + "/etc rw - xfs /dev/mapper/halos-root rw",
+		"3 1 253:0 / " + d + " rw shared:1 - xfs /dev/mapper/halos-root rw",
+		"4 1 253:0 /x /a rw - xfs /dev/mapper/halos-root rw",
+		`5 1 259:2 / ` + d + `/a\040b rw - vfat /dev/nvme0n1p1 rw`,
+		"6 1 0:5 / /dev/shm rw - tmpfs tmpfs rw",
+		"7 1 0:50 / /mnt/nas rw - nfs4 nas:/x rw",
+		"8 1 0:60 / " + d + "/a\\040b/c rw - fuse.x /dev/sda1 rw",
+		"broken line",
+	}, "\n")+"\n")
+	ds := readDisks(d + "/mountinfo")
+	if len(ds) != 2 || ds[0].Mount != d || ds[0].Device != "halos-root" || ds[0].FSType != "xfs" ||
+		ds[1].Mount != d+"/a b" || ds[1].Device != "nvme0n1p1" {
+		t.Fatalf("disks: %+v", ds)
+	}
+	if readDisks(d+"/none") != nil {
+		t.Fatal("no mount table")
+	}
+}
+
+// A listener on the dashboard's port that isn't the dashboard: hostile numbers and long
+// lists must neither crash the console nor make it draw (or allocate) without bound.
+func TestHostileSnapshot(t *testing.T) {
+	for _, body := range []string{
+		`{"info":{"slots":4},"latest":{"busy_slots":-1e18,"kv_used":-5,"kv_reserved":1e300}}`,
+		`{"info":{"slots":18446744073709551615,"kv_pool":18446744073709551615,"prompt_cache_cap_mb":1e300},
+		  "cache":{"entries":-1e15,"max_entries":1e300,"bytes":1e308,"pool":{"positions":1e300,"used":-1,"busy_regions":-1e15,"held_regions":1e15}},
+		  "latest":{"busy_slots":1e300,"queued":-1,"kv_use":-3,"cache_disk_enabled":1,"cache_disk_budget":1e-300,"cache_disk_bytes":1e300}}`,
+		`{"info":{"slots":2,"npu":{"status":"ok","models":[` + strings.Repeat(`"x",`, 5000) + `"y"]}},"latest":{}}`,
+	} {
+		var s Snapshot
+		if err := json.Unmarshal([]byte(body), &s); err != nil {
+			t.Fatal(err)
+		}
+		s.sanitize()
+		if s.Info.NPU != nil && len(s.Info.NPU.Models) > maxList {
+			t.Fatal("NPU list not cut")
+		}
+		m := newModel(context.Background(), defaultConfig())
+		m.snap = s
+		for _, size := range [][2]int{{140, 45}, {80, 24}} {
+			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			for sc := 0; sc < screens; sc++ {
+				m.screen = sc
+				out := m.render()
+				checkFrame(t, out, size[0], size[1])
+			}
+		}
+	}
+	if bar(math.NaN(), 10) == "" || cells(sGood, "x", 1<<40) == "" {
+		t.Fatal("bar or cells")
 	}
 }
 
@@ -152,6 +207,21 @@ func TestParseCheck(t *testing.T) {
 	}
 }
 
+// The dashboard's /api/snapshot in its real shape (docs/collector-api.md at the pinned commit),
+// with escapes in strings Halogen writes.
+const fakeSnapshot = `{"info":{"halogen_url":"http://127.0.0.1:18731","model":"halogen-qwen3.8-flash-next","version_api":"0.22.2","version_engine":"0.22.2",
+"slots":8,"slot_ctx":262144,"kv_pool":1048576,"drafter_default":"mtp","prompt_cache_cap_mb":110,"engine_responds":true,"engine_probe_s":0.2,
+"npu":{"status":"ok","models":["d3-lite","lfm3-1.7b","ovisocr3\u001b[2J"],"loaded":["d3-lite"],"queued":1,"passes":5230,"contexts":2},
+"uptime_since":1700000000000,"last_scrape_ok":1700000001000},
+"cache":{"t":1,"entries":9,"max_entries":24,"bytes":1047506868,"hits":40,"misses":7,"evicted":2,"refused":0,"hit_rate":0.85,"token_hit_rate":0.91,
+"prompt_tokens_saved":812345,"pool":{"positions":1048576,"used":325000,"busy_regions":2,"held_regions":7,"waiting_for_room":0,"relocated":0}},
+"latest":{"t":1,"status":"up","busy_slots":2,"queued":1,"kv_used":325000,"kv_reserved":420000,"kv_use":0.31,"gen_speed":44.2,"throughput":61.4,
+"prefill_speed":1876,"prefill_throughput":1876,"requests_per_min":4.5,"mean_service_time":12.5,"prompt_cache_hit_rate":0.82,"draft_acceptance":0.64,
+"busy_for":3.2,"kv_waiting":0,"cache_entries":9,"cache_bytes":1047506868,"cache_stats_age":2,"cache_disk_enabled":1,"cache_disk_bytes":4.5e9,
+"cache_disk_budget":68719476736,"cache_lookup_hit_rate":0.8,"totals":{"requests":1234,"prompt_tokens":5.6e6,"predicted_tokens":7.8e5,"cached_tokens":1,
+"draft_tokens":1,"draft_accepted":1,"structured_requests":0,"cache_hits":40,"cache_misses":7,"cache_evicted":2,"cache_rewrites":3,"cache_disk_hits":11,"cache_disk_cut_backs":1}},
+"events":[{"t":1700000000000,"kind":"restart"},{"t":1700000100000,"kind":"status_change","from":"up","to":"degraded","detail":"NPU engine_stalled\u001b]0;x\u0007"}]}`
+
 // The commands and the dashboard, faked: the real halosctl, halogenctl and selftest JSON shapes.
 func fakeConfig(t *testing.T) Config {
 	d := t.TempDir()
@@ -176,11 +246,18 @@ echo '{"release":"0.22.2-1-alpha","edition":"npu","kernel":"fedora","channel":"a
 	c.Endpoint = bin("endpoint", "echo freyja.lan")
 	c.Journal = bin("journalctl", `echo '{"__REALTIME_TIMESTAMP":"1700000000000000","PRIORITY":"6","_SYSTEMD_USER_UNIT":"halogen.service","MESSAGE":"listening on :8731"}'`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/snapshot" {
+		switch r.URL.Path {
+		case "/api/snapshot":
+			w.Write([]byte(fakeSnapshot))
+		case "/api/series":
+			if r.URL.Query().Get("step") != "2000" {
+				http.Error(w, "step", 400)
+				return
+			}
+			w.Write([]byte(`{"t":[1,2,3,4],"gen_speed":[40,null,44,99],"throughput":[10,20,30,40],"kv_use":[0.1,0.2,0.3,0.4]}`))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		w.Write([]byte(`{"info":{"model":"halogen-qwen3.8-flash-next","slots":8},"latest":{"t":1,"status":"up","busy_slots":2,"queued":0,"kv_use":0.31,"throughput":61.4,"prefill_throughput":1876,"requests_per_min":4.5,"prompt_cache_hit_rate":0.82,"draft_acceptance":0.64}}`))
 	}))
 	t.Cleanup(srv.Close)
 	c.Dashboard = srv.URL + "/api/snapshot"
@@ -200,7 +277,8 @@ echo '{"release":"0.22.2-1-alpha","edition":"npu","kernel":"fedora","channel":"a
 	write(t, d+"/sys/class/hwmon/hwmon1/temp1_input", "68500\n")
 	write(t, d+"/sys/firmware/acpi/platform_profile", "performance\n")
 	write(t, d+"/dev/accel/accel0", "")
-	c.Volumes = []Volume{{"var", d}}
+	write(t, d+"/mountinfo", "3 1 253:3 / "+d+" rw - xfs /dev/mapper/halos-models rw\n")
+	c.Mounts = d + "/mountinfo"
 	return c
 }
 
@@ -254,9 +332,17 @@ func TestConsole(t *testing.T) {
 	m.now = func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) }
 	for i := 0; i < 60; i++ {
 		v := float64(30 + (i*37)%40)
-		m.genHist, m.prefHist, m.gpuHist = push(m.genHist, v), push(m.prefHist, v*30), push(m.gpuHist, v+20)
+		m.gpuHist = push(m.gpuHist, v+20)
+	}
+	run(m, m.readSeries())
+	if h := m.hist["gen_speed"]; len(h) != 3 || !math.IsNaN(h[1]) || h[2] != 44 {
+		t.Fatalf("series: %v", m.hist)
 	}
 	run(m, m.readSys())
+	run(m, m.readSys()) // the same sample again adds nothing
+	if h := m.hist["throughput"]; len(h) != 4 || h[3] != 61.4 {
+		t.Fatalf("history: %v", h)
+	}
 	run(m, m.readHal())
 	run(m, m.readOS())
 	m.Update(logMsg{m.logCh, LogLine{Time: time.Unix(1700000000, 0), Unit: "halogen", Priority: 3, Text: "boom\x1b[2J"}, false})
@@ -279,6 +365,28 @@ func TestConsole(t *testing.T) {
 			m.screen = s
 			out := m.render()
 			checkFrame(t, out, size[0], size[1])
+			if s == screenEngine && size[1] >= 45 {
+				plain := ansi.Strip(out)
+				for _, want := range []string{"44.2 tok/s", "2 of 8 busy", "1 queued", "used 325.0K", "reserved 420.0K", "2 decoding, 7 held",
+					"9 of 24 entries", "85% requests", "d3-lite", "loaded", "lfm3-1.7b", "Restart", "Status up to degraded", "4.2 GiB", "1234 requests"} {
+					if !strings.Contains(plain, want) {
+						t.Fatalf("engine at %v lacks %q:\n%s", size, want, plain)
+					}
+				}
+				if strings.Contains(out, "\x1b[2J") || strings.Contains(out, "\x1b]0") {
+					t.Fatal("an escape from the dashboard reached the screen")
+				}
+			}
+			if s == screenEngine && size[1] < 45 {
+				m.key("end")
+				m.key("pgdown")
+				m.key("pgdown")
+				m.key("pgdown")
+				if out := ansi.Strip(m.render()); !strings.Contains(out, "NPU") || m.off[screenEngine] == 0 || !strings.Contains(out, "Restart") {
+					t.Fatalf("engine at %v doesn't scroll to the NPU panel:\n%s", size, out)
+				}
+				m.key("home")
+			}
 			if s == screenOverview {
 				plain := ansi.Strip(out)
 				for _, want := range []string{"0.22.2-1-alpha", "official", "halogen-qwen3.8-flash-next", "staged", "freyja.lan", "ready", "61.4 tok/s", "87%", "performance"} {
@@ -289,6 +397,21 @@ func TestConsole(t *testing.T) {
 			}
 		}
 	}
+	// Ten volumes, as the guided install makes: at 100×30 they go in two columns and the
+	// models volume is on screen, or at least reachable by scrolling.
+	g := uint64(1 << 30)
+	m.disks = nil
+	for _, p := range []string{"/boot", "/boot/efi", "/sysroot", "/var", "/var/home", "/var/log", "/var/log/audit",
+		"/var/srv/configs", "/var/srv/logs", "/var/srv/models"} {
+		m.disks = append(m.disks, Disk{p, "halos-x", "xfs", g, 4 * g})
+	}
+	drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.screen = screenOverview
+	m.key("end")
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "/var/srv/models") {
+		t.Fatalf("models volume out of reach:\n%s", out)
+	}
+	m.key("home")
 	// The selftest, streamed; stray output is skipped.
 	m.screen = screenHealth
 	m.Update(m.key("r")())
@@ -311,8 +434,14 @@ func TestConsole(t *testing.T) {
 	}
 	if os.Getenv("HALOS_CONSOLE_PREVIEW") != "" {
 		drive(t, m, tea.WindowSizeMsg{Width: 140, Height: 42})
+		g := uint64(1 << 30)
+		m.disks = []Disk{{"/boot", "nvme0n1p2", "ext4", g / 4, 2 * g}, {"/boot/efi", "nvme0n1p1", "vfat", g / 50, g},
+			{"/sysroot", "halos-root", "xfs", 18 * g, 70 * g}, {"/var", "halos-var", "xfs", 9 * g, 40 * g},
+			{"/var/home", "halos-home", "xfs", g, 20 * g}, {"/var/log", "halos-log", "xfs", 3 * g, 8 * g},
+			{"/var/log/audit", "halos-audit", "xfs", g / 2, 2 * g}, {"/var/srv/configs", "halos-configs", "xfs", g / 10, 4 * g},
+			{"/var/srv/logs", "halos-logs", "xfs", g / 5, 4 * g}, {"/var/srv/models", "halos-models", "xfs", 410 * g, 1700 * g}}
 		m.problems = false
-		for s, name := range []string{"overview", "logs", "health"} {
+		for s, name := range []string{"overview", "engine", "logs", "health"} {
 			m.screen = s
 			os.WriteFile(filepath.Join(os.Getenv("HALOS_CONSOLE_PREVIEW"), name+".ans"), []byte(m.render()), 0o644)
 		}

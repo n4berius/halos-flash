@@ -395,8 +395,12 @@ name, but allows saying halOS runs Halogen.
   audit record each) and `halogenctl selftest --json` (one JSON object per line: header, checks as
   they run, summary; on fd 3, everything else to /dev/null; `as_owner`/`run`/`run_alone` close fd 3
   so nothing run as halogen can write to or hold the report), the dashboard's
-  `127.0.0.1:18732/api/snapshot` (never Halogen's `/metrics`: one reader only), Halogen's `/health`
-  when the dashboard is off, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Every
+  `127.0.0.1:18732/api/snapshot` (never Halogen's `/metrics`: one reader only; the Engine screen
+  draws all of it like the dashboard's page: info, `/cache`, the latest sample, NPU models loaded,
+  events; `/api/series` once at start for 4 min of sparklines at the 2 s poll step), Halogen's `/health`
+  when the dashboard is off, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Storage lists every mount from `/proc/self/mountinfo`
+  whose source is under `/dev` (no network file system, whose statfs could hang), once per
+  major:minor (the device's own top folder wins, so bootc's bind mounts of `/sysroot` don't show). Every
   string drawn goes through `clean` (an allow-list: graphic characters and space; format characters
   go). Commands run in their own process group, killed whole at their limit or on quit, with
   `WaitDelay`; HTTP follows no redirect and no proxy; journal lines over 1 MiB are skipped; user

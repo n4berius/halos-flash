@@ -17,9 +17,9 @@ import (
 
 const usage = `usage: sudo halos console
 
-  console   a full-screen view of this machine: Halogen, the system, halOS's release, storage,
-            the journal and the selftest. It changes nothing. Keys: 1-3 or Tab for the screens,
-            q to quit.
+  console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
+            NPU), the system, halOS's release, storage, the journal and the selftest. It
+            changes nothing. Keys: 1-4 or Tab for the screens, q to quit.
 `
 
 func main() {

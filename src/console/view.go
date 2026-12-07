@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // One palette, readable on dark and light terminals; status colours mean the same everywhere.
@@ -52,11 +54,12 @@ func (m *model) titleBar() string {
 
 func (m *model) footer() string {
 	keys := map[int]string{
-		screenOverview: "r refresh",
+		screenOverview: "↑↓ PgUp PgDn scroll  r refresh",
+		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
 		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
 		screenHealth:   "r run selftest  f problems only  ↑↓ select",
 	}[m.screen]
-	s := " 1-3/Tab screens  " + keys + "  q quit   read-only: changes still go through halosctl and halogenctl"
+	s := " 1-4/Tab screens  " + keys + "  q quit   read-only: changes still go through halosctl and halogenctl"
 	return sDim.Render(cut(s, m.w))
 }
 
@@ -89,6 +92,9 @@ func bar(pct float64, w int) string {
 	if w < 1 {
 		return ""
 	}
+	if math.IsNaN(pct) {
+		pct = 0
+	}
 	pct = max(0, min(100, pct))
 	n := int(pct/100*float64(w) + 0.5)
 	col := cGood
@@ -113,13 +119,19 @@ func spark(h []float64, w int) string {
 	}
 	peak := 0.0
 	for _, v := range h {
-		peak = max(peak, v)
+		if !math.IsNaN(v) {
+			peak = max(peak, v)
+		}
 	}
 	var b strings.Builder
 	for i := 0; i < w-len(h); i++ {
 		b.WriteRune(' ')
 	}
 	for _, v := range h {
+		if math.IsNaN(v) {
+			b.WriteRune(' ')
+			continue
+		}
 		i := 0
 		if peak > 0 {
 			i = int(v / peak * float64(len(sparks)-1))
@@ -162,28 +174,27 @@ func (m *model) viewOverview(h int) string {
 	if two {
 		colW = m.w / 2
 	}
-	engine := panel("Halogen", m.engineBody(colW-4), colW, 0)
-	system := panel("System", m.systemBody(colW-4), colW, 0)
-	osP := panel("halOS", m.osBody(colW-4), colW, 0)
-	disk := panel("Storage", m.diskBody(colW-4), colW, 0)
 	var grid string
 	if two {
-		eh := max(lipgloss.Height(engine), lipgloss.Height(system))
-		oh := max(lipgloss.Height(osP), lipgloss.Height(disk))
+		eh := max(lipgloss.Height(panel("", m.engineBody(colW-4), colW, 0)), lipgloss.Height(panel("", m.systemBody(m.w-colW-4), m.w-colW, 0)))
 		r1 := lipgloss.JoinHorizontal(lipgloss.Top,
 			panel("Halogen", m.engineBody(colW-4), colW, eh), panel("System", m.systemBody(m.w-colW-4), m.w-colW, eh))
+		oh := max(lipgloss.Height(panel("", m.osBody(colW-4), colW, 0)), lipgloss.Height(panel("", m.matrixBody(m.w-colW-4, 2), m.w-colW, 0)))
 		r2 := lipgloss.JoinHorizontal(lipgloss.Top,
-			panel("halOS", m.osBody(colW-4), colW, oh), panel("Storage", m.diskBody(m.w-colW-4), m.w-colW, oh))
+			panel("halOS", m.osBody(colW-4), colW, oh), panel("Slots and KV pool", m.matrixBody(m.w-colW-4, 2), m.w-colW, oh))
 		grid = lipgloss.JoinVertical(lipgloss.Left, r1, r2)
 	} else {
-		grid = lipgloss.JoinVertical(lipgloss.Left, engine, system, osP, disk)
+		grid = lipgloss.JoinVertical(lipgloss.Left,
+			panel("Halogen", m.engineBody(colW-4), colW, 0), panel("System", m.systemBody(colW-4), colW, 0),
+			panel("halOS", m.osBody(colW-4), colW, 0), panel("Slots and KV pool", m.matrixBody(colW-4, 2), colW, 0))
 	}
+	grid = lipgloss.JoinVertical(lipgloss.Left, grid, panel("Storage", m.diskBody(m.w-4), m.w, 0))
 	left := h - lipgloss.Height(grid)
 	if left >= 4 {
 		grid = lipgloss.JoinVertical(lipgloss.Left, grid,
 			panel("Log: "+logSources[m.logSrc].Name, m.logLines(left-2, m.w-4, 0), m.w, left))
 	}
-	return grid
+	return m.scrolled(grid, h)
 }
 
 func (m *model) engineBody(w int) string {
@@ -227,12 +238,8 @@ func (m *model) engineBody(w int) string {
 	case s != nil:
 		b = append(b, row("Engine", lw, badge(clean(s.Status))))
 		sw := max(0, w-lw-22)
-		b = append(b, row("Generation", lw, fmt.Sprintf("%-20s", num(s.Throughput, "%.1f tok/s")))+spark(m.genHist, sw))
-		b = append(b, row("Prefill", lw, fmt.Sprintf("%-20s", num(s.PrefillThroughput, "%.0f tok/s")))+spark(m.prefHist, sw))
-		b = append(b, row("Slots", lw, num(s.BusySlots, "%.0f busy")+", "+num(s.Queued, "%.0f queued")))
-		if s.KVUse != nil {
-			b = append(b, row("KV cache", lw, bar(*s.KVUse*100, max(4, w-lw-8))+fmt.Sprintf(" %3.0f%%", *s.KVUse*100)))
-		}
+		b = append(b, row("Generation", lw, fmt.Sprintf("%-20s", num(s.Throughput, "%.1f tok/s")))+spark(m.hist["throughput"], sw))
+		b = append(b, row("Prefill", lw, fmt.Sprintf("%-20s", num(s.PrefillThroughput, "%.0f tok/s")))+spark(m.hist["prefill_throughput"], sw))
 		b = append(b, row("Requests", lw, num(s.RequestsPerMin, "%.1f/min")+sDim.Render("  cache hits ")+num(pct(s.CacheHitRate), "%.0f%%")+
 			sDim.Render("  drafts ")+num(pct(s.DraftAcceptance), "%.0f%%")))
 	case m.snapErr != "":
@@ -360,16 +367,54 @@ func dep(d *Deployment) string {
 	}
 }
 
+// diskBody lists every mounted file system, in two columns when the window is wide.
 func (m *model) diskBody(w int) string {
-	const lw = 9
 	if len(m.disks) == 0 {
 		return sDim.Render("reading…")
 	}
-	bw := max(4, w-lw-22)
-	var b []string
+	cols := 1
+	if w >= 96 && len(m.disks) > 3 {
+		cols = 2
+	}
+	gap := 3
+	cw := (w - gap*(cols-1)) / cols
+	mw := 8
+	for _, d := range m.disks {
+		mw = max(mw, ansi.StringWidth(clean(d.Mount)))
+	}
+	mw = min(mw, max(8, cw*2/5))
+	const tail = 22 // " 100% of 1863.0 GiB"
+	dw := min(26, max(0, cw-mw-1-tail-10))
+	if dw < 10 {
+		dw = 0
+	}
+	bw := max(4, cw-mw-1-tail-dw)
+	var cells []string
 	for _, d := range m.disks {
 		p := 100 * float64(d.Used) / float64(d.Total)
-		b = append(b, row(d.Label, lw, bar(p, bw)+fmt.Sprintf(" %3.0f%% of %s", p, gib(d.Total))))
+		c := sBold.Render(fmt.Sprintf("%-*s", mw, cut(clean(d.Mount), mw))) + " " + bar(p, bw) +
+			fmt.Sprintf(" %3.0f%% of %-10s", p, gib(d.Total))
+		if dw > 0 {
+			c += sDim.Render(cut(" "+clean(d.Device)+" "+clean(d.FSType), dw))
+		}
+		cells = append(cells, c)
+	}
+	rows := (len(cells) + cols - 1) / cols
+	var b []string
+	for r := 0; r < rows; r++ {
+		line := ""
+		for c := 0; c < cols; c++ {
+			i := c*rows + r
+			if i >= len(cells) {
+				break
+			}
+			cell := cells[i]
+			if c < cols-1 {
+				cell += strings.Repeat(" ", max(0, cw-ansi.StringWidth(cell)+gap))
+			}
+			line += cell
+		}
+		b = append(b, line)
 	}
 	return strings.Join(b, "\n")
 }

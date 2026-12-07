@@ -192,14 +192,21 @@ BIOS or Secure Boot change, use `sudo halosctl tang-unlock renew` instead.
 ## halos: the console
 
 `sudo halos console` shows the machine in one full-screen view. It changes nothing. To make
-changes, use `halosctl` and `halogenctl`. Press `1`, `2` or `3` (or Tab) to go to a screen,
-and `q` to stop.
+changes, use `halosctl` and `halogenctl`. Press `1` to `4` (or Tab) to go to a screen, and `q`
+to stop.
 
 | Screen | What it shows | Keys |
 |---|---|---|
-| 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed, slots, KV cache and requests (from the dashboard). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The use of each disk volume. The newest log lines | `r` reads the state again |
-| 2 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
-| 3 Health | The selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | `r` runs the selftest, `f` shows only warnings and failures |
+| 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed and requests (from the dashboard). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The slots and KV pool panel (see below). Each mounted disk, with its device and file system. The newest log lines | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
+| 2 Engine | The dashboard's page in the terminal. Live values, each with its last 4 minutes: speeds, busy slots, queue, the age of the oldest request, KV pool use, prompt-cache hits, draft acceptance, requests per minute and service time. The slots and KV pool panel. The prompt cache: entries, memory, the disk tier, hits, tokens saved, evictions. The NPU: each NPU model, and which ones are loaded now. The events: restarts, outages and status changes | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
+| 3 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
+| 4 Health | The selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | `r` runs the selftest, `f` shows only warnings and failures |
+
+The slots and KV pool panel shows one cell for each slot (green when busy), the KV pool as a
+grid of cells (blue: used; yellow: reserved for the requests that run now; grey: free), the
+regions of the pool (green: a request writes in it; purple: a conversation keeps it between
+turns) and the entries of the prompt cache. Halogen gives totals, not the place of each
+request in the pool, so the grid shows how full the pool is, not a map.
 
 The live numbers of Halogen come from the dashboard. If the dashboard is off
 (`halosctl dashboard off`), the console tells only if Halogen answers. You can use the console

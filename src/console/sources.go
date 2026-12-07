@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,19 +22,17 @@ import (
 
 // Paths and commands the console reads. Fixed in production; the tests point them elsewhere.
 type Config struct {
-	Proc      string   // /proc
-	Sys       string   // /sys
-	Dev       string   // /dev
-	Halosctl  string   // halosctl
-	Halogenct string   // halogenctl
-	Endpoint  string   // the helper that prints where other machines reach Halogen
-	Journal   string   // journalctl
-	Dashboard string   // halogen-dashboard's own address (127.0.0.1 only)
-	Health    string   // Halogen's /health, straight to the engine
-	Volumes   []Volume // file systems shown under Storage
+	Proc      string // /proc
+	Sys       string // /sys
+	Dev       string // /dev
+	Halosctl  string // halosctl
+	Halogenct string // halogenctl
+	Endpoint  string // the helper that prints where other machines reach Halogen
+	Journal   string // journalctl
+	Dashboard string // halogen-dashboard's own address (127.0.0.1 only)
+	Health    string // Halogen's /health, straight to the engine
+	Mounts    string // the mount table read for Storage (Proc's self/mountinfo)
 }
-
-type Volume struct{ Label, Path string }
 
 func defaultConfig() Config {
 	return Config{
@@ -43,10 +42,7 @@ func defaultConfig() Config {
 		Journal:   "/usr/bin/journalctl",
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",
 		Health:    "http://127.0.0.1:18731/health",
-		Volumes: []Volume{
-			{"system", "/sysroot"}, {"var", "/var"}, {"logs", "/var/log"},
-			{"models", "/var/srv/models"}, {"configs", "/var/srv/configs"},
-		},
+		Mounts:    "/proc/self/mountinfo",
 	}
 }
 
@@ -166,16 +162,68 @@ func readEndpoint(ctx context.Context, c Config) string {
 // so the console asks the dashboard, never /metrics itself.
 
 type Snapshot struct {
-	Info *struct {
-		Model         string  `json:"model"`
-		VersionEngine string  `json:"version_engine"`
-		Slots         uint64  `json:"slots"`
-		SlotCtx       uint64  `json:"slot_ctx"`
-		EngineResp    bool    `json:"engine_responds"`
-		UptimeSince   *int64  `json:"uptime_since"`
-		PromptCacheMB float64 `json:"prompt_cache_cap_mb"`
-	} `json:"info"`
-	Latest *Sample `json:"latest"`
+	Info   *Info      `json:"info"`
+	Cache  *CacheInfo `json:"cache"`
+	Latest *Sample    `json:"latest"`
+	Events []Event    `json:"events"`
+}
+
+type Info struct {
+	Model          string   `json:"model"`
+	VersionAPI     string   `json:"version_api"`
+	VersionEngine  string   `json:"version_engine"`
+	Slots          uint64   `json:"slots"`
+	SlotCtx        uint64   `json:"slot_ctx"`
+	KVPool         uint64   `json:"kv_pool"`
+	DrafterDefault string   `json:"drafter_default"`
+	PromptCacheMB  float64  `json:"prompt_cache_cap_mb"`
+	EngineResp     bool     `json:"engine_responds"`
+	NPU            *NPUInfo `json:"npu"`
+	UptimeSince    *int64   `json:"uptime_since"`
+	LastScrapeOK   *int64   `json:"last_scrape_ok"`
+}
+
+// NPUInfo is Halogen's /health "npu" as the dashboard passes it on: the models it serves and
+// those loaded on the NPU now (they load and unload as requests come).
+type NPUInfo struct {
+	Status   string   `json:"status"`
+	Models   []string `json:"models"`
+	Loaded   []string `json:"loaded"`
+	Queued   float64  `json:"queued"`
+	Passes   float64  `json:"passes"`
+	Contexts float64  `json:"contexts"`
+	Error    *string  `json:"error"`
+}
+
+// CacheInfo is Halogen's /cache as the dashboard keeps it (every 5 s).
+type CacheInfo struct {
+	T             int64   `json:"t"`
+	Entries       float64 `json:"entries"`
+	MaxEntries    float64 `json:"max_entries"`
+	Bytes         float64 `json:"bytes"`
+	Hits          float64 `json:"hits"`
+	Misses        float64 `json:"misses"`
+	Evicted       float64 `json:"evicted"`
+	Refused       float64 `json:"refused"`
+	HitRate       float64 `json:"hit_rate"`
+	TokenHitRate  float64 `json:"token_hit_rate"`
+	PromptTokSave float64 `json:"prompt_tokens_saved"`
+	Pool          struct {
+		Positions      float64 `json:"positions"`
+		Used           float64 `json:"used"`
+		BusyRegions    float64 `json:"busy_regions"`
+		HeldRegions    float64 `json:"held_regions"`
+		WaitingForRoom float64 `json:"waiting_for_room"`
+		Relocated      float64 `json:"relocated"`
+	} `json:"pool"`
+}
+
+type Event struct {
+	T      int64   `json:"t"`
+	Kind   string  `json:"kind"`
+	From   *string `json:"from"`
+	To     *string `json:"to"`
+	Detail *string `json:"detail"`
 }
 
 type Sample struct {
@@ -183,19 +231,48 @@ type Sample struct {
 	Status            string   `json:"status"`
 	BusySlots         *float64 `json:"busy_slots"`
 	Queued            *float64 `json:"queued"`
+	KVUsed            *float64 `json:"kv_used"`
+	KVReserved        *float64 `json:"kv_reserved"`
 	KVUse             *float64 `json:"kv_use"`
 	GenSpeed          *float64 `json:"gen_speed"`
 	Throughput        *float64 `json:"throughput"`
 	PrefillSpeed      *float64 `json:"prefill_speed"`
 	PrefillThroughput *float64 `json:"prefill_throughput"`
 	RequestsPerMin    *float64 `json:"requests_per_min"`
+	MeanService       *float64 `json:"mean_service_time"`
 	CacheHitRate      *float64 `json:"prompt_cache_hit_rate"`
 	DraftAcceptance   *float64 `json:"draft_acceptance"`
+	BusyFor           *float64 `json:"busy_for"`
+	KVWaiting         *float64 `json:"kv_waiting"`
+	CacheEntries      *float64 `json:"cache_entries"`
+	CacheBytes        *float64 `json:"cache_bytes"`
+	CacheStatsAge     *float64 `json:"cache_stats_age"`
+	CacheDiskOn       *float64 `json:"cache_disk_enabled"`
+	CacheDiskBytes    *float64 `json:"cache_disk_bytes"`
+	CacheDiskBudget   *float64 `json:"cache_disk_budget"`
+	CacheLookupRate   *float64 `json:"cache_lookup_hit_rate"`
 	Totals            *struct {
 		Requests        float64 `json:"requests"`
 		PromptTokens    float64 `json:"prompt_tokens"`
 		PredictedTokens float64 `json:"predicted_tokens"`
+		CachedTokens    float64 `json:"cached_tokens"`
+		CacheRewrites   float64 `json:"cache_rewrites"`
+		CacheDiskHits   float64 `json:"cache_disk_hits"`
+		CacheDiskCuts   float64 `json:"cache_disk_cut_backs"`
 	} `json:"totals"`
+}
+
+// tileFields are the Sample numbers drawn with a history (the dashboard's tiles).
+var tileFields = []string{"gen_speed", "throughput", "prefill_speed", "prefill_throughput", "busy_slots",
+	"queued", "busy_for", "kv_use", "prompt_cache_hit_rate", "draft_acceptance", "requests_per_min", "mean_service_time"}
+
+func (s *Sample) field(name string) *float64 {
+	return map[string]*float64{
+		"gen_speed": s.GenSpeed, "throughput": s.Throughput, "prefill_speed": s.PrefillSpeed,
+		"prefill_throughput": s.PrefillThroughput, "busy_slots": s.BusySlots, "queued": s.Queued,
+		"busy_for": s.BusyFor, "kv_use": s.KVUse, "prompt_cache_hit_rate": s.CacheHitRate,
+		"draft_acceptance": s.DraftAcceptance, "requests_per_min": s.RequestsPerMin, "mean_service_time": s.MeanService,
+	}[name]
 }
 
 // Only the address asked: no redirects, no proxy from the environment. When the dashboard or
@@ -226,7 +303,137 @@ func getJSON(ctx context.Context, url string, v any) error {
 func readSnapshot(ctx context.Context, c Config) (Snapshot, error) {
 	var s Snapshot
 	err := getJSON(ctx, c.Dashboard, &s)
+	s.sanitize()
 	return s, err
+}
+
+// Whoever answers on the dashboard's port is trusted with numbers only: when the dashboard is
+// off another local user can listen there. So every number is made finite and kept within
+// [0, maxNum] (a negative count would become a huge repeat count when drawn), lists are cut
+// and strings shortened before anything uses them.
+const (
+	maxNum  = 1e12
+	maxList = 64
+	maxStr  = 256
+)
+
+func fnum(v float64) float64 {
+	if math.IsNaN(v) || v < 0 {
+		return 0
+	}
+	return min(v, maxNum)
+}
+
+func fptr(p *float64) {
+	if p != nil {
+		*p = fnum(*p)
+	}
+}
+
+func fstr(s *string) {
+	if len(*s) > maxStr {
+		*s = (*s)[:maxStr]
+	}
+}
+
+func fstrp(s *string) {
+	if s != nil {
+		fstr(s)
+	}
+}
+
+func flist(l []string) []string {
+	if len(l) > maxList {
+		l = l[:maxList]
+	}
+	for i := range l {
+		fstr(&l[i])
+	}
+	return l
+}
+
+func (s *Snapshot) sanitize() {
+	if in := s.Info; in != nil {
+		for _, p := range []*string{&in.Model, &in.VersionAPI, &in.VersionEngine, &in.DrafterDefault} {
+			fstr(p)
+		}
+		in.Slots, in.SlotCtx, in.KVPool = min(in.Slots, 1<<20), min(in.SlotCtx, 1<<40), min(in.KVPool, 1<<40)
+		in.PromptCacheMB = fnum(in.PromptCacheMB)
+		if n := in.NPU; n != nil {
+			fstr(&n.Status)
+			fstrp(n.Error)
+			n.Models, n.Loaded = flist(n.Models), flist(n.Loaded)
+			n.Queued, n.Passes, n.Contexts = fnum(n.Queued), fnum(n.Passes), fnum(n.Contexts)
+		}
+	}
+	if c := s.Cache; c != nil {
+		for _, p := range []*float64{&c.Entries, &c.MaxEntries, &c.Bytes, &c.Hits, &c.Misses, &c.Evicted, &c.Refused,
+			&c.PromptTokSave, &c.Pool.Positions, &c.Pool.Used, &c.Pool.BusyRegions, &c.Pool.HeldRegions,
+			&c.Pool.WaitingForRoom, &c.Pool.Relocated} {
+			*p = fnum(*p)
+		}
+		c.HitRate, c.TokenHitRate = min(fnum(c.HitRate), 1), min(fnum(c.TokenHitRate), 1)
+	}
+	if l := s.Latest; l != nil {
+		fstr(&l.Status)
+		for _, p := range []*float64{l.BusySlots, l.Queued, l.KVUsed, l.KVReserved, l.KVUse, l.GenSpeed, l.Throughput,
+			l.PrefillSpeed, l.PrefillThroughput, l.RequestsPerMin, l.MeanService, l.CacheHitRate, l.DraftAcceptance,
+			l.BusyFor, l.KVWaiting, l.CacheEntries, l.CacheBytes, l.CacheStatsAge, l.CacheDiskOn, l.CacheDiskBytes,
+			l.CacheDiskBudget, l.CacheLookupRate} {
+			fptr(p)
+		}
+		if t := l.Totals; t != nil {
+			for _, p := range []*float64{&t.Requests, &t.PromptTokens, &t.PredictedTokens, &t.CachedTokens,
+				&t.CacheRewrites, &t.CacheDiskHits, &t.CacheDiskCuts} {
+				*p = fnum(*p)
+			}
+		}
+	}
+	if len(s.Events) > maxList {
+		s.Events = s.Events[len(s.Events)-maxList:]
+	}
+	for i := range s.Events {
+		e := &s.Events[i]
+		fstr(&e.Kind)
+		fstrp(e.From)
+		fstrp(e.To)
+		fstrp(e.Detail)
+	}
+}
+
+// readSeries asks the dashboard for the last few minutes of the tile numbers, so the
+// sparklines aren't empty at start. Missing values (an outage) come as NaN.
+func readSeries(ctx context.Context, c Config, now time.Time, n int, step time.Duration) (map[string][]float64, error) {
+	to := now.UnixMilli()
+	from := to - int64(n)*step.Milliseconds()
+	u := strings.TrimSuffix(c.Dashboard, "/snapshot") + fmt.Sprintf("/series?from=%d&to=%d&step=%d", from, to, step.Milliseconds())
+	var raw map[string]json.RawMessage
+	if err := getJSON(ctx, u, &raw); err != nil {
+		return nil, err
+	}
+	out := map[string][]float64{}
+	for _, f := range tileFields {
+		var col []*float64
+		if json.Unmarshal(raw[f], &col) != nil {
+			continue
+		}
+		if len(col) > 0 {
+			col = col[:len(col)-1] // the live samples cover the newest bucket
+		}
+		if len(col) > n {
+			col = col[len(col)-n:]
+		}
+		h := make([]float64, 0, len(col))
+		for _, v := range col {
+			if v == nil || math.IsNaN(*v) {
+				h = append(h, math.NaN())
+			} else {
+				h = append(h, fnum(*v))
+			}
+		}
+		out[f] = h
+	}
+	return out, nil
 }
 
 // healthUp asks Halogen's /health directly (no key needed): true when it answers 200.
@@ -409,27 +616,82 @@ func npuPresent(dev string) bool {
 }
 
 type Disk struct {
-	Label       string
-	Used, Total uint64
+	Mount, Device, FSType string
+	Used, Total           uint64
 }
 
-// readDisks gives each volume once (by file system id): on the guided install each is its own.
-func readDisks(vols []Volume) []Disk {
-	var out []Disk
-	seen := map[[2]int32]bool{}
-	for _, v := range vols {
-		var st syscall.Statfs_t
-		if err := syscall.Statfs(v.Path, &st); err != nil || st.Blocks == 0 {
-			continue
-		}
-		if seen[st.Fsid.X__val] {
-			continue
-		}
-		seen[st.Fsid.X__val] = true
-		bs := uint64(st.Bsize)
-		out = append(out, Disk{Label: v.Label, Total: st.Blocks * bs, Used: (st.Blocks - st.Bfree) * bs})
+// readDisks lists every mounted file system that lives on a block device (a source under
+// /dev), once each: bind mounts of the same device (bootc's /etc and /var from /sysroot,
+// containers' volumes) share its major:minor, and the mount of the device's own top folder
+// wins, else the shortest path. Pseudo file systems (proc, tmpfs, overlay, composefs) have no
+// /dev source and are left out; so are network file systems, whose statfs could hang.
+func readDisks(mountinfo string) []Disk {
+	f, err := os.Open(mountinfo)
+	if err != nil {
+		return nil
 	}
+	defer f.Close()
+	type mnt struct {
+		root, point, fstype, source string
+	}
+	best := map[string]mnt{}
+	sc := bufio.NewScanner(io.LimitReader(f, 8<<20))
+	sc.Buffer(make([]byte, 64<<10), 64<<10)
+	for sc.Scan() {
+		// id parent major:minor root mountpoint options [optional...] - fstype source superopts
+		pre, post, ok := strings.Cut(sc.Text(), " - ")
+		a, b := strings.Fields(pre), strings.Fields(post)
+		// The source is whatever the mounter named (FUSE's fsname=/dev/… too), so the file
+		// system type must also be a disk's: a FUSE daemon that never answers statfs would
+		// otherwise hang this read.
+		if !ok || len(a) < 5 || len(b) < 2 || !strings.HasPrefix(b[1], "/dev/") || !diskFS[b[0]] {
+			continue
+		}
+		m := mnt{unescapeMount(a[3]), unescapeMount(a[4]), b[0], unescapeMount(b[1])}
+		old, seen := best[a[2]]
+		better := !seen ||
+			(m.root == "/") != (old.root == "/") && m.root == "/" ||
+			(m.root == "/") == (old.root == "/") && len(m.point) < len(old.point)
+		if better {
+			best[a[2]] = m
+		}
+	}
+	var out []Disk
+	for _, m := range best {
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(m.point, &st); err != nil || st.Blocks == 0 {
+			continue
+		}
+		bs := uint64(st.Bsize)
+		dev := strings.TrimPrefix(m.source, "/dev/")
+		dev = strings.TrimPrefix(dev, "mapper/")
+		out = append(out, Disk{Mount: m.point, Device: dev, FSType: m.fstype,
+			Total: st.Blocks * bs, Used: (st.Blocks - st.Bfree) * bs})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Mount < out[j].Mount })
 	return out
+}
+
+var diskFS = map[string]bool{"xfs": true, "ext2": true, "ext3": true, "ext4": true, "btrfs": true,
+	"vfat": true, "exfat": true, "f2fs": true, "ntfs3": true}
+
+// unescapeMount undoes the kernel's octal escapes in mountinfo (\040 for a space).
+func unescapeMount(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // --- Journal ------------------------------------------------------------------------------
