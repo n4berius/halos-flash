@@ -10,6 +10,12 @@ it promotes.
 
 ## Unreleased
 
+- Halogen 0.22.3 (#210): Qwen4-35B-A3B now samples with Qwen's own settings (temperature 1.0,
+  top_p 0.95, top_k 20) when an app sends none, which stops loops in long reasoning. An app that sends
+  its own values keeps them; `HALOGEN_TEMPERATURE=0` in `halogen.env` brings back greedy decoding.
+  New setting `HALOGEN_THINK_PRESENCE_PENALTY` (35B only, off by default; `1.5` is Qwen's value) for
+  agent sessions that loop while thinking. Flash-Next and the 27B are unchanged, and no model
+  downloads again.
 - A smaller image: about 355 MB less on disk and 160 MB less to download. Gone: Qualcomm and
   Realtek Wi-Fi and Bluetooth firmware (the image has no Wi-Fi software; MediaTek's stays for
   freyja's card, whose driver asks for it at boot), programs nothing in halOS uses (among
@@ -18,7 +24,6 @@ it promotes.
   pages, package documentation and translations. The AMD GPU and NPU drivers and firmware stay.
   The selftest now checks the GPU through its driver (`gpu-sysfs`) instead of `amd-smi`, and the
   idle `systemd-oomd` and RAID watchers are off (#213).
-
 - Releases are now cut from `main`, alpha or stable, and never promoted: each release builds
   `main` under the next number. There are no more RC releases. A machine on `rc` (or `beta`) gets the
   stable releases. `halosctl switch` no longer offers `rc`, but still accepts it (#207).
