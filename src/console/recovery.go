@@ -560,8 +560,11 @@ func recoveryShell(out io.Writer) int {
     passwd <admin user>          a new password for the admin user
     systemctl reboot             leave: the next boot is a normal one
 
+  The shell ends after 15 minutes without a command, and this screen comes back.
+
 `)
-	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", "HOME=/root", "TERM=linux", "LANG=C.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/bin/bash"}
+	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", "HOME=/root", "TERM=linux", "LANG=C.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/bin/bash",
+		"TMOUT=900"} // bash ends an idle shell; systemd starts the banner again
 	err := syscall.Exec("/usr/bin/bash", []string{"-bash"}, env)
 	fmt.Fprintln(out, "halos recovery: no shell: "+err.Error())
 	return 1
@@ -581,6 +584,10 @@ func lockdownState(c Config) string {
 	return "on"
 }
 
+// generatedSSH are systemd-ssh-generator's sockets (a local AF_UNIX one always, AF_VSOCK in a
+// VM, the container export one): halOS's drop-ins keep them from starting under lockdown.
+var generatedSSH = []string{"sshd-unix-local.socket", "sshd-vsock.socket", "sshd-unix-export.socket"}
+
 // lockdownOnOff is halosd's `lockdown` action.
 func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	sys := func(args ...string) (string, int) {
@@ -598,6 +605,11 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 			msg += ", and SSH is on again"
 		}
 		sys("restart", "getty.target") // serial login prompts the generator made
+		for _, u := range generatedSSH {
+			if systemUnit(ctx, c, "is-enabled", u) == "generated" { // only those the generator made
+				sys("start", u)
+			}
+		}
 		return msg + ".", nil
 	}
 	if r := recoveryState(c); !r.ready() {
@@ -612,6 +624,13 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	var failed []string
 	if out, code := sys("stop", "sshd.service", "sshd.socket"); code != 0 {
 		failed = append(failed, "sshd: "+cut(out, 200))
+	}
+	for _, u := range generatedSSH { // one at a time: a unit that isn't there fails the whole call
+		if systemUnit(ctx, c, "is-active", u) == "active" {
+			if out, code := sys("stop", u); code != 0 {
+				failed = append(failed, u+": "+cut(out, 200))
+			}
+		}
 	}
 	// Only prompts nobody is logged in at: after a login the unit's main process is login (or
 	// the shell), and stopping it would end that console session mid-command.

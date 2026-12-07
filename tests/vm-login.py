@@ -207,11 +207,11 @@ SELFTEST = ("halogenctl selftest > /tmp/st 2>&1; rc=$?; cat /tmp/st > /dev/ttyS0
 RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
     "echo RECBOOT $(systemctl is-active halos-recovery.service) $(systemctl is-active halos-kiosk.service) "
     "$(grep -c halos_recovery /boot/grub2/grubenv); "
-    "halos recovery status; "
+    "halos recovery status; echo RECLOGIN $(cat /proc/self/loginuid) $TMOUT; "
     "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service autovt@tty4.service; "
     "echo LOCKDOWN $(systemctl is-active sshd.service) $(systemctl is-active getty@tty3.service) "
     "$(systemctl is-active autovt@tty4.service) $(cat /etc/halos/lockdown); "
-    "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|lockdown|kiosk):' /tmp/rst; "
+    "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|recovery-switch|lockdown|kiosk|debug-shell):' /tmp/rst; "
     "halos do lockdown off --yes; echo LOCKOFF-RC=$?; "
     "echo UNLOCK $(systemctl is-active sshd.service) $(test -e /etc/halos/lockdown && echo flag || echo noflag); "
     "echo RECOVERY-END; } > /tmp/rec.out 2>&1; cat /tmp/rec.out > /dev/ttyS0\n")

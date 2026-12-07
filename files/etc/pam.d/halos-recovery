@@ -1,0 +1,8 @@
+#%PAM-1.0
+# halOS's recovery boot (halos-recovery.service, PAMName=): a root shell on tty1 after the boot
+# menu's password. systemd runs only the account and session steps here. pam_loginuid gives the
+# shell an audit login id; the session steps are the system's own (limits, keyring, logind).
+account    required     pam_permit.so
+session    required     pam_loginuid.so
+session    optional     pam_keyinit.so force revoke
+session    include      system-auth
