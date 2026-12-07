@@ -108,6 +108,7 @@ RUN --mount=type=cache,id=halos-console-go-build,target=/go-build set -eu; \
     echo "go $(go env GOVERSION) (the standard library): go-LICENSE" >> "$lic/modules.txt"; \
     goli="$(go env GOROOT)/LICENSE"; [ -r "$goli" ] || goli=/usr/share/licenses/golang/LICENSE; \
     cp "$goli" "$lic/go-LICENSE"; \
+    cp licenses/halogen-dashboard-LICENSE-MIT "$lic/"; \
     for m in charm.land/bubbletea/v2 charm.land/lipgloss/v2; do \
       ls "$lic/modules/$m/"* > /dev/null || { echo "no licence file for $m" >&2; exit 1; }; \
     done; \

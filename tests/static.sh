@@ -106,7 +106,7 @@ for stage in ("caddy", "console"):
 assert "bf16-to-hgn" not in hf and "bf16-to-hgn" not in cf, "bf16-to-hgn is still built or copied"
 # halogen-dashboard and its web page are gone (December 2026, linux-next): halOS's own collector
 # (halos collect-engine) is Halogen's only /metrics reader now (one reader: its rates reset per read).
-assert "HALOGEN_DASHBOARD_COMMIT" not in pins and "halogen-dashboard" not in hf and "dashboard" not in cf.lower().replace("halos-dashboard.xml", ""), \
+assert "HALOGEN_DASHBOARD_COMMIT" not in pins and "Quat3rnion/halogen-dashboard" not in hf and "AS dashboard" not in hf and "dashboard" not in cf.lower().replace("halos-dashboard.xml", ""), \
   "halogen-dashboard is still pinned, built or shipped"
 assert not os.path.exists("files/usr/lib/systemd/system/halos-dashboard.service"), "the dashboard's unit is still shipped"
 eng = open("files/usr/lib/systemd/system/halos-engine.service").read()
@@ -116,6 +116,9 @@ for line in ("DynamicUser=yes", "IPAddressDeny=any", "IPAddressAllow=localhost",
 assert "systemctl enable halos-engine.service" in cf, "the engine collector isn't enabled"
 # The firewalld service file stays, so a zone changed by hand that still names it keeps loading.
 assert os.path.exists("files/usr/lib/firewalld/services/halos-dashboard.xml"), "a zone naming halos-dashboard would fail to load"
+# It opens nothing: on an upgraded machine whose zone was changed by hand it still names this
+# service, and anything that bound 8732 would otherwise be open to the whole network.
+assert "<port" not in open("files/usr/lib/firewalld/services/halos-dashboard.xml").read(), "the retired dashboard service still opens a port"
 notices = open("THIRD-PARTY-NOTICES.md").read()
 # halOS's own sources hold no compiled program (a local go build once left one beside the console).
 import subprocess

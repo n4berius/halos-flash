@@ -23,7 +23,7 @@ for f in caddy/caddy caddy/licenses/modules.txt \
   caddy/licenses/go-LICENSE caddy/toolchain.txt \
   tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py \
   tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt \
-  console/licenses/go-LICENSE console/toolchain.txt; do
+  console/licenses/go-LICENSE console/licenses/halogen-dashboard-LICENSE-MIT console/toolchain.txt; do
   case "$target" in helpers) ;; out-*) [ "${f%%/*}" = "${target#out-}" ] || continue ;; *) exit 9 ;; esac
   mkdir -p "$dest/$(dirname "$f")"; echo x > "$dest/$f"
 done

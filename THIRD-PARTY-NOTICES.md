@@ -72,7 +72,9 @@ rich, python-dotenv) are Fedora packages.
 Its rules (the counters it follows, how it finds a restart of Halogen, and how it computes speeds
 over 30 seconds) are a Go port of the collector of
 [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by Quaternion
-(`crates/collector`), MIT or Apache-2.0. Thank you to its author. halOS no longer ships the
+(`crates/collector`), MIT or Apache-2.0, used here under MIT. Its licence text is in
+`/usr/share/licenses/halos-console/halogen-dashboard-LICENSE-MIT` and
+`src/console/licenses/`. Thank you to its author. halOS no longer ships the
 dashboard itself or its web page.
 
 ## Web server in the OS image

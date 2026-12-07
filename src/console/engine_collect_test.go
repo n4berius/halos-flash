@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func metricsText(c [11]float64, ps, gs float64) string {
@@ -188,5 +189,127 @@ func TestEngineCollector(t *testing.T) {
 	os.Symlink(filepath.Join(state, "events.jsonl"), c.Engine)
 	if _, err := readEngine(c, t0); err == nil {
 		t.Fatal("followed a link")
+	}
+}
+
+// Events are kept newest first; the console keeps the newest and draws them first.
+func TestEngineEventsOrder(t *testing.T) {
+	var s Snapshot
+	for i := 99; i >= 0; i-- {
+		s.Events = append(s.Events, Event{T: int64(i), Kind: "restart"})
+	}
+	s.sanitize()
+	if len(s.Events) != maxList || s.Events[0].T != 99 || s.Events[maxList-1].T != int64(100-maxList) {
+		t.Fatalf("kept %d events, first %d, last %d", len(s.Events), s.Events[0].T, s.Events[len(s.Events)-1].T)
+	}
+}
+
+// Text from Halogen is cut, an over-long line in the events file costs only itself, and the
+// file stops growing at its limit.
+func TestEngineEventsFile(t *testing.T) {
+	if got := cutText(strings.Repeat("é", 300)); len(got) > maxStr || !utf8.ValidString(got) {
+		t.Fatalf("cutText gave %d bytes", len(got))
+	}
+	k := newEngCollector("http://127.0.0.1:1", "", t.TempDir(), t.TempDir())
+	k.event(Event{T: 1, Kind: "status_change", Detail: strp(strings.Repeat("x", 100<<10))})
+	if d := *k.snap.Events[0].Detail; len(d) != maxStr {
+		t.Fatalf("a long detail was kept whole: %d bytes", len(d))
+	}
+	p := filepath.Join(k.dir, "events.jsonl")
+	long, _ := json.Marshal(Event{T: 2, Kind: "restart", Detail: strp(strings.Repeat("y", 70<<10))})
+	os.WriteFile(p, []byte(`{"t":1,"kind":"restart"}`+"\n"+string(long)+"\n"+`{"t":3,"kind":"outage_start"}`+"\n"), 0o600)
+	if ev := loadEvents(p, 10); len(ev) != 2 || ev[0].T != 3 || ev[1].T != 1 {
+		t.Fatalf("events around a long line: %+v", ev)
+	}
+	pruneEvents(p, 2)
+	if ev := loadEvents(p, 10); len(ev) != 1 || ev[0].T != 3 {
+		t.Fatalf("after the prune: %+v", ev)
+	}
+	if err := appendLine(p, []byte("x\n"), 1); err == nil {
+		t.Fatal("a full file was appended to")
+	}
+	// Over its limit, the newest part is what is read.
+	big := filepath.Join(k.dir, "big.jsonl")
+	f, _ := os.Create(big)
+	line := []byte(`{"t":5,"kind":"restart","detail":"` + strings.Repeat("z", 1000) + `"}` + "\n")
+	for n := int64(0); n <= histFileMax; n += int64(len(line)) {
+		f.Write(line)
+	}
+	f.Write([]byte(`{"t":9,"kind":"outage_end"}` + "\n"))
+	f.Close()
+	if ev := loadEvents(big, 1); len(ev) != 1 || ev[0].T != 9 {
+		t.Fatalf("the newest event past the limit: %+v", ev)
+	}
+}
+
+// A new UTC day prunes old files, and the last minute of the day goes to that day's file; the
+// totals carry on after the collector restarts (tracker.json).
+func TestEngineDayChangeAndRestore(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	for _, n := range []string{"raw-" + old.Format("2006-01-02") + ".csv", "min-" + old.Format("2006-01-02") + ".csv"} {
+		os.WriteFile(filepath.Join(dir, n), []byte("t\n"), 0o600)
+	}
+	k := newEngCollector("http://127.0.0.1:1", "", t.TempDir(), dir)
+	var c [11]float64
+	c[7], c[8] = 100_000, 100_000
+	t0 := time.Date(2026, 12, 7, 23, 59, 30, 0, time.UTC)
+	for i := 0; i < 60; i++ {
+		c[0] = float64(150 + i)
+		now := t0.Add(time.Duration(i) * time.Second)
+		k.scrapeMetrics(now.UnixMilli(), []byte(metricsText(c, 0, 0)))
+	}
+	for _, n := range []string{"raw-2026-11-01.csv", "min-2026-11-01.csv"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			t.Fatalf("%s wasn't pruned", n)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "min-2026-12-07.csv"))
+	if err != nil || !strings.Contains(string(b), fmt.Sprint(t0.Unix()/60*60)) {
+		t.Fatalf("the day's last minute isn't in its own file: %v %q", err, b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "raw-2026-12-08.csv")); err != nil {
+		t.Fatalf("no raw file for the new day: %v", err)
+	}
+	k2 := newEngCollector("http://127.0.0.1:1", "", t.TempDir(), dir)
+	c[0] = 210
+	k2.scrapeMetrics(t0.Add(70*time.Second).UnixMilli(), []byte(metricsText(c, 0, 0)))
+	if l := k2.snap.Latest; l == nil || l.Totals == nil || l.Totals.Requests != 210 || len(k2.snap.Events) != 0 {
+		t.Fatalf("after a restore: %+v %+v", l, k2.snap.Events)
+	}
+}
+
+// Ported from halogen-dashboard's collector tests: a cache counter that goes down is adjusted
+// without a restart event, and the adjustment survives a checkpoint.
+func TestEngineCacheReset(t *testing.T) {
+	var k engTracker
+	var c [11]float64
+	c[7], c[8] = 100_000, 100_000
+	m := func(rewrites float64) map[string]float64 {
+		x := parseMetrics(metricsText(c, 0, 0))
+		x[engCacheCounters[3]] = rewrites
+		return x
+	}
+	k.sample(1000, m(100), "up")
+	f, restart := k.sample(2000, m(2), "up")
+	if restart || f.s.Totals == nil || f.s.Totals.CacheRewrites != 102 {
+		t.Fatalf("cache reset: %v %+v", restart, f.s.Totals)
+	}
+	f, _ = k.sample(3000, m(3), "up")
+	b, _ := json.Marshal(k)
+	var k2 engTracker
+	json.Unmarshal(b, &k2)
+	f, _ = k2.sample(4000, m(4), "up")
+	if f.s.Totals.CacheRewrites != 104 {
+		t.Fatalf("after a checkpoint: %v", f.s.Totals.CacheRewrites)
+	}
+}
+
+// The Health screen's spans read the history files, and still say when the collector is gone.
+func TestEngineHistoryWithoutCollector(t *testing.T) {
+	c := Config{Engine: filepath.Join(t.TempDir(), "snapshot.json"), EngineHist: t.TempDir()}
+	h, err := readSeries(context.Background(), c, time.Now(), 60, time.Minute)
+	if err == nil || h == nil {
+		t.Fatalf("no error for a missing collector: %v", err)
 	}
 }

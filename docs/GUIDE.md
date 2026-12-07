@@ -568,8 +568,10 @@ are:
 
 They come from `halos-engine.service`, halOS's engine collector. Before December 2026 they came
 from a web page on port 8732 ([halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard)
-by Quaternion). That page is gone. The collector uses the same rules as that dashboard's
-collector (a port to Go).
+by Quaternion). That page is gone, and port 8732 is closed. The collector uses the same rules as
+that dashboard's collector (a port to Go). On a machine that had the dashboard, its old history
+(up to about 430 MB) stays until you delete it:
+`sudo rm -rf /var/lib/private/halos-dashboard /var/lib/halos-dashboard`.
 
 - **No port.** The collector reads Halogen on this machine and opens no port. It can't reach other
   computers. `sudo halogenctl selftest` checks that this address filter is really active.

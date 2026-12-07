@@ -336,7 +336,8 @@ func (m *model) eventsBody(w, n int) string {
 		return sDim.Render("No restarts, outages or status changes yet.")
 	}
 	var b []string
-	for i := len(ev) - 1; i >= 0 && len(b) < n; i-- {
+	// Newest first, as the collector keeps them.
+	for i := 0; i < len(ev) && len(b) < n; i++ {
 		e := ev[i]
 		var text string
 		st := lipgloss.NewStyle()

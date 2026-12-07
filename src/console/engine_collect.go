@@ -17,7 +17,6 @@ package main
 // by Quaternion, MIT or Apache-2.0).
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -31,6 +30,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -343,6 +343,9 @@ func writeOwn(p string, b []byte) error {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync() // tracker.json must survive a power cut (the snapshot is on tmpfs: no cost)
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -381,16 +384,39 @@ func (k *engCollector) get(ctx context.Context, path string, timeout time.Durati
 }
 
 func (k *engCollector) event(e Event) {
+	e.Detail = cutp(e.Detail)
+	e.From, e.To = cutp(e.From), cutp(e.To)
 	k.snap.Events = append([]Event{e}, k.snap.Events...)
 	if len(k.snap.Events) > engEventsKeep {
 		k.snap.Events = k.snap.Events[:engEventsKeep]
 	}
 	if b, err := json.Marshal(e); err == nil {
-		appendLine(filepath.Join(k.dir, "events.jsonl"), append(b, '\n'))
+		// At most histFileMax: a Halogen that flaps can't fill the disk (the daily prune trims it).
+		appendLine(filepath.Join(k.dir, "events.jsonl"), append(b, '\n'), histFileMax)
 	}
 }
 
 func strp(s string) *string { return &s }
+
+// cutText keeps at most maxStr bytes of text from Halogen (whole characters), so nothing it says
+// can grow the events file or the snapshot past what the console reads.
+func cutText(s string) string {
+	if len(s) <= maxStr {
+		return s
+	}
+	s = s[:maxStr]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func cutp(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	return strp(cutText(*p))
+}
 
 // scrapeMetrics is one read of /metrics at t (ms); text nil when it didn't answer.
 func (k *engCollector) scrapeMetrics(t int64, text []byte) {
@@ -461,7 +487,7 @@ func (k *engCollector) scrapeHealth(body []byte, models []byte) {
 		k.health, k.healthWhy = "degraded", "Halogen /health did not answer"
 		return
 	}
-	k.healthWhy = degradedReason(h)
+	k.healthWhy = cutText(degradedReason(h))
 	k.health = "up"
 	if k.healthWhy != "" {
 		k.health = "degraded"
@@ -473,7 +499,7 @@ func (k *engCollector) scrapeHealth(body []byte, models []byte) {
 			} `json:"data"`
 		}
 		if json.Unmarshal(models, &v) == nil && len(v.Data) > 0 {
-			k.model = v.Data[0].ID
+			k.model = cutText(v.Data[0].ID)
 		}
 	}
 	var in struct {
@@ -495,8 +521,8 @@ func (k *engCollector) scrapeHealth(body []byte, models []byte) {
 		NPU *NPUInfo `json:"npu"`
 	}
 	json.Unmarshal(body, &in)
-	info := &Info{Model: in.Model, VersionAPI: in.Version.API, VersionEngine: in.Version.Engine, Slots: in.Slots,
-		SlotCtx: in.SlotCtx, KVPool: in.KVPool, DrafterDefault: in.DrafterDefault, PromptCacheMB: in.PromptCache.CapMB,
+	info := &Info{Model: cutText(in.Model), VersionAPI: cutText(in.Version.API), VersionEngine: cutText(in.Version.Engine), Slots: in.Slots,
+		SlotCtx: in.SlotCtx, KVPool: in.KVPool, DrafterDefault: cutText(in.DrafterDefault), PromptCacheMB: in.PromptCache.CapMB,
 		EngineResp: in.Engine.Responds, NPU: in.NPU, UptimeSince: k.uptimeSince, LastScrapeOK: k.lastOK}
 	if info.Model == "" {
 		info.Model = k.model
@@ -558,7 +584,8 @@ func (k *engCollector) store(now time.Time, f engFrame) {
 			k.recent[col] = r
 		}
 	}
-	if now.Sub(k.lastRaw) < collectEvery {
+	// Ticks arrive a little late or early: half a second's slack keeps rows 10 s apart.
+	if now.Sub(k.lastRaw) < collectEvery-500*time.Millisecond {
 		return
 	}
 	k.lastRaw = now
@@ -617,31 +644,67 @@ func (k *engCollector) step(ctx context.Context, now time.Time, n int) error {
 	return k.publish(now)
 }
 
-func appendLine(p string, b []byte) error {
+// appendLine adds b to p, unless p already holds limit bytes or more.
+func appendLine(p string, b []byte, limit int64) error {
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a plain file", p)
+	}
+	if st.Size() >= limit {
+		return fmt.Errorf("%s is full", p)
 	}
 	_, err = f.Write(b)
 	return err
 }
 
+// eventLines is the events file's lines, its last histFileMax bytes only (so the newest), a line
+// longer than 64 KiB skipped rather than ending the read.
+func eventLines(p string) ([][]byte, error) {
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a plain file", p)
+	}
+	skipFirst := false
+	if st.Size() > histFileMax {
+		if _, err := f.Seek(st.Size()-histFileMax, io.SeekStart); err != nil {
+			return nil, err
+		}
+		skipFirst = true // most likely the end of a line cut in two
+	}
+	b, err := io.ReadAll(io.LimitReader(f, histFileMax))
+	if err != nil {
+		return nil, err
+	}
+	var out [][]byte
+	for i, l := range bytes.Split(b, []byte{'\n'}) {
+		if (i == 0 && skipFirst) || len(l) == 0 || len(l) > 64<<10 {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
 // loadEvents reads the newest n events, newest first.
 func loadEvents(p string, n int) []Event {
-	b, err := readOwn(p, histFileMax)
+	lines, err := eventLines(p)
 	if err != nil {
 		return nil
 	}
 	var out []Event
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 64<<10), 64<<10)
-	for sc.Scan() {
+	for _, l := range lines {
 		var e Event
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Kind != "" {
+		if json.Unmarshal(l, &e) == nil && e.Kind != "" {
 			out = append(out, e)
 		}
 	}
@@ -656,17 +719,15 @@ func loadEvents(p string, n int) []Event {
 
 // pruneEvents drops events older than before (ms).
 func pruneEvents(p string, before int64) {
-	b, err := readOwn(p, histFileMax)
+	lines, err := eventLines(p)
 	if err != nil {
 		return
 	}
 	var keep bytes.Buffer
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 64<<10), 64<<10)
-	for sc.Scan() {
+	for _, l := range lines {
 		var e Event
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.T >= before {
-			keep.Write(sc.Bytes())
+		if json.Unmarshal(l, &e) == nil && e.T >= before {
+			keep.Write(l)
 			keep.WriteByte('\n')
 		}
 	}

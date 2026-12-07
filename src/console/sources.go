@@ -424,13 +424,14 @@ func (s *Snapshot) sanitize() {
 		}
 		if t := l.Totals; t != nil {
 			for _, p := range []*float64{&t.Requests, &t.PromptTokens, &t.PredictedTokens, &t.CachedTokens,
-				&t.CacheRewrites, &t.CacheDiskHits, &t.CacheDiskCuts} {
+				&t.CacheRewrites, &t.CacheDiskHits, &t.CacheDiskCuts, &t.DraftTokens, &t.DraftAccepted,
+				&t.StructuredRequests, &t.CacheHits, &t.CacheMisses, &t.CacheEvicted} {
 				*p = fnum(*p)
 			}
 		}
 	}
 	if len(s.Events) > maxList {
-		s.Events = s.Events[len(s.Events)-maxList:]
+		s.Events = s.Events[:maxList] // newest first
 	}
 	for i := range s.Events {
 		e := &s.Events[i]
@@ -449,7 +450,12 @@ func readSeries(ctx context.Context, c Config, now time.Time, n int, step time.D
 		return nil, errors.New("no span")
 	}
 	if step < engRecentStep || time.Duration(n)*step > engRecentN*engRecentStep {
-		return readHistoryCols(c.EngineHist, engCols, now.Add(-time.Duration(n)*step), now, n), nil
+		h := readHistoryCols(c.EngineHist, engCols, now.Add(-time.Duration(n)*step), now, n)
+		// The files alone can't tell a quiet engine from a stopped collector: the snapshot can.
+		if _, err := readEngine(c, now); err != nil {
+			return h, err
+		}
+		return h, nil
 	}
 	s, err := readEngine(c, now)
 	if err != nil {

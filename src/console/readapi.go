@@ -124,7 +124,8 @@ func apiSettings(ctx context.Context, c Config, filter string) ([]SettingView, e
 var spans = map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
 
 // apiHistory: the machine's numbers over a span, in at most points steps (averages), oldest
-// first; nulls where nothing was saved. Halogen's own history is halos-engine.service's (engine_history).
+// first; nulls where nothing was saved. Halogen's own history (halos-engine.service's files) isn't
+// offered here yet: the Health screen reads it.
 func apiHistory(c Config, span string, points int) (map[string]any, error) {
 	d, ok := spans[span]
 	if !ok {
