@@ -9,6 +9,8 @@
 # Usage: scripts/ci-runner.sh free-disk   delete preinstalled SDKs (GitHub's runners only)
 #        scripts/ci-runner.sh vm-tools    the install test's tools: install them, or check them
 #        scripts/ci-runner.sh cleanup     after a job on a self-hosted runner (no-op on GitHub's)
+#        scripts/ci-runner.sh start       before a job on a self-hosted runner: cleanup, then the
+#                                         job's environment for podman and skopeo
 set -euo pipefail
 
 # Only a runner that says it is GitHub's own installs or deletes anything; unset counts as self-hosted.
@@ -54,6 +56,21 @@ case "${1:-}" in
     fi
     [ "$bad" = 0 ] || { echo "Run scripts/runner-setup.sh on the runner once (docs/RUNNER.md)." >&2; exit 1; }
     echo "self-hosted runner: the install test's tools are there"
+    ;;
+  start)
+    hosted && { echo "GitHub's runner: nothing to do"; exit 0; }
+    REGISTRY_AUTH_FILE="${RUNNER_TEMP:-/tmp}/registry-auth.json" "$0" cleanup
+    # The runner is a service with no login session, so XDG_RUNTIME_DIR is unset and podman and
+    # skopeo look for registry logins in /run/containers/<uid>, which they can't read. Give the
+    # job's later steps the user's runtime folder when it has one (runner-setup.sh turns on
+    # lingering), and a login file of this job's own either way, so no login outlives the job.
+    if [ -n "${GITHUB_ENV:-}" ]; then
+      rt="/run/user/$(id -u)"
+      if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$rt" ] && [ -w "$rt" ]; then
+        echo "XDG_RUNTIME_DIR=$rt" >> "$GITHUB_ENV"
+      fi
+      echo "REGISTRY_AUTH_FILE=${RUNNER_TEMP:?}/registry-auth.json" >> "$GITHUB_ENV"
+    fi
     ;;
   cleanup)
     hosted && { echo "GitHub's runner: nothing to clean"; exit 0; }
