@@ -240,6 +240,7 @@ RUN set -eu; \
     chmod 0700 /usr/libexec/halos/halos-auth; \
     ldd /usr/libexec/halos/halos-auth | grep -q 'libpam\.so'; \
     grep -q '^auth .*include .*system-auth' /etc/pam.d/halos-console; \
+    grep -qx 'TMOUT=900' /usr/share/halos/recovery.bashrc; \
     if printf 'x\0' | /usr/libexec/halos/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every
@@ -361,6 +362,9 @@ RUN set -eu; \
     test -f /usr/lib/systemd/system/kmsconvt@.service; \
     systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service; \
     systemctl enable halos-recovery.service; \
+    # Lockdown: systemd-ssh-generator's sockets start the packaged sshd@.service (which carries
+    # halOS's lockdown condition) only while there is one; else it writes its own template.
+    test -f /usr/lib/systemd/system/sshd@.service; \
     # The recovery boot (phase 5) relies on bootupd's static GRUB config reading user.cfg (the
     # boot menu password) and custom.cfg (halOS's entry), and on Fedora's blscfg putting GRUB
     # variables in an entry's options ($halos_recovery, kargs.d/20-halos-recovery.toml).

@@ -139,7 +139,9 @@ answer all the questions and say yes at the end.
    restarts into a root shell on the screen, when nothing else lets you in (see
    [docs/CLI.md](docs/CLI.md#recovery-boot)). GRUB asks for the user name `root` and this
    password there, and when somebody edits a boot entry. A normal boot never asks. Use 8 to 64
-   letters, digits and the symbols of a US keyboard, with no spaces. Keep it in a safe place.
+   letters, digits and the symbols of a US keyboard, with no spaces. Use a password of its own:
+   the installer refuses the disk passphrase, the admin password and the root password. Keep
+   it in a safe place.
 7. **How the disk unlocks at each boot** (only with encryption):
    1. **TPM and SSH** (recommended, Enter): the machine unlocks itself. If it can't (for
       example, after a BIOS update), type the passphrase from another computer over SSH.

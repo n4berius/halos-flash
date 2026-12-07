@@ -94,14 +94,15 @@ ok "the agent guard's spotter isn't in the NPU checklist, and a file that names 
 
 # Refusals: nothing is written.
 for c in "set HALOGEN_CTX $(printf 'a\033[2Jb')" 'set HALOGEN_NOT_AN_OPTION 1' 'set HALOGEN_CTX  padded ' 'flash half' \
-         'flash ../../etc' 'drafter mine other.hgn' 'npu on not-a-model' 'set HALOGEN_NPU_MODELS x'; do
+         'flash ../../etc' 'drafter mine other.hgn' 'npu on not-a-model' 'set HALOGEN_NPU_MODELS x' \
+         'set HALOGEN_MODEL_ID "open' 'set HALOGEN_MODEL_ID ""twice"'; do
   batch "$work/env" "$state" "$c"
   [ "$rc" = 2 ] || fail "'$c' was taken (exit $rc)"
   if [ -e "$d/env.new" ] || [ -e "$d/choices" ]; then fail "'$c' wrote an answer"; fi
 done
 batch "$work/env" "$state" ''
 [ "$rc" = 3 ] || fail "no change didn't exit 3"
-ok "control characters, unknown options, unusable checkpoints and unknown draft heads are refused; no change writes nothing"
+ok "control characters, unmatched quotes, unknown options, unusable checkpoints and unknown draft heads are refused; no change writes nothing"
 # A Qwen3.8-27B checkpoint (halogenctl's flash-27b line) offers no draft head choice but official.
 state27=$'flash-chosen official\nflash q27 pass their-drafter.hgn\nflash-27b q27\n'
 for c in 'drafter q27 off' 'drafter q27 their-drafter.hgn'; do

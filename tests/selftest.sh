@@ -73,6 +73,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"is-active halosd.socket"*) echo "${FAKE_HALOSD:-active}" ;;
   *"is-active halosd-remote.socket"*) echo "${FAKE_RSOCK:-active}" ;;
   *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;; *"is-active sshd.service"*) echo "${FAKE_SSHD:-inactive}" ;;
+  *"is-active debug-shell"*) echo "${FAKE_DEBUG:-inactive}" ;; *"is-enabled debug-shell"*) echo "${FAKE_DEBUG_EN:-disabled}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -437,7 +438,25 @@ printf 'title y\noptions root=UUID=1 rw $halos_recovery ostree=/ostree/boot.1/y\
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS recovery: .*1 of 2 boot entries'; expect '^PASS lockdown: on'
 FAKE_SSHD=active "$selftest" > "$work/out" 2>&1 || true; expect '^WARN lockdown: on, but sshd still runs'
 /usr/bin/rm "$work/lockdown"
-ok "the selftest says whether the recovery boot is set up and lockdown on"
+/usr/bin/mkdir -p "$work/boot/grub2"; printf '# GRUB Environment Block\n' > "$work/boot/grub2/grubenv"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS recovery-switch: not set'
+printf '# GRUB Environment Block\nhalos_recovery=halos.recovery systemd.setenv=SYSTEMD_SULOGIN_FORCE=1\n' > "$work/boot/grub2/grubenv"
+"$selftest" > "$work/out" 2>&1 || true; expect '^WARN recovery-switch: set: the next boot is a recovery boot'
+printf '# GRUB Environment Block\nhalos_recovery=halos.recovery init=/bin/sh\n' > "$work/boot/grub2/grubenv"
+"$selftest" > "$work/out" 2>&1 || true; expect '^FAIL recovery-switch: .*other kernel arguments'
+printf '# GRUB Environment Block\nhalos_recovery=\nhalos_recovery=init=/bin/sh\n' > "$work/boot/grub2/grubenv"
+"$selftest" > "$work/out" 2>&1 || true; expect '^FAIL recovery-switch: .*more than once'
+/usr/bin/rm "$work/boot/grub2/grubenv"
+ok "the selftest says whether the recovery boot is set up and lockdown on, and checks GRUB's saved switch"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS debug-shell: off'
+FAKE_DEBUG_EN=enabled "$selftest" > "$work/out" 2>&1 || true; expect '^WARN debug-shell: enabled for the next boot'
+FAKE_DEBUG=active "$selftest" > "$work/out" 2>&1 || true; expect '^WARN debug-shell: .* is on'
+echo "BOOT_IMAGE=x systemd.debug_shell=/dev/tty9" >> "$work/cmdline"
+"$selftest" > "$work/out" 2>&1 || true; expect '^WARN debug-shell: .* is on'
+/usr/bin/cp "$work/cmdline.keep" "$work/cmdline"; echo "BOOT_IMAGE=x systemd.debug_shell=off" >> "$work/cmdline"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS debug-shell: off'
+/usr/bin/cp "$work/cmdline.keep" "$work/cmdline"
+ok "the selftest warns about systemd's debug shell"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'

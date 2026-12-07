@@ -100,6 +100,8 @@ valid_secret() { [ "${#1}" -ge "$2" ] && [[ "$1" =~ ^[[:print:]]+$ ]]; }
 # The boot menu password (GRUB): typed at GRUB's keyboard, which reads it as US English, so
 # printable ASCII without spaces, 8 to 64 characters (as halos recovery password takes).
 valid_bootpw() { [[ "$1" =~ ^[!-~]{8,64}$ ]]; }
+# The boot menu password must differ from the other secrets: one leaked password must not open both.
+same_secret() { [ "$1" = "${adminpw:-}" ] || { [ -n "${rootpw:-}" ] && [ "$1" = "$rootpw" ]; } || { [ -n "${luks:-}" ] && [ "$1" = "$luks" ]; }; }
 valid_user() {
   [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 1
   case "$1" in
@@ -253,6 +255,7 @@ if [ -n "$unattended" ]; then
   valid_secret "$adminpw" 8 || stop "The answers' admin password isn't valid."
   bootpw="${ans[boot_password]:-}"
   [ -z "$bootpw" ] || valid_bootpw "$bootpw" || stop "The answers' boot menu password isn't valid."
+  [ -z "$bootpw" ] || ! same_secret "$bootpw" || stop "The answers' boot menu password equals another password or the disk passphrase."
   case "$finish" in reboot|poweroff) ;; *) stop "finish must be reboot or poweroff." ;; esac
   unlock="${ans[unlock]:-none}"
   case "$unlock" in both|tpm|ssh|none) ;; *) stop "unlock must be both, tpm, ssh or none." ;; esac
@@ -292,8 +295,14 @@ else
       "safe. Letters, digits and US keyboard symbols, no spaces, 8 to 64 characters."
   while :; do
     secret "Boot menu password" 8; bootpw="$REPLY"
-    valid_bootpw "$bootpw" && break
-    say "Use 8 to 64 letters, digits and US keyboard symbols, no spaces."
+    if ! valid_bootpw "$bootpw"; then
+      say "Use 8 to 64 letters, digits and US keyboard symbols, no spaces."
+    elif same_secret "$bootpw"; then
+      say "Use a password of its own: not the admin's, root's or the disk passphrase. Whoever learns one" \
+          "of those must not also get a root shell from the boot menu."
+    else
+      break
+    fi
   done
   if [ -n "$luks" ]; then
     while :; do

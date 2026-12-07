@@ -168,7 +168,7 @@ bind() {
   fi
   # Not handed on to clevis, curl and the rest in their environment.
   unset PASSWORD
-  printf '%s' "$pt" | cryptsetup open --test-passphrase --key-file - "$dev" 2> /dev/null || die "that isn't the disk's passphrase; nothing changed"
+  printf '%s' "$pt" | cryptsetup open --test-passphrase --disable-external-tokens --token-type=halos-none --key-file - "$dev" 2> /dev/null || die "that isn't the disk's passphrase; nothing changed"
   # Stopped part way (Ctrl-C, a dropped SSH session): the bindings this run made go again.
   trap 'pt=""; undo_new "$dev" "$old"; [ -n "$oldtpm" ] || remove_tpm "$dev" || true; die "stopped; the bindings made before stay as they were"' INT TERM HUP
   while [ $# -gt 0 ]; do
