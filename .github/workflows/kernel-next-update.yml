@@ -18,7 +18,7 @@ permissions: {}
 
 jobs:
   update:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     permissions:
       contents: write
       pull-requests: write
@@ -70,3 +70,14 @@ jobs:
           # A pull request opened with this workflow's token starts no workflows by itself, so
           # start the image build and the install test (with the kernel-next run) on its branch.
           gh workflow run build.yml --ref "$BRANCH"
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup

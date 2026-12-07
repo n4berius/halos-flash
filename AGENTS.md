@@ -97,6 +97,11 @@ One staged pipeline for pull requests, `main`, `linux-next`, `kernel-next` and a
    `sign` (cosign, keyless and halOS's key), `publish` (copies the tested, signed digest to the
    channel). Every leg gates on its own digest.
 
+Every job runs on the owner's self-hosted runner (labels `self-hosted`, `linux`, `x64`, or the
+repository variable `HALOS_RUNNER`) and ends with **Clean up the runner**. Jobs never install or
+delete anything on that machine themselves: `scripts/ci-runner.sh` does it only on GitHub's
+runners. Setup and the way back to GitHub's runners: `docs/RUNNER.md`.
+
 Other workflows: `release.yml`, `refresh.yml` (weekly stable rebuild), and the update bots
 `halogen-update.yml` (daily: a PR for a new Halogen release), `kernel-next-update.yml`,
 `searxng-update.yml`, `flash-catalog-update.yml`.

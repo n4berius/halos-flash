@@ -46,7 +46,7 @@ env:
 jobs:
   # What changed, whether this run publishes, and the Fedora base by digest. Read-only.
   prepare:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -124,11 +124,22 @@ jobs:
           read -r base version < <(scripts/build-helpers.sh --resolve)
           echo "Fedora base: $base (version $version)"
           echo "base=$base" >> "$GITHUB_OUTPUT"
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # The quick checks, once (#123): the script suite and the Go tests of halOS's Caddy modules.
   # Read-only, no environment. The images don't wait for it; signing and publishing do.
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     # A hung step stops the job after this, not after GitHub's six hours (each limit is several times the usual run).
     timeout-minutes: 20
     permissions:
@@ -148,6 +159,17 @@ jobs:
         run: scripts/go-test.sh
       - name: go.mod and go.sum are unchanged
         run: git diff --exit-code -- src/caddy
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # Each helper program (Containerfile.helpers' out-<name> stages), in a job of its own on the
   # resolved base, handed to the image jobs as an artifact of this run only (#122). A new helper is
@@ -156,7 +178,7 @@ jobs:
     name: helper (${{ matrix.helper }})
     needs: prepare
     if: needs.prepare.outputs.build == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -184,6 +206,17 @@ jobs:
           # A re-run of the run's failed jobs can still find it a few days later.
           retention-days: 3
           overwrite: true
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # The whole helpers stage in one build, as release.yml, refresh.yml and local builds still make
   # it, compared file by file with the parts merged: the same tree and the same inputs.
@@ -192,7 +225,7 @@ jobs:
     name: helpers (whole)
     needs: [prepare, helper]
     if: ${{ !cancelled() && needs.prepare.outputs.whole == 'true' && needs.helper.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -224,6 +257,17 @@ jobs:
             fi
           done
           echo "The whole helpers stage has the merged parts' files, modes and contents."
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # Every edition with each kernel, built once, with read-only rights on every branch, main
   # included: no job that builds holds a token that can push packages or sign. The images the
@@ -246,7 +290,7 @@ jobs:
     # and only check and the build jobs are required checks, so a failed helper must fail
     # "build (npu)".
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -318,6 +362,17 @@ jobs:
           compression-level: 0
           retention-days: 2
           overwrite: true
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # The USB installer of each Fedora-kernel edition and of kernel-next's NPU edition, made from the
   # image built above, installed in a VM with LUKS, the TPM and Secure Boot, and booted.
@@ -326,7 +381,7 @@ jobs:
     needs: [prepare, build]
     # Each leg goes on if its own image was built (checked below), whatever the other legs did.
     if: ${{ !cancelled() && needs.prepare.outputs.iso == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -358,14 +413,10 @@ jobs:
       # beside the image download; each is waited for where it's needed.
       - name: Start the setup in the background
         run: |
-          scripts/ci-background.sh start free-disk sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          scripts/ci-background.sh start tools bash -c '
-            set -e
-            sudo apt-get update -q
-            sudo apt-get install -yq qemu-system-x86 qemu-utils ovmf tesseract-ocr genisoimage swtpm swtpm-tools squashfs-tools tang jose
-            # The AppArmor profile Ubuntu ships for swtpm only allows the paths libvirt uses.
-            if [ -e /etc/apparmor.d/usr.bin.swtpm ]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
-            sudo chmod 666 /dev/kvm'
+          # On GitHub's runners these install and delete; on a self-hosted one they only check
+          # the one-time setup (scripts/ci-runner.sh, docs/RUNNER.md).
+          scripts/ci-background.sh start free-disk scripts/ci-runner.sh free-disk
+          scripts/ci-background.sh start tools scripts/ci-runner.sh vm-tools
           scripts/ci-background.sh start builder bash -c '. ./versions.env && sudo podman pull -q "$IMAGE_BUILDER"'
           scripts/ci-background.sh start installer sudo -E scripts/build-iso.sh installer
       - name: Read version
@@ -450,6 +501,17 @@ jobs:
           path: ${{ runner.temp }}/tested/digest
           retention-days: 3
           overwrite: true
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # main, linux-next and kernel-next only. The image goes up under a pending tag no machine follows (<channel>-pending), by the
   # digest the build job named; sign and publish work on that digest from here on.
@@ -457,7 +519,7 @@ jobs:
     name: push (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -502,6 +564,17 @@ jobs:
           got="$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://$repo:$PENDING")"
           [ "$got" = "$DIGEST" ] || { echo "$repo:$PENDING points to $got, not $DIGEST" >&2; exit 1; }
           echo "Pushed $repo@$DIGEST as $repo:$PENDING"
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # main, linux-next and kernel-next only: signs the pushed digest, keyless and with halOS's key (#46), once the checks passed,
   # the digest is under its pending tag, and its install test passed with that digest.
@@ -509,7 +582,7 @@ jobs:
     name: sign (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [prepare, check, build, push, iso]
     if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 20
     # The signing key lives in the "signing" environment, which only main and v* tags may use (#46).
     environment: signing
@@ -547,6 +620,17 @@ jobs:
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh "$IMAGE"
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup
 
   # main, linux-next and kernel-next only: edge, linux-next (or kernel-next) moves to the digest once both signatures verify, which sign
   # gave only after the checks and the install test. A failed leg moves only its own channel.
@@ -554,7 +638,7 @@ jobs:
     name: publish (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [prepare, build, sign]
     if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -585,3 +669,14 @@ jobs:
           [ "$got" = "$DIGEST" ] || { echo "$repo:$CHANNEL points to $got, not $DIGEST" >&2; exit 1; }
           GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh --verify "$repo:$CHANNEL"
           echo "$repo:$CHANNEL is now $DIGEST"
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+          fi
+          bash "$f" cleanup

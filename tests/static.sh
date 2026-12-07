@@ -253,6 +253,15 @@ required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_sta
 assert {"build (npu)", "build (no-npu)"} <= required and "name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})" in open(".github/workflows/build.yml").read(), "the build jobs no longer report the check names main requires"
 for job in ("build", "iso", "push"):
     assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, linux-next's linux-next, the tags that are pushed"
+# Self-hosted runner (owner's choice, December 2026): every job runs where vars.HALOS_RUNNER says
+# (default: the self-hosted labels) and ends by cleaning the runner, which keeps its machine.
+for wf in glob.glob(".github/workflows/*.yml"):
+    for name, job in yaml.safe_load(open(wf))["jobs"].items():
+        assert job["runs-on"] == "${{ fromJSON(vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}", f"{wf} {name}: runs-on must follow vars.HALOS_RUNNER"
+        steps = job.get("steps", [])
+        assert steps and steps[-1].get("name") == "Clean up the runner" and steps[-1].get("if") == "always() && runner.environment == 'self-hosted'", f"{wf} {name}: the last step must clean up a self-hosted runner"
+for wf in glob.glob(".github/workflows/*.yml"):
+    assert "apt-get" not in open(wf).read() and "/usr/share/dotnet" not in open(wf).read(), f"{wf}: install or delete through scripts/ci-runner.sh, which skips it on a self-hosted runner"
 assert "container-check" in open("files/usr/libexec/halogen/selftest").read() and "'PASS container-start:'" in open("tests/iso-install.sh").read(), "the selftest or the VM test no longer starts a container set up like Halogen's"
 fc = open("files/usr/libexec/halogen/flash-checkpoint").read()
 # Download path: the shared lookup table is a reflink copy first (a hard link lets the next pull's
