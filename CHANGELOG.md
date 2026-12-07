@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- Releases are now cut from `main`, alpha or stable, and never promoted: each release builds
+  `main` under the next number. There are no more RC releases. A machine on `rc` (or `beta`) gets the
+  stable releases. `halosctl switch` no longer offers `rc`, but still accepts it (#207).
 - The `edge` and `kernel-next` images now move only after the new image has installed and booted
   in the VM test (when the change can affect it) and after its signatures are checked, as releases
   already do. The build pipeline is now one staged workflow: each helper program builds in its own

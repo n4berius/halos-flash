@@ -19,7 +19,7 @@ usage() {
   cat <<'U'
 usage: halosctl version [--json]
        halosctl upgrade [--check] [--reboot] [--yes]
-       halosctl switch alpha|rc|release|edge|kernel-next|linux-next [--reboot] [--yes]
+       halosctl switch alpha|release|edge|kernel-next|linux-next [--reboot] [--yes]
        halosctl rollback [--to <release>] [--reboot] [--yes]
        halosctl npu on|off [--reboot] [--yes]
        halosctl power [low-power|balanced|performance]
@@ -476,7 +476,7 @@ case "$cmd" in
     fi
     echo "halOS ${HALOS_RELEASE:-$(field booted version)}, ${HALOGEN_VARIANT:-unknown} edition"
     if [ -n "$ch" ]; then echo "Channel:   $ch"
-    else echo "Channel:   none, pinned to this release (follow one with: sudo halosctl switch rc)"; fi
+    else echo "Channel:   none, pinned to this release (follow one with: sudo halosctl switch release)"; fi
     echo "Halogen:   ${HALOGEN_VERSION:-unknown} (${HALOGEN_IMAGE:-unknown})"
     echo "Image:     $(booted_ref)"
     echo "Digest:    $(field booted digest)"
@@ -529,14 +529,14 @@ case "$cmd" in
     finish
     ;;
   switch)
-    [ "${#args[@]}" = 1 ] || die "which channel? alpha, rc, release, edge, kernel-next or linux-next"
+    [ "${#args[@]}" = 1 ] || die "which channel? alpha, release, edge, kernel-next or linux-next"
     case "${args[0]}" in
       alpha|beta|rc|edge|kernel-next|linux-next) ch="${args[0]}" ;;
       release|stable|latest) ch=stable ;;
-      *) die "unknown channel ${args[0]}: use alpha, rc, release, edge, kernel-next or linux-next" ;;
+      *) die "unknown channel ${args[0]}: use alpha, release, edge, kernel-next or linux-next" ;;
     esac
-    # Machines that followed beta keep working: RC and stable releases move the beta tag too.
-    [ "$ch" != beta ] || echo "Note: beta releases are no longer made; beta gets the same releases as rc."
+    # Machines that followed beta or rc keep working: stable releases move both tags too.
+    case "$ch" in beta|rc) echo "Note: $ch releases are no longer made; $ch gets the same releases as release (stable)." ;; esac
     # A test kernel: say so before asking, and how to come back.
     [ "$ch" != kernel-next ] || echo "Note: kernel-next is edge with a test kernel (Linux 7.4 release candidate) instead of Fedora 45's. To go back: sudo halosctl switch edge (or rollback, before any upgrade on kernel-next)."
     [ "$ch" != linux-next ] || echo "Note: linux-next is the development line of the new console (sudo halos console). To go back: sudo halosctl switch edge (or rollback, before any upgrade on linux-next)."
