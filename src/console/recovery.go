@@ -458,6 +458,9 @@ func recoveryMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 		if err != nil {
 			return fail(err)
 		}
+		if what := sameAsOther(context.Background(), c, p, os.Getenv("SUDO_USER")); what != "" {
+			return fail(errors.New("that is also " + what + ": use a password of its own, so one leaked password doesn't also open a root shell"))
+		}
 		fmt.Fprintln(out, "Hashing (a few seconds)...")
 		h, err := grubHash(p, pbkdf2Rounds)
 		if err != nil {
@@ -500,6 +503,48 @@ func recoveryMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 	}
 	fmt.Fprint(errOut, recoveryUsage)
 	return 2
+}
+
+// sameAsOther says which other secret the boot menu password equals, or "": the disk's
+// passphrase (cryptsetup --test-passphrase on each volume in crypttab) or the password of the
+// admin running the command (halos-auth, PAM; a wrong try is logged like any wrong password).
+func sameAsOther(ctx context.Context, c Config, pw, admin string) string {
+	if c.Cryptsetup != "" {
+		b, _ := readSmall(filepath.Join(c.Etc, "crypttab"), 64<<10)
+		for _, l := range strings.Split(string(b), "\n") {
+			f := strings.Fields(l)
+			if len(f) < 2 || strings.HasPrefix(f[0], "#") {
+				continue
+			}
+			dev := f[1]
+			if u, ok := strings.CutPrefix(dev, "UUID="); ok {
+				dev = filepath.Join(c.Dev, "disk/by-uuid", u)
+			}
+			if !strings.HasPrefix(dev, "/") || strings.Contains(dev, "..") {
+				continue
+			}
+			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			cmd := command(tctx, c.Cryptsetup, "open", "--test-passphrase", "--key-file=-", dev)
+			cmd.Stdin = strings.NewReader(pw)
+			err := cmd.Run()
+			cancel()
+			if err == nil {
+				return "the disk's passphrase"
+			}
+		}
+	}
+	if admin != "" && userRe.MatchString(admin) && c.Auth != "" {
+		tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cmd := command(tctx, c.Auth)
+		cmd.Stdin = strings.NewReader(admin + "\x00" + pw + "\x00")
+		err := cmd.Run()
+		var ee *exec.ExitError
+		if err == nil || errors.As(err, &ee) && ee.ExitCode() == 2 { // 2: right password, not in wheel
+			return admin + "'s password"
+		}
+	}
+	return ""
 }
 
 // askBootPassword: twice, not shown, on a terminal; one line from anything else (scripts).

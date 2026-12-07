@@ -137,9 +137,11 @@ _, _, alg, n, salt, h = sys.argv[1].split(".")
 assert alg == "sha512" and n == "100000", sys.argv[1]
 assert hashlib.pbkdf2_hmac("sha512", sys.argv[2].encode(), bytes.fromhex(salt), int(n), 64).hex().upper() == h
 PY
-typed yes '' no no nab hunter2hunter2 hunter2hunter2 'has space1' 'has space1' Boot-pass1 Boot-pass1 yes
+typed yes '' no no nab hunter2hunter2 hunter2hunter2 'has space1' 'has space1' hunter2hunter2 hunter2hunter2 Boot-pass1 Boot-pass1 yes
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
 expect "$work/out" 'Use 8 to 64 letters, digits and US keyboard symbols, no spaces.'
+expect "$work/out" "Use a password of its own: not the admin's"
+
 expect "$work/out" 'Recovery:     boot menu entry'
 # save-recovery, run by that %post: the hash and halOS's entry go into /boot/grub2, a grubenv
 # block is made; someone else's custom.cfg is left alone.
@@ -293,6 +295,13 @@ ssh-ed25519 AAAAtest halostest" ]; then
 fi
 parse "{'luks': ['halogentest'], 'root': '\$(touch \$FAKE/pwned)', 'disk': ['vda'], 'sshkey': [('admin', 'ssh-ed25519 AAAAtest halostest')]}"
 grep -q "^/usr/libexec/halos/save-recovery vda <<'HALOS_HASH'\$" "$ks" || { echo "the unattended boot menu password wasn't handed on" >&2; exit 1; }
+for same in adminsecret halogentest; do
+  sed -i "s/^boot_password=.*/boot_password=$same/" "$work/answers"
+  run < /dev/null
+  stopped && grep -q 'equals another password or the disk passphrase' "$work/out" \
+    || { echo "a boot menu password equal to $same was taken" >&2; exit 1; }
+done
+sed -i 's/^boot_password=.*/boot_password=Boot-pass2/' "$work/answers"
 echo xfs > "$work/fs.vda"
 run < /dev/null
 stopped || { echo "a disk with data was erased without confirm" >&2; exit 1; }
