@@ -8,12 +8,12 @@ A Git tag starts a release. The tag must be on `main`. It must also match `HALOG
 | Channel | Git tag | Image tag | Meaning | GitHub release |
 |---|---|---|---|---|
 | Edge | None, every push to `main` | `edge` | Newest build, for tests | None |
-| Kernel next | None, every push to `main` | `kernel-next` | Edge with a test kernel (a Linux 7.4 release candidate from Fedora 46) in place of the Fedora 45 kernel | None |
+| Kernel next | None, every push to the `kernel-next` branch | `kernel-next` | `main` with a test kernel (a Linux 7.4 release candidate from Fedora 46) in place of the Fedora 45 kernel | None |
+| Linux next | None, every push to the `linux-next` branch | `linux-next` | Larger work (such as the console) before it goes into `main`. It can break | None |
 | Alpha | `v0.20.7-2-alpha` | `0.20.7-2-alpha`, `alpha` | Builds and installs in a VM. Not proven on hardware | Pre-release |
-| RC | `v0.20.7-2-rc` | `0.20.7-2-rc`, `rc` | Passed the hardware checklist on one machine. No known blockers | Pre-release |
 | Stable | `v0.20.7-2-stable` | `0.20.7-2-stable`, `0.20.7`, `stable`, `latest` | Recommended | Release |
 
-For the other edition, add `-no-npu` to an image tag, for example `0.20.7-2-rc-no-npu`.
+For the other edition, add `-no-npu` to an image tag, for example `0.20.7-2-alpha-no-npu`.
 
 ### Release names
 
@@ -21,14 +21,16 @@ A release name has three parts: `<Halogen version>-<halOS number>-<stage>`. For 
 `v0.20.7-2-alpha` is the second halOS release on Halogen 0.20.7, at the alpha stage.
 
 - The Halogen version comes from `HALOGEN_VERSION` in `versions.env`.
-- The halOS number counts halOS's own changes on that Halogen version. Each alpha takes the next
-  number. An RC and a stable release keep the number of the release that they promote. The number
-  starts again at 1 with each new Halogen version.
-- The stage is `alpha`, `rc` or `stable`.
+- The halOS number counts halOS's own releases on that Halogen version. Each release takes the
+  next number, alpha or stable. The number starts again at 1 with each new Halogen version.
+- The stage is `alpha` or `stable`.
 
 The order of releases is: Halogen version, then halOS number, then stage. So `v0.20.7-2-alpha` is
-newer than `v0.20.7-1-stable`. Thus you can release a new halOS feature as an alpha after a
-stable release on the same Halogen version, and then promote it to RC and stable.
+newer than `v0.20.7-1-stable`, and `v0.20.7-3-stable` is newer than both.
+
+Each release builds `main` as it is at that time. The workflows do not promote a release (build an
+older release again under a more stable name) since December 2026 (#207). To make a stable
+release of what you tested as an alpha, release stable while `main` is still at that commit.
 
 Releases from before November 2026 have the old names (`v0.20.7-alpha.3`, `v0.20.7-rc.1`,
 `v0.20.7`, `v0.20.7-r2`). They stay as they are. Each new name is newer than all old names of the
@@ -36,35 +38,38 @@ same Halogen version. So the first new release (`v0.20.7-1-alpha`) moves the `al
 `v0.20.7`. Machines follow channel tags, so no machine must do anything. An old stable release
 has no own exact image tag: its image tag is the plain version (`0.20.7`).
 
-There is no beta step since November 2026: an RC promotes the newest alpha. Old beta releases
-stay as they were. The `beta` channel tag moves with every RC and stable release. So a machine
-that still follows `beta` gets the same releases as `rc`.
+There is no beta step since November 2026 and no RC step since December 2026 (#207). Old beta and
+RC releases stay as they were. The `beta` and `rc` channel tags move with every stable release. So
+a machine that still follows `beta` or `rc` gets the stable releases.
 
 `0.20.7` and the channel tags move. The workflows never rebuild `0.20.7-2-alpha`, `0.20.7-2-stable`
 and other exact tags. Each Monday, a workflow rebuilds the newest *published* stable release with Fedora
 updates. A stable tag whose release run failed has no release, so the workflow never rebuilds it.
 
 Each channel points to the newest release that is at least that stable. A stable release also
-moves `rc`, `beta` and `alpha`. An RC also moves `beta` and `alpha`. A channel does not move when
-it already has a newer release. So a machine on `alpha` gets an RC or stable release when that
-release is newer than the newest alpha. A channel never moves backwards: if you run an old release
+moves `rc`, `beta` and `alpha`. A channel does not move when
+it already has a newer release. So a machine on `alpha` gets a stable release when that release
+is newer than the newest alpha. A channel never moves backwards: if you run an old release
 again, it moves no channel. `scripts/channels.sh` calculates this from the git tags, for the
 release and for the Monday rebuild.
 
-To pick a channel on a machine, run `sudo halosctl switch alpha|rc|release|edge|kernel-next`.
+To pick a channel on a machine, run `sudo halosctl switch alpha|release|edge|kernel-next|linux-next`.
 Then `sudo halosctl upgrade` gets the newest release of that channel.
 
-The workflows build and sign `kernel-next` together with `edge`, from the same commit. It uses the
-kernel that `versions.env` pins (`KERNEL_NEXT_*`) in place of the Fedora 45 kernel. These are
+`edge`, `kernel-next` and `linux-next` each come from their own branch: `main`, `kernel-next` and
+`linux-next`. The two long-lived branches take the changes of `main` regularly (a merge). An image
+moves its channel only after its install test in a VM passes and its signatures are checked.
+
+The `kernel-next` branch builds `main`'s code with the kernel that `versions.env` pins (`KERNEL_NEXT_*`) in place of the Fedora 45 kernel. These are
 exact Fedora packages. The build checks their sha256 and Fedora's signature. It also checks the
 kernel's Secure Boot signature against the image's own shim. Releases never use `kernel-next`. It
 is for tests of a newer kernel on the test machine. To go back, run `sudo halosctl
 switch edge`. `rollback` also goes back, before any upgrade on `kernel-next`.
 
 The kernel-next update workflow runs every Tuesday. When Fedora has a newer plain build, the
-workflow opens a pull request. A plain build is the build of a release candidate or a final
-release, never a debug snapshot. When you merge the pull request, the channel moves at the next
-push to `main`.
+workflow opens a pull request into the `kernel-next` branch. A plain build is the build of a
+release candidate or a final release, never a debug snapshot. When you merge the pull request, the
+channel moves.
 
 ## Cut a release
 
@@ -73,24 +78,14 @@ release. Then choose **Run workflow**. You never type a tag: the workflow takes 
 
 | Pick | What it does | Example |
 |---|---|---|
-| `alpha` | Builds `main` with the next halOS number | `v0.20.7-3-alpha` after `v0.20.7-2-stable` |
-| `rc` | Promotes the newest published alpha: it builds the same code again, with the same number | `v0.20.7-3-alpha` becomes `v0.20.7-3-rc` |
-| `stable` | Promotes the newest published RC, with the same number | `v0.20.7-3-rc` becomes `v0.20.7-3-stable` |
+| `alpha` | Builds `main` with the next halOS number, as a test release | `v0.20.7-3-alpha` after `v0.20.7-2-stable` |
+| `stable` | Builds `main` with the next halOS number, as the recommended release | `v0.20.7-4-stable` after `v0.20.7-3-alpha` |
 
-To build an RC or stable from `main` in place of a promotion, tick **from main**. The release
-then takes the next halOS number. Use this for example for an urgent stable fix: `v0.20.7-4-stable`
-after `v0.20.7-3-stable`.
+A new release is always newer than all releases before it. If a release would move no channel,
+the workflow stops at once and tells you why.
 
-A new alpha is always newer than all releases before it, also after a stable release. If a
-release would move no channel, the workflow stops at once and tells you why. This can occur, for
-example, when you promote an RC that is older than the newest stable release.
-
-The workflow promotes only published releases. So it skips a tag whose run failed. An alpha never
-uses that number again. If a promotion fails (for example `v0.20.7-3-rc`), run the same promotion
-again: the workflow uses the same tag again, because that tag has no release. It does this only
-when the tag is on the same commit. A promotion builds the same code again, so its Fedora packages can be
-newer than in the release it came from. Do not use **Draft a new release**, because the workflow
-makes the release itself.
+A tag whose run failed has no release. The next run never uses its number again: it takes the
+next number. Do not use **Draft a new release**, because the workflow makes the release itself.
 
 You can also push a tag manually from your own computer:
 
@@ -114,12 +109,11 @@ In the two cases, the workflow does these steps:
 A stable release also moves the plain version tag (`0.20.7`) with the channel tags, after the
 two installs pass. The Monday rebuild and machines pinned to that version follow this tag.
 
-If an alpha fails, fix the problem on `main` and run the workflow again. It takes the next number.
-A promotion builds its old code again, so a fix on `main` does not get to it. Cut a new alpha and
-promote it, or tick **from main**.
+If a release fails, fix the problem on `main` and run the workflow again. It takes the next number.
 
-A promotion takes the newest *published* release one step down. Before you promote, look on the
-Releases page. Make sure that it is the release you want, for example the alpha that you tested.
+If you push a tag manually, the workflow builds the commit of that tag. That commit must be on
+`main`. If its run fails before the release is made, you can run the workflow again on the same
+tag (**Re-run all jobs**): it uses the image that it pushed before, if there is one.
 
 ## Signatures
 
@@ -153,13 +147,13 @@ in the image. Before the next upgrade, put the new public key in place on each m
 To check an image yourself with the key, install cosign, then run:
 
 ```bash
-cosign verify --key files/etc/pki/containers/halos-flash.pub ghcr.io/n4berius/halos-flash:rc
+cosign verify --key files/etc/pki/containers/halos-flash.pub ghcr.io/n4berius/halos-flash:stable
 ```
 
 Or keyless:
 
 ```bash
-cosign verify ghcr.io/n4berius/halos-flash:rc \
+cosign verify ghcr.io/n4berius/halos-flash:stable \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/n4berius/halos-flash/\.github/workflows/(build|release|refresh)\.yml@refs/(heads/main|tags/v.+)$'
 ```

@@ -106,8 +106,7 @@ the `v`.
 | Use | Image tag |
 |---|---|
 | Recommended | `stable`, or a version such as `0.20.7` |
-| Test a release | `rc`, or an exact tag such as `0.20.7-2-alpha` |
-| Earliest tests | `alpha` |
+| Test releases | `alpha`, or an exact tag such as `0.20.7-2-alpha` |
 | Newest `main` build | `edge` |
 | Newest `main` build with a test kernel (a Linux 7.4 release candidate) | `kernel-next` |
 

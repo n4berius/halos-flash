@@ -5,17 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "alpha builds main under the next halOS number; rc promotes the newest alpha, stable the newest rc. The tag (such as v0.20.7-2-alpha) is worked out for you."
+        description: "Builds main under the next halOS number as an alpha or a stable release. The tag (such as v0.20.7-2-alpha) is worked out for you."
         required: true
         type: choice
-        options: [alpha, rc, stable]
-      from_main:
-        description: "rc or stable only: build main under the next halOS number instead of promoting (for example a stable fix)"
-        type: boolean
-        default: false
+        options: [alpha, stable]
 
-# One release run at a time: a second run of the same promotion waits, then finds it released
-# (or, if the first failed, runs it again) instead of building beside it on the same tag.
+# One release run at a time: a second run waits, then takes the next number instead of building
+# beside the first. Releases are cut from main, never promoted (owner's decision, #207).
 concurrency:
   group: release
   cancel-in-progress: false
@@ -52,38 +48,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE: ${{ inputs.release }}
-          FROM_MAIN: ${{ inputs.from_main && '1' || '0' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            # Promote only what was published: a tag whose release run failed has no release.
+            # main as it is now, under the next halOS number (every tag counts, released or not).
             git tag -l 'v*' > "$RUNNER_TEMP/tags"
-            gh release list --exclude-drafts --limit 1000 --json tagName -q '.[].tagName' > "$RUNNER_TEMP/released"
-            out="$(scripts/next-tag.sh "$RELEASE" "$FROM_MAIN" "$RUNNER_TEMP/tags" "$RUNNER_TEMP/released")"
-            tag="$(sed -n 's/^tag=//p' <<< "$out")"; source="$(sed -n 's/^source=//p' <<< "$out")"
-            retry="$(sed -n 's/^retry=//p' <<< "$out")"
-            if [ "$source" = main ]; then ref="$GITHUB_SHA"; else ref="$(git rev-list -n 1 "$source")"; fi
-            # A promotion whose earlier run failed before publishing left its tag without a
-            # release: run it again on that tag, which must be the same code.
-            if [ "$retry" = 1 ]; then
-              have="$(git rev-list -n 1 "$tag")"
-              [ "$have" = "$ref" ] || { echo "::error::$tag exists without a release, but at $have, not $source ($ref). Ask for help: tags are never moved." >&2; exit 1; }
-              echo "$tag exists without a release (its earlier run failed): running it again."
-            fi
+            tag="$(scripts/next-tag.sh "$RELEASE" "$RUNNER_TEMP/tags" | sed -n 's/^tag=//p')"
+            source=main; ref="$GITHUB_SHA"; retry=0
           else
+            # A tag pushed by hand on a commit of main (or one this workflow made, run again after a
+            # failure): built as it is.
             tag="$GITHUB_REF_NAME"; source="tag pushed by hand"; ref="$GITHUB_SHA"; retry=1
-            # Only the current names (v0.20.7-2-alpha, -rc, -stable): an old-style tag pushed by hand
-            # would sort below every new-style release of its Halogen version, and a beta one would
-            # move the beta and alpha channels past what rc machines get (no beta since #141).
-            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]{0,3}-(alpha|rc|stable)$ ]] || {
-              echo "$tag: use <Halogen version>-<halOS number>-<stage>, such as v0.20.7-2-alpha (RELEASING.md), or Actions > Release, which names it for you. Delete this tag." >&2; exit 1; }
+            # Only the current names, alpha or stable (v0.20.7-2-alpha, v0.20.7-3-stable): an
+            # old-style tag pushed by hand would sort below every new-style release of its Halogen
+            # version, and rc and beta releases are no longer made (#141, #207).
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]{0,3}-(alpha|stable)$ ]] || {
+              echo "$tag: use <Halogen version>-<halOS number>-<alpha|stable>, such as v0.20.7-2-alpha (RELEASING.md), or Actions > Release, which names it for you. Delete this tag." >&2; exit 1; }
           fi
           echo "Release $tag from $source ($ref)"
-          # A release no channel would take reaches no machine: an alpha or rc of a version that
+          # A release no channel would take reaches no machine: an alpha of a version that
           # already has a stable release, say. Stop before the builds and install tests.
           git tag -l 'v*' > "$RUNNER_TEMP/tags"
           channels="$(scripts/channels.sh "$tag" "$RUNNER_TEMP/tags")"
           if [ -z "$channels" ]; then
-            echo "::error::$tag would move no channel (alpha, rc, stable): a newer release of the same or a later stage already exists (published or not), so no machine would get it. Release an alpha first: it takes the next halOS number, which is newer than every release so far." >&2
+            echo "::error::$tag would move no channel (alpha, stable): a newer release of the same or a later stage already exists (published or not), so no machine would get it. Release an alpha first: it takes the next halOS number, which is newer than every release so far." >&2
             exit 1
           fi
           echo "Channels it would move now: $channels"
@@ -140,7 +127,7 @@ jobs:
           ref: ${{ needs.info.outputs.tag }}
           fetch-depth: 0
       - name: Reuse an earlier push of this release
-        # A promotion run again after a failure (its tag existed without a release) may have pushed
+        # A tag run again after a failure (its tag existed without a release) may have pushed
         # its exact tag already. Exact tags are pushed once: take that signed digest instead of
         # building a new one under the same name (security audit).
         if: needs.info.outputs.create != '1'
@@ -206,7 +193,7 @@ jobs:
         continue-on-error: true
         run: |
           # What went into this image (#121): the Fedora base's digest, every package, the
-          # toolchains. main's script, since a promoted release's code may predate it.
+          # toolchains. main's script, since a release's code may predate it.
           git show origin/main:scripts/build-info.sh > "$RUNNER_TEMP/build-info.sh"
           mkdir -p "$RUNNER_TEMP/info"
           out="$RUNNER_TEMP/info/halos-flash-$TAG-$HALOGEN_VARIANT-build-info.txt"
@@ -323,7 +310,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Worked out now, with every tag so far, so a release made meanwhile counts and no
-          # channel moves back. main's scripts: a promoted release's code may predate them.
+          # channel moves back. main's scripts: a release's code may predate them.
           git fetch -q --force --tags origin
           git fetch -q origin main
           git show origin/main:scripts/channels.sh > "$RUNNER_TEMP/channels.sh"
