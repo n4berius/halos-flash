@@ -419,6 +419,15 @@ type daemon struct {
 	allowed  func(uid uint32) bool
 	idleTick time.Duration // how often the idle exit is looked at (10 s; tests shorten it)
 	logf     func(format string, a ...any)
+
+	// needLogin: a change on the local socket needs someone who logged in (a login uid) or
+	// the display's sign-in, and that only from halos-kiosk.service (fromKiosk). A root
+	// service with no login can't drive halosd. Tests leave it off.
+	needLogin bool
+	fromKiosk func(pid int32) bool
+	// auditf writes one record to the audit log (AUDIT_USER_CMD), so the log names the admin
+	// behind each change; nil in tests.
+	auditf func(msg string)
 }
 
 func (d *daemon) touch() { d.lastMu.Lock(); d.last = time.Now(); d.lastMu.Unlock() }
@@ -512,13 +521,24 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
 	}
-	if req.For != "" && userRe.MatchString(req.For) && !who.remote {
+	if req.For != "" && userRe.MatchString(req.For) && !who.remote && who.user == "" &&
+		(!d.needLogin || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
 		who.text += ", signed in on the display as " + req.For
-		if who.user == "" {
-			who.user = req.For
+		who.user = req.For
+		if u, err := user.Lookup(req.For); err == nil {
+			who.loginUID = u.Uid
 		}
 	}
+	if d.needLogin && !who.remote && who.user == "" {
+		d.logf("%s asked: %s: refused, no login", who.text, shown)
+		r.Error = "halosd makes changes only for someone who logged in (SSH, a console login, " +
+			"or the display's sign-in); a service with no login can't"
+		return r
+	}
 	d.logf("%s asked: %s", who.text, shown)
+	if d.auditf != nil {
+		d.auditf(auditText(who, shown))
+	}
 	if a.check != nil {
 		if err := a.check(ctx, d.c, req.Args); err != nil {
 			r.Error, r.Exit = cut(clean(err.Error()), 400), 1
@@ -538,7 +558,13 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		if limit == 0 {
 			limit = 45 * time.Minute // switch and upgrade download a whole image
 		}
-		r.Output, r.Exit = runAction(ctx, limit, a.argv(d.c, req.Args), who.user)
+		argv := a.argv(d.c, req.Args)
+		if d.needLogin && who.loginUID != "" {
+			// halos _as-login sets the command's login uid to the admin's, so the audit rules
+			// on halosctl and halogenctl (auid set) record it under the admin's name.
+			argv = append([]string{d.c.Self, "_as-login", who.loginUID}, argv...)
+		}
+		r.Output, r.Exit = runAction(ctx, limit, argv, who.user)
 		r.OK = r.Exit == 0
 	}
 	d.logf("%s: exit %d", shown, r.Exit)
@@ -598,6 +624,9 @@ type peer struct {
 	text string // uid, pid and login uid; or the laptop and its address
 	user string // the login uid's name, if it is a plain name; remote-<laptop>
 
+	pid      int32  // the caller's process (local socket)
+	loginUID string // the caller's login uid, or the display's signed-in admin's uid
+
 	remote         bool   // over the network (mTLS)
 	client, serial string // the laptop's certificate, if it showed one
 	role           string // its role, looked up again at each request
@@ -626,9 +655,13 @@ func peerUID(conn net.Conn) (uint32, peer, bool) {
 		return 0, p, false
 	}
 	p.text = fmt.Sprintf("uid %d, pid %d", cred.Uid, cred.Pid)
+	p.pid = cred.Pid
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/loginuid", cred.Pid)); err == nil {
 		if l := strings.TrimSpace(string(b)); l != "4294967295" && l != "" {
 			p.text += ", login uid " + cut(clean(l), 12)
+			if _, err := strconv.ParseUint(l, 10, 32); err == nil {
+				p.loginUID = l
+			}
 			if u, err := user.LookupId(l); err == nil && userRe.MatchString(u.Username) {
 				p.user = u.Username
 				p.text += " (" + u.Username + ")"
@@ -816,7 +849,13 @@ func daemonMain(c Config) int {
 		}
 	}
 	d := &daemon{c: c, acts: actions(), allowed: func(uid uint32) bool { return uid == 0 },
-		logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}
+		logf:      func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) },
+		needLogin: true, fromKiosk: func(pid int32) bool { return inUnit(pid, "halos-kiosk.service") },
+		auditf: func(msg string) {
+			if err := auditUser(msg); err != nil {
+				fmt.Fprintln(os.Stderr, "halos daemon: no audit record:", cut(clean(err.Error()), 120))
+			}
+		}}
 	if err := d.serve(context.Background(), l, 10*time.Minute, rs...); err != nil {
 		fmt.Fprintln(os.Stderr, "halos daemon:", err)
 		return 1
