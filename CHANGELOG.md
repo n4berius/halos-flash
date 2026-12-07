@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
+  GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU (#203).
 - Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull
   35b-a3b` also downloads its vision tower (893 MB), and `HALOGEN_VISION_TOWER=1` turns images on
   for it, as for the other models. If you pulled it before, pull it again to get the tower.
