@@ -19,6 +19,12 @@ it promotes.
 - `halogenctl flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
   choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
   tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).
+- Halogen 0.22.3 (#210): Qwen4-35B-A3B now samples with Qwen's own settings (temperature 1.0,
+  top_p 0.95, top_k 20) when an app sends none, which stops loops in long reasoning. An app that sends
+  its own values keeps them; `HALOGEN_TEMPERATURE=0` in `halogen.env` brings back greedy decoding.
+  New setting `HALOGEN_THINK_PRESENCE_PENALTY` (35B only, off by default; `1.5` is Qwen's value) for
+  agent sessions that loop while thinking. Flash-Next and the 27B are unchanged, and no model
+  downloads again.
 - A smaller image: about 355 MB less on disk and 160 MB less to download. Gone: Qualcomm and
   Realtek Wi-Fi and Bluetooth firmware (the image has no Wi-Fi software; MediaTek's stays for
   freyja's card, whose driver asks for it at boot), programs nothing in halOS uses (among
