@@ -124,7 +124,7 @@ $(cat "$work/notes.md")
 ## Test plan
 
 - [ ] Build OS image passes for both editions
-- [ ] Build USB installer passes (LUKS + TPM install test) for both editions
+- [ ] The install tests in Build OS image pass (LUKS + TPM, both editions and kernel-next)
 - [ ] Release notes read for host, NPU or setting changes that need work here
 - [ ] Tried on real hardware before release (not done by this workflow)
 

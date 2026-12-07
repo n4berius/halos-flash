@@ -31,7 +31,7 @@ for f in report selftest https sshu; do bash -n "$probe/$f.sh"; done
 rm -r "$probe"
 
 python3 - <<'P'
-import configparser, glob, json, os, re, tomllib, xml.dom.minidom, yaml
+import configparser, glob, json, os, re, subprocess, tomllib, xml.dom.minidom, yaml
 
 kargs = tomllib.load(open("variants/npu/usr/lib/bootc/kargs.d/10-halogen.toml", "rb"))["kargs"]
 no_npu = tomllib.load(open("variants/no-npu/usr/lib/bootc/kargs.d/10-halogen.toml", "rb"))["kargs"]
@@ -246,13 +246,13 @@ for want in ('echo "${pair#*:}  $f" | sha256sum -c -', "rpmkeys -K", 'python3 -I
 assert cf.index('downgrade /tmp/crun.rpm') < cf.index('rpm -U /tmp/k/*.rpm') < cf.index('dracut --no-hostonly'), "the test kernel must go in before the initramfs is built"
 b = open("scripts/build.sh").read()
 assert '"KERNEL_TRACK=$KERNEL_TRACK"' in b and '"KERNEL_NEXT_SHA256=$KERNEL_NEXT_SHA256"' in b, "build.sh doesn't pass kernel-next's pins"
-assert "kernel-next" in open(".github/workflows/build.yml").read() and "HALOS_EXPECT_KERNEL" in open(".github/workflows/iso.yml").read(), "kernel-next isn't built or install-tested"
+assert "kernel-next" in open(".github/workflows/build.yml").read() and "HALOS_EXPECT_KERNEL" in open(".github/workflows/build.yml").read(), "kernel-next isn't built or install-tested"
 # main's ruleset requires "build (npu)" and "build (no-npu)": the Fedora-kernel jobs must keep those names.
 ruleset = json.load(open(".github/rulesets/protect-main.json"))
 required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
 assert {"build (npu)", "build (no-npu)"} <= required and "name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})" in open(".github/workflows/build.yml").read(), "the build jobs no longer report the check names main requires"
-for wf in (".github/workflows/build.yml", ".github/workflows/iso.yml"):
-    assert "IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || '' }}" in open(wf).read(), f"{wf}: the test-kernel image must be tagged kernel-next, the tag that is pushed"
+for job in ("build", "iso", "push"):
+    assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, linux-next's linux-next, the tags that are pushed"
 assert "container-check" in open("files/usr/libexec/halogen/selftest").read() and "'PASS container-start:'" in open("tests/iso-install.sh").read(), "the selftest or the VM test no longer starts a container set up like Halogen's"
 fc = open("files/usr/libexec/halogen/flash-checkpoint").read()
 # Download path: the shared lookup table is a reflink copy first (a hard link lets the next pull's
@@ -354,18 +354,41 @@ for wf in ("build", "release", "refresh"):
         for step in job.get("steps", []):
             if any(k.startswith("COSIGN_") for k in (step.get("env") or {})):
                 assert step.get("name") == "Sign" and "sign-image.sh" in step["run"] and "\n" not in step["run"].strip(), (wf, step.get("name"))
-# The quick checks run once, before both edition builds, in a job that can only read (#123).
-bj = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
-assert "check" in bj["build"]["needs"] and "environment" not in bj["check"] and bj["check"]["permissions"] == {"contents": "read"}, "build.yml's check job must gate the builds and hold no rights"
-# The helper programs are built once per run, by a job that can only read and never signs (#122).
-assert "helpers" in bj["build"]["needs"] and "environment" not in bj["helpers"] and bj["helpers"]["permissions"] == {"contents": "read"}, "build.yml's helpers job must feed the builds and hold no rights"
-assert 'HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh' in str(bj["build"]["steps"]), "build.yml's image jobs don't use the helpers job's programs"
-# Pull requests and other branches build with read-only rights; only main's publish job may push,
-# sign and use the signing environment, and it builds with the same steps.
+# build.yml is one staged pipeline: prepare, then check and one job per helper (#122), then the
+# image jobs, the install tests, and on main push, sign and publish. Only the registry jobs hold
+# write rights; only sign has the signing environment; nothing that builds can push or sign.
 bw = yaml.safe_load(open(".github/workflows/build.yml").read())
-assert bw.get("permissions") == {"contents": "read"} and bj["build"]["permissions"] == {"contents": "read"} and "environment" not in bj["build"], "build.yml's branch builds hold write rights"
-assert "refs/heads/main" in bj["publish"]["if"] and "pull_request" in bj["publish"]["if"] and bj["build"]["steps"] == bj["publish"]["steps"][:len(bj["build"]["steps"])], "build.yml's publish job isn't main's own, or builds differently"
-assert not any("podman push" in st.get("run", "") or "sign-image" in st.get("run", "") for st in bj["build"]["steps"]), "build.yml's branch build pushes or signs"
+bj = bw["jobs"]
+assert bw.get("permissions") == {"contents": "read"}, "build.yml's default rights aren't read-only"
+for name in ("prepare", "check", "helper", "build", "iso"):
+    assert bj[name]["permissions"] == {"contents": "read"} and "environment" not in bj[name], f"build.yml's {name} job holds write rights"
+    assert not any(w in st.get("run", "") for st in bj[name]["steps"] for w in ("docker://", "sign-image", " login ", "secrets.")) and "secrets." not in str(bj[name]), f"build.yml's {name} job pushes, signs or holds a secret"
+assert bj["check"].get("needs") is None and "check" not in bj["build"]["needs"], "the images shouldn't wait for the check job"
+assert "check" in bj["sign"]["needs"], "signing must wait for the check job"
+assert bj["helper"]["needs"] == "prepare" and "helper" in bj["build"]["needs"], "the image jobs don't take the helper jobs' programs"
+parts = subprocess.run(["scripts/build-helpers.sh", "--parts"], capture_output=True, text=True, check=True).stdout.split()
+assert bj["helper"]["strategy"]["matrix"]["helper"] == parts, "build.yml's helper jobs aren't scripts/build-helpers.sh's PARTS"
+assert 'scripts/ci-unpack-helpers.sh' in str(bj["build"]["steps"]) and 'HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh' in str(bj["build"]["steps"]), "build.yml's image jobs don't use the helper jobs' programs"
+assert bj["push"]["permissions"] == {"contents": "read", "packages": "write"} and "environment" not in bj["push"], "push needs packages only"
+assert bj["publish"]["permissions"] == {"contents": "read", "packages": "write"} and "environment" not in bj["publish"], "publish needs packages only"
+assert bj["sign"]["environment"] == "signing" and bj["sign"]["permissions"].get("id-token") == "write", "sign must run in the signing environment"
+for name, job in bj.items():
+    assert name == "sign" or "environment" not in job, f"build.yml's {name} job uses an environment"
+for name in ("push", "sign", "publish"):
+    assert "needs.prepare.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main"
+assert 'publish=true; iso=true; fi' in str(bj["prepare"]["steps"]) and '"$EVENT" != pull_request' in str(bj["prepare"]["steps"]), "only main's runs may publish"
+assert "iso" in bj["sign"]["needs"] and "tested-" in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
+# The digest each later job uses comes from the build job's outputs (one per leg), never from an artifact.
+legs = {f"digest-{v}-{k}" for v in ("npu", "no-npu") for k in ("fedora", "next")}
+assert set(bj["build"]["outputs"]) == legs and all(v == "${{ steps.save.outputs.%s }}" % k for k, v in bj["build"]["outputs"].items()), "build.yml's build job doesn't name every leg's digest"
+for name in ("iso", "push", "sign", "publish"):
+    assert bj[name]["env"]["DIGEST"] == "${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}" and "build" in bj[name]["needs"], f"build.yml's {name} job doesn't take the build job's digest"
+    assert "needs.build.result" not in bj[name]["if"], f"build.yml's {name} job waits for every build leg: one failed edition would stop the others"
+assert 'git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't its branch's newest commit"
+# Only main and linux-next publish, and only from a push, the weekly run or a manual run.
+prep = str(bj["prepare"]["steps"])
+assert 'case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac' in prep and "branches: [main, linux-next, kernel-next]" in open(".github/workflows/build.yml").read(), "build.yml publishes from another branch"
+assert re.search(r"refs/\(heads/main\|heads/linux-next\|heads/kernel-next\|tags/v\.\+\)", open("scripts/sign-image.sh").read()), "sign-image.sh's keyless identity must name exactly the publishing refs"
 assert '{"context": "check"}' in open(".github/rulesets/protect-main.json").read(), "the check job isn't a required check in the ruleset"
 # udisks2 (kept for fwupd, #106) is root's alone: a polkit rule refuses everyone else, and halogen
 # can't reach it on the bus.
@@ -391,13 +414,16 @@ echo "ok: root can't log in over SSH"
 
 # Every workflow that publishes an image also signs it (#46), and gets cosign before its first
 # push, so a failed download leaves nothing unsigned (#90). Fetching alone doesn't count as signing.
+# build.yml pushes with skopeo under a pending tag no machine follows, and moves edge only to a
+# digest both signatures cover (checked above), so it needs no fetch before its push.
 for f in .github/workflows/*.yml; do
-  code="$(grep -v '^[[:space:]]*#' "$f")"   # commands only, not comments
-  grep -q 'podman push\|push-image.sh' <<< "$code" || continue
+  code="$(grep -v -e '^[[:space:]]*#' -e 'oci-archive:' "$f")"   # commands only, not comments; a push into a file (oci-archive) is no registry push
+  if [ "$f" = .github/workflows/build.yml ]; then continue; fi
+  grep -q 'podman push\|push-image.sh\|skopeo copy.*docker://' <<< "$code" || continue
   signs="$(grep -v -- '--fetch' <<< "$code")"
   grep -q 'sign-image.sh' <<< "$signs" || { echo "$f pushes images but doesn't sign them (scripts/sign-image.sh)" >&2; exit 1; }
   fetch_at="$(grep -n 'sign-image.sh.* --fetch' <<< "$code" | head -n 1 | cut -d: -f1)"
-  push_at="$(grep -n 'podman push\|push-image.sh' <<< "$code" | head -n 1 | cut -d: -f1)"
+  push_at="$(grep -n 'podman push\|push-image.sh\|skopeo copy.*docker://' <<< "$code" | head -n 1 | cut -d: -f1)"
   if [ -z "$fetch_at" ] || [ "$fetch_at" -gt "$push_at" ]; then
     echo "$f pushes before it gets cosign (sign-image.sh --fetch)" >&2; exit 1
   fi

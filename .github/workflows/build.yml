@@ -1,12 +1,31 @@
 name: Build OS image
+# One staged pipeline (the stages run left to right; jobs in one stage run side by side):
+#
+#   prepare ─┬─ check ──────────────────────────────────────────┐
+#            ├─ helper ×4 ─┬─ build ×4 ─┬─ install test ×3 ─────────┼─ sign ×4 ── publish ×4
+#            │             │            └─ push ×4 ─────────────────┘
+#            │             └─ helpers (whole): weekly, or when the helpers' build changes
+#
+# prepare resolves Fedora's base once (every helper, image and installer builds on that digest)
+# and works out what changed. Each helper program (Containerfile.helpers) builds in a job of its
+# own; the image jobs merge them and build each edition and kernel once. The install tests (the
+# USB installer in a VM) and the registry steps all use those images, handed on as artifacts of
+# this run only: nothing is cached between runs (#122). The build job also names each image's
+# digest in its outputs, which no other job can change; every later job checks its copy against
+# them. On main, push puts each image under a pending tag no machine follows, sign signs that
+# digest once the checks and that image's install test passed, and publish moves edge (or
+# kernel-next) to it. Each edition and kernel goes on by itself: one that fails stops only its own.
 on:
   push:
-    branches: [main]
+    # The long-lived branches (owner's choice, #206): linux-next, where larger work (the console)
+    # lands before main, publishes linux-next[-no-npu] with Fedora's kernel; kernel-next, main with
+    # the test kernel versions.env names, publishes kernel-next[-no-npu]. main publishes edge.
+    branches: [main, linux-next, kernel-next]
   pull_request:
   workflow_dispatch:
   # Weekly rebuild of edge, so machines that follow it (freyja) get Fedora's security fixes
-  # even in weeks with no change to this repository. A scheduled run always builds, since
-  # there is no previous commit to compare with.
+  # even in weeks with no change to this repository. A scheduled run always builds and runs the
+  # install tests, since there is no previous commit to compare with.
   schedule:
     - cron: "37 5 * * 4"
 
@@ -25,8 +44,89 @@ env:
   BUILDAH_LAYERS: "false"
 
 jobs:
-  # The quick checks, once, before either edition's image is built (#123): the script suite and
-  # the Go tests of halOS's Caddy modules. Read-only, no environment, so no signing key.
+  # What changed, whether this run publishes, and the Fedora base by digest. Read-only.
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+      iso: ${{ steps.changes.outputs.iso }}
+      publish: ${{ steps.changes.outputs.publish }}
+      whole: ${{ steps.changes.outputs.whole }}
+      # The line this run builds for: edge (main and its pull requests), linux-next or kernel-next
+      # (the branch and pull requests into it). Its images are tagged and published under that name.
+      line: ${{ steps.changes.outputs.line }}
+      # The kernels it builds: kernel-next the test kernel only, the others Fedora's.
+      kernels: ${{ steps.changes.outputs.kernels }}
+      # The install tests it runs (variant, kernel).
+      iso_legs: ${{ steps.changes.outputs.iso_legs }}
+      base: ${{ steps.base.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: See what changed
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          git diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed" 2>/dev/null || true
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] \
+             || ! git cat-file -e "$BASE" 2>/dev/null; then
+            build=true; iso=true
+          else
+            build=false; iso=false
+            ! scripts/needs-build.sh < "$RUNNER_TEMP/changed" || build=true
+            # The install test needs the images, so it builds them too.
+            ! scripts/needs-build.sh --iso < "$RUNNER_TEMP/changed" || { build=true; iso=true; }
+          fi
+          # The line: the branch's, or for a pull request its target's; the kernel-next update
+          # workflow's own branches (kernel-next-update/*) build kernel-next too.
+          branch="${GITHUB_BASE_REF:-$GITHUB_REF_NAME}"
+          case "$branch" in
+            linux-next) line=linux-next ;;
+            kernel-next|kernel-next-update/*) line=kernel-next ;;
+            *) line=edge ;;
+          esac
+          if [ "$line" = kernel-next ]; then
+            # The test kernel's NPU edition is install-tested (as before #206); its no-NPU one is built.
+            kernels='["next"]'; iso_legs='[{"variant":"npu","kernel":"next"}]'
+          else
+            kernels='["fedora"]'; iso_legs='[{"variant":"npu","kernel":"fedora"},{"variant":"no-npu","kernel":"fedora"}]'
+          fi
+          # Only main, linux-next and kernel-next publish (push, the weekly run, a manual run), never
+          # a pull request. Whatever is published is install-tested first, even after a change the
+          # test doesn't cover.
+          publish=false
+          case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac
+          if [ "$build" = true ] && [ "$EVENT" != pull_request ] && [ "$ours" = true ]; then publish=true; iso=true; fi
+          # The whole helpers stage, as release.yml, refresh.yml and local builds take it, is built
+          # weekly and whenever its build changes, and compared with the merged parts.
+          whole=false
+          if [ "$build" = true ]; then
+            if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] \
+               || grep -qxE 'Containerfile\.helpers|scripts/build-helpers\.sh|scripts/ci-unpack-helpers\.sh|\.github/workflows/build\.yml' "$RUNNER_TEMP/changed"; then whole=true; fi
+          fi
+          { echo "build=$build"; echo "iso=$iso"; echo "publish=$publish"; echo "whole=$whole"
+            echo "line=$line"; echo "kernels=$kernels"; echo "iso_legs=$iso_legs"; } >> "$GITHUB_OUTPUT"
+          echo "line=$line, build=$build, install test=$iso, publish=$publish, whole helpers build=$whole"
+          [ "$build" = true ] || echo "Only docs or repository files changed, so the build is skipped."
+      - name: Resolve the Fedora base once
+        id: base
+        if: steps.changes.outputs.build == 'true'
+        # Fedora's base is a moving tag (#121): every helper, image and installer of this run builds
+        # on this digest, even if the tag moves meanwhile.
+        run: |
+          read -r base version < <(scripts/build-helpers.sh --resolve)
+          echo "Fedora base: $base (version $version)"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+  # The quick checks, once (#123): the script suite and the Go tests of halOS's Caddy modules.
+  # Read-only, no environment. The images don't wait for it; signing and publishing do.
   check:
     runs-on: ubuntu-24.04
     # A hung step stops the job after this, not after GitHub's six hours (each limit is several times the usual run).
@@ -49,152 +149,439 @@ jobs:
       - name: go.mod and go.sum are unchanged
         run: git diff --exit-code -- src/caddy
 
-  # bf16-to-hgn, halogen-dashboard and Caddy (Containerfile.helpers), built once on the base by
-  # digest and handed to the four image jobs as an artifact of this run only (#122): they took
-  # each job the same time again, and nothing is cached between runs, so a pull request can't
-  # leave anything for main or a release to pick up. Runs beside check, not after it.
-  helpers:
+  # Each helper program (Containerfile.helpers' out-<name> stages), in a job of its own on the
+  # resolved base, handed to the image jobs as an artifact of this run only (#122). A new helper is
+  # one more stage there, one more name in scripts/build-helpers.sh's PARTS and in this list.
+  helper:
+    name: helper (${{ matrix.helper }})
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
-    outputs:
-      build: ${{ steps.changes.outputs.build }}
+    strategy:
+      fail-fast: false
+      matrix:
+        helper: [bf16-to-hgn, dashboard, caddy, tool-eval-bench]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: See whether the image changed
-        id: changes
+      - name: Build ${{ matrix.helper }}
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE" 2>/dev/null \
-             || git diff --name-only "$BASE" HEAD | scripts/needs-build.sh; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "Only docs or repository files changed, so the build is skipped."
-          fi
-      - name: Build the helpers
-        if: steps.changes.outputs.build == 'true'
+          HALOS_BASE: ${{ needs.prepare.outputs.base }}
+          HELPER: ${{ matrix.helper }}
         # A tar keeps the programs' modes, which the artifact's zip would drop.
         run: |
-          scripts/build-helpers.sh "$RUNNER_TEMP/helpers"
-          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/helpers.tar" helpers
+          scripts/build-helpers.sh --part "$HELPER" "$RUNNER_TEMP/$HELPER"
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/helper-$HELPER.tar" "$HELPER"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.changes.outputs.build == 'true'
         with:
-          name: helpers
-          path: ${{ runner.temp }}/helpers.tar
+          name: helper-${{ matrix.helper }}
+          path: ${{ runner.temp }}/helper-${{ matrix.helper }}.tar
           if-no-files-found: error
           # A re-run of the run's failed jobs can still find it a few days later.
           retention-days: 3
           overwrite: true
 
-  # Pull requests and runs on other branches (the update workflows start it there): build and
-  # check only, with read-only rights, so code from a branch never holds a token that can push
-  # packages or ask GitHub for a signing identity. main's run is the publish job below, the same
-  # steps plus Push and Sign.
+  # The whole helpers stage in one build, as release.yml, refresh.yml and local builds still make
+  # it, compared file by file with the parts merged: the same tree and the same inputs.
+  # Weekly, and when the helpers' build changes. Not needed to publish.
+  helpers-whole:
+    name: helpers (whole)
+    needs: [prepare, helper]
+    if: ${{ !cancelled() && needs.prepare.outputs.whole == 'true' && needs.helper.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: helper-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - name: Build the whole stage and compare
+        env:
+          HALOS_BASE: ${{ needs.prepare.outputs.base }}
+        run: |
+          scripts/build-helpers.sh "$RUNNER_TEMP/whole"
+          scripts/ci-unpack-helpers.sh "$RUNNER_TEMP/parts" "$RUNNER_TEMP/merged"
+          cmp "$RUNNER_TEMP/whole/inputs" "$RUNNER_TEMP/merged/inputs"
+          # The same files, types and modes, and the same contents but for compiled programs (two
+          # builds of halogen-dashboard differ byte for byte; bf16-to-hgn and Caddy don't).
+          list() { (cd "$1" && find . -mindepth 1 -printf '%P %y %m\n' | LC_ALL=C sort); }
+          diff <(list "$RUNNER_TEMP/whole/tree") <(list "$RUNNER_TEMP/merged/tree")
+          (cd "$RUNNER_TEMP/whole/tree" && find . -type f -print0) | while IFS= read -r -d '' f; do
+            if [ "$(head -c 4 "$RUNNER_TEMP/whole/tree/$f" | od -An -tx1 | tr -d ' ')" = 7f454c46 ]; then
+              cmp -s "$RUNNER_TEMP/whole/tree/$f" "$RUNNER_TEMP/merged/tree/$f" || echo "differs (a compiled program, expected): $f"
+            else
+              cmp "$RUNNER_TEMP/whole/tree/$f" "$RUNNER_TEMP/merged/tree/$f" || exit 1
+            fi
+          done
+          echo "The whole helpers stage has the merged parts' files, modes and contents."
+
+  # Every edition with each kernel, built once, with read-only rights on every branch, main
+  # included: no job that builds holds a token that can push packages or sign. The images the
+  # install tests and the registry steps need leave as an OCI archive (gzip layers): a push with
+  # --preserve-digests uploads exactly the digest named here, and the install test installs the
+  # same image (config and layers) from it.
   build:
     # main's ruleset requires "build (npu)" and "build (no-npu)": the Fedora-kernel jobs keep
     # those names; the test-kernel jobs are "build (<edition>, kernel-next)" and not required.
     name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
-    needs: [check, helpers]
+    needs: [prepare, helper]
+    # Each image's archive digest, named per leg (a matrix job's outputs are merged; a leg sets
+    # only its own). The jobs after compare what they get against these.
+    outputs:
+      digest-npu-fedora: ${{ steps.save.outputs.digest-npu-fedora }}
+      digest-no-npu-fedora: ${{ steps.save.outputs.digest-no-npu-fedora }}
+      digest-npu-next: ${{ steps.save.outputs.digest-npu-next }}
+      digest-no-npu-next: ${{ steps.save.outputs.digest-no-npu-next }}
     # Runs even when a job it needs failed, and then fails itself: a skipped job counts as passed,
-    # and only check and the build jobs are required checks, so a failed helpers build must fail
-    # "build (npu)" as it did when the helpers were built inside it.
-    if: ${{ !cancelled() && !(github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
+    # and only check and the build jobs are required checks, so a failed helper must fail
+    # "build (npu)".
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
-    strategy: &build-strategy
+    strategy:
       fail-fast: false
       matrix:
         variant: [npu, no-npu]
-        # next: the kernel-next images, with the test kernel versions.env names (pushed beside edge).
-        kernel: [fedora, next]
-    env: &build-env
+        # next: the kernel-next images, with the test kernel versions.env names (the kernel-next
+        # branch). Without prepare's answer, Fedora's: the required checks still report.
+        kernel: ${{ fromJSON(needs.prepare.outputs.kernels || '["fedora"]') }}
+    env:
       HALOGEN_VARIANT: ${{ matrix.variant }}
       KERNEL_TRACK: ${{ matrix.kernel }}
       # The test-kernel image is tagged kernel-next (scripts/image-ref.sh), the tag it is pushed as.
-      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || '' }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
+      # The install tests take three of the four (no NPU-less kernel-next run); publishing takes all.
+      SAVE: ${{ needs.prepare.outputs.publish == 'true' || (needs.prepare.outputs.iso == 'true' && !(matrix.variant == 'no-npu' && matrix.kernel == 'next')) }}
     steps:
-      - &step-gate
-        name: The checks and the helpers passed
+      - name: The base and the helpers are ready
         env:
-          CHECK: ${{ needs.check.result }}
-          HELPERS: ${{ needs.helpers.result }}
+          PREPARE: ${{ needs.prepare.result }}
+          HELPER: ${{ needs.helper.result }}
+          BUILD: ${{ needs.prepare.outputs.build }}
         run: |
-          [ "$CHECK" = success ] && [ "$HELPERS" = success ] \
-            || { echo "check: $CHECK, helpers: $HELPERS" >&2; exit 1; }
-      - &step-checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          [ "$PREPARE" = success ] || { echo "prepare: $PREPARE" >&2; exit 1; }
+          [ "$HELPER" = success ] || { [ "$BUILD" != true ] && [ "$HELPER" = skipped ]; } \
+            || { echo "helpers: $HELPER" >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.prepare.outputs.build == 'true'
         with:
           persist-credentials: false
-      - &step-helpers
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.helpers.outputs.build == 'true'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.prepare.outputs.build == 'true'
         with:
-          name: helpers
-          path: ${{ runner.temp }}
-      - &step-build
-        name: Build
-        if: needs.helpers.outputs.build == 'true'
+          pattern: helper-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - name: Build
+        if: needs.prepare.outputs.build == 'true'
+        # The parts are checked as they are unpacked and merged: each tar only its own folder, same
+        # inputs (base, commits, sources) as this checkout, only its own helper's plain files, all there.
         run: |
-          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/helpers.tar"
+          scripts/ci-unpack-helpers.sh "$RUNNER_TEMP/parts" "$RUNNER_TEMP/helpers"
           HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh
       # What went into the image (#121): the Fedora base's digest, every package, the toolchains.
-      - &step-info
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.helpers.outputs.build == 'true'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.prepare.outputs.build == 'true'
         with:
           name: build-info-${{ matrix.variant }}-${{ matrix.kernel }}
           path: output/build-info-*.txt
           retention-days: 90
+      - name: Save the image
+        id: save
+        if: needs.prepare.outputs.build == 'true' && env.SAVE == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/image"
+          podman push --compression-format gzip "$(scripts/image-ref.sh)" "oci-archive:$RUNNER_TEMP/image/image.tar"
+          ls -lh "$RUNNER_TEMP/image/image.tar"
+          digest="$(scripts/archive-digest.sh "$RUNNER_TEMP/image/image.tar")"
+          echo "Saved as $digest"
+          echo "digest-$HALOGEN_VARIANT-$KERNEL_TRACK=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.prepare.outputs.build == 'true' && env.SAVE == 'true'
+        with:
+          name: image-${{ matrix.variant }}-${{ matrix.kernel }}
+          path: ${{ runner.temp }}/image/image.tar
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0
+          retention-days: 2
+          overwrite: true
 
-  # main only (push, the weekly run, a manual run): the same build, then edge is pushed and signed.
-  publish:
-    name: build and publish (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
-    needs: [check, helpers]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # The USB installer of each Fedora-kernel edition and of kernel-next's NPU edition, made from the
+  # image built above, installed in a VM with LUKS, the TPM and Secure Boot, and booted.
+  iso:
+    name: install test (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
+    needs: [prepare, build]
+    # Each leg goes on if its own image was built (checked below), whatever the other legs did.
+    if: ${{ !cancelled() && needs.prepare.outputs.iso == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each Fedora-kernel edition, or on kernel-next the test kernel's NPU edition: installs,
+        # unlocks with the TPM and boots.
+        include: ${{ fromJSON(needs.prepare.outputs.iso_legs) }}
+    env:
+      HALOGEN_VARIANT: ${{ matrix.variant }}
+      KERNEL_TRACK: ${{ matrix.kernel }}
+      # The installer for the test kernel installs a system that follows :kernel-next, the tag
+      # publish moves (a version-named tag would never exist, so upgrade would fail).
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
+      # Artifact names: the edition, plus -kernel-next for the test kernel.
+      RUN_NAME: ${{ matrix.variant }}${{ matrix.kernel == 'next' && '-kernel-next' || '' }}
+      # The installer image needs only the Fedora base the OS image was built on.
+      HALOS_BASE: ${{ needs.prepare.outputs.base }}
+      # The digest the build job saved this image as (empty if its build failed).
+      DIGEST: ${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}
+    steps:
+      - name: This image was built
+        run: '[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image for this edition and kernel: its build job failed" >&2; exit 1; }' 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Freeing disk space, the VM tools, the ISO builder's image and the installer image run
+      # beside the image download; each is waited for where it's needed.
+      - name: Start the setup in the background
+        run: |
+          scripts/ci-background.sh start free-disk sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          scripts/ci-background.sh start tools bash -c '
+            set -e
+            sudo apt-get update -q
+            sudo apt-get install -yq qemu-system-x86 qemu-utils ovmf tesseract-ocr genisoimage swtpm swtpm-tools squashfs-tools tang jose
+            # The AppArmor profile Ubuntu ships for swtpm only allows the paths libvirt uses.
+            if [ -e /etc/apparmor.d/usr.bin.swtpm ]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
+            sudo chmod 666 /dev/kvm'
+          scripts/ci-background.sh start builder bash -c '. ./versions.env && sudo podman pull -q "$IMAGE_BUILDER"'
+          scripts/ci-background.sh start installer sudo -E scripts/build-iso.sh installer
+      - name: Read version
+        run: grep '^HALOGEN_VERSION=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ matrix.variant }}-${{ matrix.kernel }}
+          path: ${{ runner.temp }}/image
+      - name: Load the OS image and wait for the installer image
+        run: |
+          got="$(scripts/archive-digest.sh "$RUNNER_TEMP/image/image.tar")"
+          [ "$got" = "$DIGEST" ] || { echo "the image archive is $got, not the $DIGEST the build saved" >&2; exit 1; }
+          sudo skopeo copy -q "oci-archive:$RUNNER_TEMP/image/image.tar" "containers-storage:$(scripts/image-ref.sh)"
+          rm -f "$RUNNER_TEMP/image/image.tar"
+          echo "::group::Installer image build"
+          scripts/ci-background.sh wait installer 1800
+          echo "::endgroup::"
+      - name: Build ISO
+        run: |
+          scripts/ci-background.sh wait free-disk 600
+          # A failed pull here isn't fatal: the build pulls the image itself.
+          scripts/ci-background.sh wait builder 600 || true
+          df -h / | tail -1
+          sudo -E scripts/build-iso.sh iso
+      - name: Check the guided questions in the installer
+        # tests/guided.sh with the installer's own bash, tools and kickstart parser, minutes
+        # before the VM install would find a kickstart the installer can't read.
+        run: |
+          sudo podman run --rm --network=none -v "$PWD:/src:ro" -w /src \
+            "localhost/halos-flash-installer:$HALOGEN_VERSION-$HALOGEN_VARIANT" \
+            env HALOS_REQUIRE_PYKICKSTART=1 tests/guided.sh
+      - name: Size report
+        # What takes space in the OS image, installer and ISO. Kept as an artifact for trimming.
+        run: |
+          echo "::group::VM tools"
+          scripts/ci-background.sh wait tools 900
+          echo "::endgroup::"
+          sudo -E scripts/size-report.sh "$(sudo find output -name '*.iso' | head -1)" > size-report.txt 2>&1 || true
+          head -c 60000 size-report.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-report-${{ env.RUN_NAME }}
+          path: size-report.txt
+          retention-days: 30
+      - name: Boot with Secure Boot on
+        run: tests/iso-boot.sh "$(sudo find output -name '*.iso' | head -1)" boot-test
+      - name: Install and boot with Secure Boot on
+        run: |
+          iso="$(sudo find output -name '*.iso' | head -1)"
+          # The test kernel's run checks the installed system booted it, not Fedora 45's.
+          if [ "$KERNEL_TRACK" = next ]; then export HALOS_EXPECT_KERNEL="$(sed -n 's/^KERNEL_NEXT_NVR=//p' versions.env).x86_64"; fi
+          tests/iso-install.sh "$iso" "$(scripts/image-ref.sh)" install-test "$HALOGEN_VARIANT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: boot-test-${{ env.RUN_NAME }}
+          path: |
+            boot-test/*.png
+            boot-test/serial.log
+            install-test/*.log
+            install-test/*.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: halos-flash-${{ env.HALOGEN_VERSION }}-${{ env.RUN_NAME }}-installer
+          path: output/**/*.iso
+          compression-level: 0
+          retention-days: 30
+      - name: Check release packaging
+        # Shows in the run summary whether a release of this build ships as one file.
+        run: |
+          iso="$(sudo find output -name '*.iso' | head -1)"
+          mkdir -p package-test && sudo cp "$iso" package-test/in.iso && sudo chown -R "$USER" package-test
+          scripts/package-iso.sh package-test/in.iso package-test/out "halos-flash-$HALOGEN_VARIANT.iso"
+          rm -rf package-test
+      # This leg's image passed: sign takes it from here (the digest comes from the build job).
+      - name: Record the pass
+        run: mkdir -p "$RUNNER_TEMP/tested" && echo "$DIGEST" > "$RUNNER_TEMP/tested/digest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-${{ matrix.variant }}-${{ matrix.kernel }}
+          path: ${{ runner.temp }}/tested/digest
+          retention-days: 3
+          overwrite: true
+
+  # main, linux-next and kernel-next only. The image goes up under a pending tag no machine follows (<channel>-pending), by the
+  # digest the build job named; sign and publish work on that digest from here on.
+  push:
+    name: push (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy: &registry-strategy
+      fail-fast: false
+      matrix:
+        variant: [npu, no-npu]
+        kernel: ${{ fromJSON(needs.prepare.outputs.kernels) }}
+    env: &registry-env
+      HALOGEN_VARIANT: ${{ matrix.variant }}
+      KERNEL_TRACK: ${{ matrix.kernel }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
+      # The channel it publishes: the line (edge or linux-next), and kernel-next for the test kernel.
+      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      # Where it waits until it is signed and tested: edge-pending, kernel-next-pending-no-npu...
+      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      # The digest the build job saved this image as (empty if its build failed).
+      DIGEST: ${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}
+      # Whether this leg is install-tested (every one but the NPU-less kernel-next image).
+      TESTED: ${{ !(matrix.variant == 'no-npu' && matrix.kernel == 'next') }}
+    steps:
+      - &step-digest
+        name: This image was built
+        run: '[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image for this edition and kernel: its build job failed" >&2; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ matrix.variant }}-${{ matrix.kernel }}
+          path: ${{ runner.temp }}/image
+      - name: Push under the pending tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          got="$(scripts/archive-digest.sh "$RUNNER_TEMP/image/image.tar")"
+          [ "$got" = "$DIGEST" ] || { echo "the image archive is $got, not the $DIGEST the build saved" >&2; exit 1; }
+          repo="$(scripts/image-ref.sh | sed 's/:[^:]*$//')"
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --retry-times 3 --preserve-digests "oci-archive:$RUNNER_TEMP/image/image.tar" "docker://$repo:$PENDING"
+          got="$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://$repo:$PENDING")"
+          [ "$got" = "$DIGEST" ] || { echo "$repo:$PENDING points to $got, not $DIGEST" >&2; exit 1; }
+          echo "Pushed $repo@$DIGEST as $repo:$PENDING"
+
+  # main, linux-next and kernel-next only: signs the pushed digest, keyless and with halOS's key (#46), once the checks passed,
+  # the digest is under its pending tag, and its install test passed with that digest.
+  sign:
+    name: sign (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
+    needs: [prepare, check, build, push, iso]
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     # The signing key lives in the "signing" environment, which only main and v* tags may use (#46).
     environment: signing
-    # id-token: signing the pushed edge image with GitHub's identity (scripts/sign-image.sh).
+    # id-token: signing with GitHub's identity (scripts/sign-image.sh); packages: the signatures.
     permissions:
       contents: read
       packages: write
       id-token: write
-    strategy: *build-strategy
-    env: *build-env
+    strategy: *registry-strategy
+    env: *registry-env
     steps:
-      - *step-gate
-      - *step-checkout
-      - *step-helpers
-      - *step-build
-      - *step-info
-      - name: Push
-        # Its signature names main (scripts/sign-image.sh).
-        if: needs.helpers.outputs.build == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - *step-digest
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.TESTED == 'true'
+        with:
+          name: tested-${{ matrix.variant }}-${{ matrix.kernel }}
+          path: ${{ runner.temp }}/tested
+      - name: Pushed and tested
         run: |
-          echo "$GH_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # cosign first: a failed download must stop the run before anything is pushed.
+          repo="$(scripts/image-ref.sh | sed 's/:[^:]*$//')"
+          if [ "$TESTED" = true ]; then
+            [ "$(cat "$RUNNER_TEMP/tested/digest")" = "$DIGEST" ] || { echo "the install test passed another digest" >&2; exit 1; }
+          fi
+          got="$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://$repo:$PENDING")"
+          [ "$got" = "$DIGEST" ] || { echo "$repo:$PENDING is $got, not $DIGEST: its push failed" >&2; exit 1; }
+          echo "IMAGE=$repo@$DIGEST" >> "$GITHUB_ENV"
           scripts/sign-image.sh --fetch
-          channel="$([ "$KERNEL_TRACK" = next ] && echo kernel-next || echo edge)"
-          edge="$(scripts/image-ref.sh | sed 's/:[^:]*$//'):$channel$([ "$HALOGEN_VARIANT" = npu ] || echo -no-npu)"
-          podman push "$(scripts/image-ref.sh)" "$edge"
-          echo "EDGE_IMAGE=$edge" >> "$GITHUB_ENV"
       - name: Sign
-        if: needs.helpers.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # halOS's own signing key (#46): only this step gets it, and it runs only main's script.
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-        run: GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh "$EDGE_IMAGE"
+        run: GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh "$IMAGE"
+
+  # main, linux-next and kernel-next only: edge, linux-next (or kernel-next) moves to the digest once both signatures verify, which sign
+  # gave only after the checks and the install test. A failed leg moves only its own channel.
+  publish:
+    name: publish (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
+    needs: [prepare, build, sign]
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy: *registry-strategy
+    env: *registry-env
+    steps:
+      - *step-digest
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move ${{ env.CHANNEL }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A re-run of an older run must not move the channel back: only the branch's newest commit publishes.
+          head="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)"
+          [ "$head" = "$GITHUB_SHA" ] || { echo "$GITHUB_REF is at $head now, not $GITHUB_SHA: its own run publishes" >&2; exit 1; }
+          repo="$(scripts/image-ref.sh | sed 's/:[^:]*$//')"
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/sign-image.sh --fetch
+          # Only a digest both signatures cover becomes the channel, and only for the edition and kernel it is.
+          GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh --verify "$repo@$DIGEST"
+          labels="$(skopeo inspect --retry-times 3 --format '{{index .Labels "io.github.n4berius.halos.edition"}} {{index .Labels "io.github.n4berius.halos.kernel"}}' "docker://$repo@$DIGEST")"
+          [ "$labels" = "$HALOGEN_VARIANT $KERNEL_TRACK" ] || { echo "$DIGEST is labelled $labels, not $HALOGEN_VARIANT $KERNEL_TRACK" >&2; exit 1; }
+          skopeo copy --retry-times 3 --all --preserve-digests "docker://$repo@$DIGEST" "docker://$repo:$CHANNEL"
+          got="$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://$repo:$CHANNEL")"
+          [ "$got" = "$DIGEST" ] || { echo "$repo:$CHANNEL points to $got, not $DIGEST" >&2; exit 1; }
+          GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh --verify "$repo:$CHANNEL"
+          echo "$repo:$CHANNEL is now $DIGEST"

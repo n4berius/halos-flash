@@ -156,21 +156,36 @@ RUN set -eu; \
     cp LICENSE /out/licenses/LICENSE; \
     { echo "tool-eval-bench stage (Python source, nothing compiled):"; rpm -q git-core | sed 's/^/  /'; } > /toolchain.txt
 
-# What the OS image copies (Containerfile, COPY --from=helpers), one folder per program.
-FROM scratch AS helpers
+# Each helper's files on their own, one folder per program (the paths the OS image copies from).
+# CI builds each of these in a job of its own (scripts/build-helpers.sh --part <name>) and merges
+# them (--merge); a local build takes the "helpers" stage below, which is the same four together.
+# The compilers each stage used go with it (toolchain.txt), for the build record (#121).
+FROM scratch AS out-bf16-to-hgn
 COPY --from=bf16-to-hgn /src/target/release/bf16-to-hgn /bf16-to-hgn/bf16-to-hgn
 COPY --from=bf16-to-hgn /src/LICENSE-MIT /src/LICENSE-APACHE /bf16-to-hgn/licenses/
 COPY --from=bf16-to-hgn /src/native/LICENSE /bf16-to-hgn/licenses/native/LICENSE
 COPY --from=bf16-to-hgn /src/native/NOTICE /bf16-to-hgn/licenses/native/NOTICE
+COPY --from=bf16-to-hgn /toolchain.txt /bf16-to-hgn/toolchain.txt
+
+FROM scratch AS out-dashboard
 COPY --from=dashboard /src/target/release/halogen-dashboard /dashboard/halogen-dashboard
 COPY --from=dashboard /out/licenses/ /dashboard/licenses/
 COPY --from=dashboard /out/dashboard-nodump.so /dashboard/dashboard-nodump.so
+COPY --from=dashboard /toolchain.txt /dashboard/toolchain.txt
+
+FROM scratch AS out-caddy
 COPY --from=caddy /out/caddy /caddy/caddy
 COPY --from=caddy /out/licenses/ /caddy/licenses/
+COPY --from=caddy /toolchain.txt /caddy/toolchain.txt
+
+FROM scratch AS out-tool-eval-bench
 COPY --from=tool-eval-bench /out/tool_eval_bench/ /tool-eval-bench/tool_eval_bench/
 COPY --from=tool-eval-bench /out/licenses/ /tool-eval-bench/licenses/
-# The compilers each stage used, for the build record (scripts/build-info.sh, #121).
-COPY --from=bf16-to-hgn /toolchain.txt /bf16-to-hgn/toolchain.txt
-COPY --from=dashboard /toolchain.txt /dashboard/toolchain.txt
-COPY --from=caddy /toolchain.txt /caddy/toolchain.txt
 COPY --from=tool-eval-bench /toolchain.txt /tool-eval-bench/toolchain.txt
+
+# What the OS image copies (Containerfile, COPY --from=helpers): every helper's folder.
+FROM scratch AS helpers
+COPY --from=out-bf16-to-hgn / /
+COPY --from=out-dashboard / /
+COPY --from=out-caddy / /
+COPY --from=out-tool-eval-bench / /

@@ -5,7 +5,6 @@
 **An operating system made for one job: to run Halogen.**
 
 [![Build OS image](https://github.com/n4berius/halos-flash/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/n4berius/halos-flash/actions/workflows/build.yml)
-[![USB installer test](https://github.com/n4berius/halos-flash/actions/workflows/iso.yml/badge.svg?branch=main)](https://github.com/n4berius/halos-flash/actions/workflows/iso.yml)
 [![Latest release](https://img.shields.io/github/v/release/n4berius/halos-flash?include_prereleases&sort=date&label=release)](https://github.com/n4berius/halos-flash/releases)
 [![Image on ghcr.io](https://img.shields.io/badge/image-ghcr.io%2Fn4berius%2Fhalos--flash-2b7bd6?logo=github)](https://github.com/n4berius/halos-flash/pkgs/container/halos-flash)
 [![Fedora 45 bootc](https://img.shields.io/badge/Fedora-45%20bootc-51a2da?logo=fedora&logoColor=white)](https://docs.fedoraproject.org/en-US/bootc/)

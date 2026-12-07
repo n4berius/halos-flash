@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- The `edge` and `kernel-next` images now move only after the new image has installed and booted
+  in the VM test (when the change can affect it) and after its signatures are checked, as releases
+  already do. The build pipeline is now one staged workflow: each helper program builds in its own
+  job, and the install test uses the image the build made instead of building it again (#206).
+- New channel `linux-next` (`sudo halosctl switch linux-next`): every change to the `linux-next`
+  branch, where larger work such as the console lands before `main`. `kernel-next` now comes from
+  its own `kernel-next` branch instead of every change to `main` (#206).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
   GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU (#203).
 - Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull
