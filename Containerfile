@@ -323,6 +323,9 @@ RUN set -eu; \
     # Web search's page (8730): open as the dashboard's is; Caddy answers it only from private networks,
     # and says "off" until sudo halogenctl web-search bundled.
     firewall-offline-cmd --add-service=halos-search; \
+    # Remote access for laptops (8733, phase 4): open as the dashboard's is; nothing listens until
+    # the first laptop is invited, and halosd answers only private networks and enrolled certificates.
+    firewall-offline-cmd --add-service=halos-api; \
     # Only ports firewalld itself opens are reachable: by default it also lets through any port a
     # rootful container publishes (traffic DNAT'd by others), which something with CAP_NET_ADMIN
     # could use to open one with a NAT rule of its own. halOS publishes none that way (Halogen is

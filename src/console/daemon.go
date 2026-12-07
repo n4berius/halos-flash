@@ -43,12 +43,13 @@ type Request struct {
 }
 
 type Response struct {
-	ID      int          `json:"id"`
-	OK      bool         `json:"ok"`
-	Exit    int          `json:"exit"`
-	Output  string       `json:"output,omitempty"`
-	Error   string       `json:"error,omitempty"`
-	Actions []ActionInfo `json:"actions,omitempty"`
+	ID      int             `json:"id"`
+	OK      bool            `json:"ok"`
+	Exit    int             `json:"exit"`
+	Output  string          `json:"output,omitempty"`
+	Error   string          `json:"error,omitempty"`
+	Actions []ActionInfo    `json:"actions,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty"` // what a read action found (JSON, as halos api prints it)
 }
 
 type ActionInfo struct {
@@ -67,6 +68,9 @@ type action struct {
 	native  func(ctx context.Context, c Config, a []string) (string, error)
 	check   func(ctx context.Context, c Config, a []string) error // before it runs, with the arguments checked
 	limit   time.Duration
+	data    func(ctx context.Context, c Config, a []string) (any, error) // a read action: no lock, no question
+	local   bool                                                         // on the machine only, never from a laptop
+	reload  bool                                                         // changes halosd's own sockets: it exits soon after
 }
 
 var onOffArgs = []string{"on", "off"}
@@ -137,6 +141,30 @@ func actions() map[string]action {
 			args: [][]string{nil, nil}, native: setOption},
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
 			args: [][]string{nil}, native: setOption},
+
+		// Read actions: what halos api prints, for laptops (any role) and the machine.
+		"status": {about: "Halogen, the system and halOS's release at a glance (halos api status)",
+			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiStatus(ctx, c), nil }},
+		"engine": {about: "The engine's live numbers from the dashboard (halos api engine)",
+			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiEngine(ctx, c) }},
+		"settings": {about: "Every setting, its value now and what it takes (halos api settings)",
+			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiSettings(ctx, c, "") }},
+		"history": {about: "The machine's numbers over a span (halos api history)", args: [][]string{{"1h", "6h", "24h", "7d", "30d"}},
+			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiHistory(c, a[0], 120) }},
+		"logs": {about: "The last 200 lines of a journal (halos api logs)", args: [][]string{{"halogen", "front-door", "warnings", "everything"}},
+			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiLogs(ctx, c, a[0], 200) }},
+		"selftest": {about: "Run the selftest, read-only (halos api selftest)",
+			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiSelftest(ctx, c), nil }},
+		"clients": {about: "The laptops enrolled for remote access",
+			data: clientList},
+
+		// Remote access (phase 4): only on the machine.
+		"remote": {about: "Turn remote access for enrolled laptops on or off (port " + remotePort + ", private networks)", args: [][]string{onOffArgs},
+			local: true, reload: true, native: remoteOnOff},
+		"client-invite": {about: "Make a one-time code (15 minutes) that enrols a laptop; turns remote access on", args: [][]string{nil, {"admin", "read"}},
+			local: true, reload: true, native: clientInvite},
+		"client-remove": {about: "Remove an enrolled laptop: its certificate stops working at once", args: [][]string{nil},
+			local: true, native: clientRemove},
 	}
 	return m
 }
@@ -164,6 +192,8 @@ func checkArgs(name string, a action, args []string) error {
 			return fmt.Errorf("%q isn't a checkpoint name", cut(clean(v), 40))
 		case (name == "set" || name == "unset") && i == 0 && !(validName(v) && strings.HasPrefix(v, "HALOGEN_")):
 			return fmt.Errorf("%q isn't a Halogen option", cut(clean(v), 40))
+		case (name == "client-invite" || name == "client-remove") && !clientNameRe.MatchString(v):
+			return fmt.Errorf("%q isn't a laptop name: 1 to 32 of a-z, 0-9, dot, dash, underscore", cut(clean(v), 40))
 		}
 	}
 	return nil
@@ -376,6 +406,7 @@ type daemon struct {
 	allowed  func(uid uint32) bool
 	idleTick time.Duration // how often the idle exit is looked at (10 s; tests shorten it)
 	logf     func(format string, a ...any)
+	exitSoon bool // set under lastMu by an action that changed halosd's sockets
 }
 
 func (d *daemon) touch() { d.lastMu.Lock(); d.last = time.Now(); d.lastMu.Unlock() }
@@ -386,7 +417,7 @@ func (d *daemon) idleFor() time.Duration {
 	return time.Since(d.last)
 }
 
-func (d *daemon) list() []ActionInfo {
+func (d *daemon) list(who peer) []ActionInfo {
 	var out []ActionInfo
 	for _, n := range sortedKeys(map[string]string(func() map[string]string {
 		m := map[string]string{}
@@ -396,6 +427,9 @@ func (d *daemon) list() []ActionInfo {
 		return m
 	}())) {
 		a := d.acts[n]
+		if !d.may(who, a) {
+			continue
+		}
 		info := ActionInfo{Name: n, About: a.about, Restart: a.restart}
 		for _, ch := range a.args {
 			if ch == nil {
@@ -410,8 +444,15 @@ func (d *daemon) list() []ActionInfo {
 
 func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	r := Response{ID: req.ID}
+	if req.Action == "enroll" {
+		return d.enrollReq(who, req)
+	}
+	if who.remote && who.role == "" {
+		r.Error = "this computer isn't enrolled (or was removed): halos remote enroll <address> <code>"
+		return r
+	}
 	if req.Action == "list" {
-		r.OK, r.Actions = true, d.list()
+		r.OK, r.Actions = true, d.list(who)
 		return r
 	}
 	a, ok := d.acts[req.Action]
@@ -419,8 +460,26 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		r.Error = "no such action: " + cut(clean(req.Action), 40)
 		return r
 	}
+	if !d.may(who, a) {
+		r.Error = req.Action + " isn't allowed from a laptop with the " + who.role + " role"
+		if a.local {
+			r.Error = req.Action + " is done on the machine only (its console, or sudo halos do)"
+		}
+		return r
+	}
 	if err := checkArgs(req.Action, a, req.Args); err != nil {
 		r.Error = err.Error()
+		return r
+	}
+	if a.data != nil { // reads: no lock, so a long action doesn't block them
+		dctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		v, err := a.data(dctx, d.c, req.Args)
+		if err != nil {
+			r.Error, r.Exit = cut(clean(err.Error()), 400), 1
+			return r
+		}
+		r.OK, r.Data = true, mustJSON(v)
 		return r
 	}
 	if !d.mu.TryLock() {
@@ -441,7 +500,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
 	}
-	if req.For != "" && userRe.MatchString(req.For) {
+	if req.For != "" && userRe.MatchString(req.For) && !who.remote {
 		who.text += ", signed in on the display as " + req.For
 		if who.user == "" {
 			who.user = req.For
@@ -469,6 +528,11 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		}
 		r.Output, r.Exit = runAction(ctx, limit, a.argv(d.c, req.Args), who.user)
 		r.OK = r.Exit == 0
+	}
+	if a.reload && r.OK {
+		d.lastMu.Lock()
+		d.exitSoon = true // systemd starts it again with the sockets as they are now
+		d.lastMu.Unlock()
 	}
 	d.logf("%s: exit %d", shown, r.Exit)
 	return r
@@ -524,8 +588,12 @@ func cleanLines(s string) string {
 
 // peer is who connected: for the journal, and the login name for halosctl's history.
 type peer struct {
-	text string // uid, pid and login uid
-	user string // the login uid's name, if it is a plain name
+	text string // uid, pid and login uid; or the laptop and its address
+	user string // the login uid's name, if it is a plain name; remote-<laptop>
+
+	remote         bool   // over the network (mTLS)
+	client, serial string // the laptop's certificate, if it showed one
+	role           string // its role, looked up again at each request
 }
 
 var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
@@ -571,6 +639,11 @@ func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
 		json.NewEncoder(conn).Encode(Response{Error: "not allowed"})
 		return
 	}
+	d.loop(ctx, conn, who)
+}
+
+// loop reads requests and answers them until the client goes.
+func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64<<10), 64<<10)
 	enc := json.NewEncoder(conn)
@@ -585,6 +658,9 @@ func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
 		d.touch()
 		var req Request
 		var r Response
+		if who.client != "" { // a laptop removed meanwhile, or past its date, stops here
+			who.role = clientRole(d.c.apiDir(), who.serial, who.client, time.Now())
+		}
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
 			r.Error = "not a request"
 		} else {
@@ -598,17 +674,52 @@ func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
 	}
 }
 
-// listener is systemd's socket (LISTEN_FDS) or, for tests, a path of our own.
-func listener() (net.Listener, error) {
-	if os.Getenv("LISTEN_PID") == strconv.Itoa(os.Getpid()) && os.Getenv("LISTEN_FDS") == "1" {
-		f := os.NewFile(3, "halosd.socket")
-		return net.FileListener(f)
+// listeners are systemd's sockets (LISTEN_FDS, named by LISTEN_FDNAMES): "local" from
+// halosd.socket, and "remote" from halosd-remote.socket while remote access is on.
+func listeners() (local, remote net.Listener, err error) {
+	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
+		return nil, nil, errors.New("halos daemon runs from halosd.socket (systemd hands it the socket)")
 	}
-	return nil, errors.New("halos daemon runs from halosd.socket (systemd hands it the socket)")
+	n, _ := strconv.Atoi(os.Getenv("LISTEN_FDS"))
+	names := strings.Split(os.Getenv("LISTEN_FDNAMES"), ":")
+	for i := 0; i < n && i < 4; i++ {
+		name := "local"
+		if i < len(names) {
+			name = names[i]
+		}
+		l, err := net.FileListener(os.NewFile(uintptr(3+i), name))
+		if err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case name == "remote" && remote == nil:
+			remote = l
+		case name == "local" && local == nil:
+			local = l
+		default:
+			l.Close()
+		}
+	}
+	if local == nil && remote == nil {
+		return nil, nil, errors.New("halos daemon got no socket from systemd")
+	}
+	return local, remote, nil
 }
 
-func (d *daemon) serve(ctx context.Context, l net.Listener, idle time.Duration) error {
+// serve answers on the local socket and, if given, the remote one, until ctx ends or it has
+// been idle that long.
+func (d *daemon) serve(ctx context.Context, l net.Listener, idle time.Duration, remote ...net.Listener) error {
 	d.touch()
+	var ls []net.Listener
+	if l != nil {
+		ls = append(ls, l)
+	}
+	ls = append(ls, remote...)
+	closeAll := func() {
+		for _, x := range ls {
+			x.Close()
+		}
+	}
 	go func() {
 		tick := d.idleTick
 		if tick == 0 {
@@ -619,30 +730,52 @@ func (d *daemon) serve(ctx context.Context, l net.Listener, idle time.Duration) 
 		for {
 			select {
 			case <-ctx.Done():
-				l.Close()
+				closeAll()
 				return
 			case <-t.C:
-				if idle > 0 && d.idleFor() > idle && d.mu.TryLock() {
-					l.Close() // systemd starts it again at the next connection
+				d.lastMu.Lock()
+				soon := d.exitSoon
+				d.lastMu.Unlock()
+				if (soon || idle > 0 && d.idleFor() > idle) && d.mu.TryLock() {
+					closeAll() // systemd starts it again at the next connection
 					d.mu.Unlock()
 					return
 				}
 			}
 		}
 	}()
-	for {
-		conn, err := l.Accept()
-		if err != nil {
-			d.conns.Wait()
-			if errors.Is(err, net.ErrClosed) {
-				return nil
+	errs := make(chan error, len(ls))
+	for i, x := range ls {
+		isRemote := l == nil || i > 0
+		go func(x net.Listener) {
+			for {
+				conn, err := x.Accept()
+				if err != nil {
+					closeAll() // one failing ends both, so systemd starts it afresh
+					if errors.Is(err, net.ErrClosed) {
+						err = nil
+					}
+					errs <- err
+					return
+				}
+				d.touch()
+				d.conns.Add(1)
+				if isRemote {
+					go d.serveRemote(ctx, conn)
+				} else {
+					go d.serveConn(ctx, conn)
+				}
 			}
-			return err
-		}
-		d.touch()
-		d.conns.Add(1)
-		go d.serveConn(ctx, conn)
+		}(x)
 	}
+	var first error
+	for range ls {
+		if err := <-errs; err != nil && first == nil {
+			first = err
+		}
+	}
+	d.conns.Wait()
+	return first
 }
 
 func daemonMain(c Config) int {
@@ -650,14 +783,23 @@ func daemonMain(c Config) int {
 		fmt.Fprintln(os.Stderr, "halos daemon runs as root, from halosd.socket")
 		return 2
 	}
-	l, err := listener()
+	l, remote, err := listeners()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+	var rs []net.Listener
+	if remote != nil {
+		if err := ensurePKI(c.apiDir(), time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, "halos daemon: remote access stays closed:", err)
+			remote.Close()
+		} else {
+			rs = append(rs, remote)
+		}
+	}
 	d := &daemon{c: c, acts: actions(), allowed: func(uid uint32) bool { return uid == 0 },
 		logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}
-	if err := d.serve(context.Background(), l, 10*time.Minute); err != nil {
+	if err := d.serve(context.Background(), l, 10*time.Minute, rs...); err != nil {
 		fmt.Fprintln(os.Stderr, "halos daemon:", err)
 		return 1
 	}

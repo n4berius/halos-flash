@@ -65,6 +65,16 @@ func (s Setting) request(v string) (Request, bool) {
 		if v == "off" || v == "bundled" {
 			return r("web-search", v)
 		}
+	case "Remote access":
+		if onoff {
+			return r("remote", v)
+		}
+	case "Invite a laptop (admin)":
+		return r("client-invite", v, "admin")
+	case "Invite a laptop (read only)":
+		return r("client-invite", v, "read")
+	case "Remove a laptop":
+		return r("client-remove", v)
 	}
 	return Request{}, false
 }
@@ -99,6 +109,16 @@ func effect(req Request) string {
 		return "It restarts Halogen if it is running: requests in progress stop."
 	case "https":
 		return "It restarts the front door (Caddy); apps must then use the new address scheme (http or https)."
+	case "client-invite":
+		return "It shows a one-time code here, good for 15 minutes; type it on the laptop. It turns remote access on " +
+			"(port " + remotePort + ", private networks only) if it is off."
+	case "client-remove":
+		return "That laptop's certificate stops working at once; to come back it needs a new invitation."
+	case "remote":
+		if req.Args[0] == "off" {
+			return "Enrolled laptops can't reach this machine until it is on again; they stay enrolled."
+		}
+		return "halosd listens on port " + remotePort + " for enrolled laptops, from private networks only."
 	case "records", "cache", "flash-use":
 		return "It restarts Halogen if it is running: requests in progress stop."
 	}

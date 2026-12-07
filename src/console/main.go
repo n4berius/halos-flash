@@ -29,6 +29,12 @@ const usage = `usage: sudo halos console
             [<filter>] | history <1h|6h|24h|7d|30d> [<points>] | logs <source> [<lines>] | selftest
   mcp       a read-only MCP server on standard input and output (JSON-RPC), for coding agents:
             ssh -T <admin>@<machine> sudo halos mcp
+  do        one of halosd's actions, as the console's Settings screen sends them, from a shell
+            on the machine: sudo halos do list | <action> [<arg>...] [--yes]. Laptops:
+            sudo halos do client-invite <name> admin|read (a one-time code), clients,
+            client-remove <name>, remote on|off.
+  remote    on a laptop, as yourself: halos remote enroll <address> <code>, then
+            halos remote <machine> list | <action> [<arg>...] (mTLS to port 8733).
   collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
             for the console's Health screen. Not for running by hand.
   daemon    what halosd.service runs: carries out the console's changes, one at a time, for
@@ -49,6 +55,16 @@ func main() {
 	}
 	if len(os.Args) == 4 && os.Args[1] == "_write" { // run as halogen by halosd (daemon.go)
 		os.Exit(writeStep(os.Args[2], os.Args[3], os.Stdin))
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "remote" { // on a laptop, as yourself (remote.go)
+		os.Exit(remoteMain(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) >= 3 && os.Args[1] == "do" { // on the machine: one halosd action (daemon.go)
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "halos: run it with sudo: sudo halos do <action> [<arg>...]")
+			os.Exit(1)
+		}
+		os.Exit(doMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && (os.Args[1] == "api" || os.Args[1] == "mcp") {
 		if os.Geteuid() != 0 {

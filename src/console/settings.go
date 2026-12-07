@@ -397,6 +397,29 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	add(g, "UPS", ups, "/etc/ups/upsmon.conf", "off", "Shut down cleanly when the UPS that TrueNAS (or another NUT server) watches runs low.",
 		"sudo halosctl ups on <ups>@<host>|off", nil)
 
+	const rg = "Remote access (laptops)"
+	add(rg, "Remote access", onOff(remoteState(ctx, c) == "enabled"), "halosd-remote.socket", "off",
+		"Lets enrolled laptops reach halosd over mTLS on port "+remotePort+", from private networks only (halos remote on the laptop).",
+		"sudo halos do remote on|off", onOffKind)
+	nameKind := func(hint string) *Kind {
+		return &Kind{Kind: "form", Form: clientNameRe, MaxLen: 32, Hint: hint}
+	}
+	add(rg, "Invite a laptop (admin)", "", "", "", "Shows a one-time code (15 minutes) for a laptop that may read and change settings. "+
+		"On the laptop: halos remote enroll <address> <code>.", "sudo halos do client-invite <name> admin", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
+	add(rg, "Invite a laptop (read only)", "", "", "", "Shows a one-time code (15 minutes) for a laptop that may only read.",
+		"sudo halos do client-invite <name> read", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
+	cs, _ := loadClients(c.apiDir())
+	var names []string
+	rk := &Kind{Kind: "choice"}
+	for _, cl := range cs {
+		if clientNameRe.MatchString(cl.Name) && len(names) < 50 {
+			names = append(names, cl.Name+" ("+cut(clean(cl.Role), 8)+")")
+			rk.Choices = append(rk.Choices, Choice{cl.Name, cut(clean(cl.Role), 8) + ", until " + cl.NotAfter.Format("2006-01-02")})
+		}
+	}
+	add(rg, "Remove a laptop", strings.Join(names, ", "), "/var/lib/halos/api/clients.json", "",
+		"Enrolled laptops. Removing one stops its certificate at once.", "sudo halos do client-remove <name>", rk)
+
 	const hg = "Halogen switches"
 	ck := h.Flash.Saved
 	if ck == "" {

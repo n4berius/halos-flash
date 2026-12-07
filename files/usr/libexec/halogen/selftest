@@ -535,6 +535,23 @@ if have systemctl; then
     say WARN halosd "halosd.socket is active but $dsock isn't a socket only root can use: sudo systemctl restart halosd.socket"
   else say WARN halosd "halosd.socket is ${dstate:-unknown}, so sudo halos console can't apply changes: sudo systemctl enable --now halosd.socket"; fi
 fi
+# Remote access for laptops (phase 4, halosd-remote.socket, mTLS on 8733): off until the first
+# invitation. Its certificates and the enrolled laptops are root's alone.
+if have systemctl; then
+  rstate="$(run systemctl is-enabled halosd-remote.socket)"
+  apidir="${HALOS_API_DIR:-/var/lib/halos/api}"
+  if [ "$rstate" != enabled ]; then
+    say INFO remote-access "off: no laptop can reach halosd (to enrol one: the console's Settings, or sudo halos do client-invite <name> admin)"
+  elif [ -L "$apidir" ] || { [ -e "$apidir" ] && [ "$(stat -c '%u %a' "$apidir" 2> /dev/null)" != "$(id -u) 700" ]; }; then
+    say WARN remote-access "on, but $apidir isn't a folder only root can open (0700): it holds the authority's key"
+  elif [ ! -d "$apidir" ]; then
+    say INFO remote-access "on (port 8733, mTLS, private networks); halosd makes its certificates at the first laptop's connection"
+  else
+    n="$(jq -r 'if type == "array" then length else "?" end' "$apidir/clients.json" 2> /dev/null || true)"
+    [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    say PASS remote-access "on (port 8733, mTLS, private networks only); ${n:-0} laptop(s) enrolled"
+  fi
+fi
 # fail2ban (#92): shuts out addresses that keep failing SSH logins or API keys. Both jails must
 # be loaded; what it has shut out is said as a number only (addresses stay out of this report).
 if have fail2ban-client && have systemctl; then

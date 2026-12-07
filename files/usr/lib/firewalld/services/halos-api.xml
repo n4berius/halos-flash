@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>halOS remote access</short>
+  <description>halOS daemon for enrolled laptops (mTLS; listens only while remote access is on)</description>
+  <port protocol="tcp" port="8733"/>
+</service>

@@ -29,6 +29,11 @@ it promotes.
   edition (NPU or no-NPU) is a setting after installation (#205).
 - `sudo halos api` prints the console's facts as JSON, and `sudo halos mcp` is a read-only MCP
   server for coding agents: status, engine, settings, history, logs and the selftest (#205).
+- Remote access from a laptop, with no SSH: invite the laptop on the console (Settings,
+  "Remote access") to get a one-time code, then `halos remote enroll <address> <code>` on the
+  laptop. The laptop then reads the machine and makes the console's changes over mTLS on port
+  8733, from private networks only, as an admin or read-only. Remote access is off until the
+  first invitation. `sudo halos do` sends the same changes from a shell on the machine (#205).
 - A display connected to the machine shows the console instead of a login prompt. Changes
   there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
   for now (#205).

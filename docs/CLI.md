@@ -279,6 +279,50 @@ SSH, the disk unlock and the UPS are not in the list: they need a key, a passphr
 password, so use `halosctl` for them. The journal records each change and who logged in to
 ask for it: `sudo journalctl -u halosd`.
 
+`sudo halos do list` shows the list, and `sudo halos do <change> [<value>...]` sends one change
+from a shell on the machine. It asks first, as the console does (`--yes` skips the question).
+The read actions (`status`, `engine`, `settings`, `history <span>`, `logs <source>`,
+`selftest`, `clients`) print JSON, as `halos api` does.
+
+### Remote access from your laptop
+
+A laptop that you enrol can read the machine and make the same changes as the console, over
+the network, with no SSH. It connects to `halosd` on port 8733 with TLS, and both sides show a
+certificate (mTLS). The machine makes its own certificate authority in `/var/lib/halos/api`
+(only root can read it). Remote access is off until you invite the first laptop.
+
+1. On the machine, invite the laptop. On the console, go to Settings, "Remote access
+   (laptops)", "Invite a laptop (admin)" (or "read only"), and type a name for the laptop. From
+   a shell: `sudo halos do client-invite <name> admin|read`. The machine shows a one-time code.
+   The code works once, for 15 minutes. Inviting turns remote access on.
+2. On the laptop, run `halos remote enroll <machine's address> <code>`. The laptop makes its
+   own key, and the key does not leave the laptop. It keeps the certificate and the machine's
+   authority in `~/.config/halos/hosts/<machine>`.
+3. Use it: `halos remote <machine> status`, `halos remote <machine> list`,
+   `halos remote <machine> power balanced`. A change asks first (`--yes` skips the question).
+
+| Role | What the laptop can do |
+|---|---|
+| `admin` | Every read action and every change in the list above |
+| `read` | The read actions only |
+
+Only the machine can invite a laptop, remove a laptop, or turn remote access on or off. To
+remove a laptop: the console's "Remove a laptop", or `sudo halos do client-remove <name>`. Its
+certificate stops at its next request. To close the port: `sudo halos do remote off` (the
+laptops stay enrolled). A laptop's certificate lasts 397 days; then invite it again.
+
+Safety:
+
+- `halosd` accepts connections only from private networks: 10/8, 172.16/12, 192.168/16,
+  100.64/10 (Tailscale), link-local, fc00::/7 and localhost. The firewall service is
+  `halos-api`.
+- The code protects the enrolment from a device between the laptop and the machine. The laptop
+  signs its request with the code, and the machine signs its answer with the code. A device
+  that does not know the code cannot change either. Three wrong tries end the code.
+- The code is on the screen for 15 minutes. Do not leave it there for other persons to see.
+- For now, `halos remote` runs on Linux. SSH (keys only) stays on until this works on your
+  machine; then a later release turns SSH off.
+
 ## Files
 
 | Path | What it holds |

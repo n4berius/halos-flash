@@ -5,6 +5,7 @@ Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halo
 [Socket]
 # Only root can connect (0600); halosd also checks the caller is uid 0 (SO_PEERCRED).
 ListenStream=/run/halosd/api.sock
+FileDescriptorName=local
 SocketUser=root
 SocketGroup=root
 SocketMode=0600
