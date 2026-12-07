@@ -240,6 +240,10 @@ func TestRemote(t *testing.T) {
 	if rc == 0 || !strings.Contains(errs, "on the machine only") {
 		t.Errorf("invite from a laptop: %q", errs)
 	}
+	_, errs, rc = run("127.0.0.1", "lockdown", "off", "--yes")
+	if rc == 0 || !strings.Contains(errs, "on the machine only") {
+		t.Errorf("lockdown from a laptop: %q", errs)
+	}
 	var nout, nerr strings.Builder
 	if remoteMain([]string{"127.0.0.1", "power", "balanced"}, strings.NewReader("n\n"), &nout, &nerr) == 0 ||
 		!strings.Contains(nout.String(), "Nothing changed") {

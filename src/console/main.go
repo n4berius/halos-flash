@@ -59,6 +59,9 @@ func main() {
 	if len(os.Args) == 4 && os.Args[1] == "_write" { // run as halogen by halosd (daemon.go)
 		os.Exit(writeStep(os.Args[2], os.Args[3], os.Stdin))
 	}
+	if len(os.Args) >= 4 && os.Args[1] == "_as-login" { // root, by halosd (audit.go)
+		os.Exit(asLoginMain(os.Args[2:]))
+	}
 	if len(os.Args) == 3 && os.Args[1] == "_boot" { // root, under unshare (recovery.go)
 		os.Exit(bootMain(os.Args[2], os.Stdin, os.Stderr))
 	}

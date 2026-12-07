@@ -35,6 +35,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -458,6 +459,9 @@ func recoveryMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 		if err != nil {
 			return fail(err)
 		}
+		if what := sameAsOther(context.Background(), c, p, os.Getenv("SUDO_USER")); what != "" {
+			return fail(errors.New("that is also " + what + ": use a password of its own, so one leaked password doesn't also open a root shell"))
+		}
 		fmt.Fprintln(out, "Hashing (a few seconds)...")
 		h, err := grubHash(p, pbkdf2Rounds)
 		if err != nil {
@@ -500,6 +504,51 @@ func recoveryMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 	}
 	fmt.Fprint(errOut, recoveryUsage)
 	return 2
+}
+
+// sameAsOther says which other secret the boot menu password equals, or "": the disk's
+// passphrase (cryptsetup --test-passphrase on each volume in crypttab) or the password of the
+// admin running the command (halos-auth, PAM; a wrong try is logged like any wrong password).
+func sameAsOther(ctx context.Context, c Config, pw, admin string) string {
+	if c.Cryptsetup != "" {
+		b, _ := readSmall(filepath.Join(c.Etc, "crypttab"), 64<<10)
+		for _, l := range strings.Split(string(b), "\n") {
+			f := strings.Fields(l)
+			if len(f) < 2 || strings.HasPrefix(f[0], "#") {
+				continue
+			}
+			dev := f[1]
+			if u, ok := strings.CutPrefix(dev, "UUID="); ok {
+				dev = filepath.Join(c.Dev, "disk/by-uuid", u)
+			}
+			if !strings.HasPrefix(dev, "/") || strings.Contains(dev, "..") {
+				continue
+			}
+			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			// No token: cryptsetup tries a volume's tokens first (systemd's TPM one unlocks with no
+			// passphrase), and would then say yes to any password.
+			cmd := command(tctx, c.Cryptsetup, "open", "--test-passphrase", "--disable-external-tokens",
+				"--token-type=halos-none", "--key-file=-", dev)
+			cmd.Stdin = strings.NewReader(pw)
+			err := cmd.Run()
+			cancel()
+			if err == nil {
+				return "the disk's passphrase"
+			}
+		}
+	}
+	if admin != "" && userRe.MatchString(admin) && c.Auth != "" {
+		tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cmd := command(tctx, c.Auth)
+		cmd.Stdin = strings.NewReader(admin + "\x00" + pw + "\x00")
+		err := cmd.Run()
+		var ee *exec.ExitError
+		if err == nil || errors.As(err, &ee) && ee.ExitCode() == 2 { // 2: right password, not in wheel
+			return admin + "'s password"
+		}
+	}
+	return ""
 }
 
 // askBootPassword: twice, not shown, on a terminal; one line from anything else (scripts).
@@ -560,9 +609,22 @@ func recoveryShell(out io.Writer) int {
     passwd <admin user>          a new password for the admin user
     systemctl reboot             leave: the next boot is a normal one
 
+  If halos do doesn't answer: rm /etc/halos/lockdown, then systemctl reboot.
+  The shell ends after 15 minutes without a command, and this screen comes back.
+
 `)
+	// An audit login id (root's), so the rules that need one record what is done here and
+	// halosd takes changes from it. This process has none yet, so the kernel allows it without
+	// PAM: the recovery boot must not depend on the PAM stack, a common thing to break.
+	runtime.LockOSThread()
+	if err := os.WriteFile("/proc/self/loginuid", []byte("0"), 0); err != nil {
+		fmt.Fprintln(out, "halos recovery: no audit login id ("+err.Error()+"); halos do may refuse")
+	}
 	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", "HOME=/root", "TERM=linux", "LANG=C.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/bin/bash"}
-	err := syscall.Exec("/usr/bin/bash", []string{"-bash"}, env)
+	// recovery.bashrc reads the system's settings and sets TMOUT for this shell only (not
+	// exported: in scripts it would end every read after 15 minutes). bash then ends an idle
+	// shell, and systemd shows the banner again.
+	err := syscall.Exec("/usr/bin/bash", []string{"bash", "--rcfile", "/usr/share/halos/recovery.bashrc", "-i"}, env)
 	fmt.Fprintln(out, "halos recovery: no shell: "+err.Error())
 	return 1
 }
@@ -581,6 +643,10 @@ func lockdownState(c Config) string {
 	return "on"
 }
 
+// generatedSSH are systemd-ssh-generator's sockets (a local AF_UNIX one always, AF_VSOCK in a
+// VM, the container export one): halOS's drop-ins keep them from starting under lockdown.
+var generatedSSH = []string{"sshd-unix-local.socket", "sshd-vsock.socket", "sshd-unix-export.socket"}
+
 // lockdownOnOff is halosd's `lockdown` action.
 func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	sys := func(args ...string) (string, int) {
@@ -598,6 +664,11 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 			msg += ", and SSH is on again"
 		}
 		sys("restart", "getty.target") // serial login prompts the generator made
+		for _, u := range generatedSSH {
+			if systemUnit(ctx, c, "is-enabled", u) == "generated" { // only those the generator made
+				sys("start", u)
+			}
+		}
 		return msg + ".", nil
 	}
 	if r := recoveryState(c); !r.ready() {
@@ -612,6 +683,13 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	var failed []string
 	if out, code := sys("stop", "sshd.service", "sshd.socket"); code != 0 {
 		failed = append(failed, "sshd: "+cut(out, 200))
+	}
+	for _, u := range generatedSSH { // one at a time: a unit that isn't there fails the whole call
+		if systemUnit(ctx, c, "is-active", u) == "active" {
+			if out, code := sys("stop", u); code != 0 {
+				failed = append(failed, u+": "+cut(out, 200))
+			}
+		}
 	}
 	// Only prompts nobody is logged in at: after a login the unit's main process is login (or
 	// the shell), and stopping it would end that console session mid-command.

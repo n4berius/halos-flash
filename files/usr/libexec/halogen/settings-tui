@@ -67,7 +67,17 @@ def value_ok(value):
         return "holds characters that aren't printable"
     if value != value.strip():
         return "starts or ends with a space"
+    if unmatched_quote(value):
+        return "starts with a quote that isn't closed (render-config would ignore it)"
     return None
+
+
+def unmatched_quote(value):
+    """render-config's rule: one pair of matching quotes is taken off, and what is left must not
+    start with a quote (the env file Halogen's container reads never begins an open quote)."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value[:1] in ("\"", "'")
 
 
 INT = re.compile(r"^-?[0-9]+$")
