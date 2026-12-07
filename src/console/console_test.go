@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -222,7 +223,7 @@ const fakeSnapshot = `{"info":{"halogen_url":"http://127.0.0.1:18731","model":"h
 "draft_tokens":1,"draft_accepted":1,"structured_requests":0,"cache_hits":40,"cache_misses":7,"cache_evicted":2,"cache_rewrites":3,"cache_disk_hits":11,"cache_disk_cut_backs":1}},
 "events":[{"t":1700000000000,"kind":"restart"},{"t":1700000100000,"kind":"status_change","from":"up","to":"degraded","detail":"NPU engine_stalled\u001b]0;x\u0007"}]}`
 
-// The commands and the dashboard, faked: the real halosctl, halogenctl and selftest JSON shapes.
+// The commands and the dashboard, faked: bootc's and the selftest's real JSON shapes.
 func fakeConfig(t *testing.T) Config {
 	d := t.TempDir()
 	bin := func(name, body string) string {
@@ -233,10 +234,36 @@ func fakeConfig(t *testing.T) Config {
 	}
 	c := defaultConfig()
 	c.Proc, c.Sys, c.Dev = d+"/proc", d+"/sys", d+"/dev"
-	c.Halosctl = bin("halosctl", `[ "$*" = "version --json" ] || exit 2
-echo '{"release":"0.22.2-1-alpha","edition":"npu","kernel":"fedora","channel":"alpha","halogen":{"version":"0.22.2","image":"x"},"signatures_checked":true,"rollback_queued":false,"booted":{"ref":"ghcr.io/n4berius/halos-flash:alpha","version":"0.22.2-1-alpha","digest":"sha256:a","built":"t"},"staged":{"ref":"ghcr.io/n4berius/halos-flash:alpha","version":"0.22.2-2-alpha","digest":"sha256:b","built":"t"},"rollback":null}'`)
+	c.Bootc = bin("bootc", `[ "$*" = "status --format=json --format-version=1" ] || exit 2
+echo '{"spec":{"image":{"image":"ghcr.io/n4berius/halos-flash:alpha","signature":"containerPolicy"}},"status":{"rollbackQueued":false,
+"booted":{"image":{"image":{"image":"ghcr.io/n4berius/halos-flash:alpha"},"version":"0.22.2-1-alpha","imageDigest":"sha256:a","timestamp":"t"}},
+"staged":{"image":{"image":{"image":"ghcr.io/n4berius/halos-flash:alpha"},"version":"0.22.2-2-alpha\u001b[2J","imageDigest":"sha256:b","timestamp":"t"}},"rollback":null}}'`)
+	c.Systemctl = bin("systemctl", `[ "$XDG_RUNTIME_DIR" = /run/user/0 ] || exit 9
+case "$*" in
+"--user is-active halogen.service") echo active ;;
+"--user is-active halogen-fetch.service") echo inactive; exit 3 ;;
+"is-active "*|"is-enabled "*) echo inactive; exit 3 ;;
+*) exit 2 ;; esac`)
+	c.Self = bin("halos", `[ "$1" = _read ] && [ $# = 2 ] && exec cat -- "$2"`)
+	c.HalogenUID = -1
+	c.Release, c.Configs, c.Models, c.Etc, c.Usr, c.VarLib = d+"/release.env", d+"/configs", d+"/models", d+"/etc", d+"/usr", d+"/varlib"
+	write(t, c.Release, "HALOS_RELEASE=0.22.2-1-alpha\nHALOGEN_VARIANT=npu\nHALOGEN_VERSION=0.22.2\nHALOGEN_IMAGE=\"x\"\n")
+	write(t, c.Configs+"/halogen.env", "HALOGEN_SLOTS=8\n#HALOGEN_MTP=1\nHALOGEN_SLOTS=4\nHALOGEN_X=1\nHALOGEN_X=2\nHALOGEN_ACCESS_LOG=all\n")
+	write(t, c.Etc+"/ups/upsmon.conf", "# halOS: written by sudo halosctl ups on (halOS).\nMONITOR ups@nas.lan:3493 1 upsmon s3cr3t-pw secondary\n")
+	write(t, c.Etc+"/halos/https.env", "HALOS_HTTPS=self-signed\nHALOS_HTTPS_NAMES=freyja.lan\n")
+	write(t, c.Etc+"/halos/platform-profile", "balanced\n")
+	write(t, d+"/sys/firmware/acpi/platform_profile_choices", "low-power cool balanced performance\n")
+	write(t, c.VarLib+"/tang-unlock.keys", "http://tang.lan abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq\n")
+	write(t, c.Usr+"/options.allowed", "HALOGEN_SLOTS\nHALOGEN_MTP\nHALOGEN_KV_SLOTS\nHALOGEN_ACCESS_LOG\n")
+	for from, to := range map[string]string{"../../variants/npu/usr/share/halogen/halogen.env.default": "halogen.env.default",
+		"../../files/usr/share/halogen/option-kinds": "option-kinds", "../../files/usr/share/halogen/locked.env": "locked.env"} {
+		b, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(c.Usr, to), string(b))
+	}
 	c.Halogenct = bin("halogenctl", `case "$*" in
-"status --json") echo '{"halogen":{"state":"active","fetch":"inactive"},"flash":{"saved":"auto","chosen":"official","served":"official","by_memory":true,"fallback_reason":null,"needs_27b_download":false},"memory_gib":124,"model_id":"halogen-qwen3.8-flash-next","model_id_set":false,"api_key":"on","duplicate_settings":[]}' ;;
 "selftest --json") echo '{"type":"header","edition":"npu","halogen":"0.22.2","kernel":"7.3","board":"AMD board","bios":"1.0"}'
   echo 'stray text the selftest printed'
   echo '{"type":"check","status":"PASS","name":"gpu","message":"found"}'
@@ -356,7 +383,10 @@ func TestConsole(t *testing.T) {
 		t.Fatal("an escape in the served name reached the screen")
 	}
 	m.hal.Flash.Served = "official"
-	if m.hal.Halogen.State != "active" || m.osInfo.Release != "0.22.2-1-alpha" || m.endpoint != "freyja.lan" {
+	if m.hal.Halogen.State != "active" || m.hal.Halogen.Fetch != "inactive" || m.osInfo.Release != "0.22.2-1-alpha" || m.endpoint != "freyja.lan" ||
+		m.osInfo.Channel == nil || *m.osInfo.Channel != "alpha" || !m.osInfo.SignaturesChecked || m.osInfo.Staged == nil ||
+		m.osInfo.Staged.Version != "0.22.2-2-alpha[2J" || !m.hal.Flash.ByMemory || m.hal.Flash.Served != "official" ||
+		strings.Join(m.hal.Duplicates, " ") != "HALOGEN_SLOTS" || m.hal.APIKey != "on" {
 		t.Fatalf("sources: %+v %+v %q %q %q", m.hal, m.osInfo, m.endpoint, m.halErr, m.osErr)
 	}
 	for _, size := range [][2]int{{140, 45}, {100, 30}, {80, 24}, {60, 20}} {
@@ -447,4 +477,170 @@ func TestConsole(t *testing.T) {
 		}
 	}
 	_ = lipgloss.Width
+}
+
+func TestNative(t *testing.T) {
+	d := t.TempDir()
+	write(t, d+"/f", "abc")
+	os.Symlink(d+"/f", d+"/link")
+	syscall.Mkfifo(d+"/fifo", 0o600)
+	var b strings.Builder
+	if readStep(d+"/f", &b) != 0 || b.String() != "abc" {
+		t.Fatal("plain file")
+	}
+	for _, p := range []string{d + "/link", d + "/fifo", d, d + "/none"} {
+		start := time.Now()
+		if readStep(p, &b) == 0 || time.Since(start) > time.Second {
+			t.Fatalf("%s was read", p)
+		}
+	}
+	for ref, want := range map[string]string{"ghcr.io/n4berius/halos-flash:rc-no-npu": "rc", "ghcr.io/x/halos-flash:latest": "stable",
+		"ghcr.io/x/halos-flash@sha256:abc": "", "ghcr.io/x/halos-flash:0.22.2-1-alpha": "", "localhost:5000/halos-flash": ""} {
+		if got := channelOf(ref); got != want {
+			t.Fatalf("channelOf(%s) = %q", ref, got)
+		}
+	}
+	set, com, dups := envLines("HALOGEN_A=1\n # HALOGEN_B=2\nHALOGEN_A=3\nPATH=/x\nhalogen_c=1\nHALOGEN_D=\x1b[2Jx\n")
+	if set["HALOGEN_A"] != "3" || !com["HALOGEN_B"] || len(dups) != 1 || set["PATH"] != "" || set["HALOGEN_D"] != "[2Jx" {
+		t.Fatalf("envLines: %v %v %v", set, com, dups)
+	}
+	// A chosen checkpoint that isn't verified (or isn't there) is served as the official one.
+	c := fakeConfig(t)
+	ctx := context.Background()
+	write(t, c.Configs+"/flash-checkpoint", "mine\n")
+	write(t, c.Models+"/flash/mine/halos.info", "verified=pass\nverified=fail\n")
+	h, err := readHalogen(ctx, c)
+	if err != nil || h.Flash.Served != "official" || h.Flash.FallbackReason == nil || !strings.Contains(*h.Flash.FallbackReason, "not verified") {
+		t.Fatalf("unverified: %+v %v", h.Flash, err)
+	}
+	write(t, c.Models+"/flash/mine/halos.info", "verified=pass\n")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "mine" || h.Flash.FallbackReason != nil || h.Flash.ByMemory {
+		t.Fatalf("verified: %+v", h.Flash)
+	}
+	write(t, c.Configs+"/flash-checkpoint", "../../etc\n")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" {
+		t.Fatalf("bad name: %+v", h.Flash)
+	}
+	write(t, c.Etc+"/halos/api-key-off", "")
+	if h, _ = readHalogen(ctx, c); h.APIKey != "off" {
+		t.Fatal("api key off")
+	}
+	// Under 100 GiB, auto serves the 27B once it is downloaded.
+	os.Remove(c.Configs + "/flash-checkpoint")
+	write(t, c.Proc+"/meminfo", "MemTotal:       67108864 kB\nMemAvailable:    45536000 kB\n")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" {
+		t.Fatalf("27B missing: %+v", h.Flash)
+	}
+	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\n")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "qwen3.8-27b" || !h.Flash.ByMemory {
+		t.Fatalf("27B: %+v", h.Flash)
+	}
+}
+
+func TestSettings(t *testing.T) {
+	cfg := fakeConfig(t)
+	m := newModel(context.Background(), cfg)
+	run(m, m.readOS())
+	run(m, m.readHal())
+	run(m, m.readSettings())
+	if m.setErr != "" || len(m.settings) < 50 {
+		t.Fatalf("settings: %d %q", len(m.settings), m.setErr)
+	}
+	find := func(name string) int {
+		for n, i := range m.shownSettings() {
+			if m.settings[i].Name == name {
+				return n
+			}
+		}
+		t.Fatalf("no %s", name)
+		return 0
+	}
+	got := map[string]Setting{}
+	for _, s := range m.settings {
+		got[s.Name] = s
+	}
+	for name, want := range map[string]string{"Update channel": "alpha", "Edition": "npu", "Power profile": "balanced (the firmware says performance)",
+		"HTTPS": "self-signed (freyja.lan)", "UPS": "ups@nas.lan:3493 (not started at boot)", "Tang unlock": "on (http://tang.lan)",
+		"Checkpoint": "auto", "API key": "on", "Prompt cache on disk": "on", "Web search": "off",
+		"HALOGEN_ACCESS_LOG": "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "2"} {
+		if got[name].Value != want {
+			t.Fatalf("%s = %q, want %q", name, got[name].Value, want)
+		}
+	}
+	if k := got["HALOGEN_MAX_TOKENS_CAP"]; k.Kind == nil || k.Default == "" || k.About == "" || k.Source != "not set: Halogen's default" {
+		t.Fatalf("template option: %+v", k)
+	}
+	for _, size := range [][2]int{{140, 45}, {100, 30}, {80, 24}, {60, 20}} {
+		drive(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m.screen = screenSettings
+		for _, k := range []string{"home", "end", "pgup", "down"} {
+			m.key(k)
+			out := m.render()
+			checkFrame(t, out, size[0], size[1])
+			if strings.Contains(out, "s3cr3t") {
+				t.Fatal("the UPS password reached the screen")
+			}
+		}
+	}
+	// A number: a preset list, then a typed value that is checked.
+	drive(t, m, tea.WindowSizeMsg{Width: 140, Height: 45})
+	m.setSel = find("HALOGEN_MAX_TOKENS_CAP")
+	m.key("enter")
+	if m.edit == nil || m.edit.typing {
+		t.Fatal("no pick list")
+	}
+	m.key("end")
+	m.key("enter") // type a value…
+	for _, k := range []string{"1", "2", "x"} {
+		m.key(k)
+	}
+	m.key("enter")
+	if m.edit == nil || !strings.Contains(m.edit.err, "whole number") {
+		t.Fatalf("not refused: %+v", m.edit)
+	}
+	m.key("backspace")
+	m.key("q") // typed, not quit
+	if m.ctx.Err() != nil {
+		t.Fatal("q quit while typing")
+	}
+	m.key("backspace")
+	m.key("enter")
+	if m.edit != nil || m.preview["HALOGEN_MAX_TOKENS_CAP"] != "12" || !strings.Contains(m.notice, "nothing was saved") {
+		t.Fatalf("preview: %+v %v %q", m.edit, m.preview, m.notice)
+	}
+	plain := ansi.Strip(m.render())
+	if !strings.Contains(plain, "→ 12") || !strings.Contains(plain, "1 change(s) previewed") {
+		t.Fatalf("preview not shown:\n%s", plain)
+	}
+	// A choice, and back to the default.
+	m.setSel = find("HALOGEN_ACCESS_LOG")
+	m.key("enter")
+	m.key("home")
+	m.key("enter")
+	if v, ok := m.preview["HALOGEN_ACCESS_LOG"]; !ok || v != "" {
+		t.Fatal("default")
+	}
+	// Fixed ones open nothing; c shows only what halogen.env sets and previews.
+	m.setSel = find("HALOGEN_API_PORT")
+	m.key("enter")
+	if m.edit != nil {
+		t.Fatal("a locked setting opened")
+	}
+	m.key("c")
+	if n := len(m.shownSettings()); n == 0 || n > 6 {
+		t.Fatalf("set only: %d", n)
+	}
+	m.key("x")
+	if len(m.preview) != 0 {
+		t.Fatal("x")
+	}
+	if os.Getenv("HALOS_CONSOLE_PREVIEW") != "" {
+		m.key("c")
+		m.setSel = find("HALOGEN_MAX_TOKENS_CAP")
+		m.preview["HALOGEN_SLOTS"] = "6"
+		os.WriteFile(filepath.Join(os.Getenv("HALOS_CONSOLE_PREVIEW"), "settings.ans"), []byte(m.render()), 0o644)
+		m.key("enter")
+		m.key("down")
+		os.WriteFile(filepath.Join(os.Getenv("HALOS_CONSOLE_PREVIEW"), "settings-edit.ans"), []byte(m.render()), 0o644)
+	}
 }

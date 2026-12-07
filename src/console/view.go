@@ -58,8 +58,12 @@ func (m *model) footer() string {
 		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
 		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
 		screenHealth:   "r run selftest  f problems only  ↑↓ select",
+		screenSettings: "↑↓ select  Enter try a value  c set only  x clear previews  r reread",
 	}[m.screen]
-	s := " 1-4/Tab screens  " + keys + "  q quit   read-only: changes still go through halosctl and halogenctl"
+	if m.screen == screenSettings && m.edit != nil {
+		return sDim.Render(cut(" Editing a preview: Esc cancels. Nothing is saved.", m.w))
+	}
+	s := " 1-5/Tab screens  " + keys + "  q quit   read-only: changes still go through halosctl and halogenctl"
 	return sDim.Render(cut(s, m.w))
 }
 
@@ -221,8 +225,12 @@ func (m *model) engineBody(w int) string {
 	if h.Flash.FallbackReason != nil {
 		b = append(b, sWarn.Render("  you chose "+clean(h.Flash.Chosen)+": "+clean(*h.Flash.FallbackReason)))
 	}
-	if h.ModelID != "" {
-		b = append(b, row("Model id", lw, clean(h.ModelID)))
+	id := h.ModelID
+	if id == "" && m.snap.Info != nil {
+		id = m.snap.Info.Model // Halogen's own default, as it serves it
+	}
+	if id != "" {
+		b = append(b, row("Model id", lw, clean(id)))
 	}
 	if h.APIKey == "off" {
 		b = append(b, row("API key", lw, sBad.Render("off: anyone who reaches 8731 can use it")))

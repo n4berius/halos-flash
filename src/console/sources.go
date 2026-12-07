@@ -22,22 +22,33 @@ import (
 
 // Paths and commands the console reads. Fixed in production; the tests point them elsewhere.
 type Config struct {
-	Proc      string // /proc
-	Sys       string // /sys
-	Dev       string // /dev
-	Halosctl  string // halosctl
-	Halogenct string // halogenctl
-	Endpoint  string // the helper that prints where other machines reach Halogen
-	Journal   string // journalctl
-	Dashboard string // halogen-dashboard's own address (127.0.0.1 only)
-	Health    string // Halogen's /health, straight to the engine
-	Mounts    string // the mount table read for Storage (Proc's self/mountinfo)
+	Proc       string // /proc
+	Sys        string // /sys
+	Dev        string // /dev
+	Halogenct  string // halogenctl, for the selftest only
+	Bootc      string // bootc
+	Systemctl  string // systemctl
+	Release    string // the image's release.env
+	Configs    string // /var/srv/configs (Halogen's: read as halogen)
+	Models     string // /var/srv/models (Halogen's: read as halogen)
+	Etc        string // /etc
+	VarLib     string // /var/lib/halos (root's)
+	Usr        string // /usr/share/halogen (templates, option kinds, allowed options)
+	HalogenUID int    // the halogen user; -1 in tests (run as the caller)
+	Self       string // this program, run as halogen to read its files
+	Endpoint   string // the helper that prints where other machines reach Halogen
+	Journal    string // journalctl
+	Dashboard  string // halogen-dashboard's own address (127.0.0.1 only)
+	Health     string // Halogen's /health, straight to the engine
+	Mounts     string // the mount table read for Storage (Proc's self/mountinfo)
 }
 
 func defaultConfig() Config {
 	return Config{
 		Proc: "/proc", Sys: "/sys", Dev: "/dev",
-		Halosctl: "/usr/bin/halosctl", Halogenct: "/usr/bin/halogenctl",
+		Halogenct: "/usr/bin/halogenctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
+		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
+		Etc: "/etc", VarLib: "/var/lib/halos", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos",
 		Endpoint:  "/usr/libexec/halogen/endpoint",
 		Journal:   "/usr/bin/journalctl",
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",
@@ -93,7 +104,7 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// --- halOS: halosctl version --json -------------------------------------------------------
+// --- halOS: bootc and the image's release.env (native.go) -------------------------------------------------------
 
 type Deployment struct {
 	Ref, Version, Digest, Built string
@@ -112,13 +123,7 @@ type OSInfo struct {
 	Rollback          *Deployment                     `json:"rollback"`
 }
 
-func readOS(ctx context.Context, c Config) (OSInfo, error) {
-	var o OSInfo
-	err := runJSON(ctx, 60*time.Second, &o, c.Halosctl, "version", "--json")
-	return o, err
-}
-
-// --- Halogen: halogenctl status --json ----------------------------------------------------
+// --- Halogen: its service manager and settings (native.go) ----------------------------------------------------
 
 type HalogenStatus struct {
 	Halogen struct {
@@ -138,12 +143,6 @@ type HalogenStatus struct {
 	ModelIDSet bool     `json:"model_id_set"`
 	APIKey     string   `json:"api_key"`
 	Duplicates []string `json:"duplicate_settings"`
-}
-
-func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
-	var h HalogenStatus
-	err := runJSON(ctx, 60*time.Second, &h, c.Halogenct, "status", "--json")
-	return h, err
 }
 
 func readEndpoint(ctx context.Context, c Config) string {

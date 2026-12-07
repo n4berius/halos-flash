@@ -1,8 +1,9 @@
 // halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
 // system, halOS's release and storage), the journal and the selftest, in one full-screen view.
 // It only reads: every change still goes through halosctl and halogenctl, whose checks and
-// questions stay where they are. It asks those two (and the dashboard, the journal, /proc and
-// /sys) for what it shows, so it needs root as they do.
+// questions stay where they are. It reads the machine itself (bootc, systemd, halOS's files, the
+// dashboard, the journal, /proc and /sys), so it needs root; only the selftest still runs
+// through halogenctl.
 package main
 
 import (
@@ -23,6 +24,9 @@ const usage = `usage: sudo halos console
 `
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "_read" { // run as halogen by the console itself (native.go)
+		os.Exit(readStep(os.Args[2], os.Stdout))
+	}
 	if len(os.Args) != 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)

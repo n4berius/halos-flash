@@ -17,17 +17,17 @@ const (
 	screenEngine
 	screenLogs
 	screenHealth
+	screenSettings
 	screens
 )
 
-var screenNames = []string{"Overview", "Engine", "Logs", "Health"}
+var screenNames = []string{"Overview", "Engine", "Logs", "Health", "Settings"}
 
 const (
 	sysEvery = 2 * time.Second
-	// halogenctl status asks render-config twice, and each run from a login is an audit record
-	// (its exec rule), so it is read every 5 minutes and on r; the engine line is live anyway.
-	// halosctl version (bootc status, also under the os-update audit key) only at start and on r.
-	statusEvery = 5 * time.Minute
+	// Halogen's units and settings are read directly (no audited halogenctl run), every 30 s.
+	// bootc status runs under the os-update audit key, so only at start and on r.
+	statusEvery = 30 * time.Second
 	histLen     = 120
 	maxLogs     = 5000
 )
@@ -87,13 +87,21 @@ type model struct {
 	stAt     time.Time
 	sel      int
 	problems bool
+
+	settings []Setting
+	setErr   string
+	setSel   int
+	setOnly  bool
+	preview  map[string]string // values tried in the editor: shown, never saved
+	edit     *editor
+	notice   string
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
 	h, _ := os.Hostname()
 	ctx, cancel := context.WithCancel(ctx) // quitting ends every command still running
 	return &model{cfg: cfg, ctx: ctx, cancel: cancel, now: time.Now, host: cut(clean(h), 40), w: 100, h: 30,
-		hist: map[string][]float64{}}
+		hist: map[string][]float64{}, preview: map[string]string{}}
 }
 
 // --- messages -----------------------------------------------------------------------------
@@ -236,7 +244,7 @@ func (m *model) readSeries() tea.Cmd {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs())
+	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs(), m.readSettings())
 }
 
 func push(h []float64, v float64) []float64 {
@@ -297,6 +305,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.hal, m.halErr, m.halAt = msg.st, "", m.now()
 		}
+		if m.screen == screenSettings && m.edit == nil {
+			return m, tea.Batch(after(statusEvery, halTick{}), m.readSettings())
+		}
 		return m, after(statusEvery, halTick{})
 	case osMsg:
 		if msg.err != nil {
@@ -306,6 +317,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.endpoint != "" {
 			m.endpoint = msg.endpoint
+		}
+		return m, m.readSettings() // the channel and edition come from here
+	case settingsMsg:
+		m.settings, m.setErr = msg.list, ""
+		if msg.err != nil {
+			m.setErr = cut(clean(msg.err.Error()), 200)
+		}
+		if m.edit != nil && (m.edit.idx >= len(m.settings)) {
+			m.edit = nil
 		}
 	case logMsg:
 		if msg.ch != m.logCh || !msg.ok {
@@ -348,19 +368,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) key(k string) tea.Cmd {
+	if m.screen == screenSettings && m.edit != nil {
+		return m.editKey(k) // typing: every key goes to the editor
+	}
 	switch k {
 	case "q", "ctrl+c":
 		m.cancel()
 		return tea.Quit
-	case "1", "2", "3", "4":
-		m.screen = int(k[0] - '1')
-		return nil
+	case "1", "2", "3", "4", "5":
+		return m.goTo(int(k[0] - '1'))
 	case "tab":
-		m.screen = (m.screen + 1) % screens
-		return nil
+		return m.goTo((m.screen + 1) % screens)
 	case "shift+tab":
-		m.screen = (m.screen + screens - 1) % screens
-		return nil
+		return m.goTo((m.screen + screens - 1) % screens)
 	case "ctrl+l":
 		return tea.ClearScreen
 	}
@@ -408,6 +428,8 @@ func (m *model) key(k string) tea.Cmd {
 			m.logOff = 0
 		}
 		m.logOff = clamp(m.logOff, 0, max(0, len(m.logs)-m.logRows()))
+	case screenSettings:
+		return m.settingsKey(k)
 	case screenHealth:
 		list := m.shownChecks()
 		switch k {
@@ -430,6 +452,16 @@ func (m *model) key(k string) tea.Cmd {
 			m.sel = len(list) - 1
 		}
 		m.sel = clamp(m.sel, 0, max(0, len(m.shownChecks())-1))
+	}
+	return nil
+}
+
+// goTo shows a screen; Settings is read again on the way in.
+func (m *model) goTo(s int) tea.Cmd {
+	was := m.screen
+	m.screen = s
+	if s == screenSettings && was != s {
+		return m.readSettings()
 	}
 	return nil
 }
@@ -486,6 +518,8 @@ func (m *model) render() string {
 		body = m.viewLogs(bodyH)
 	case screenHealth:
 		body = m.viewHealth(bodyH)
+	case screenSettings:
+		body = m.viewSettings(bodyH)
 	default:
 		body = m.viewOverview(bodyH)
 	}
