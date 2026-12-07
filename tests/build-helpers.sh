@@ -14,13 +14,20 @@ FAKE
 cat > "$t/bin/podman" <<'FAKE'
 #!/bin/bash
 printf '%s\n' "$@" > "$FAKE_LOG"
-for a in "$@"; do case "$a" in type=local,dest=*) dest="${a#type=local,dest=}" ;; esac; done
+target=""; prev=""
+for a in "$@"; do
+  case "$a" in type=local,dest=*) dest="${a#type=local,dest=}" ;; esac
+  [ "$prev" != --target ] || target="$a"; prev="$a"
+done
 for f in bf16-to-hgn/bf16-to-hgn bf16-to-hgn/licenses/LICENSE-MIT bf16-to-hgn/licenses/LICENSE-APACHE \
   bf16-to-hgn/licenses/native/LICENSE bf16-to-hgn/licenses/native/NOTICE dashboard/halogen-dashboard \
   dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt \
   caddy/licenses/go-LICENSE bf16-to-hgn/toolchain.txt dashboard/toolchain.txt caddy/toolchain.txt \
   tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py \
-  tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt; do mkdir -p "$dest/$(dirname "$f")"; echo x > "$dest/$f"; done
+  tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt; do
+  case "$target" in helpers) ;; out-*) [ "${f%%/*}" = "${target#out-}" ] || continue ;; *) exit 9 ;; esac
+  mkdir -p "$dest/$(dirname "$f")"; echo x > "$dest/$f"
+done
 FAKE
 chmod +x "$t/bin/"*
 export PATH="$t/bin:$PATH" FAKE_LOG="$t/podman.log"
@@ -74,3 +81,38 @@ FAKE
 rm -rf "$t/r"
 if HALOS_BASE="$base" scripts/build-helpers.sh "$t/r" > /dev/null 2>&1; then echo "a base that answered with another digest was taken" >&2; exit 1; fi
 echo "ok: --resolve names the base by digest, and HALOS_BASE builds on exactly that"
+
+# One helper per CI job (--part), then --merge puts them together: the same tree and inputs as a
+# whole build, and only from parts of the same inputs, each its own helper, all of them.
+cat > "$t/bin/skopeo" <<FAKE
+#!/bin/bash
+echo "$digest"
+FAKE
+HALOS_BASE="$base" scripts/build-helpers.sh --part caddy "$t/p-caddy" > /dev/null
+grep -qx -- "out-caddy" "$t/podman.log" || { echo "--part doesn't build only its stage" >&2; exit 1; }
+[ "$(ls "$t/p-caddy/tree")" = caddy ] || { echo "--part caddy built more than caddy/" >&2; exit 1; }
+if scripts/build-helpers.sh --part evil "$t/p-evil" > /dev/null 2>&1; then echo "--part took an unknown helper" >&2; exit 1; fi
+for p in $(scripts/build-helpers.sh --parts); do
+  [ "$p" = caddy ] || HALOS_BASE="$base" scripts/build-helpers.sh --part "$p" "$t/p-$p" > /dev/null
+done
+parts() { for p in $(scripts/build-helpers.sh --parts); do echo "$t/p-$p"; done; }
+mapfile -t all < <(parts)
+scripts/build-helpers.sh --merge "$t/m" "${all[@]}" > /dev/null
+scripts/build-helpers.sh --check "$t/m"
+cmp "$t/m/inputs" "$t/h/inputs" || { echo "merged inputs differ from a whole build's" >&2; exit 1; }
+diff -r "$t/m/tree" "$t/h/tree" > /dev/null || { echo "the merged tree differs from a whole build's" >&2; exit 1; }
+merge_refused() { # $1: what is wrong, then the parts
+  local why="$1"; shift; rm -rf "$t/m"
+  if scripts/build-helpers.sh --merge "$t/m" "$@" > /dev/null 2>&1; then echo "--merge took $why" >&2; exit 1; fi
+}
+merge_refused "a missing part" "${all[@]:1}"
+merge_refused "a part twice" "${all[@]}" "$t/p-caddy"
+cp -a "$t/p-caddy" "$t/x"; sed -i "s/^sources=.*/sources=$(printf '%064d' 1)/" "$t/x/inputs"
+merge_refused "a part from other inputs" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; mkdir "$t/x/tree/dashboard"
+merge_refused "a part with two folders" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; ln -s /etc/passwd "$t/x/tree/caddy/extra"
+merge_refused "a part holding a link" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; rm "$t/x/tree/caddy/caddy"
+merge_refused "a part without its program" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+echo "ok: --part builds one helper, --merge takes only a full set from the same inputs"

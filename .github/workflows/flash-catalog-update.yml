@@ -70,5 +70,5 @@ jobs:
           url="$(gh pr create --base main --head "$BRANCH" --title "Flash checkpoint list: move the third parties' pins" --body-file "$RUNNER_TEMP/body.md")"
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           # A pull request opened with this workflow's token starts no workflows by itself, so
-          # start the image build (main's required checks) on its branch.
+          # start the image build (main's required checks) and the install test on its branch.
           gh workflow run build.yml --ref "$BRANCH"

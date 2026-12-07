@@ -73,4 +73,3 @@ jobs:
           # A pull request opened with this workflow's token starts no workflows by itself, so
           # start the image build and the install test (which turns bundled web search on) on its branch.
           gh workflow run build.yml --ref "$BRANCH"
-          gh workflow run iso.yml --ref "$BRANCH"
