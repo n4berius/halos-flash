@@ -1,13 +1,13 @@
 #!/bin/bash
 # One-time setup of a self-hosted GitHub Actions runner for halOS (docs/RUNNER.md).
 # Run it once on the runner machine, as root, naming the user the runner service runs as:
-#   sudo scripts/runner-setup.sh <runner-user>
+#   sudo scripts/runner-setup.sh <runner-user> [<runner folder>]
 # It knows Fedora (the owner's runner, Fedora 45 Server) and Ubuntu 24.04 (the system of GitHub's
 # ubuntu-24.04 runners); tests/ovmf.sh finds either one's UEFI firmware. The machine should do
 # nothing else: CI runs code from this repository with sudo, and cleans root's and the runner
 # user's podman storage after every job.
 set -euo pipefail
-user="${1:-}"
+user="${1:-}" dir="${2:-}"
 [ "$(id -u)" = 0 ] || { echo "run it as root: sudo $0 <runner-user>" >&2; exit 1; }
 id "$user" > /dev/null 2>&1 || { echo "usage: sudo $0 <runner-user> (the user the runner service runs as)" >&2; exit 2; }
 . /etc/os-release
@@ -39,6 +39,21 @@ fi
 # Rootless podman needs ranges of sub-IDs for the runner's user.
 grep -q "^$user:" /etc/subuid || usermod --add-subuids 200000-265535 "$user"
 grep -q "^$user:" /etc/subgid || usermod --add-subgids 200000-265535 "$user"
+# Rootless podman and skopeo, run by a service with no login session, need the user's runtime
+# folder (/run/user/<uid>): without it they look for registry logins in /run/containers/<uid>,
+# which they can't read. Lingering keeps the user's systemd and that folder up; the runner reads
+# its environment from the .env file in its folder.
+loginctl enable-linger "$user"
+uid="$(id -u "$user")"
+if [ -n "$dir" ]; then
+  [ -f "$dir/.runner" ] || { echo "$dir isn't a configured runner folder (no .runner file)" >&2; exit 2; }
+  touch "$dir/.env"
+  sed -i '/^XDG_RUNTIME_DIR=/d;/^DBUS_SESSION_BUS_ADDRESS=/d' "$dir/.env"
+  printf 'XDG_RUNTIME_DIR=/run/user/%s\nDBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus\n' "$uid" "$uid" >> "$dir/.env"
+  chown "$user:" "$dir/.env"
+else
+  echo "warning: no runner folder given: add XDG_RUNTIME_DIR=/run/user/$uid to its .env file yourself" >&2
+fi
 # The jobs call sudo without a terminal.
 printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > /etc/sudoers.d/90-halos-runner
 chmod 0440 /etc/sudoers.d/90-halos-runner

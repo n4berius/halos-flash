@@ -53,10 +53,12 @@ that never runs pull request jobs.
 
    ```
    curl -fsSLO https://raw.githubusercontent.com/n4berius/halos-flash/main/scripts/runner-setup.sh
-   sudo bash runner-setup.sh "$(stat -c %U /srv/runner/run.sh)"
+   sudo bash runner-setup.sh "$(stat -c %U /srv/runner/run.sh)" /srv/runner
    ```
 
-   Change `/srv/runner` if the runner is installed somewhere else.
+   Change `/srv/runner` if the runner is installed somewhere else. The script also keeps the
+   user's runtime folder up (`loginctl enable-linger`) and names it in the runner's `.env` file,
+   which rootless Podman and skopeo need.
 
    It installs the packages (`gh` too), adds the user to the `kvm` group, gives the user `sudo`
    without a password, gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
