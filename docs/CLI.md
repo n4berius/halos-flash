@@ -163,7 +163,7 @@ To change the settings, run `sudo halogenctl settings`. You can also edit the fi
 | `halogenctl flash convert-stop [<name>] [--yes]` | Deletes what a failed GGUF pull (`flash pull`) left in `/srv/models/flash/.convert/<name>`, after it asks. Without a name, it shows what stays on the disk. |
 | `halogenctl flash remove <name> [--yes]` | Deletes one of your checkpoints (not the one in use). |
 
-Only one command at a time can work on a checkpoint. While one of `pull`, `convert`, `verify`,
+Only one command at a time can work on a checkpoint. While one of `pull`, `convert-stop`, `verify`,
 `check`, `use`, `drafter` and `remove` works on a name, a second command on the same name refuses with "Another
 … is running". The same applies to `model pull`/`model remove` of the same model. After you
 answer, `use` and `remove` check again that nothing changed in the meantime.

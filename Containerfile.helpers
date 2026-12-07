@@ -1,5 +1,5 @@
 # The helper programs the OS image carries, built from source (#122): halogen-dashboard with
-# halOS's dashboard-nodump library, Caddy, and tool-eval-bench's Python source. scripts/build-helpers.sh builds this file once
+# halOS's dashboard-nodump library, Caddy, tool-eval-bench's Python source and the console. scripts/build-helpers.sh builds this file once
 # and exports the last stage's tree; scripts/build.sh hands that tree to the Containerfile as the
 # build context "helpers", so CI builds them once for its four image jobs instead of four times.
 # FEDORA_BOOTC_IMAGE is the base by digest, the same one the OS image is then built on.

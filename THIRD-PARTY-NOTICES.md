@@ -54,11 +54,6 @@ from the USB drive. The installer does not install them on the machine.
 Both the OS image and the ISO are aggregates of separately licensed programs. You can get the
 source for Fedora packages from [Fedora](https://src.fedoraproject.org/).
 
-## Converter in the OS image
-
-| Component | License |
-|---|---|
-
 ## Benchmark in the OS image
 
 `halogenctl bench tools` runs [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench)
