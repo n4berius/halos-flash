@@ -145,7 +145,7 @@ func actions() map[string]action {
 			args: [][]string{nil}, native: setOption},
 
 		"lockdown": {about: "Lockdown on or off: no SSH and no login prompts; the display's console, laptops and the recovery boot stay (needs the recovery boot)",
-			args: [][]string{onOffArgs}, native: lockdownOnOff},
+			args: [][]string{onOffArgs}, native: lockdownOnOff, local: true}, // local: a laptop's certificate must not reopen SSH
 
 		// Read actions: what halos api prints, for laptops (any role) and the machine.
 		"status": {about: "Halogen, the system and halOS's release at a glance (halos api status)",

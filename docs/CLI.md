@@ -377,8 +377,8 @@ sudo halos do lockdown on
 sudo halos do lockdown off
 ```
 
-You can also use the console's Settings screen (group "Lockdown and recovery") or an admin
-laptop (`halos remote <machine> lockdown on`).
+You can also use the console's Settings screen (group "Lockdown and recovery"). A laptop cannot
+change lockdown: a stolen laptop certificate must not open SSH again.
 
 - Lockdown needs the recovery boot. Without it, `lockdown on` stops with a message.
 - Sessions that are open, over SSH or at a screen, stay open until they end. New logins are

@@ -536,7 +536,7 @@ name, but allows saying halOS runs Halogen.
   `halos recovery status|password|off|next-boot` (root; password twice without echo, or one
   line on stdin). The guided installer asks for it (`boot_password` unattended) and its own
   `%post` runs `save-recovery <disk>` with the hash. Lockdown: halosd action `lockdown on|off`
-  (admin laptops too; `on` refuses without the recovery boot) writes root's `/etc/halos/lockdown`;
+  (local only, never a laptop: a stolen certificate must not reopen SSH; `on` refuses without the recovery boot) writes root's `/etc/halos/lockdown`;
   drop-ins `50-halos-lockdown.conf` give sshd.service/.socket, sshd@, getty@ (autovt@) and
   serial-getty@ `ConditionPathExists=!/etc/halos/lockdown`; on stops them, off starts sshd when
   enabled and restarts getty.target. Selftest `recovery` and `lockdown` (`HALOS_BOOT`,
