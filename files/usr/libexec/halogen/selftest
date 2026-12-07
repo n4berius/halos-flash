@@ -581,6 +581,21 @@ elif [ "$rpw" = 1 ]; then
 else
   say INFO recovery "off: no boot menu password and no recovery boot (sudo halos recovery password; lockdown needs it)"
 fi
+# GRUB's saved switch: every boot entry expands $halos_recovery onto the kernel's command line,
+# so anything but halOS's own value (or nothing) would add other kernel arguments to a boot.
+# grubenv is root's, on /boot; this catches a hand edit or a tool gone wrong.
+if [ -f "$boot/grub2/grubenv" ] && [ ! -L "$boot/grub2/grubenv" ]; then
+  rnext="$(grep -a '^halos_recovery=' "$boot/grub2/grubenv" 2> /dev/null | head -n 1 | cut -d= -f2- || true)"
+  if [ "$(grep -ac '^halos_recovery=' "$boot/grub2/grubenv" 2> /dev/null || true)" -gt 1 ]; then
+    say FAIL recovery-switch "GRUB's saved settings name halos_recovery more than once: sudo halos recovery clear"
+  elif [ -z "$rnext" ]; then
+    say PASS recovery-switch "not set: the next boot is a normal one"
+  elif [ "$rnext" = "halos.recovery systemd.setenv=SYSTEMD_SULOGIN_FORCE=1" ]; then
+    say WARN recovery-switch "set: the next boot is a recovery boot (sudo halos recovery clear undoes it)"
+  else
+    say FAIL recovery-switch "GRUB's saved halos_recovery holds other kernel arguments, which every boot would take: sudo halos recovery clear"
+  fi
+fi
 if [ ! -f "$lflag" ] || [ -L "$lflag" ]; then
   say INFO lockdown "off: SSH and the login prompts on tty2-6 work (sudo halos do lockdown on turns them off)"
 elif [ "$rready" != 1 ]; then
@@ -589,6 +604,16 @@ elif have systemctl && [ "$(run systemctl is-active sshd.service)" = active ]; t
   say WARN lockdown "on, but sshd still runs: sudo systemctl stop sshd (it won't start again while lockdown is on)"
 else
   say PASS lockdown "on: no SSH, no login prompts; the console, enrolled laptops and the recovery boot are the ways in"
+fi
+# systemd's debug shell: a root shell on tty9 with no password. Fine to find a fault, never to
+# leave on (it is a way past lockdown and the console's sign-in).
+if grep -qE '(^| )(rd\.)?systemd\.debug[-_]shell(=1|=yes|=true|=tty[0-9]+)?( |$)' "$cmdline" 2> /dev/null \
+  || { have systemctl && [ "$(run systemctl is-active debug-shell.service)" = active ]; }; then
+  say WARN debug-shell "systemd's debug shell (a root shell on tty9, no password) is on: remove systemd.debug_shell from the kernel arguments, or sudo systemctl disable --now debug-shell"
+elif have systemctl && [ "$(run systemctl is-enabled debug-shell.service)" = enabled ]; then
+  say WARN debug-shell "enabled for the next boot: sudo systemctl disable debug-shell"
+else
+  say PASS debug-shell "off"
 fi
 # fail2ban (#92): shuts out addresses that keep failing SSH logins or API keys. Both jails must
 # be loaded; what it has shut out is said as a number only (addresses stay out of this report).
