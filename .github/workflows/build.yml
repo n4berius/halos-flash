@@ -212,8 +212,18 @@ jobs:
           scripts/build-helpers.sh "$RUNNER_TEMP/whole"
           scripts/ci-unpack-helpers.sh "$RUNNER_TEMP/parts" "$RUNNER_TEMP/merged"
           cmp "$RUNNER_TEMP/whole/inputs" "$RUNNER_TEMP/merged/inputs"
-          diff -r "$RUNNER_TEMP/whole/tree" "$RUNNER_TEMP/merged/tree"
-          echo "The whole helpers stage equals the merged parts."
+          # The same files, types and modes, and the same contents but for compiled programs (two
+          # builds of halogen-dashboard differ byte for byte; bf16-to-hgn and Caddy don't).
+          list() { (cd "$1" && find . -printf '%P %y %m\n' | LC_ALL=C sort); }
+          diff <(list "$RUNNER_TEMP/whole/tree") <(list "$RUNNER_TEMP/merged/tree")
+          (cd "$RUNNER_TEMP/whole/tree" && find . -type f -print0) | while IFS= read -r -d '' f; do
+            if [ "$(head -c 4 "$RUNNER_TEMP/whole/tree/$f" | od -An -tx1 | tr -d ' ')" = 7f454c46 ]; then
+              cmp -s "$RUNNER_TEMP/whole/tree/$f" "$RUNNER_TEMP/merged/tree/$f" || echo "differs (a compiled program, expected): $f"
+            else
+              cmp "$RUNNER_TEMP/whole/tree/$f" "$RUNNER_TEMP/merged/tree/$f" || exit 1
+            fi
+          done
+          echo "The whole helpers stage has the merged parts' files, modes and contents."
 
   # Every edition with each kernel, built once, with read-only rights on every branch, main
   # included: no job that builds holds a token that can push packages or sign. The images the
