@@ -187,3 +187,31 @@ func TestBootPasswordFromStdin(t *testing.T) {
 		t.Error("the recovery entry must ask for the password")
 	}
 }
+
+func TestKmsconIdle(t *testing.T) {
+	proc := t.TempDir()
+	c := Config{Proc: proc}
+	mk := func(pid, comm, kids string) {
+		d := filepath.Join(proc, pid, "task", pid)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(proc, pid, "comm"), []byte(comm+"\n"), 0o644)
+		os.WriteFile(filepath.Join(d, "children"), []byte(kids), 0o644)
+	}
+	mk("10", "kmscon", "11 ")
+	mk("11", "login", "")
+	if !kmsconIdle(c, "10") {
+		t.Fatal("a prompt alone should be idle")
+	}
+	mk("11", "login", "12 ")
+	mk("12", "bash", "")
+	if kmsconIdle(c, "10") {
+		t.Fatal("a logged-in session must not count as idle")
+	}
+	mk("20", "kmscon", "21 ")
+	mk("21", "bash", "")
+	if kmsconIdle(c, "20") || kmsconIdle(c, "99") {
+		t.Fatal("anything else, or an unreadable process, is not idle")
+	}
+}

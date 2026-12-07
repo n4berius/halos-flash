@@ -485,7 +485,7 @@ fi
 # needs newuidmap (setuid), and bootc; changes still need a sign-in and halosd.
 k=files/usr/lib/systemd/system/halos-kiosk.service
 if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx 'ExecStart=/usr/bin/halos console --kiosk' "$k" \
-  || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service' Containerfile; then
+  || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service' Containerfile; then
   echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
 fi
 # And the recovery boot's root shell (phase 5): only on a boot whose kernel line says
@@ -498,7 +498,7 @@ if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || grep -q '^Conf
   echo "the recovery shell lost its kernel-line condition, or its GRUB entry its password" >&2; exit 1
 fi
 # Lockdown: sshd and every login prompt skip their start while /etc/halos/lockdown exists.
-for d in sshd.service sshd.socket sshd@.service getty@.service serial-getty@.service; do
+for d in sshd.service sshd.socket sshd@.service getty@.service kmsconvt@.service serial-getty@.service; do
   grep -qx 'ConditionPathExists=!/etc/halos/lockdown' "files/usr/lib/systemd/system/$d.d/50-halos-lockdown.conf" \
     || { echo "$d lost its lockdown condition" >&2; exit 1; }
 done

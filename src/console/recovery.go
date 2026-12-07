@@ -639,10 +639,12 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	return msg, nil
 }
 
-// idleGettys: the running login-prompt units whose main process is still agetty.
+// idleGettys: the running login-prompt units nobody is logged in at: the main process is still
+// agetty, or it is kmscon (Fedora's ttys) and every process under it is a login prompt (login or
+// agetty) with nothing under that.
 func idleGettys(ctx context.Context, c Config) []string {
 	out, code := runAction(ctx, 30*time.Second, []string{c.Systemctl, "list-units", "--plain", "--no-legend", "--state=active",
-		"getty@*.service", "autovt@*.service", "serial-getty@*.service"}, "")
+		"getty@*.service", "autovt@*.service", "kmsconvt@*.service", "serial-getty@*.service"}, "")
 	if code != 0 {
 		return nil
 	}
@@ -653,12 +655,48 @@ func idleGettys(ctx context.Context, c Config) []string {
 			continue
 		}
 		pid, _ := runAction(ctx, 10*time.Second, []string{c.Systemctl, "show", "-p", "MainPID", "--value", u}, "")
-		comm, err := os.ReadFile(filepath.Join(c.Proc, strings.TrimSpace(pid), "comm"))
-		if err == nil && strings.TrimSpace(string(comm)) == "agetty" {
+		if p := strings.TrimSpace(pid); procComm(c, p) == "agetty" || procComm(c, p) == "kmscon" && kmsconIdle(c, p) {
 			idle = append(idle, u)
 		}
 	}
 	return idle
+}
+
+func procComm(c Config, pid string) string {
+	if pid == "" || pid == "0" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(c.Proc, pid, "comm"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func procChildren(c Config, pid string) ([]string, bool) {
+	b, err := os.ReadFile(filepath.Join(c.Proc, pid, "task", pid, "children"))
+	if err != nil {
+		return nil, false
+	}
+	return strings.Fields(string(b)), true
+}
+
+// kmsconIdle: kmscon runs login (or agetty) on its own terminal; after a login, login's child is
+// the shell. Unreadable means not idle: a session is never cut by guesswork.
+func kmsconIdle(c Config, pid string) bool {
+	kids, ok := procChildren(c, pid)
+	if !ok {
+		return false
+	}
+	for _, k := range kids {
+		if n := procComm(c, k); n != "login" && n != "agetty" {
+			return false
+		}
+		if gk, ok := procChildren(c, k); !ok || len(gk) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func firstField(s string) string {

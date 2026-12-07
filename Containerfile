@@ -339,7 +339,11 @@ RUN set -eu; \
     systemctl enable halos-history.service halosd.socket halosd-remote.socket halos-kiosk.service; \
     # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts
     # unless lockdown is on. A recovery boot gives tty1 to halos-recovery.service (a root shell).
-    systemctl mask getty@tty1.service autovt@tty1.service; \
+    # Fedora's kmscon draws the ttys' login prompts: its preset enables kmsconvt@tty1 (wanted by
+    # getty.target, which conflicts only with getty@tty1) and aliases it as autovt@, so it took
+    # tty1 from the recovery shell (VM test). Masked like getty@tty1; lockdown covers it too.
+    test -f /usr/lib/systemd/system/kmsconvt@.service; \
+    systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service; \
     systemctl enable halos-recovery.service; \
     # The recovery boot (phase 5) relies on bootupd's static GRUB config reading user.cfg (the
     # boot menu password) and custom.cfg (halOS's entry), and on Fedora's blscfg putting GRUB

@@ -466,8 +466,8 @@ name, but allows saying halOS runs Halogen.
   linux-next` is a channel (images from the linux-next branch, CI thread's work).
   Display (owner's end goal: no login shell; `halos console --kiosk`, `kiosk.go`):
   `halos-kiosk.service` (root, tty1, `Restart=always`, exempt from the sandbox rule like halosd,
-  since the selftest's podman as halogen needs newuidmap) with `getty@tty1`/`autovt@tty1`
-  masked; tty2-6 keep agetty as the way back in for now, and the VM test (OCR) presses
+  since the selftest's podman as halogen needs newuidmap) with `getty@tty1`/`autovt@tty1`/`kmsconvt@tty1`
+  masked (Fedora's kmscon draws the ttys' prompts: its preset enables kmsconvt@tty1, alias autovt@, which took tty1 from the recovery shell in the VM test); tty2-6 keep agetty as the way back in for now, and the VM test (OCR) presses
   Ctrl-Alt-F2 when it sees the console. q/Ctrl-C do nothing; the journal (Logs, Overview's log)
   shows only after a sign-in; `apply` opens the sign-in first and sends `for:<name>`, which halosd
   logs and uses as `SUDO_USER` when the caller has no login uid. `L` signs in or out, 5 minutes
@@ -537,7 +537,7 @@ name, but allows saying halOS runs Halogen.
   line on stdin). The guided installer asks for it (`boot_password` unattended) and its own
   `%post` runs `save-recovery <disk>` with the hash. Lockdown: halosd action `lockdown on|off`
   (admin laptops too; `on` refuses without the recovery boot) writes root's `/etc/halos/lockdown`;
-  drop-ins `50-halos-lockdown.conf` give sshd.service/.socket, sshd@, getty@ (autovt@) and
+  drop-ins `50-halos-lockdown.conf` give sshd.service/.socket, sshd@, getty@, kmsconvt@ (autovt@; lockdown's idle-prompt stop reads kmscon's children: only login/agetty with nothing under them) and
   serial-getty@ `ConditionPathExists=!/etc/halos/lockdown`; on stops them, off starts sshd when
   enabled and restarts getty.target. Selftest `recovery` and `lockdown` (`HALOS_BOOT`,
   `HALOS_LOCKDOWN_FLAG`). The VM test installs with a boot password (normal boots reach login,

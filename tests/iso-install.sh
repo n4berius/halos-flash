@@ -334,7 +334,7 @@ else
   rec_has ' halos\.recovery systemd\.setenv=SYSTEMD_SULOGIN_FORCE=1'
   rec_has '^RECBOOT active inactive 0$'
   rec_has '^Recovery boot: this is a recovery boot$'
-  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive on$'
+  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
   rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
   rec_has '^LOCKOFF-RC=0$'; rec_has '^UNLOCK active noflag$'
   timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }
