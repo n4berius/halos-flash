@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -260,11 +261,7 @@ exec cat -- "$2"`)
 	write(t, c.Usr+"/options.allowed", "HALOGEN_SLOTS\nHALOGEN_MTP\nHALOGEN_KV_SLOTS\nHALOGEN_ACCESS_LOG\n")
 	for from, to := range map[string]string{"../../variants/npu/usr/share/halogen/halogen.env.default": "halogen.env.default",
 		"../../files/usr/share/halogen/option-kinds": "option-kinds", "../../files/usr/share/halogen/locked.env": "locked.env"} {
-		b, err := os.ReadFile(from)
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, filepath.Join(c.Usr, to), string(b))
+		write(t, filepath.Join(c.Usr, to), repoFile(t, from))
 	}
 	c.Halogenct = bin("halogenctl", `case "$*" in
 "selftest --json") echo '{"type":"header","edition":"npu","halogen":"0.22.2","kernel":"7.3","board":"AMD board","bios":"1.0"}'
@@ -815,11 +812,7 @@ func TestHistory(t *testing.T) {
 }
 
 func TestKinds(t *testing.T) {
-	b, err := os.ReadFile("../../files/usr/share/halogen/option-kinds")
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := parseKinds(string(b))
+	k := parseKinds(repoFile(t, "../../files/usr/share/halogen/option-kinds"))
 	for _, c := range []struct {
 		name, v string
 		ok      bool
@@ -837,4 +830,19 @@ func TestKinds(t *testing.T) {
 			t.Fatalf("%s: a form this console can't check", name)
 		}
 	}
+}
+
+// repoFile reads one of the repository's own files. The image build's console stage has only
+// src/console and sets HALOS_TEST_NO_REPO=1, so those tests are skipped there; CI's check job
+// (scripts/go-test.sh) runs them with the whole repository.
+func repoFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil && os.Getenv("HALOS_TEST_NO_REPO") == "1" && errors.Is(err, os.ErrNotExist) {
+		t.Skip("needs the repository's files (scripts/go-test.sh runs it)")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

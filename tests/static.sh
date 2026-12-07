@@ -463,7 +463,7 @@ if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx '
   echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
 fi
 for unit in files/usr/lib/systemd/system/*.service; do
-  [ "$unit" != "$u" ] && [ "$unit" != "$k" ] || continue
+  if [ "$unit" = "$u" ] || [ "$unit" = "$k" ]; then continue; fi
   # systemd takes the last line of a setting, so each appears exactly once.
   if ! grep -qx 'ProtectSystem=strict' "$unit" || ! grep -qx 'NoNewPrivileges=yes' "$unit" \
     || [ "$(grep -cE '^(ProtectSystem|NoNewPrivileges)=' "$unit")" != 2 ]; then

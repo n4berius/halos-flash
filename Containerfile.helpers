@@ -155,7 +155,7 @@ RUN --mount=type=cache,id=halos-console-go-build,target=/go-build set -eu; \
     nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; }; \
     t="$(mktemp -d)"; \
     go test -c -o "$t/console.test" .; \
-    chmod 0755 "$t"; (cd "$t" && nobody "$t/console.test"); \
+    chmod 0755 "$t"; (cd "$t" && HALOS_TEST_NO_REPO=1 nobody "$t/console.test"); \
     go build -trimpath -ldflags='-s -w' -o /out/halos .; \
     nobody /out/halos --help > /dev/null; \
     gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fPIE -pie \
