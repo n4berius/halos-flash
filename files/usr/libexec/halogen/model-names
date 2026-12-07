@@ -7,7 +7,7 @@
 # one name per line:
 #   flash <name>            your Flash checkpoints (flash use, check, remove, pull --as)
 #   drafter <name> <file>   draft head files in a checkpoint's folder (flash drafter)
-#   convert <name>          conversions in progress (flash convert-stop)
+#   convert <name>          GGUF pulls' leftover downloads (flash convert-stop)
 #   own <kind> <name>       your NPU checkpoints in decider, LFM or custom (model remove, pull --as)
 # Only folder and file names are read, as halogen (setpriv, no login), never a file's contents.
 # The halogen user and its containers can name those folders, so only plain names are kept.

@@ -75,7 +75,6 @@ expect "" _halogenctl halogenctl flash pull x --revision ''
 mkdir -p "$work/custom/OvisOCR3"; : > "$work/flash/mine/their-drafter.hgn"; : > "$work/flash/mine/model.hgn"
 expect "LFM3-1.7B OvisOCR3" _halogenctl halogenctl model pull x --as ''
 expect "mine" _halogenctl halogenctl flash pull x --as m
-expect "" _halogenctl halogenctl flash convert x --as ''
 expect "off official official-r2 their-drafter.hgn" _halogenctl halogenctl flash drafter mine ''
 echo "ok: halogenctl offers options and the plain names of your own checkpoints; a crafted folder name never runs"
 # halOS's list of Flash checkpoints completes for flash pull and flash use; only plain names.

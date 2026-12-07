@@ -1171,11 +1171,10 @@ The settings screen shows the same list (see [The settings screen](#the-settings
   refusals ("abliterated", "heretic" in the name). `flash check` compares a checkpoint with the
   official one.
 
-There are three ways to get one that is not in the list:
+There are two ways to get one that is not in the list:
 
 - [`flash pull`](#pulling-a-hgn-checkpoint) downloads a `.hgn` checkpoint.
 - [`flash pull`](#pulling-a-gguf) also converts a llama.cpp GGUF one time.
-- [`flash convert`](#converting-full-precision-weights) converts full-precision weights.
 
 Then, for each of them:
 
@@ -1427,41 +1426,6 @@ sudo halogenctl flash check iq4          # then judge it, before serving it
   of its own, so it gets the official one.
 - **Not tested on real hardware yet.** Halogen's docs describe each step, but halOS has not
   converted a real GGUF yet. Run `flash check` before you serve it.
-
-### Converting full-precision weights
-
-Many models are available only in full precision (BF16 `.safetensors`), the format of their
-training, not as a Halogen `.hgn`. For **Qwen3.8 Flash Next** weights, halOS can convert them on
-the machine. It uses [bf16-to-hgn](https://github.com/Quat3rnion/bf16-to-hgn), a third-party tool
-(MIT or Apache-2.0) that the image includes at a pinned version:
-
-```bash
-sudo halogenctl flash convert someone/Some-Flash-BF16 --revision <commit> --as mine
-sudo halogenctl flash convert-logs       # follow it (Ctrl-C stops following, not the conversion)
-sudo halogenctl flash convert-stop       # stop it; add the name to delete the downloaded weights too
-sudo halogenctl flash check mine         # then judge it, before serving it
-```
-
-- **Checked before the big download.** It first downloads the small files of the repository. It
-  refuses anything that is not Qwen3.8 Flash Next, and weights without an MTP head or vision
-  tower. (The converter uses the repository's own and puts nothing official in their place.) Then
-  it checks that there is space for the weights (about 360 GB) and the result (about 119 GB).
-- **Runs on its own.** After you confirm, the download, the conversion and the checks run as a
-  service. So if you close the terminal, they don't stop. A stopped download continues. A
-  stopped conversion starts again from the beginning.
-- **Takes long.** The conversion runs on the CPU with low priority, and takes many hours, probably
-  a day or more. Parts of it use several cores (`--threads`: by default half the cores, 16 at
-  most). Nobody has measured the time of a full-size conversion yet. Nobody has measured how much
-  it slows a Halogen that serves requests.
-- **Checked twice.** bf16-to-hgn's own `verify` checks each value that it wrote against the
-  weights. Then Halogen's `verify` checks the result, as for `flash pull`. The converter runs in a
-  sandbox with no network. It can't see your settings, keys or token, and it can write only to its
-  own work folder. The result shows under `/srv/models/flash/<name>` only after both checks pass.
-- **The weights are deleted** after the conversion, to free the 360 GB. `--keep-source` keeps them
-  in `/srv/models/flash/.convert/<name>/source`.
-- **Judge it before serving it.** Nobody has measured the quality of a conversion yet, and Halogen
-  has not served a converted checkpoint yet. Before `flash use`, run `flash check`. Switch to it
-  when you can monitor it. If it doesn't start, go back with `sudo halogenctl flash use official`.
 
 ### Checking quality
 

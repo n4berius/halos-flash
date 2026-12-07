@@ -70,8 +70,8 @@ Simplified Technical English (#152).
    on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
    SSH, only the console and an API.
 
-Later: a first real `flash convert` on the test machine (time and quality). Then its GPU (HIP)
-build and the Qwen4 models.
+`flash convert` and bf16-to-hgn are gone (owner's choice, December 2026): GGUF builds still
+convert with Halogen's own tool through `flash pull`.
 
 ## Always
 

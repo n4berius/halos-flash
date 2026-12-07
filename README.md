@@ -181,9 +181,8 @@ halOS. The policy lets halOS say that it runs Halogen.
 
 This project's own files are under the [MIT license](LICENSE). That license does not cover
 Halogen, model weights, or the other components in the images. They keep their own terms,
-listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). halOS builds in two tools by
-Quaternion ([Quat3rnion](https://github.com/Quat3rnion)):
-[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) and
-[bf16-to-hgn](https://github.com/Quat3rnion/bf16-to-hgn), both MIT or Apache-2.0. Thank you.
+listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). halOS builds in
+[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by Quaternion
+([Quat3rnion](https://github.com/Quat3rnion)), MIT or Apache-2.0. Thank you.
 Halogen's [EULA](https://github.com/peonist-ai/halogen-flash-server/blob/main/LICENSE.md)
 applies to Halogen.

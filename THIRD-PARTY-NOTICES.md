@@ -58,7 +58,6 @@ source for Fedora packages from [Fedora](https://src.fedoraproject.org/).
 
 | Component | License |
 |---|---|
-| [bf16-to-hgn](https://github.com/Quat3rnion/bf16-to-hgn) by Quaternion (`/usr/libexec/halogen/bf16-to-hgn`, built unmodified from the commit in `versions.env`) | MIT or Apache-2.0; its vendored trellis encoder (`native/`) Apache-2.0 only. Texts in `/usr/share/licenses/bf16-to-hgn/` |
 
 ## Benchmark in the OS image
 

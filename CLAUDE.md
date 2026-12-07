@@ -52,9 +52,9 @@ name, but allows saying halOS runs Halogen.
 
 | Path | What it is |
 |---|---|
-| `versions.env` | Every pinned input: Fedora base, kernel-next's test kernel, Halogen version, digest and source commit, upstream file hashes, weights repo and revision, the 27B's repo, commit and file hashes, ISO builder, bf16-to-hgn and halogen-dashboard commits |
+| `versions.env` | Every pinned input: Fedora base, kernel-next's test kernel, Halogen version, digest and source commit, upstream file hashes, weights repo and revision, the 27B's repo, commit and file hashes, ISO builder, halogen-dashboard and tool-eval-bench commits |
 | `Containerfile` | The OS image. XRT is not in it: Halogen's image carries its own since 0.19.1 |
-| `Containerfile.helpers` | bf16-to-hgn, halogen-dashboard (+ `dashboard-nodump.so`) and Caddy, built from source (#122). `scripts/build-helpers.sh <dir>` builds it on the base by digest into `<dir>/tree` and records `<dir>/inputs` (the versions.env base, its digest and version label, both commits, a hash of its sources); each stage's `toolchain.txt` (#121) travels in the tree; `build.sh` takes `HALOS_HELPERS=<dir>` (else builds it first), refuses a folder whose inputs differ (`--check`), passes it as `--build-context helpers=` and builds the OS image on that same digest, so the libraries match. Each helper is a stage `out-<name>` holding only `<name>/` (the `helpers` stage copies all of them): `build-helpers.sh --part <name> <dir>` builds one (`--target out-<name>`), `--merge <dir> <parts>...` puts them together (same inputs, one known folder each, no links, all of `PARTS`), `--parts` lists them; `build.yml`'s `helper` matrix (one job per helper, equal to `PARTS`, `tests/static.sh`) hands each to the image jobs as a tar artifact of the run (a zip drops modes); no cache crosses runs. A new helper: a stage, its `out-` stage, `PARTS`, `TREE_FILES`, the matrix. Locally, the caddy stage reuses its Go and module layers after a source-only change (`go.mod`/`go.sum` copied first, the source built with `GOPROXY=off`) and keeps Go's compile cache in a podman cache mount (`halos-caddy-go-build`; the tests are compiled with `go test -c` and the binary run directly, so they always run: plain `go test` reused a cached pass after a comment-only change); bf16-to-hgn's and the dashboard's compilers are installed before their commit `ARG`; the caddy step runs the test binary and Caddy as nobody, who can't write to that cache (Go trusts an entry by its key). `release.yml` and `refresh.yml` still build it inside each job (they rebuild old tags, whose scripts lack `--part`) |
+| `Containerfile.helpers` | halogen-dashboard (+ `dashboard-nodump.so`), Caddy, tool-eval-bench and the console, built from source (#122). `scripts/build-helpers.sh <dir>` builds it on the base by digest into `<dir>/tree` and records `<dir>/inputs` (the versions.env base, its digest and version label, both commits, a hash of its sources); each stage's `toolchain.txt` (#121) travels in the tree; `build.sh` takes `HALOS_HELPERS=<dir>` (else builds it first), refuses a folder whose inputs differ (`--check`), passes it as `--build-context helpers=` and builds the OS image on that same digest, so the libraries match. Each helper is a stage `out-<name>` holding only `<name>/` (the `helpers` stage copies all of them): `build-helpers.sh --part <name> <dir>` builds one (`--target out-<name>`), `--merge <dir> <parts>...` puts them together (same inputs, one known folder each, no links, all of `PARTS`), `--parts` lists them; `build.yml`'s `helper` matrix (one job per helper, equal to `PARTS`, `tests/static.sh`) hands each to the image jobs as a tar artifact of the run (a zip drops modes); no cache crosses runs. A new helper: a stage, its `out-` stage, `PARTS`, `TREE_FILES`, the matrix. Locally, the caddy stage reuses its Go and module layers after a source-only change (`go.mod`/`go.sum` copied first, the source built with `GOPROXY=off`) and keeps Go's compile cache in a podman cache mount (`halos-caddy-go-build`; the tests are compiled with `go test -c` and the binary run directly, so they always run: plain `go test` reused a cached pass after a comment-only change); bf16-to-hgn's and the dashboard's compilers are installed before their commit `ARG`; the caddy step runs the test binary and Caddy as nobody, who can't write to that cache (Go trusts an entry by its key). `release.yml` and `refresh.yml` still build it inside each job (they rebuild old tags, whose scripts lack `--part`) |
 | `Containerfile.installer`, `installer/` | The live installer image, Anaconda defaults (storage layout for custom partitioning), branding and boot menu. `installer/guided/`: the guided install's kickstart and `plan-install` (#42) |
 | `files/` | Copied into both editions: systemd units, `halosctl`, `halogenctl`, `halogen-enroll-tpm`, `/usr/libexec/halogen/ups` (bash completion for all three in `usr/share/bash-completion/completions/`; `tests/completion.sh` fails when a tool gains a top-level command, or a `flash`/`model` subcommand, its completion doesn't offer; checkpoint folder names are written by halogen and its containers, so they are never passed to `compgen -W`, which expands `$(...)`: only plain names, matched by hand; under sudo completion runs as the admin, who can't read `/srv/models` (0750), so the names come from `/run/halos/model-names` (`model-names`, root, run by login-status every 30 s and by halogenctl's `names_now` after a pull or removal: `find` as halogen with setpriv, folder and `*drafter*.hgn` names only, never file contents; plain names, no line breaks; each `find` under root's `timeout -k` and cut at 1000 entries, one per folder; start points are the folders, so a link at `flash` is never followed; 0640 group wheel), while a root shell reads the folders directly), `/usr/libexec/halogen/*` (`flash-checkpoint` and `model-pull` download your own checkpoints) |
 | `variants/npu`, `variants/no-npu` | Per-edition kernel arguments, Quadlet drop-ins, the allowed-options list and default `halogen.env` |
@@ -690,27 +690,13 @@ name, but allows saying halOS runs Halogen.
   setup a failure doesn't stop setup. A second signing key isn't shipped: it needs a
   key pair the owner makes offline (RELEASING.md).
 
-- Converting full-precision weights (`halogenctl flash convert`, #97): bf16-to-hgn
-  (Quat3rnion, MIT/Apache-2.0, `native/` Apache-2.0) is built in `Containerfile.helpers`'
-  `bf16-to-hgn` stage from `BF16_TO_HGN_COMMIT` (same Fedora base, so libstdc++/libgomp match;
-  `cargo build --release --locked`, CPU only, about a minute) and copied to
-  `/usr/libexec/halogen/bf16-to-hgn` with its licenses; `release.env` records the commit. Its HF
-  input must be complete Qwen3.8 Flash Next (`model_type` `qwen4_exp`,
-  `Qwen4ExpForConditionalGeneration`, `mtp.*` and `model.visual.*` tensors (HF names; shards are those the index names), config/tokenizer/
-  chat_template/merges/generation_config); it reads every shard's header, so `flash-checkpoint
-  convert-prepare` checks config.json and the index's keys itself before the weights download
-  (about 360 GB), then the space (weights + about 119 GB out). `convert-run` (halogenctl starts it
-  as `halogen-flash-convert.service` under halogen's user manager, detached, Nice 10, idle I/O)
-  downloads the shards into `flash/.convert/<name>/source`, checks HF's sha256, runs `convert
-  --profile v2 --threads N` and `verify` into `flash/.convert/<name>/out/<name>` (emptied first,
-  never resumed), each in its own transient unit (`sandboxed`: `PrivateNetwork`,
-  `RestrictAddressFamilies=none`, read-only system and models, writable only the work folder,
-  `/srv/configs`, halogen's home and `/run/user/970` hidden, `BindsTo` the job; `unshare --net` was
-  not enough, since a socket of the user manager reaches out), then `mv -T -n` to `flash/<name>`,
-  writes `halos.info` (`checkpoint=model.hgn`, `converted_with`), runs Halogen's verify, and
-  deletes the source unless `--keep-source`. Progress is `du` of the staging folder every 10 minutes (its payload files are
-  written at preplanned offsets, and the image has no `script` for its pty-only progress display).
-  No full-size conversion has run anywhere yet; no CPU timing exists.
+- Converting full-precision weights (`halogenctl flash convert`, #97) is gone (owner's choice,
+  December 2026, linux-next): bf16-to-hgn, its build stage, pin, sandbox (`sandboxed`,
+  `sandbox-check`, the VM's `CONVSB`) and `halogen-flash-convert.service`. GGUF pulls still use
+  `flash/.convert/<name>` and `flash convert-stop`/`convert-clear`; a leftover `convert.info` there
+  (an old conversion's download) still keeps a GGUF pull off that name, and convert-stop still
+  removes old `.bf16-to-hgn-*` staging folders. The paragraphs below that describe the convert
+  sandbox are history.
 
 - Dashboard (#98): Quaternion's [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard)
   (MIT/Apache-2.0; Rust collector + Svelte page embedded with rust-embed), built in the

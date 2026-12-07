@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the helper programs the OS image carries (Containerfile.helpers: bf16-to-hgn,
+# Build the helper programs the OS image carries (Containerfile.helpers:
 # halogen-dashboard with dashboard-nodump, Caddy, tool-eval-bench) into <dir>/tree, for scripts/build.sh (#122).
 # A local build.sh without HALOS_HELPERS runs this itself, so nothing changes for it. CI builds
 # each helper in a job of its own (--part) and merges the parts (--merge) before the image jobs.
@@ -21,15 +21,14 @@ cd "$(dirname "$0")/.."
 . ./versions.env
 
 # The files every helper must have (paths in the tree, as the Containerfile copies them).
-TREE_FILES="bf16-to-hgn/bf16-to-hgn bf16-to-hgn/licenses/LICENSE-MIT bf16-to-hgn/licenses/LICENSE-APACHE
-bf16-to-hgn/licenses/native/LICENSE bf16-to-hgn/licenses/native/NOTICE dashboard/halogen-dashboard
+TREE_FILES="dashboard/halogen-dashboard
 dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt
-caddy/licenses/go-LICENSE bf16-to-hgn/toolchain.txt dashboard/toolchain.txt caddy/toolchain.txt
+caddy/licenses/go-LICENSE dashboard/toolchain.txt caddy/toolchain.txt
 tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py
 tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt
 console/licenses/go-LICENSE console/toolchain.txt"
 # The helpers, each a stage out-<name> of Containerfile.helpers whose files are all under <name>/.
-PARTS="bf16-to-hgn dashboard caddy tool-eval-bench console"
+PARTS="dashboard caddy tool-eval-bench console"
 
 inputs() { # $1: the base image by digest, $2: its version label
   local sums
@@ -38,7 +37,6 @@ inputs() { # $1: the base image by digest, $2: its version label
   echo "image=$FEDORA_BOOTC_IMAGE"
   echo "base=$1"
   echo "base_version=$2"
-  echo "bf16_to_hgn=$BF16_TO_HGN_COMMIT"
   echo "halogen_dashboard=$HALOGEN_DASHBOARD_COMMIT"
   echo "tool_eval_bench=$TOOL_EVAL_BENCH_COMMIT $TOOL_EVAL_BENCH_VERSION"
   echo "sources=${sums%% *}"
@@ -194,7 +192,6 @@ echo "Building ${PART:-the helpers} on $FEDORA_BOOTC_IMAGE ($base, version $vers
 # --target out-<name>, only that helper's stage is built (buildah skips the stages it doesn't use).
 podman build --pull=newer --jobs 4 -f Containerfile.helpers --target "$TARGET" \
   --build-arg "FEDORA_BOOTC_IMAGE=$base" \
-  --build-arg "BF16_TO_HGN_COMMIT=$BF16_TO_HGN_COMMIT" \
   --build-arg "HALOGEN_DASHBOARD_COMMIT=$HALOGEN_DASHBOARD_COMMIT" \
   --build-arg "TOOL_EVAL_BENCH_COMMIT=$TOOL_EVAL_BENCH_COMMIT" \
   --build-arg "TOOL_EVAL_BENCH_VERSION=$TOOL_EVAL_BENCH_VERSION" \

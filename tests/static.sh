@@ -91,8 +91,8 @@ for m in ("27B", "35B"):
 # Older Halogen images have no XRT of their own and need the host's.
 assert tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", pins["HALOGEN_VERSION"]).groups())) >= (0, 19, 1), "Halogen before 0.19.1 needs the host's XRT"
 assert "DEBIAN_IMAGE" not in pins and "XRT_MIN_VERSION" not in pins
-# bf16-to-hgn is built from an exact commit, and its licenses ship (halogenctl flash convert).
-assert re.fullmatch(r"[0-9a-f]{40}", pins["BF16_TO_HGN_COMMIT"]), "BF16_TO_HGN_COMMIT must be a full commit"
+# bf16-to-hgn (halogenctl flash convert) is gone, owner's choice: GGUF pulls convert with Halogen's own tool.
+assert "BF16_TO_HGN_COMMIT" not in pins, "versions.env still pins bf16-to-hgn"
 cf = open("Containerfile").read()
 # The helper programs are built in Containerfile.helpers, once per CI run, and reach the OS image
 # through the "helpers" build context on the same base by digest (#122).
@@ -100,13 +100,10 @@ hf = open("Containerfile.helpers").read()
 bs = open("scripts/build.sh").read()
 assert '--build-context "helpers=$HALOS_HELPERS/tree"' in bs and 'scripts/build-helpers.sh --check "$HALOS_HELPERS"' in bs \
   and '--build-arg "FEDORA_BOOTC_IMAGE=$BASE_IMAGE"' in bs, "build.sh doesn't build on the helpers' base, or doesn't check them"
-for stage in ("bf16-to-hgn", "dashboard", "caddy"):
+for stage in ("dashboard", "caddy"):
     assert f"FROM ${{FEDORA_BOOTC_IMAGE}} AS {stage}\n" in hf, f"Containerfile.helpers has no {stage} stage"
     assert f" AS {stage}\n" not in cf and f"--from={stage} " not in cf, f"the Containerfile builds {stage} itself again"
-assert 'git checkout -q "$BF16_TO_HGN_COMMIT"' in hf and "cargo build --release --locked" in hf, "bf16-to-hgn isn't built from its pin"
-assert "COPY --from=helpers bf16-to-hgn/licenses/ /usr/share/licenses/bf16-to-hgn/" in cf and "native/NOTICE" in hf, "bf16-to-hgn's licenses aren't shipped"
-assert "bf16-to-hgn" in open("THIRD-PARTY-NOTICES.md").read(), "THIRD-PARTY-NOTICES doesn't name bf16-to-hgn"
-assert '--build-arg "BF16_TO_HGN_COMMIT=$BF16_TO_HGN_COMMIT"' in open("scripts/build.sh").read(), "build.sh doesn't pass the pin"
+assert "bf16-to-hgn" not in hf and "bf16-to-hgn" not in cf, "bf16-to-hgn is still built or copied"
 # halogen-dashboard (Quaternion's) is built from an exact commit, and its and its parts' licences ship.
 assert re.fullmatch(r"[0-9a-f]{40}", pins["HALOGEN_DASHBOARD_COMMIT"]), "HALOGEN_DASHBOARD_COMMIT must be a full commit"
 assert 'git checkout -q "$HALOGEN_DASHBOARD_COMMIT"' in hf and "pnpm install --frozen-lockfile" in hf \
@@ -268,14 +265,12 @@ for script in ("flash-checkpoint", "model-pull"):
     assert "plain_dir() {" in open(f"files/usr/libexec/halogen/{script}").read(), f"{script} mounts folders without checking for links in their path"
 fm = open("files/usr/libexec/halogen/fetch-models").read()
 assert '"${pin[@]}"' in fm and "--name halogen-fetch-download --replace" in fm and "for f in npu decider LFM custom flash; do\n  if [ -L" in fm
-assert "-$m/.prompt-cache -$l -/dev/shm -/sysroot -/var/log\"" in fc and "-p PrivateUsers=yes -p PrivateDevices=yes" in fc and "-p RestrictAddressFamilies=none" not in fc and '-p "SystemCallFilter=~socket socketpair io_uring_setup io_uring_enter io_uring_register"' in fc and "-p SystemCallArchitectures=native" in fc, "the convert sandbox can read the prompt cache, the request records, devices, shared memory or the journal"
 # The folders Halogen's container can write and find again hold no programs; halogen never logs in.
 npuconf = open("variants/npu/etc/containers/systemd/users/970/halogen.container.d/10-npu.conf").read()
 for f in ("decider", "LFM", "custom"):
     assert f"\nVolume=/srv/models/{f}:/models/{f}:noexec,nosuid,nodev\n" in npuconf, f"{f} is mounted without noexec,nosuid,nodev"
 assert "\nVolume=/srv/models/npu:/models/npu:ro,noexec,nosuid,nodev\n" in npuconf
 assert re.search(r"^DenyUsers halogen$", open("files/etc/ssh/sshd_config.d/00-halos.conf").read(), re.M), "the halogen service user could log in over SSH"
-assert "-$m/.prompt-cache" in open("files/usr/libexec/halogen/flash-checkpoint").read(), "the convert sandbox can read the prompt cache"
 # fail2ban (#92): installed with its nftables action, both jails on and reading the journal, this
 # machine and private networks never shut out, checked at build, sandboxed, and its folder watched.
 jail = open("files/etc/fail2ban/jail.d/50-halos.conf").read()

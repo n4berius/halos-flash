@@ -19,10 +19,9 @@ for a in "$@"; do
   case "$a" in type=local,dest=*) dest="${a#type=local,dest=}" ;; esac
   [ "$prev" != --target ] || target="$a"; prev="$a"
 done
-for f in bf16-to-hgn/bf16-to-hgn bf16-to-hgn/licenses/LICENSE-MIT bf16-to-hgn/licenses/LICENSE-APACHE \
-  bf16-to-hgn/licenses/native/LICENSE bf16-to-hgn/licenses/native/NOTICE dashboard/halogen-dashboard \
+for f in dashboard/halogen-dashboard \
   dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt \
-  caddy/licenses/go-LICENSE bf16-to-hgn/toolchain.txt dashboard/toolchain.txt caddy/toolchain.txt \
+  caddy/licenses/go-LICENSE dashboard/toolchain.txt caddy/toolchain.txt \
   tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py \
   tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt \
   console/licenses/go-LICENSE console/toolchain.txt; do
@@ -41,7 +40,7 @@ if ! grep -qx "image=$FEDORA_BOOTC_IMAGE" "$t/h/inputs" || ! grep -qx "base=$bas
   echo "inputs don't name the base by tag and digest" >&2; exit 1
 fi
 grep -qx "FEDORA_BOOTC_IMAGE=$base" "$t/podman.log" || { echo "the helpers aren't built on the base by digest" >&2; exit 1; }
-if ! grep -qx "BF16_TO_HGN_COMMIT=$BF16_TO_HGN_COMMIT" "$t/podman.log" || ! grep -qx "Containerfile.helpers" "$t/podman.log"; then
+if ! grep -qx "HALOGEN_DASHBOARD_COMMIT=$HALOGEN_DASHBOARD_COMMIT" "$t/podman.log" || ! grep -qx "Containerfile.helpers" "$t/podman.log"; then
   echo "podman wasn't given the pins or Containerfile.helpers" >&2; exit 1
 fi
 scripts/build-helpers.sh --check "$t/h"
@@ -51,7 +50,7 @@ refused() { # $1: what was changed; the folder must now be refused
   if scripts/build-helpers.sh --check "$t/c" > /dev/null 2>&1; then echo "--check passed a folder with $1" >&2; exit 1; fi
 }
 reset() { rm -rf "$t/c"; cp -a "$t/h" "$t/c"; }
-reset; sed -i "s/^bf16_to_hgn=.*/bf16_to_hgn=$(printf '%040d' 1)/" "$t/c/inputs"; refused "another bf16-to-hgn commit"
+reset; sed -i "s/^halogen_dashboard=.*/halogen_dashboard=$(printf '%040d' 1)/" "$t/c/inputs"; refused "another halogen-dashboard commit"
 reset; sed -i "s/^sources=.*/sources=$(printf '%064d' 1)/" "$t/c/inputs"; refused "other sources"
 reset; sed -i "s|^base=.*|base=quay.io/evil/fedora-bootc@$digest|" "$t/c/inputs"; refused "another base repository"
 reset; sed -i "s|^base=.*|base=${FEDORA_BOOTC_IMAGE%:*}@sha256:1|" "$t/c/inputs"; refused "a short digest"

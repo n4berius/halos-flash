@@ -163,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        helper: [bf16-to-hgn, dashboard, caddy, tool-eval-bench, console]
+        helper: [dashboard, caddy, tool-eval-bench, console]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,7 +213,7 @@ jobs:
           scripts/ci-unpack-helpers.sh "$RUNNER_TEMP/parts" "$RUNNER_TEMP/merged"
           cmp "$RUNNER_TEMP/whole/inputs" "$RUNNER_TEMP/merged/inputs"
           # The same files, types and modes, and the same contents but for compiled programs (two
-          # builds of halogen-dashboard differ byte for byte; bf16-to-hgn and Caddy don't).
+          # builds of halogen-dashboard differ byte for byte; Caddy's don't).
           list() { (cd "$1" && find . -mindepth 1 -printf '%P %y %m\n' | LC_ALL=C sort); }
           diff <(list "$RUNNER_TEMP/whole/tree") <(list "$RUNNER_TEMP/merged/tree")
           (cd "$RUNNER_TEMP/whole/tree" && find . -type f -print0) | while IFS= read -r -d '' f; do

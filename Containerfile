@@ -144,10 +144,8 @@ RUN --mount=type=bind,source=src/authenticode-check.py,target=/tmp/authenticode-
 COPY files/ /
 COPY variants/${HALOGEN_VARIANT}/ /
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/halos-flash/
-# bf16-to-hgn, halogen-dashboard, Caddy and tool-eval-bench, built by Containerfile.helpers on this same base:
+# halogen-dashboard, Caddy, tool-eval-bench and the console, built by Containerfile.helpers on this same base:
 # "helpers" is the build context scripts/build.sh passes (--build-context helpers=<tree>).
-COPY --from=helpers bf16-to-hgn/bf16-to-hgn /usr/libexec/halogen/bf16-to-hgn
-COPY --from=helpers bf16-to-hgn/licenses/ /usr/share/licenses/bf16-to-hgn/
 COPY --from=helpers dashboard/halogen-dashboard /usr/libexec/halogen/halogen-dashboard
 COPY --from=helpers dashboard/licenses/ /usr/share/licenses/halogen-dashboard/
 COPY --from=helpers dashboard/dashboard-nodump.so /usr/lib64/halos/dashboard-nodump.so
@@ -159,7 +157,6 @@ COPY --from=helpers console/halos /usr/bin/halos
 COPY --from=helpers console/halos-auth /usr/libexec/halos/halos-auth
 COPY --from=helpers console/licenses/ /usr/share/licenses/halos-console/
 # The compilers each helper stage used, for the build record (scripts/build-info.sh, #121).
-COPY --from=helpers bf16-to-hgn/toolchain.txt /tmp/toolchain-1.txt
 COPY --from=helpers dashboard/toolchain.txt /tmp/toolchain-2.txt
 COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-3.txt
 COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-4.txt
@@ -178,7 +175,6 @@ RUN set -eu; \
 
 # The halOS release (0.19.0-alpha.2, or 0.19.0-dev.<commit> for builds of main), for halosctl.
 ARG HALOS_RELEASE
-ARG BF16_TO_HGN_COMMIT
 ARG HALOGEN_DASHBOARD_COMMIT
 ARG TOOL_EVAL_BENCH_COMMIT
 ARG TOOL_EVAL_BENCH_VERSION
@@ -190,7 +186,6 @@ ARG FEDORA_BOOTC_IMAGE
 ARG HALOS_BASE_VERSION=unknown
 ARG HALOS_SOURCE_COMMIT=unknown
 RUN set -eu; \
-    /usr/libexec/halogen/bf16-to-hgn --version; \
     /usr/libexec/halogen/halogen-dashboard --version; \
     [ -z "$(LD_PRELOAD=/usr/lib64/halos/dashboard-nodump.so /usr/bin/true 2>&1)" ]; \
     HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp /usr/libexec/halogen/caddy validate --config /usr/share/halos/proxy/Caddyfile --adapter caddyfile; \
@@ -297,7 +292,6 @@ RUN set -eu; \
       echo "HALOGEN_35B_REPO=${HALOGEN_35B_REPO}"; \
       echo "HALOGEN_35B_REVISION=${HALOGEN_35B_REVISION}"; \
       echo "HALOGEN_35B_SHA256=\"${HALOGEN_35B_SHA256}\""; \
-      echo "BF16_TO_HGN_COMMIT=${BF16_TO_HGN_COMMIT}"; \
       echo "HALOGEN_DASHBOARD_COMMIT=${HALOGEN_DASHBOARD_COMMIT}"; \
       echo "TOOL_EVAL_BENCH_COMMIT=${TOOL_EVAL_BENCH_COMMIT}"; \
       echo "TOOL_EVAL_BENCH_VERSION=${TOOL_EVAL_BENCH_VERSION}"; \
@@ -313,7 +307,7 @@ RUN set -eu; \
       || { echo "versions.env must pin the 27B download to a commit with its hashes (scripts/pin-model.sh 27B)" >&2; exit 1; }; \
     printf '%s\n' "$HALOGEN_35B_REVISION" | grep -qxE '[0-9a-f]{40}' && [ -n "$HALOGEN_35B_REPO" ] && [ -n "$HALOGEN_35B_SHA256" ] \
       || { echo "versions.env must pin the 35B-A3B download to a commit with its hashes (scripts/pin-model.sh 35B)" >&2; exit 1; }; \
-    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt /tmp/toolchain-5.txt > /usr/share/halogen/toolchains.txt; \
+    cat /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt /tmp/toolchain-5.txt > /usr/share/halogen/toolchains.txt; \
     rm -f /tmp/toolchain-*.txt; \
     rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/share/halogen/packages.txt; \
     grep -q '^kernel-core-' /usr/share/halogen/packages.txt; \
