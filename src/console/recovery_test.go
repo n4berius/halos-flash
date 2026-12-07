@@ -194,7 +194,7 @@ func TestSameAsOther(t *testing.T) {
 	d := t.TempDir()
 	c.Dev = filepath.Join(d, "dev")
 	c.Cryptsetup = filepath.Join(d, "cryptsetup")
-	write(t, c.Cryptsetup, "#!/bin/sh\n[ \"$*\" = \"open --test-passphrase --key-file=- "+c.Dev+"/disk/by-uuid/u1\" ] || exit 9\n[ \"$(cat)\" = disk-pass1 ]\n")
+	write(t, c.Cryptsetup, "#!/bin/sh\n[ \"$*\" = \"open --test-passphrase --disable-external-tokens --token-type=halos-none --key-file=- "+c.Dev+"/disk/by-uuid/u1\" ] || exit 9\n[ \"$(cat)\" = disk-pass1 ]\n")
 	c.Auth = filepath.Join(d, "auth")
 	write(t, c.Auth, "#!/bin/sh\n[ \"$(tr '\\0' ' ')\" = 'admin admin-pass1 ' ]\n")
 	os.Chmod(c.Cryptsetup, 0o755)

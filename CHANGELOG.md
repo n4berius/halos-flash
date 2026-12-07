@@ -51,10 +51,11 @@ it promotes.
   Settings) turns SSH and the other screens' login prompts off and needs the
   recovery boot; it is off by default for now (#209).
 - Security hardening of the console (#HARDEN): `halosd` makes changes only for a person who
-  logged in, and the audit log names that admin or laptop. `halosd` runs in a tighter sandbox.
+  logged in (for the record, not a wall against root), and the audit log names that admin or
+  laptop. `halosd` runs in a tighter sandbox.
   A setting whose value opens a quote is refused. Only the machine itself can turn lockdown on
   or off, never a laptop. Lockdown also closes systemd's own SSH sockets. The recovery shell
-  gets an audit login id and stops after 15 idle minutes. The boot menu password can not be the
+  gets an audit login id and a new screen after 15 idle minutes. The boot menu password can not be the
   same as the disk passphrase or the admin password. The selftest checks GRUB's saved recovery
   switch and warns when systemd's debug shell is on.
 - A display connected to the machine shows the console instead of a login prompt. Changes

@@ -529,7 +529,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 			who.loginUID = u.Uid
 		}
 	}
-	if d.needLogin && !who.remote && who.user == "" {
+	if d.needLogin && !who.remote && who.user == "" && who.loginUID == "" {
 		d.logf("%s asked: %s: refused, no login", who.text, shown)
 		r.Error = "halosd makes changes only for someone who logged in (SSH, a console login, " +
 			"or the display's sign-in); a service with no login can't"

@@ -501,11 +501,11 @@ if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || grep -q '^Conf
   || ! grep -q 'if \[ -n "${superusers}" \]; then' files/usr/share/halos/grub/custom.cfg; then
   echo "the recovery shell lost its kernel-line condition, or its GRUB entry its password" >&2; exit 1
 fi
-# The recovery shell runs a PAM session (an audit login id) and ends when idle.
-if ! grep -qx 'PAMName=halos-recovery' files/usr/lib/systemd/system/halos-recovery.service \
-  || ! grep -q '^session .*required .*pam_loginuid.so' files/etc/pam.d/halos-recovery \
-  || ! grep -q '"TMOUT=900"' src/console/recovery.go; then
-  echo "the recovery shell lost its PAM session or idle timeout" >&2; exit 1
+# The recovery shell sets its audit login id itself (no PAM to break) and ends when idle.
+if grep -q '^PAMName=' files/usr/lib/systemd/system/halos-recovery.service \
+  || ! grep -qx 'TMOUT=900' files/usr/share/halos/recovery.bashrc \
+  || ! grep -q '"/proc/self/loginuid", \[\]byte("0")' src/console/recovery.go; then
+  echo "the recovery shell lost its login id or idle end, or depends on PAM" >&2; exit 1
 fi
 # Lockdown: sshd and every login prompt skip their start while /etc/halos/lockdown exists.
 for d in sshd.service sshd.socket sshd@.service getty@.service serial-getty@.service \

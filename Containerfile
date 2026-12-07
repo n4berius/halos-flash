@@ -224,7 +224,7 @@ RUN set -eu; \
     chmod 0700 /usr/libexec/halos/halos-auth; \
     ldd /usr/libexec/halos/halos-auth | grep -q 'libpam\.so'; \
     grep -q '^auth .*include .*system-auth' /etc/pam.d/halos-console; \
-    grep -q '^session .*required .*pam_loginuid.so' /etc/pam.d/halos-recovery; \
+    grep -qx 'TMOUT=900' /usr/share/halos/recovery.bashrc; \
     if printf 'x\0' | /usr/libexec/halos/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every

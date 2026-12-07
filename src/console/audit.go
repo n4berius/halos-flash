@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -91,8 +92,16 @@ func inUnit(pid int32, unit string) bool {
 	return false
 }
 
+// The login uid is written through /proc/self, whose write the kernel takes only from the
+// thread-group leader: keep main on the main thread for _as-login (and the recovery shell).
+func init() {
+	if len(os.Args) > 1 && (os.Args[1] == "_as-login" || os.Args[1] == "recovery") {
+		runtime.LockOSThread()
+	}
+}
+
 // asLoginMain is halos _as-login <uid> <program> [args...]: set this process's login uid
-// (needs CAP_AUDIT_CONTROL, and no login uid yet: halosd has none), then run the program.
+// (allowed while it has none, as halosd's children), then run the program.
 func asLoginMain(args []string) int {
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: halos _as-login <uid> <program> [args...]")

@@ -607,7 +607,9 @@ else
 fi
 # systemd's debug shell: a root shell on tty9 with no password. Fine to find a fault, never to
 # leave on (it is a way past lockdown and the console's sign-in).
-if grep -qE '(^| )(rd\.)?systemd\.debug[-_]shell(=1|=yes|=true|=tty[0-9]+)?( |$)' "$cmdline" 2> /dev/null \
+# Any value but an explicit no turns it on (systemd takes a boolean or a tty).
+dbg="$(tr ' ' '\n' < "$cmdline" 2> /dev/null | grep -E '^(rd\.)?systemd\.debug[-_]shell(=|$)' | tail -n 1 || true)"
+if { [ -n "$dbg" ] && ! [[ "${dbg#*=}" =~ ^(0|no|n|false|f|off)$ && "$dbg" == *=* ]]; } \
   || { have systemctl && [ "$(run systemctl is-active debug-shell.service)" = active ]; }; then
   say WARN debug-shell "systemd's debug shell (a root shell on tty9, no password) is on: remove systemd.debug_shell from the kernel arguments, or sudo systemctl disable --now debug-shell"
 elif have systemctl && [ "$(run systemctl is-enabled debug-shell.service)" = enabled ]; then

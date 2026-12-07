@@ -298,8 +298,9 @@ grep -q "^/usr/libexec/halos/save-recovery vda <<'HALOS_HASH'\$" "$ks" || { echo
 for same in adminsecret halogentest; do
   sed -i "s/^boot_password=.*/boot_password=$same/" "$work/answers"
   run < /dev/null
-  stopped && grep -q 'equals another password or the disk passphrase' "$work/out" \
-    || { echo "a boot menu password equal to $same was taken" >&2; exit 1; }
+  if ! stopped || ! grep -q 'equals another password or the disk passphrase' "$work/out"; then
+    echo "a boot menu password equal to $same was taken" >&2; exit 1
+  fi
 done
 sed -i 's/^boot_password=.*/boot_password=Boot-pass2/' "$work/answers"
 echo xfs > "$work/fs.vda"

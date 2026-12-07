@@ -35,6 +35,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -524,7 +525,10 @@ func sameAsOther(ctx context.Context, c Config, pw, admin string) string {
 				continue
 			}
 			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-			cmd := command(tctx, c.Cryptsetup, "open", "--test-passphrase", "--key-file=-", dev)
+			// No token: cryptsetup tries a volume's tokens first (systemd's TPM one unlocks with no
+			// passphrase), and would then say yes to any password.
+			cmd := command(tctx, c.Cryptsetup, "open", "--test-passphrase", "--disable-external-tokens",
+				"--token-type=halos-none", "--key-file=-", dev)
 			cmd.Stdin = strings.NewReader(pw)
 			err := cmd.Run()
 			cancel()
@@ -605,12 +609,22 @@ func recoveryShell(out io.Writer) int {
     passwd <admin user>          a new password for the admin user
     systemctl reboot             leave: the next boot is a normal one
 
+  If halos do doesn't answer: rm /etc/halos/lockdown, then systemctl reboot.
   The shell ends after 15 minutes without a command, and this screen comes back.
 
 `)
-	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", "HOME=/root", "TERM=linux", "LANG=C.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/bin/bash",
-		"TMOUT=900"} // bash ends an idle shell; systemd starts the banner again
-	err := syscall.Exec("/usr/bin/bash", []string{"-bash"}, env)
+	// An audit login id (root's), so the rules that need one record what is done here and
+	// halosd takes changes from it. This process has none yet, so the kernel allows it without
+	// PAM: the recovery boot must not depend on the PAM stack, a common thing to break.
+	runtime.LockOSThread()
+	if err := os.WriteFile("/proc/self/loginuid", []byte("0"), 0); err != nil {
+		fmt.Fprintln(out, "halos recovery: no audit login id ("+err.Error()+"); halos do may refuse")
+	}
+	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", "HOME=/root", "TERM=linux", "LANG=C.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/bin/bash"}
+	// recovery.bashrc reads the system's settings and sets TMOUT for this shell only (not
+	// exported: in scripts it would end every read after 15 minutes). bash then ends an idle
+	// shell, and systemd shows the banner again.
+	err := syscall.Exec("/usr/bin/bash", []string{"bash", "--rcfile", "/usr/share/halos/recovery.bashrc", "-i"}, env)
 	fmt.Fprintln(out, "halos recovery: no shell: "+err.Error())
 	return 1
 }

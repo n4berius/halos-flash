@@ -450,8 +450,10 @@ ok "the selftest says whether the recovery boot is set up and lockdown on, and c
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS debug-shell: off'
 FAKE_DEBUG_EN=enabled "$selftest" > "$work/out" 2>&1 || true; expect '^WARN debug-shell: enabled for the next boot'
 FAKE_DEBUG=active "$selftest" > "$work/out" 2>&1 || true; expect '^WARN debug-shell: .* is on'
-echo "BOOT_IMAGE=x systemd.debug_shell" >> "$work/cmdline"
+echo "BOOT_IMAGE=x systemd.debug_shell=/dev/tty9" >> "$work/cmdline"
 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN debug-shell: .* is on'
+/usr/bin/cp "$work/cmdline.keep" "$work/cmdline"; echo "BOOT_IMAGE=x systemd.debug_shell=off" >> "$work/cmdline"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS debug-shell: off'
 /usr/bin/cp "$work/cmdline.keep" "$work/cmdline"
 ok "the selftest warns about systemd's debug shell"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'

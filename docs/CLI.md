@@ -280,8 +280,9 @@ password, so use `halosctl` for them. The journal records each change and who lo
 ask for it: `sudo journalctl -u halosd`.
 
 `halosd` makes a change only for a person who logged in: over SSH, at a login prompt, in the
-recovery shell, or with the display's sign-in (`L`). A service with no login can not send a
-change. The read actions do not need a login. The audit log also records each change, with
+recovery shell, or with the display's sign-in (`L`). This rule is for the record and against
+mistakes. It does not stop a program that already runs as root: such a program can do the
+change itself. The read actions do not need a login. The audit log also records each change, with
 the name of the admin or the laptop: `sudo ausearch -m USER_CMD -i`. The commands that `halosd`
 runs for an admin have that admin's audit login id, so `sudo ausearch -k halosctl -i` also
 shows them under the admin's name.
@@ -362,8 +363,8 @@ To use it:
 2. Select **halOS recovery: restart into a root shell on this screen**.
 3. GRUB asks for a user name and a password. Type `root` and the boot menu password.
 4. The machine restarts. The screen then shows a root shell, not the console. The shell stops
-   after 15 minutes without a command, and the screen shows a new one. The audit log records
-   what you do in it under the login id of root.
+   after 15 minutes without a command, and the screen shows a new one (this clears the screen;
+   it is not a lock). The audit log records what you do in it under the login id of root.
 5. Repair what is necessary. For example, `halos do lockdown off`, `passwd <admin>` or
    `halosctl rollback`. Then `systemctl reboot`. The next boot is a normal boot.
 

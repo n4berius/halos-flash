@@ -334,7 +334,8 @@ else
   rec_has ' halos\.recovery systemd\.setenv=SYSTEMD_SULOGIN_FORCE=1'
   rec_has '^RECBOOT active inactive 0$'
   rec_has '^Recovery boot: this is a recovery boot$'
-  rec_has '^RECLOGIN 0 900$' # PAM gave the shell an audit login id (root), and it ends when idle
+  rec_has '^RECLOGIN 0 900$' # the shell has an audit login id (root), and it ends when idle
+  rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and halosctl run with that login id
   rec_has '^PASS recovery-switch: not set'; rec_has '^PASS debug-shell: off'
   rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive on$'
   rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'

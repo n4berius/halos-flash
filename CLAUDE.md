@@ -545,11 +545,12 @@ name, but allows saying halOS runs Halogen.
   before upsmon's shutdown): root shell on tty1, switch cleared, lockdown on and off.
   Not done: lockdown by default, the TUI setting the password, macOS/Windows client.
   Hardening (owner agreed all ten audit ideas of phases 3 and 5): halosd's `needLogin` (on in
-  `runDaemon`, off in tests): a change on the local socket needs the caller's login uid, or
+  `daemonMain`, off in tests; for the record, not a wall: a root process with no login uid may
+  set its own): a change on the local socket needs the caller's login uid, or
   `for:<name>` sent from a process whose cgroup is `/system.slice/halos-kiosk.service`
   (`inUnit`); reads need none. Each change writes an `AUDIT_USER_CMD` record (`audit.go`,
   netlink; acct and cmd hex-encoded) and runs as `halos _as-login <uid> <argv>` (writes
-  `/proc/self/loginuid`, refuses to run without it), so the halosctl/halogenctl exit rules record
+  `/proc/self/loginuid` from the main thread, `init` locks it; refuses to run without it), so the halosctl/halogenctl exit rules record
   the admin. halosd.service adds ProtectKernelLogs, RestrictRealtime, native syscalls,
   `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` (not ProtectClock: its device
   list; not ProtectHome: /root). render-config ignores a value that, after one matching pair of
@@ -557,8 +558,11 @@ name, but allows saying halOS runs Halogen.
   console's `Kind.check` refuse it (`unmatchedQuote`). `lockdown` is a `local` action. Drop-ins
   for systemd-ssh-generator's `sshd-unix-local|vsock|unix-export.socket` (they start the packaged
   `sshd@.service`, which the build checks exists); lockdown stops them and off starts the
-  `generated` ones. halos-recovery.service has `PAMName=halos-recovery` (pam_loginuid; account
-  pam_permit; system-auth's session) and the shell `TMOUT=900`; VM `RECLOGIN 0 900`. Boot menu
+  `generated` ones. the recovery shell writes its own login uid 0 (no `PAMName`: a broken PAM stack
+  must not take the last way in) and runs `bash --rcfile /usr/share/halos/recovery.bashrc -i`
+  (`TMOUT=900`, not exported); VM `RECLOGIN 0 900`. cryptsetup `--test-passphrase` needs
+  `--disable-external-tokens --token-type=halos-none`: else a TPM token unlocks and any
+  passphrase "matches" (also fixed in tang-unlock). Boot menu
   password: the installer's `same_secret` (admin, root, LUKS), `halos recovery password`'s
   `sameAsOther` (cryptsetup `--test-passphrase` per crypttab volume, halos-auth for SUDO_USER).
   Selftest `recovery-switch` (grubenv's `halos_recovery`: none PASS, halOS's value WARN, else

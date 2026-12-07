@@ -16,10 +16,8 @@ StartLimitIntervalSec=0
 # Clear the switch first, so the boot after this one is normal whatever happens here.
 ExecStartPre=-/usr/bin/halos recovery clear
 ExecStart=/usr/bin/halos recovery shell
-# A PAM session (/etc/pam.d/halos-recovery): pam_loginuid gives the shell an audit login id
-# (root's), so the audit rules that need one (halosctl, halogenctl, os-update) record what is
-# done here, and halosd takes changes from it. No password: GRUB's boot menu password was it.
-PAMName=halos-recovery
+# No PAMName: the recovery boot must not depend on the PAM stack. halos recovery shell sets
+# the audit login id (root's) itself. No password: GRUB's boot menu password was it.
 StandardInput=tty
 StandardOutput=tty
 StandardError=tty
