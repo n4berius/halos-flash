@@ -16,6 +16,14 @@ it promotes.
   New setting `HALOGEN_THINK_PRESENCE_PENALTY` (35B only, off by default; `1.5` is Qwen's value) for
   agent sessions that loop while thinking. Flash-Next and the 27B are unchanged, and no model
   downloads again.
+- A smaller image: about 355 MB less on disk and 160 MB less to download. Gone: Qualcomm and
+  Realtek Wi-Fi and Bluetooth firmware (the image has no Wi-Fi software; MediaTek's stays for
+  freyja's card, whose driver asks for it at boot), programs nothing in halOS uses (among
+  them `rpm-ostree`, NFS, crash-dump and cloud tools), the admin tools `btop`, `nvtop`, `htop`,
+  `amd-smi`, `rocm-smi`, `tmux` and `vim` (the console shows the same data; `nano` stays), man
+  pages, package documentation and translations. The AMD GPU and NPU drivers and firmware stay.
+  The selftest now checks the GPU through its driver (`gpu-sysfs`) instead of `amd-smi`, and the
+  idle `systemd-oomd` and RAID watchers are off (#213).
 - Releases are now cut from `main`, alpha or stable, and never promoted: each release builds
   `main` under the next number. There are no more RC releases. A machine on `rc` (or `beta`) gets the
   stable releases. `halosctl switch` no longer offers `rc`, but still accepts it (#207).
