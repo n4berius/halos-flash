@@ -425,7 +425,11 @@ while time.time() < deadline:
             sys.exit("the recovery boot showed the console, not the recovery shell")
         continue
     # tty1 shows the console (halos-kiosk.service), with no login prompt: log in on tty2.
-    if ("sign in" in low or "screens" in low or "halos" in low and "overview" in low) and "login:" not in text and "passphrase" not in low:
+    # Without kmscon on tty1 the console is drawn by the kernel's own small font, which OCR reads
+    # in pieces: its title bar names the host (halostest), which a login prompt shows only with
+    # "login:" beside it.
+    if ("sign in" in low or "screens" in low or "halostest" in low or "halos" in low and "overview" in low) \
+            and "login:" not in text and "passphrase" not in low:
         cmd("sendkey ctrl-alt-f2")
         continue
     if "login:" in text:
