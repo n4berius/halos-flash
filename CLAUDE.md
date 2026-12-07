@@ -467,7 +467,12 @@ name, but allows saying halOS runs Halogen.
   Ctrl-Alt-F2 when it sees the console. q/Ctrl-C do nothing; the journal (Logs, Overview's log)
   shows only after a sign-in; `apply` opens the sign-in first and sends `for:<name>`, which halosd
   logs and uses as `SUDO_USER` when the caller has no login uid. `L` signs in or out, 5 minutes
-  without a key sign out. The check is `/usr/libexec/halos/halos-auth` (C, `src/console/auth`,
+  without a key or 15 in all sign out. A change chosen before a sign-in is asked about again
+  after it (`m.pending`: a passer-by could queue one for the next admin), a sign-in box idle a
+  minute closes and drops it, wrong and non-admin answers read the same, and from the third wrong
+  try the console waits (2 s doubling, at most a minute; no faillock, which a passer-by could use
+  to lock the admin out of SSH). Ctrl-C in the editor acts as Esc, the selftest's `r` needs a
+  sign-in, and the unit has `StartLimitIntervalSec=0`. The check is `/usr/libexec/halos/halos-auth` (C, `src/console/auth`,
   built with gcc and pam-devel in the console stage, 0700): stdin `<user>\0<password>\0`, PAM
   service `halos-console` (`/etc/pam.d`, system-auth), then wheel membership; exit 0 ok, 1 wrong,
   2 not wheel, 3 error. Selftest `kiosk`. Next: a single install ISO, phase 4 (owner's end goal

@@ -223,10 +223,12 @@ When you connect a display to the machine, it shows the console. There is no log
 on the first screen (tty1), and `q` does nothing: there is nothing behind the console. All
 screens show, except the journal: it can hold the names and addresses of your clients. To
 change a setting, or to see the journal, sign in: press `L`, then type the name and password
-of an admin (an account in the `wheel` group, as for `sudo`). The system's password rules
-apply, with the same delay and lockout after wrong passwords. The sign-in stops when you press
-`L` again, or after 5 minutes with no key. Changes go through `halosd`, and its journal records
-the name that signed in.
+of an admin (an account in the `wheel` group, as for `sudo`). After three wrong tries the
+console makes you wait before the next one, longer each time (up to a minute); no account is
+locked. The sign-in stops when you press `L` again, after 5 minutes with no key, or after
+15 minutes in all. If a change was chosen before the sign-in, the console asks about it again
+after it. The selftest also runs only after a sign-in. Changes go through `halosd`, and its
+journal records the name that signed in.
 
 For now, Ctrl-Alt-F2 (to F6) still gives a normal login prompt, as a way back in while the
 console is new. `halos-kiosk.service` runs the console on tty1.

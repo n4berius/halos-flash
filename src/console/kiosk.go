@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,7 +17,18 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-const unlockIdle = 5 * time.Minute
+const (
+	unlockIdle = 5 * time.Minute
+	loginIdle  = time.Minute      // a sign-in box left this long is closed, and its change dropped
+	signInMax  = 15 * time.Minute // a sign-in ends after this, keys or not
+)
+
+var loginName = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`) // halos-auth's and halosd's rule
+
+type pendingApply struct {
+	name string
+	req  Request
+}
 
 type login struct {
 	user, pass []rune
@@ -25,6 +37,9 @@ type login struct {
 	busy       bool
 	then       *Request // the change that asked for the sign-in
 	thenName   string
+	at         time.Time // the last key in the box
+	fails      int       // wrong tries in a row, for the wait between them
+	waitUntil  time.Time
 }
 
 type loginMsg struct {
@@ -35,11 +50,11 @@ type loginMsg struct {
 // unlocked: an admin signed in and pressed a key within the last 5 minutes. Outside the kiosk
 // the console is already root's (sudo), so it is always unlocked.
 func (m *model) unlocked() bool {
-	return !m.kiosk || (m.signedIn != "" && m.now().Sub(m.lastKey) < unlockIdle)
+	return !m.kiosk || (m.signedIn != "" && m.now().Sub(m.lastKey) < unlockIdle && m.now().Sub(m.signedAt) < signInMax)
 }
 
 func (m *model) openLogin(then *Request, name string) {
-	m.login = &login{then: then, thenName: name}
+	m.login = &login{then: then, thenName: name, at: m.now(), fails: m.fails, waitUntil: m.waitUntil}
 }
 
 // checkLogin runs halos-auth with the name and password on its standard input.
@@ -85,6 +100,13 @@ func (m *model) loginKey(k string) tea.Cmd {
 			l.err = "Type your name and password."
 			return nil
 		}
+		if w := l.waitUntil.Sub(m.now()); w > 0 {
+			l.err = "Too many wrong tries: wait " + w.Round(time.Second).String() + "."
+			return nil
+		}
+		if !loginName.MatchString(string(l.user)) || len(string(l.pass)) > 400 {
+			return func() tea.Msg { return loginMsg{string(l.user), 1} }
+		}
 		l.busy, l.err = true, ""
 		return m.checkLogin(string(l.user), string(l.pass))
 	case "backspace":
@@ -118,15 +140,23 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 	l.pass = nil
 	switch msg.code {
 	case 0:
-		m.signedIn, m.lastKey, m.login = msg.user, m.now(), nil
-		m.notice = "Signed in as " + msg.user + ". L signs out; 5 minutes without a key does too."
+		m.signedIn, m.lastKey, m.login, m.fails = msg.user, m.now(), nil, 0
+		m.signedAt = m.now()
+		m.notice = "Signed in as " + msg.user + ". L signs out; so do 5 minutes without a key, and 15 minutes in all."
 		if l.then != nil {
-			return m.apply(l.thenName, *l.then)
+			m.pending = &pendingApply{l.thenName, *l.then}
+			m.notice = "Signed in as " + msg.user + ". Apply " + describe(*l.then) + "? Enter or y applies it, any other key doesn't."
 		}
-	case 1:
-		l.err = "Wrong name or password."
-	case 2:
-		l.err = msg.user + " isn't an admin (the wheel group), so it can't change settings."
+	case 1, 2:
+		// The same answer for a wrong password and a right one of an account that isn't an
+		// admin, so the display tells nobody which passwords are right.
+		m.fails++
+		l.fails = m.fails
+		if m.fails >= 3 {
+			m.waitUntil = m.now().Add(min(time.Duration(1<<min(m.fails-3, 6))*time.Second*2, time.Minute))
+			l.waitUntil = m.waitUntil
+		}
+		l.err = "Wrong name or password, or not an admin (the wheel group)."
 	default:
 		l.err = "The password check failed. See the journal (sudo journalctl -t halos-auth) from a recovery console."
 	}

@@ -97,15 +97,19 @@ exit 2
 		t.Fatalf("the password showed:\n%s", out)
 	}
 	run(m, m.key("enter"))
-	if m.login == nil || m.login.err != "Wrong name or password." || len(m.login.pass) != 0 {
+	if m.login == nil || !strings.HasPrefix(m.login.err, "Wrong name or password") || len(m.login.pass) != 0 {
 		t.Fatalf("wrong password: %+v", m.login)
 	}
 	typ("pw")
-	cmd := m.key("enter")
-	msg := cmd()
-	_, next := m.Update(msg)
-	run(m, next)
-	if m.signedIn != "adm1" || !strings.HasPrefix(m.notice, "Done: set HALOGEN_ACCESS_LOG") {
+	run(m, m.key("enter"))
+	if m.signedIn != "adm1" || m.pending == nil || !strings.Contains(m.notice, "Apply set HALOGEN_ACCESS_LOG quiet?") {
+		t.Fatalf("no second question after sign-in: %q", m.notice)
+	}
+	if b, _ := os.ReadFile(c.Configs + "/halogen.env"); strings.Contains(string(b), "HALOGEN_ACCESS_LOG=quiet") {
+		t.Fatal("the change ran before the admin confirmed it")
+	}
+	run(m, m.key("y"))
+	if !strings.HasPrefix(m.notice, "Done: set HALOGEN_ACCESS_LOG") {
 		t.Fatalf("after sign-in: %q %q", m.signedIn, m.notice)
 	}
 	if !strings.Contains(log.String(), "signed in on the display as adm1") {
@@ -127,11 +131,58 @@ exit 2
 	m.key("tab")
 	typ("pw")
 	run(m, m.key("enter"))
-	if m.login == nil || !strings.Contains(m.login.err, "isn't an admin") {
+	if m.login == nil || m.login.err != "Wrong name or password, or not an admin (the wheel group)." {
 		t.Fatalf("non-admin: %+v", m.login)
 	}
 	m.key("esc")
 	if m.login != nil || m.signedIn != "" {
 		t.Fatal("esc")
+	}
+
+	// Ctrl-C in the Settings editor doesn't quit either; the selftest needs a sign-in.
+	m.key("5")
+	m.setSel = find("HALOGEN_ACCESS_LOG")
+	m.key("enter")
+	if m.key("ctrl+c") != nil || m.ctx.Err() != nil || m.edit != nil {
+		t.Fatal("ctrl+c in the editor quit the kiosk")
+	}
+	m.key("4")
+	m.key("t")
+	if m.key("r") != nil || !strings.Contains(m.notice, "needs an admin's sign-in") {
+		t.Fatalf("selftest ran while locked: %q", m.notice)
+	}
+
+	// A sign-in box left alone closes, and drops the change it holds.
+	m.openLogin(&Request{Action: "halogen-restart"}, "")
+	now = now.Add(2 * time.Minute)
+	m.key("a")
+	if m.login != nil || !strings.Contains(m.notice, "dropped") {
+		t.Fatal("an old sign-in box stayed")
+	}
+
+	// After three wrong tries the next one waits.
+	m.fails = 0
+	m.key("L")
+	for i := 0; i < 3; i++ {
+		m.login.user, m.login.pass, m.login.field = []rune("adm1"), []rune("no"), 1
+		run(m, m.key("enter"))
+	}
+	m.login.pass = []rune("pw")
+	if m.key("enter") != nil || !strings.HasPrefix(m.login.err, "Too many wrong tries") {
+		t.Fatalf("no wait: %+v", m.login)
+	}
+	now = now.Add(time.Minute)
+	m.login.at = now
+	run(m, m.key("enter"))
+	if m.signedIn != "adm1" {
+		t.Fatalf("after the wait: %+v", m.login)
+	}
+	// 15 minutes in all, however many keys.
+	for i := 0; i < 20; i++ {
+		now = now.Add(time.Minute)
+		m.key("1")
+	}
+	if m.signedIn != "" {
+		t.Fatal("a sign-in lasted past 15 minutes")
 	}
 }

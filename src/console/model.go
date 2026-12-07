@@ -104,10 +104,14 @@ type model struct {
 	applying   string // the request halosd is carrying out, if any
 	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
 
-	kiosk    bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
-	signedIn string    // the admin signed in on the display
-	lastKey  time.Time // the last key while signed in
-	login    *login
+	kiosk     bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	signedIn  string    // the admin signed in on the display
+	lastKey   time.Time // the last key while signed in
+	signedAt  time.Time // when the sign-in began
+	fails     int       // wrong sign-ins in a row on the display
+	waitUntil time.Time // no sign-in before this, after 3 wrong ones
+	login     *login
+	pending   *pendingApply // a change chosen before a sign-in, asked about again after it
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -397,17 +401,35 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) key(k string) tea.Cmd {
 	if m.kiosk {
 		if m.login != nil {
+			if m.now().Sub(m.login.at) > loginIdle {
+				m.login, m.notice = nil, "The sign-in box was left open, so it was closed and its change dropped."
+				return nil
+			}
+			m.login.at = m.now()
 			return m.loginKey(k)
 		}
+		if p := m.pending; p != nil {
+			// After a sign-in, the change that asked for it is asked about again: it may have been
+			// chosen by someone else before the admin came.
+			m.pending = nil
+			if k == "enter" || k == "y" {
+				return m.apply(p.name, p.req)
+			}
+			m.notice = "Not applied: " + describe(p.req) + "."
+			return nil
+		}
 		if m.signedIn != "" && !m.unlocked() {
-			m.signedIn, m.notice = "", "Signed out after 5 minutes without a key."
+			m.signedIn, m.notice = "", "Signed out (5 minutes without a key, or 15 minutes in all)."
 		}
 		if m.signedIn != "" {
 			m.lastKey = m.now()
 		}
 		switch k {
 		case "q", "ctrl+c":
-			if m.edit == nil {
+			if m.edit == nil || k == "ctrl+c" {
+				if k == "ctrl+c" && m.edit != nil {
+					m.edit = nil // Esc's job here: Ctrl-C never quits the display's console
+				}
 				m.notice = "This is the machine's own display: there is nothing to quit to."
 				return nil
 			}
@@ -523,6 +545,10 @@ func (m *model) key(k string) tea.Cmd {
 		list := m.shownChecks()
 		switch k {
 		case "r", "enter":
+			if !m.unlocked() {
+				m.notice = "Running the selftest needs an admin's sign-in on this display: press L."
+				return nil
+			}
 			return m.startSelftest()
 		case "f":
 			m.problems = !m.problems

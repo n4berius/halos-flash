@@ -70,6 +70,9 @@ int main(void) {
 	password = buf + ul + 1;
 	if (strnlen(password, got - ul - 1) >= got - ul - 1)
 		return 3; /* no closing NUL */
+	/* the console's and halosd's rule: ^[a-z_][a-z0-9_-]{0,31}$ */
+	if (!((user[0] >= 'a' && user[0] <= 'z') || user[0] == '_'))
+		return 1;
 	for (const char *c = user; *c; c++)
 		if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-'))
 			return 1;
@@ -78,7 +81,6 @@ int main(void) {
 	if (pam_start("halos-console", user, &pc, &h) != PAM_SUCCESS)
 		return 3;
 	pam_set_item(h, PAM_TTY, "tty1");
-	pam_set_item(h, PAM_RUSER, "root");
 	int rc = pam_authenticate(h, PAM_DISALLOW_NULL_AUTHTOK);
 	if (rc == PAM_SUCCESS)
 		rc = pam_acct_mgmt(h, PAM_DISALLOW_NULL_AUTHTOK);

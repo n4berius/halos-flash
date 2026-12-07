@@ -393,7 +393,8 @@ while time.time() < deadline:
         asked = True
         continue
     # tty1 shows the console (halos-kiosk.service), with no login prompt: log in on tty2.
-    if "sign in" in text.lower() and "login:" not in text:
+    low = text.lower()
+    if ("sign in" in low or "screens" in low or "halos" in low and "overview" in low) and "login:" not in text and "passphrase" not in low:
         cmd("sendkey ctrl-alt-f2")
         continue
     if "login:" in text:

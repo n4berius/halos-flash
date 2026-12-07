@@ -1,7 +1,8 @@
 #%PAM-1.0
 # halOS's console on the display (halos console --kiosk, through /usr/libexec/halos/halos-auth):
-# the password check that unlocks changes. The system's own rules (delay, lockout after failed
-# tries) come from system-auth; the console also needs the account in the wheel group.
+# the password check that unlocks changes. The system's own rules (the delay after a wrong
+# password) come from system-auth; the console also needs the account in the wheel group, and
+# waits longer after each wrong try from the third.
 auth       required     pam_env.so
 auth       include      system-auth
 account    required     pam_nologin.so

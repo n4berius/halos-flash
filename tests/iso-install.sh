@@ -196,10 +196,11 @@ if ! grep -qE '^UDBUS [1-9]' "$out/report.txt" || ! grep -q '^UDBUSLOG .*securit
 fi
 grep -qE '^UDBUSADMIN [1-9]' "$out/report.txt" || { echo "the control call to udisks2 got no answer, so the halogen check proves nothing:" >&2; grep '^UDBUS' "$out/report.txt" >&2; exit 1; }
 # The serial login prompt has the port check and still starts where the port answers (ttyS0).
-grep -qx 'KIOSK active masked 1' "$out/report.txt" \
-  || { grep KIOSK "$out/report.txt" >&2; echo "the console isn't on the display's tty1" >&2; exit 1; }
 grep -qx 'SERIALGETTY active 1' "$out/report.txt" \
   || { grep SERIALGETTY "$out/report.txt" >&2; echo "the serial getty check is wrong" >&2; exit 1; }
+# The console owns the display's tty1 (halos-kiosk.service), with getty@tty1 masked.
+grep -qx 'KIOSK active masked 1' "$out/report.txt" \
+  || { grep KIOSK "$out/report.txt" >&2; echo "the console isn't on the display's tty1" >&2; exit 1; }
 if [ -n "$luks" ]; then grep -q 'crypto_LUKS' "$out/report.txt"; fi
 grep -q 'halogen-fetch:' "$out/report.txt"
 # halosctl reads bootc's status and the image's release file on a real install.
