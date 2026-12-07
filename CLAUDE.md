@@ -1957,6 +1957,17 @@ pipeline, console); the notes below are the history per Halogen version. When th
   `options.allowed`, the templates, option-kinds, the Quadlet and kernel arguments stay. The weights
   revision and the 27B pin are unchanged. Not checked: the 35B's start with the tower, its memory
   and image speed (freyja).
+- **Halogen 0.22.3** (#210, the update workflow's PR, finished by hand): `HALOGEN_THINK_PRESENCE_PENALTY`
+  (35B only, -2 to 2) is new in FLAGS.md, so allowed, commented in the templates and given an
+  option-kinds line (the workflow stopped at `tests/run.sh` without it). The image's entrypoint again
+  differs from the public `deploy/entrypoint.sh` at e0e3eb0 (still 0.22.1's text): it adds
+  `model_sampling_defaults` (the 35B gets temperature 1.0, top_p 0.95, top_k 20 when unset; the
+  think penalty is dropped with a line on other models), `arena_fits_q4` (a 1M-context 35B keeps
+  `HALOGEN_MAX_TOK` 32768 unless the KV pool and arena pass the GPU's `mem_info_gtt_total`) and
+  exports `HALOGEN_HC_SN_DEC` (default 2; not in FLAGS.md, so not allowed here). New layers: the
+  engine binaries, `qwen4a3-tune.plan`, `serve_api.py`, the entrypoint; `models.txt` and
+  `halogen-bench.py` are 0.22.2's layers (read anonymously from ghcr.io). Host-setup changes only
+  image tags; the weights revision and both pins are unchanged.
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at
   `/srv/models/adapters` or `/srv/models/flash/*/adapters` (0.21.0's `adapters_setup` runs
   `lora_to_hgn.py --scan` on the folder beside the checkpoint at every start, 27B only today;
