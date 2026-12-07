@@ -466,7 +466,9 @@ def wait_serial(marker, seconds):
     sys.exit(f"{marker} never reached the serial log")
 
 if mode == "recovery":
-    run("recovery")
+    # Sourced, not run with bash: TMOUT is the shell's own variable (not exported), and the
+    # report reads it from the root shell itself.
+    typed(f". {PROBE}/recovery.sh\n")
     log = wait_serial("RECOVERY-END", 600)
     (out / "recovery.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("RECOVERY-START")[-1].split("RECOVERY-END")[0]))
     typed("systemctl poweroff\n")
