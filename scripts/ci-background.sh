@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run a slow CI step in the background while later steps go on, then wait for it where its
-# result is needed (iso.yml: freeing disk space, installing the VM tools, pulling the ISO builder).
+# result is needed (build.yml's install test: freeing disk space, the VM tools, the ISO builder, the installer image).
 # Usage: scripts/ci-background.sh start <name> <command> [args...]
 #        scripts/ci-background.sh wait <name> [seconds]   print its output, exit with its status
 # The state lives in $RUNNER_TEMP/background (or $TMPDIR): <name>.log and, once done, <name>.rc.

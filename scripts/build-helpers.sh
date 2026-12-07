@@ -111,6 +111,11 @@ merge() { # $1: dir, then the part folders
     if [ -n "$(find "$part/tree" ! -type f ! -type d -print -quit)" ]; then
       echo "$part/tree holds something that is neither a file nor a folder" >&2; exit 1
     fi
+    # No setuid, setgid or sticky bits, nothing group- or world-writable, no hard links: the OS
+    # image copies these modes as they are (security audit of #206).
+    if [ -n "$(find "$part/tree" \( -perm /7022 -o \( -type f -links +1 \) \) -print -quit)" ]; then
+      echo "$part/tree holds a file with a special or writable mode, or a hard link" >&2; exit 1
+    fi
     check_files "$part" "$name" || exit 1
     cp -a "$part/tree/$name" "$dir/tree/$name"
   done

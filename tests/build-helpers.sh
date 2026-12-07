@@ -61,7 +61,7 @@ reset; sed -i "s|^base_version=.*|base_version=a b|" "$t/c/inputs"; refused "a b
 reset; sed -i "s|^image=.*|image=${FEDORA_BOOTC_IMAGE%:*}:other|" "$t/c/inputs"; refused "another base tag"
 echo "ok: the helpers record their inputs, and build.sh's check refuses other ones"
 
-# --resolve prints the base by digest, and HALOS_BASE (what iso.yml resolved once for the OS image
+# --resolve prints the base by digest, and HALOS_BASE (what build.yml's prepare job resolves once for the OS image
 # and the installer) is built on as given, but only the same repository by a full digest.
 [ "$(scripts/build-helpers.sh --resolve | cut -d' ' -f1)" = "$base" ] || { echo "--resolve doesn't print the base by digest" >&2; exit 1; }
 HALOS_BASE="$base" scripts/build-helpers.sh "$t/r" > /dev/null
@@ -115,4 +115,22 @@ rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; ln -s /etc/passwd "$t/x/tree/caddy/ext
 merge_refused "a part holding a link" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
 rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; rm "$t/x/tree/caddy/caddy"
 merge_refused "a part without its program" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; chmod 4755 "$t/x/tree/caddy/caddy"
+merge_refused "a setuid program" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; chmod 0666 "$t/x/tree/caddy/licenses/go-LICENSE"
+merge_refused "a world-writable file" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; ln "$t/x/tree/caddy/caddy" "$t/x/tree/caddy/caddy2"
+merge_refused "a hard link" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
 echo "ok: --part builds one helper, --merge takes only a full set from the same inputs"
+
+# CI's unpacking (scripts/ci-unpack-helpers.sh): each helper-<name>.tar into its own folder, then
+# --merge; a tar with members outside its own folder is refused.
+mkdir "$t/art"
+for p in $(scripts/build-helpers.sh --parts); do tar -C "$t" -cf "$t/art/helper-$p.tar" --transform "s|^p-$p|$p|" "p-$p"; done
+scripts/ci-unpack-helpers.sh "$t/art" "$t/u" > /dev/null
+diff -r "$t/u/tree" "$t/h/tree" > /dev/null || { echo "the unpacked and merged tree differs from a whole build's" >&2; exit 1; }
+mkdir -p "$t/evil/caddy" "$t/evil/dashboard"; echo x > "$t/evil/dashboard/halogen-dashboard"
+tar -C "$t/evil" -cf "$t/art/helper-caddy.tar" caddy dashboard
+rm -rf "$t/u"
+if scripts/ci-unpack-helpers.sh "$t/art" "$t/u" > /dev/null 2>&1; then echo "a tar writing another helper's folder was unpacked" >&2; exit 1; fi
+echo "ok: CI unpacks each helper's tar into its own folder and refuses one that reaches outside it"

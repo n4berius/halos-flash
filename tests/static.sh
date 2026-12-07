@@ -368,7 +368,7 @@ assert "check" in bj["sign"]["needs"], "signing must wait for the check job"
 assert bj["helper"]["needs"] == "prepare" and "helper" in bj["build"]["needs"], "the image jobs don't take the helper jobs' programs"
 parts = subprocess.run(["scripts/build-helpers.sh", "--parts"], capture_output=True, text=True, check=True).stdout.split()
 assert bj["helper"]["strategy"]["matrix"]["helper"] == parts, "build.yml's helper jobs aren't scripts/build-helpers.sh's PARTS"
-assert 'scripts/build-helpers.sh --merge' in str(bj["build"]["steps"]) and 'HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh' in str(bj["build"]["steps"]), "build.yml's image jobs don't use the helper jobs' programs"
+assert 'scripts/ci-unpack-helpers.sh' in str(bj["build"]["steps"]) and 'HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh' in str(bj["build"]["steps"]), "build.yml's image jobs don't use the helper jobs' programs"
 assert bj["push"]["permissions"] == {"contents": "read", "packages": "write"} and "environment" not in bj["push"], "push needs packages only"
 assert bj["publish"]["permissions"] == {"contents": "read", "packages": "write"} and "environment" not in bj["publish"], "publish needs packages only"
 assert bj["sign"]["environment"] == "signing" and bj["sign"]["permissions"].get("id-token") == "write", "sign must run in the signing environment"
@@ -376,8 +376,15 @@ for name, job in bj.items():
     assert name == "sign" or "environment" not in job, f"build.yml's {name} job uses an environment"
 for name in ("push", "sign", "publish"):
     assert "needs.prepare.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main"
-assert 'publish=true; fi' in str(bj["prepare"]["steps"]) and '"$GITHUB_REF" = refs/heads/main' in str(bj["prepare"]["steps"]) and '"$EVENT" != pull_request' in str(bj["prepare"]["steps"]), "only main's runs may publish"
-assert "iso" in bj["publish"]["needs"] and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
+assert 'publish=true; iso=true; fi' in str(bj["prepare"]["steps"]) and '"$GITHUB_REF" = refs/heads/main' in str(bj["prepare"]["steps"]) and '"$EVENT" != pull_request' in str(bj["prepare"]["steps"]), "only main's runs may publish"
+assert "iso" in bj["sign"]["needs"] and "tested-" in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
+# The digest each later job uses comes from the build job's outputs (one per leg), never from an artifact.
+legs = {f"digest-{v}-{k}" for v in ("npu", "no-npu") for k in ("fedora", "next")}
+assert set(bj["build"]["outputs"]) == legs and all(v == "${{ steps.save.outputs.%s }}" % k for k, v in bj["build"]["outputs"].items()), "build.yml's build job doesn't name every leg's digest"
+for name in ("iso", "push", "sign", "publish"):
+    assert bj[name]["env"]["DIGEST"] == "${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}" and "build" in bj[name]["needs"], f"build.yml's {name} job doesn't take the build job's digest"
+    assert "needs.build.result" not in bj[name]["if"], f"build.yml's {name} job waits for every build leg: one failed edition would stop the others"
+assert 'refs/heads/main' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't main's newest commit"
 assert '{"context": "check"}' in open(".github/rulesets/protect-main.json").read(), "the check job isn't a required check in the ruleset"
 # udisks2 (kept for fwupd, #106) is root's alone: a polkit rule refuses everyone else, and halogen
 # can't reach it on the bus.
@@ -407,11 +414,12 @@ echo "ok: root can't log in over SSH"
 # digest both signatures cover (checked above), so it needs no fetch before its push.
 for f in .github/workflows/*.yml; do
   code="$(grep -v -e '^[[:space:]]*#' -e 'oci-archive:' "$f")"   # commands only, not comments; a push into a file (oci-archive) is no registry push
-  grep -q 'podman push\|push-image.sh' <<< "$code" || continue
+  if [ "$f" = .github/workflows/build.yml ]; then continue; fi
+  grep -q 'podman push\|push-image.sh\|skopeo copy.*docker://' <<< "$code" || continue
   signs="$(grep -v -- '--fetch' <<< "$code")"
   grep -q 'sign-image.sh' <<< "$signs" || { echo "$f pushes images but doesn't sign them (scripts/sign-image.sh)" >&2; exit 1; }
   fetch_at="$(grep -n 'sign-image.sh.* --fetch' <<< "$code" | head -n 1 | cut -d: -f1)"
-  push_at="$(grep -n 'podman push\|push-image.sh' <<< "$code" | head -n 1 | cut -d: -f1)"
+  push_at="$(grep -n 'podman push\|push-image.sh\|skopeo copy.*docker://' <<< "$code" | head -n 1 | cut -d: -f1)"
   if [ -z "$fetch_at" ] || [ "$fetch_at" -gt "$push_at" ]; then
     echo "$f pushes before it gets cosign (sign-image.sh --fetch)" >&2; exit 1
   fi
