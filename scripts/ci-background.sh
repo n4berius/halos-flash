@@ -20,6 +20,9 @@ case "$cmd" in
     # shellcheck disable=SC2016
     nohup setsid bash -c '"$@" > "$0.log" 2>&1; echo $? > "$0.rc.new"; mv "$0.rc.new" "$0.rc"' \
       "$dir/$name" "$@" < /dev/null > /dev/null 2>&1 &
+    # Its session (setsid made it the leader): scripts/ci-runner.sh cleanup stops what is left of
+    # it on a self-hosted runner, sudo'd children included.
+    echo "$!" > "$dir/$name.sid"
     echo "started $name in the background"
     ;;
   wait)

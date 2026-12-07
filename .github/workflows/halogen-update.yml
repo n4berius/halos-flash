@@ -22,7 +22,7 @@ permissions: {}
 
 jobs:
   update:
-    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     permissions:
       contents: write
       pull-requests: write
@@ -121,6 +121,7 @@ jobs:
           f=scripts/ci-runner.sh
           if [ ! -f "$f" ]; then
             f="$RUNNER_TEMP/ci-runner.sh"
-            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
           fi
           bash "$f" cleanup

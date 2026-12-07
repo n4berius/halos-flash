@@ -29,7 +29,7 @@ env:
 
 jobs:
   info:
-    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     # contents: write to push the release tag.
     permissions:
       contents: write
@@ -108,13 +108,14 @@ jobs:
           f=scripts/ci-runner.sh
           if [ ! -f "$f" ]; then
             f="$RUNNER_TEMP/ci-runner.sh"
-            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
           fi
           bash "$f" cleanup
 
   image:
     needs: info
-    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     # The signing key lives in the "signing" environment, which only main and v* tags may use (#46).
     environment: signing
     # id-token: signing the pushed images with GitHub's identity (scripts/sign-image.sh).
@@ -230,13 +231,14 @@ jobs:
           f=scripts/ci-runner.sh
           if [ ! -f "$f" ]; then
             f="$RUNNER_TEMP/ci-runner.sh"
-            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
           fi
           bash "$f" cleanup
 
   iso:
     needs: [info, image]
-    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 120
     # packages: read to pull the image just pushed.
     permissions:
@@ -300,7 +302,8 @@ jobs:
           f=scripts/ci-runner.sh
           if [ ! -f "$f" ]; then
             f="$RUNNER_TEMP/ci-runner.sh"
-            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
           fi
           bash "$f" cleanup
 
@@ -308,7 +311,7 @@ jobs:
     # Only once both editions' install tests passed: a release that fails them moves no channel,
     # so no machine upgrades to it (code review, Nov 2026: they used to move first).
     needs: [info, iso]
-    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     # packages: write to move the channel tags.
     permissions:
       contents: read
@@ -390,13 +393,14 @@ jobs:
           f=scripts/ci-runner.sh
           if [ ! -f "$f" ]; then
             f="$RUNNER_TEMP/ci-runner.sh"
-            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
           fi
           bash "$f" cleanup
 
   publish:
     needs: [info, iso, channels]
-    runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     # contents: write to create the GitHub release.
     permissions:
       contents: write
@@ -439,6 +443,7 @@ jobs:
           f=scripts/ci-runner.sh
           if [ ! -f "$f" ]; then
             f="$RUNNER_TEMP/ci-runner.sh"
-            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null || exit 0
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
           fi
           bash "$f" cleanup

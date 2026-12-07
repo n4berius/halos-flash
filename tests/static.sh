@@ -253,13 +253,23 @@ required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_sta
 assert {"build (npu)", "build (no-npu)"} <= required and "name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})" in open(".github/workflows/build.yml").read(), "the build jobs no longer report the check names main requires"
 for job in ("build", "iso", "push"):
     assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, linux-next's linux-next, the tags that are pushed"
-# Self-hosted runner (owner's choice, December 2026): every job runs where vars.HALOS_RUNNER says
-# (default: the self-hosted labels) and ends by cleaning the runner, which keeps its machine.
+# Self-hosted runner (owner's choice, December 2026, docs/RUNNER.md): the jobs that only read and
+# build run where vars.HALOS_RUNNER says (Dependabot's on GitHub's runners), clean the runner first
+# and last; every job that holds a secret or a write token runs where vars.HALOS_TRUSTED_RUNNER
+# says, GitHub's runners by default, so pull request code never shares a machine with the key.
+untrusted_runs = "${{ fromJSON(github.actor == 'dependabot[bot]' && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
+trusted_runs = "${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '\"ubuntu-24.04\"') }}"
 for wf in glob.glob(".github/workflows/*.yml"):
     for name, job in yaml.safe_load(open(wf))["jobs"].items():
-        assert job["runs-on"] == "${{ fromJSON(vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}", f"{wf} {name}: runs-on must follow vars.HALOS_RUNNER"
         steps = job.get("steps", [])
         assert steps and steps[-1].get("name") == "Clean up the runner" and steps[-1].get("if") == "always() && runner.environment == 'self-hosted'", f"{wf} {name}: the last step must clean up a self-hosted runner"
+        secret = "environment" in job or any(v == "write" for v in (job.get("permissions") or {}).values()) or "secrets." in str(job)
+        if wf.endswith("build.yml") and name in ("prepare", "check", "helper", "helpers-whole", "build", "iso"):
+            assert not secret, f"{wf} {name}: a job on the shared runner must hold no secret or write token"
+            assert job["runs-on"] == untrusted_runs, f"{wf} {name}: runs-on must follow vars.HALOS_RUNNER"
+            assert any(s.get("name") == "Clean the runner before starting" for s in steps), f"{wf} {name}: clean the runner before starting"
+        else:
+            assert job["runs-on"] == trusted_runs, f"{wf} {name}: a job with secrets or write tokens must follow vars.HALOS_TRUSTED_RUNNER"
 for wf in glob.glob(".github/workflows/*.yml"):
     assert "apt-get" not in open(wf).read() and "/usr/share/dotnet" not in open(wf).read(), f"{wf}: install or delete through scripts/ci-runner.sh, which skips it on a self-hosted runner"
 assert "container-check" in open("files/usr/libexec/halogen/selftest").read() and "'PASS container-start:'" in open("tests/iso-install.sh").read(), "the selftest or the VM test no longer starts a container set up like Halogen's"

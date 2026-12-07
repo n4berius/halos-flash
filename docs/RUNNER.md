@@ -1,42 +1,62 @@
 # The CI runner
 
-Every GitHub Actions job of halOS runs on the owner's self-hosted runner (December 2026). This
-page tells you how to set up that runner and how to send the jobs somewhere else.
+The build and test jobs of halOS run on the owner's self-hosted runner (December 2026). The jobs
+that hold a secret or a write token run on GitHub's own runners. This page tells you how to set up
+the runner, why the jobs are split, and how to move them.
 
-## Which runner the jobs use
+## Which runner each job uses
 
-Each job has `runs-on: ${{ fromJSON(vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}`.
+| Jobs | Where they run | Setting |
+|---|---|---|
+| `build.yml`: `prepare`, `check`, `helper`, `helpers (whole)`, `build`, `install test` | Your runner | `HALOS_RUNNER` |
+| `build.yml`: `push`, `sign`, `publish`; all of `release.yml` and `refresh.yml`; the four update bots | GitHub's runners | `HALOS_TRUSTED_RUNNER` |
 
-- When the repository variable `HALOS_RUNNER` is not set, the jobs use a runner with the labels
-  `self-hosted`, `linux` and `x64`. GitHub gives these three labels to every Linux x64
-  self-hosted runner by default.
-- To use other labels, set `HALOS_RUNNER` to a JSON list, for example
-  `["self-hosted","linux","x64","halos"]`. Go to **Settings > Secrets and variables > Actions >
-  Variables**.
-- To go back to GitHub's own runners, set `HALOS_RUNNER` to `"ubuntu-24.04"` (with the quotes).
-  You do not need a pull request for this.
+- `HALOS_RUNNER` not set: the jobs use a runner with the labels `self-hosted`, `linux` and `x64`.
+  GitHub gives these three labels to every Linux x64 self-hosted runner.
+- `HALOS_TRUSTED_RUNNER` not set: the jobs use `ubuntu-24.04` (GitHub's runners). They are short,
+  and GitHub's standard runners are free for a public repository.
+- Pull requests from Dependabot always use GitHub's runners. Dependabot's pull requests start
+  without your approval, and they bring code from other projects.
+- To change a setting, go to **Settings > Secrets and variables > Actions > Variables**. The value
+  is JSON: a list of labels such as `["self-hosted","linux","x64","halos"]`, or one name in quotes
+  such as `"ubuntu-24.04"`. You do not need a pull request.
+
+### Why the signing jobs stay on GitHub's runners
+
+Every halOS machine trusts the images that halOS's key signs. The `sign` job holds that key. A
+self-hosted runner keeps its machine between jobs, and the build jobs run code from pull requests
+with `sudo`. Such code could leave a program behind that reads the key during the next `sign` job.
+The cleanup step cannot stop this, because the code had root. On GitHub's runners each job gets a
+new machine, so nothing from a pull request reaches the key.
+
+If you move these jobs to your runner (`HALOS_TRUSTED_RUNNER`), use a runner that is made new for
+every job (`--ephemeral`, in a virtual machine that goes back to a clean copy after each job), and
+that never runs pull request jobs.
 
 ## Set up the runner machine (one time)
 
 1. Use a machine (or a virtual machine) that does nothing else. CI runs code from this repository
-   with `sudo`, and after each job it deletes all container images of root and of the runner's
-   user.
-2. Install Ubuntu 24.04 on it. The tests expect the same system as GitHub's `ubuntu-24.04`
+   with `sudo`. Before and after each job it deletes all container images of root and of the
+   runner's user.
+2. Put it on a network of its own if you can: internet access only, no route to your other
+   machines (freyja, TrueNAS, the tang server).
+3. Install Ubuntu 24.04 on it. The tests expect the same system as GitHub's `ubuntu-24.04`
    runners. The machine needs KVM (hardware virtualization on, and nested virtualization if it is
    itself a virtual machine), at least 8 GiB of free memory for the test VM, and about 150 GiB of
    free disk.
-3. Install the runner from **Settings > Actions > Runners > New self-hosted runner** and run it
-   as a service (`sudo ./svc.sh install <user>`, then `sudo ./svc.sh start`).
-4. From a copy of this repository, run the setup script once, with the runner's user:
+4. Install the runner from **Settings > Actions > Runners > New self-hosted runner** and run it
+   as a service (`sudo ./svc.sh install <user>`, then `sudo ./svc.sh start`). Install one runner
+   per machine only: two runners on one machine would delete each other's images.
+5. From a copy of this repository, run the setup script once, with the runner's user:
 
    ```
    sudo scripts/runner-setup.sh <runner-user>
    ```
 
-   It installs the packages, adds the user to the `kvm` group, gives the user `sudo` without a
-   password, gives it sub-IDs for rootless Podman, and turns off Ubuntu's AppArmor profile for
-   `swtpm`.
-5. Restart the runner service, so that the user's new group applies.
+   It installs the packages (`gh` too), adds the user to the `kvm` group, gives the user `sudo`
+   without a password, gives it sub-IDs for rootless Podman, and turns off Ubuntu's AppArmor
+   profile for `swtpm`.
+6. Restart the runner service, so that the user's new group applies.
 
 If a package is missing, the install test stops at its first step and names the package.
 
@@ -44,16 +64,26 @@ If a package is missing, the install test stops at its first step and names the 
 
 - A job on a self-hosted runner installs nothing and deletes nothing on the machine
   (`scripts/ci-runner.sh`). It only checks the setup.
-- The last step of every job (**Clean up the runner**) logs out of the registry, deletes the
-  images and containers that the job made, and gives files that root made back to the runner's
-  user. So no run reuses what an earlier run left (no cross-run caches, #122).
+- The build jobs clean the runner right after their checkout (**Clean the runner before
+  starting**), and every job cleans it as its last step (**Clean up the runner**). The cleanup
+  stops background steps that are still running, logs out of the registry, deletes the images,
+  containers and build caches, and gives files that root made back to the runner's user. The Go
+  tests keep their caches in the job's temporary folder.
+- The cleanup keeps the machine tidy. It is not a security wall: code with root can change
+  anything on the machine.
 - One runner runs one job at a time. The jobs of a run that GitHub runs side by side wait for each
   other, so a full run with the install tests takes longer than on GitHub's runners. To make runs
   faster, add more runners on other machines.
 
-## Security
+## Security settings to check
 
-The repository is public. A pull request from another person's fork could run code on your
-runner. Keep **Settings > Actions > General > Fork pull request workflows from outside
-collaborators** at **Require approval for all outside collaborators**, and read the changes before
-you approve a run.
+- **Settings > Actions > General > Approval for running fork pull request workflows from
+  contributors:** set **Require approval for all external contributors**. GitHub's default only
+  asks for first-time contributors. Read every changed file before you approve: a pull request
+  can change the workflow files too.
+- **Settings > Environments > signing:** the deployment branches must be only `main`,
+  `linux-next`, `kernel-next` and tags `v*`.
+- Protect `linux-next` and `kernel-next` with a ruleset (no deletion, no force-push), like `main`.
+  A push to either branch signs and publishes its channel.
+- GitHub's advice on self-hosted runners and public repositories:
+  [Security hardening for GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners).

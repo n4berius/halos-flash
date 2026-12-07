@@ -11,7 +11,8 @@
 #        scripts/ci-runner.sh cleanup     after a job on a self-hosted runner (no-op on GitHub's)
 set -euo pipefail
 
-hosted() { [ "${RUNNER_ENVIRONMENT:-github-hosted}" = github-hosted ]; }
+# Only a runner that says it is GitHub's own installs or deletes anything; unset counts as self-hosted.
+hosted() { [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; }
 
 # Ubuntu packages the VM install test needs (tests/iso-install.sh, tests/iso-boot.sh).
 VM_PACKAGES=(qemu-system-x86 qemu-utils ovmf tesseract-ocr genisoimage swtpm swtpm-tools squashfs-tools tang jose)
@@ -52,17 +53,37 @@ case "${1:-}" in
     ;;
   cleanup)
     hosted && { echo "GitHub's runner: nothing to clean"; exit 0; }
-    # Logins first, so no registry token outlives the job.
+    # This is tidiness, not a security boundary: a job with root could change anything on the
+    # machine (docs/RUNNER.md). It runs at the start of the build jobs and at the end of every job.
+    warn() { echo "::warning::runner cleanup: $*"; }
+    # Background steps (scripts/ci-background.sh) of a job that failed or was cancelled: stop
+    # their whole session, also what they started through sudo.
+    for f in "${RUNNER_TEMP:-/nonexistent}"/background/*.sid; do
+      [ -f "$f" ] || continue
+      sid="$(cat "$f")"
+      [[ "$sid" =~ ^[0-9]+$ ]] && [ "$sid" -gt 1 ] && sudo -n pkill -KILL -s "$sid" 2> /dev/null || true
+      rm -f "$f"
+    done
+    # Logins, so no registry token outlives the job.
     podman logout --all > /dev/null 2>&1 || true
     sudo -n podman logout --all > /dev/null 2>&1 || true
-    # Everything the job left in podman's storage, the runner user's and root's.
-    podman system prune --all --force --volumes > /dev/null 2>&1 || true
-    sudo -n podman system prune --all --force --volumes > /dev/null 2>&1 || true
+    # Everything the job left in podman's storage, the runner user's and root's: buildah's
+    # working containers (a stopped build leaves them, and podman's prune skips them), then
+    # images, containers and volumes, then build caches (RUN --mount=type=cache).
+    for as in "" "sudo -n"; do
+      $as buildah rm --all > /dev/null 2>&1 || warn "buildah rm failed${as:+ (root)}"
+      $as podman system prune --all --force --volumes > /dev/null 2>&1 || warn "podman prune failed${as:+ (root)}"
+      $as podman image prune --build-cache --force > /dev/null 2>&1 || true
+    done
+    sudo -n rm -rf /var/tmp/buildah-cache-* 2> /dev/null || warn "couldn't remove buildah's cache mounts"
     # Files root made in the workspace or the job's temporary folder: give them back to the
-    # runner's user, or the next job's checkout (and the runner itself) can't delete them.
+    # runner's user (and make Go's read-only module cache writable), or the next job's checkout
+    # and the runner itself can't delete them.
     me="$(id -u):$(id -g)"
     for d in "${GITHUB_WORKSPACE:-}" "${RUNNER_TEMP:-}"; do
-      [ -n "$d" ] && [ -d "$d" ] && sudo -n chown -R "$me" "$d" 2> /dev/null || true
+      [ -n "$d" ] && [ -d "$d" ] || continue
+      sudo -n chown -R "$me" "$d" 2> /dev/null || warn "couldn't take back $d"
+      chmod -R u+rwX "$d" 2> /dev/null || true
     done
     [ -z "${GITHUB_WORKSPACE:-}" ] || rm -rf "$GITHUB_WORKSPACE/output"
     df -h / | tail -1

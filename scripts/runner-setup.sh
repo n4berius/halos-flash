@@ -16,7 +16,7 @@ id "$user" > /dev/null 2>&1 || { echo "usage: sudo $0 <runner-user> (the user th
 apt-get update -q
 # Every job: checkout, the build scripts, podman (rootless and as root), skopeo, the checks.
 # The VM install test: QEMU with UEFI, Secure Boot and a TPM, OCR of the screen, tang.
-apt-get install -yq git curl jq xz-utils python3 python3-yaml shellcheck golang-go \
+apt-get install -yq git gh curl jq xz-utils python3 python3-yaml shellcheck golang-go \
   podman skopeo buildah uidmap fuse-overlayfs util-linux bsdutils \
   qemu-system-x86 qemu-utils ovmf tesseract-ocr genisoimage swtpm swtpm-tools squashfs-tools tang jose
 
