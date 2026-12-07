@@ -109,6 +109,7 @@ HALOGEN_STRICT_TOOLS	onoff	0=off|1=enforce strict tool schemas
 HALOGEN_TEMPERATURE	dec	0..2	0|0.6|0.7|1.0	from 0 to 2; 0 = greedy
 HALOGEN_THINKING_ANSWER_ROOM	int	0..	0|1024|2048|4096	tokens left for the answer; 0 = off
 HALOGEN_THINKING_BUDGET_MESSAGE	form	(?!.*(<\||</?think>)).{1,2000}	Time to answer now.	text before </think> when the server closes thinking; no chat markers such as <|im_end|> or </think>
+HALOGEN_THINK_PRESENCE_PENALTY	dec	-2..2	0|0.5|1|1.5	Qwen4-35B-A3B thinking only, from -2 to 2, e.g. 1.5
 HALOGEN_TOKENIZER_NATIVE	onoff	0=the earlier split|1=the checkpoint's own pattern
 HALOGEN_TOP_K	int	0..	0|20|40	0 = off, e.g. 20
 HALOGEN_TOP_P	dec	0..1	0.8|0.9|0.95|1	from 0 to 1, e.g. 0.95
