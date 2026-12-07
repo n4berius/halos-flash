@@ -26,7 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          # kernel-next is its own long-lived branch (owner's choice, #206): the pin moves there.
+          ref: kernel-next
           persist-credentials: false
       - name: Update the pin
         id: update
@@ -64,7 +65,7 @@ jobs:
           git switch -c "$BRANCH"
           git commit -qam "kernel-next: move to kernel $NVR" -m "Fedora's newest plain kernel build, by the kernel-next update workflow."
           git push -q origin "$BRANCH"
-          url="$(gh pr create --base main --head "$BRANCH" --title "kernel-next: move to kernel $NVR" --body-file "$RUNNER_TEMP/body.md")"
+          url="$(gh pr create --base kernel-next --head "$BRANCH" --title "kernel-next: move to kernel $NVR" --body-file "$RUNNER_TEMP/body.md")"
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           # A pull request opened with this workflow's token starts no workflows by itself, so
           # start the image build and the install test (with the kernel-next run) on its branch.

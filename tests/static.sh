@@ -252,7 +252,7 @@ ruleset = json.load(open(".github/rulesets/protect-main.json"))
 required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
 assert {"build (npu)", "build (no-npu)"} <= required and "name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})" in open(".github/workflows/build.yml").read(), "the build jobs no longer report the check names main requires"
 for job in ("build", "iso", "push"):
-    assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, the tag that is pushed"
+    assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, linux-next's linux-next, the tags that are pushed"
 assert "container-check" in open("files/usr/libexec/halogen/selftest").read() and "'PASS container-start:'" in open("tests/iso-install.sh").read(), "the selftest or the VM test no longer starts a container set up like Halogen's"
 fc = open("files/usr/libexec/halogen/flash-checkpoint").read()
 # Download path: the shared lookup table is a reflink copy first (a hard link lets the next pull's
@@ -376,7 +376,7 @@ for name, job in bj.items():
     assert name == "sign" or "environment" not in job, f"build.yml's {name} job uses an environment"
 for name in ("push", "sign", "publish"):
     assert "needs.prepare.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main"
-assert 'publish=true; iso=true; fi' in str(bj["prepare"]["steps"]) and '"$GITHUB_REF" = refs/heads/main' in str(bj["prepare"]["steps"]) and '"$EVENT" != pull_request' in str(bj["prepare"]["steps"]), "only main's runs may publish"
+assert 'publish=true; iso=true; fi' in str(bj["prepare"]["steps"]) and '"$EVENT" != pull_request' in str(bj["prepare"]["steps"]), "only main's runs may publish"
 assert "iso" in bj["sign"]["needs"] and "tested-" in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
 # The digest each later job uses comes from the build job's outputs (one per leg), never from an artifact.
 legs = {f"digest-{v}-{k}" for v in ("npu", "no-npu") for k in ("fedora", "next")}
@@ -384,7 +384,11 @@ assert set(bj["build"]["outputs"]) == legs and all(v == "${{ steps.save.outputs.
 for name in ("iso", "push", "sign", "publish"):
     assert bj[name]["env"]["DIGEST"] == "${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}" and "build" in bj[name]["needs"], f"build.yml's {name} job doesn't take the build job's digest"
     assert "needs.build.result" not in bj[name]["if"], f"build.yml's {name} job waits for every build leg: one failed edition would stop the others"
-assert 'refs/heads/main' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't main's newest commit"
+assert 'git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't its branch's newest commit"
+# Only main and linux-next publish, and only from a push, the weekly run or a manual run.
+prep = str(bj["prepare"]["steps"])
+assert 'case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac' in prep and "branches: [main, linux-next, kernel-next]" in open(".github/workflows/build.yml").read(), "build.yml publishes from another branch"
+assert re.search(r"refs/\(heads/main\|heads/linux-next\|heads/kernel-next\|tags/v\.\+\)", open("scripts/sign-image.sh").read()), "sign-image.sh's keyless identity must name exactly the publishing refs"
 assert '{"context": "check"}' in open(".github/rulesets/protect-main.json").read(), "the check job isn't a required check in the ruleset"
 # udisks2 (kept for fwupd, #106) is root's alone: a polkit rule refuses everyone else, and halogen
 # can't reach it on the bus.

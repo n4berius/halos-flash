@@ -17,8 +17,10 @@ name: Build OS image
 # kernel-next) to it. Each edition and kernel goes on by itself: one that fails stops only its own.
 on:
   push:
-    # linux-next: the long-lived branch for the console work; built and tested, not published.
-    branches: [main, linux-next]
+    # The long-lived branches (owner's choice, #206): linux-next, where larger work (the console)
+    # lands before main, publishes linux-next[-no-npu] with Fedora's kernel; kernel-next, main with
+    # the test kernel versions.env names, publishes kernel-next[-no-npu]. main publishes edge.
+    branches: [main, linux-next, kernel-next]
   pull_request:
   workflow_dispatch:
   # Weekly rebuild of edge, so machines that follow it (freyja) get Fedora's security fixes
@@ -53,6 +55,13 @@ jobs:
       iso: ${{ steps.changes.outputs.iso }}
       publish: ${{ steps.changes.outputs.publish }}
       whole: ${{ steps.changes.outputs.whole }}
+      # The line this run builds for: edge (main and its pull requests), linux-next or kernel-next
+      # (the branch and pull requests into it). Its images are tagged and published under that name.
+      line: ${{ steps.changes.outputs.line }}
+      # The kernels it builds: kernel-next the test kernel only, the others Fedora's.
+      kernels: ${{ steps.changes.outputs.kernels }}
+      # The install tests it runs (variant, kernel).
+      iso_legs: ${{ steps.changes.outputs.iso_legs }}
       base: ${{ steps.base.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,10 +84,26 @@ jobs:
             # The install test needs the images, so it builds them too.
             ! scripts/needs-build.sh --iso < "$RUNNER_TEMP/changed" || { build=true; iso=true; }
           fi
-          # Only main publishes (push, the weekly run, a manual run): edge and kernel-next. Whatever
-          # it publishes is install-tested first, even after a change the test doesn't cover.
+          # The line: the branch's, or for a pull request its target's; the kernel-next update
+          # workflow's own branches (kernel-next-update/*) build kernel-next too.
+          branch="${GITHUB_BASE_REF:-$GITHUB_REF_NAME}"
+          case "$branch" in
+            linux-next) line=linux-next ;;
+            kernel-next|kernel-next-update/*) line=kernel-next ;;
+            *) line=edge ;;
+          esac
+          if [ "$line" = kernel-next ]; then
+            # The test kernel's NPU edition is install-tested (as before #206); its no-NPU one is built.
+            kernels='["next"]'; iso_legs='[{"variant":"npu","kernel":"next"}]'
+          else
+            kernels='["fedora"]'; iso_legs='[{"variant":"npu","kernel":"fedora"},{"variant":"no-npu","kernel":"fedora"}]'
+          fi
+          # Only main, linux-next and kernel-next publish (push, the weekly run, a manual run), never
+          # a pull request. Whatever is published is install-tested first, even after a change the
+          # test doesn't cover.
           publish=false
-          if [ "$build" = true ] && [ "$EVENT" != pull_request ] && [ "$GITHUB_REF" = refs/heads/main ]; then publish=true; iso=true; fi
+          case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac
+          if [ "$build" = true ] && [ "$EVENT" != pull_request ] && [ "$ours" = true ]; then publish=true; iso=true; fi
           # The whole helpers stage, as release.yml, refresh.yml and local builds take it, is built
           # weekly and whenever its build changes, and compared with the merged parts.
           whole=false
@@ -86,8 +111,9 @@ jobs:
             if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] \
                || grep -qxE 'Containerfile\.helpers|scripts/build-helpers\.sh|scripts/ci-unpack-helpers\.sh|\.github/workflows/build\.yml' "$RUNNER_TEMP/changed"; then whole=true; fi
           fi
-          { echo "build=$build"; echo "iso=$iso"; echo "publish=$publish"; echo "whole=$whole"; } >> "$GITHUB_OUTPUT"
-          echo "build=$build, install test=$iso, publish=$publish, whole helpers build=$whole"
+          { echo "build=$build"; echo "iso=$iso"; echo "publish=$publish"; echo "whole=$whole"
+            echo "line=$line"; echo "kernels=$kernels"; echo "iso_legs=$iso_legs"; } >> "$GITHUB_OUTPUT"
+          echo "line=$line, build=$build, install test=$iso, publish=$publish, whole helpers build=$whole"
           [ "$build" = true ] || echo "Only docs or repository files changed, so the build is skipped."
       - name: Resolve the Fedora base once
         id: base
@@ -218,13 +244,14 @@ jobs:
       fail-fast: false
       matrix:
         variant: [npu, no-npu]
-        # next: the kernel-next images, with the test kernel versions.env names (pushed beside edge).
-        kernel: [fedora, next]
+        # next: the kernel-next images, with the test kernel versions.env names (the kernel-next
+        # branch). Without prepare's answer, Fedora's: the required checks still report.
+        kernel: ${{ fromJSON(needs.prepare.outputs.kernels || '["fedora"]') }}
     env:
       HALOGEN_VARIANT: ${{ matrix.variant }}
       KERNEL_TRACK: ${{ matrix.kernel }}
       # The test-kernel image is tagged kernel-next (scripts/image-ref.sh), the tag it is pushed as.
-      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || '' }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
       # The install tests take three of the four (no NPU-less kernel-next run); publishing takes all.
       SAVE: ${{ needs.prepare.outputs.publish == 'true' || (needs.prepare.outputs.iso == 'true' && !(matrix.variant == 'no-npu' && matrix.kernel == 'next')) }}
     steps:
@@ -296,18 +323,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [npu, no-npu]
-        kernel: [fedora]
-        # The kernel-next test kernel, NPU edition: installs, unlocks with the TPM and boots.
-        include:
-          - variant: npu
-            kernel: next
+        # Each Fedora-kernel edition, or on kernel-next the test kernel's NPU edition: installs,
+        # unlocks with the TPM and boots.
+        include: ${{ fromJSON(needs.prepare.outputs.iso_legs) }}
     env:
       HALOGEN_VARIANT: ${{ matrix.variant }}
       KERNEL_TRACK: ${{ matrix.kernel }}
       # The installer for the test kernel installs a system that follows :kernel-next, the tag
       # publish moves (a version-named tag would never exist, so upgrade would fail).
-      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || '' }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
       # Artifact names: the edition, plus -kernel-next for the test kernel.
       RUN_NAME: ${{ matrix.variant }}${{ matrix.kernel == 'next' && '-kernel-next' || '' }}
       # The installer image needs only the Fedora base the OS image was built on.
@@ -417,7 +441,7 @@ jobs:
           retention-days: 3
           overwrite: true
 
-  # main only. The image goes up under a pending tag no machine follows (<channel>-pending), by the
+  # main, linux-next and kernel-next only. The image goes up under a pending tag no machine follows (<channel>-pending), by the
   # digest the build job named; sign and publish work on that digest from here on.
   push:
     name: push (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
@@ -432,15 +456,15 @@ jobs:
       fail-fast: false
       matrix:
         variant: [npu, no-npu]
-        kernel: [fedora, next]
+        kernel: ${{ fromJSON(needs.prepare.outputs.kernels) }}
     env: &registry-env
       HALOGEN_VARIANT: ${{ matrix.variant }}
       KERNEL_TRACK: ${{ matrix.kernel }}
-      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || '' }}
-      # The channel main publishes: edge, and kernel-next for the test kernel.
-      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || 'edge' }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
+      # The channel it publishes: the line (edge or linux-next), and kernel-next for the test kernel.
+      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
       # Where it waits until it is signed and tested: edge-pending, kernel-next-pending-no-npu...
-      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || 'edge' }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
       # The digest the build job saved this image as (empty if its build failed).
       DIGEST: ${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}
       # Whether this leg is install-tested (every one but the NPU-less kernel-next image).
@@ -469,7 +493,7 @@ jobs:
           [ "$got" = "$DIGEST" ] || { echo "$repo:$PENDING points to $got, not $DIGEST" >&2; exit 1; }
           echo "Pushed $repo@$DIGEST as $repo:$PENDING"
 
-  # main only: signs the pushed digest, keyless and with halOS's key (#46), once the checks passed,
+  # main, linux-next and kernel-next only: signs the pushed digest, keyless and with halOS's key (#46), once the checks passed,
   # the digest is under its pending tag, and its install test passed with that digest.
   sign:
     name: sign (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
@@ -514,7 +538,7 @@ jobs:
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: GITHUB_TOKEN="$GH_TOKEN" scripts/sign-image.sh "$IMAGE"
 
-  # main only: edge (or kernel-next) moves to the digest once both signatures verify, which sign
+  # main, linux-next and kernel-next only: edge, linux-next (or kernel-next) moves to the digest once both signatures verify, which sign
   # gave only after the checks and the install test. A failed leg moves only its own channel.
   publish:
     name: publish (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
@@ -536,9 +560,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # A re-run of an older run must not move edge back: only main's newest commit publishes.
-          head="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
-          [ "$head" = "$GITHUB_SHA" ] || { echo "main is at $head now, not $GITHUB_SHA: its own run publishes" >&2; exit 1; }
+          # A re-run of an older run must not move the channel back: only the branch's newest commit publishes.
+          head="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)"
+          [ "$head" = "$GITHUB_SHA" ] || { echo "$GITHUB_REF is at $head now, not $GITHUB_SHA: its own run publishes" >&2; exit 1; }
           repo="$(scripts/image-ref.sh | sed 's/:[^:]*$//')"
           echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           scripts/sign-image.sh --fetch

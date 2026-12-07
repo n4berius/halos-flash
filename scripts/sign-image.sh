@@ -15,8 +15,8 @@
 set -euo pipefail
 COSIGN_VERSION=v2.6.1
 COSIGN_SHA256=064954c5d8c7e3b28188eee5b1727b31c411550bc5fefd41aa672d3c761d103a
-# Who may sign: this repository's publishing workflows, on main or on a release tag.
-IDENTITY='^https://github\.com/n4berius/halos-flash/\.github/workflows/(build|release|refresh)\.yml@refs/(heads/main|tags/v.+)$'
+# Who may sign: this repository's publishing workflows, on main, on linux-next or kernel-next (their own channels) or on a release tag.
+IDENTITY='^https://github\.com/n4berius/halos-flash/\.github/workflows/(build|release|refresh)\.yml@refs/(heads/main|heads/linux-next|heads/kernel-next|tags/v.+)$'
 ISSUER=https://token.actions.githubusercontent.com
 # The same as files/etc/pki/containers/halos-flash.pub (tests/static.sh checks they match).
 PUBLIC_KEY='-----BEGIN PUBLIC KEY-----
