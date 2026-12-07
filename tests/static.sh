@@ -534,13 +534,16 @@ if ! grep -qx 'ProtectKernelTunables=yes' "$u" || ! grep -qx 'CapabilityBounding
   || grep -qE '^(AmbientCapabilities|BindPaths|ReadWriteDirectories|PrivilegedExecStart)=' "$u"; then
   echo "$u may write more than the platform profile" >&2; exit 1
 fi
-# Every bootc switch halosctl runs asks bootc to check the signature (#46).
-switches="$(grep -E '\bbootc switch\b' files/usr/bin/halosctl | grep -v '^ *#')"
-# shellcheck disable=SC2016 # the literal text in halosctl
-unflagged="$(grep -cvF 'bootc switch "$sig_flag"' <<< "$switches" || true)"
+# Every bootc switch halOS runs asks bootc to check the signature (#46): halos's release commands
+# (src/console/oscmd.go) do the switching, and halosctl none.
+if grep -E '\bbootc switch\b' files/usr/bin/halosctl | grep -qv '^ *#'; then
+  echo "halosctl runs bootc switch itself; halos does that" >&2; exit 1
+fi
+switches="$(grep -hE '"bootc", "switch"' src/console/*.go | grep -v '^\s*//' || true)"
+unflagged="$(grep -cvF '"bootc", "switch", sigFlag,' <<< "$switches" || true)"
 if [ -z "$switches" ] || [ "$unflagged" != 0 ] \
-  || ! grep -qx 'sig_flag=--enforce-container-sigpolicy' files/usr/bin/halosctl; then
-  echo "halosctl has a bootc switch without --enforce-container-sigpolicy" >&2; exit 1
+  || ! grep -qE '^\s*sigFlag\s+= "--enforce-container-sigpolicy"$' src/console/oscmd.go; then
+  echo "halos has a bootc switch without --enforce-container-sigpolicy" >&2; exit 1
 fi
 # halOS's list of Flash checkpoints: ten tab-separated fields, plain unique names that aren't
 # flash use's own words, known families, an exact commit for every third party's repository, and

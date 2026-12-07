@@ -17,6 +17,10 @@ import (
 
 // The test binary stands in for `halos _read` and `halos _write` (run as halogen in real use).
 func TestMain(m *testing.M) {
+	if os.Getenv("HALOS_TEST_AS_HALOS") == "1" { // tests/os-commands.sh runs this binary as halos
+		main()
+		os.Exit(0)
+	}
 	if len(os.Args) >= 3 && os.Args[1] == "_read" {
 		limit := int64(readLimit)
 		if len(os.Args) == 4 {

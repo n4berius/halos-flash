@@ -1,19 +1,14 @@
 #!/bin/bash -p
-# halOS admin tool for the OS: which release you run, updates, release channels and rollback.
-# halogenctl handles the Halogen server and its models. Run with sudo.
+# halOS admin tool for the OS: unlock, SSH, fail2ban, HTTPS, the UPS and first-boot setup.
+# The release commands (version, upgrade, switch, rollback, npu, power, history) are halos's now
+# and halosctl hands them over. halogenctl handles the Halogen server and its models. Run with sudo.
 set -euo pipefail
 # Test hooks (HALOS_*, HALOGEN_* paths and helpers) are for the tests only: under sudo (sudo -E,
 # an env_keep) none is taken from outside.
 if [ -n "${SUDO_COMMAND:-}" ]; then
   while read -r v; do unset "$v"; done < <(compgen -v | grep -E '^HALO(S|GEN)_' || true)
 fi
-# The image's own release file is the only source of these; never take them from outside.
-unset HALOS_RELEASE HALOGEN_VERSION HALOGEN_VARIANT HALOGEN_IMAGE
-# shellcheck source=/dev/null
-. "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
 history="${HALOS_HISTORY:-/var/lib/halos/history}"
-repo_default=ghcr.io/n4berius/halos-flash
-suffix=""; [ "${HALOGEN_VARIANT:-npu}" = npu ] || suffix="-no-npu"
 
 usage() {
   cat <<'U'
@@ -80,98 +75,12 @@ ask() {
 }
 case "${1:-}" in help|-h|--help) usage; exit 0 ;; esac
 [ "$(id -u)" = 0 ] || die "run it with sudo"
-
-# bootc's status, read once per state (load again after a change). The helpers below run in
-# $(...) subshells, so the cache must be filled here, in the main shell.
-status_json=""
-load() { status_json="$(bootc status --format=json --format-version=1)"; }
-status() { printf '%s' "$status_json"; }
-queued() { [ "$(status | jq -r '.status.rollbackQueued // false')" = true ]; }
-# Field of a deployment (booted, staged or rollback): ref, version, digest or timestamp.
-# Printable characters only: the version comes from the image's label.
-field() {
-  status | jq -r --arg d "$1" --arg f "$2" '.status[$d] // empty | .image // empty |
-    {ref: .image.image, version: .version, digest: .imageDigest, timestamp: .timestamp}[$f] // empty' |
-    tr -cd '[:print:]'
-}
-describe() { local r v; r="$(field "$1" ref)"; v="$(field "$1" version)"; [ -n "$r" ] && echo "$r${v:+ ($v)}"; }
-
-booted_ref() { field booted ref; }
-# bootc checks images against containers-policy.json only when the machine's image spec asks it to
-# (#46): "containerPolicy", set by --enforce-container-sigpolicy. Installs from before it are
-# "insecure" until one switch with the flag; upgrade does that once.
-verified() { [ "$(status | jq -r '.spec.image.signature // "" | if type == "string" then . else "other" end')" = containerPolicy ]; }
-policy="${HALOS_POLICY:-/etc/containers/policy.json}"
-# The shipped policy: nothing is accepted by default, halOS's images only with halOS's signature.
-# bootc refuses --enforce-container-sigpolicy when the default accepts anything; say why first.
-need_policy() {
-  jq -e '.default == [{"type": "reject"}] and
-    any(.transports.docker["ghcr.io/n4berius/halos-flash"][]?; .type == "sigstoreSigned" and
-      .keyPath == "/etc/pki/containers/halos-flash.pub")' "$policy" > /dev/null 2>&1 \
-    || die "$policy doesn't require halOS's signature, so bootc would refuse to check it. Restore halOS's copy: sudo cp /usr/etc/containers/policy.json /etc/containers/policy.json"
-  local key="${HALOS_KEY:-/etc/pki/containers/halos-flash.pub}" image_key="${HALOS_IMAGE_KEY:-/usr/etc/pki/containers/halos-flash.pub}"
-  [ ! -e "$image_key" ] || cmp -s "$key" "$image_key" \
-    || die "$key isn't halOS's key. Restore it: sudo cp $image_key $key"
-}
-sig_flag=--enforce-container-sigpolicy
-repo() {
-  local r; r="$(booted_ref)"; r="${r%@*}"; r="${r%:*}"
-  case "$r" in */halos-flash) echo "$r" ;; *) echo "$repo_default" ;; esac
-}
-# The channel the booted image follows, or empty when it is pinned to one exact release.
-channel() {
-  local t; t="$(field "${1:-booted}" ref)"; t="${t##*/}"
-  case "$t" in *:*) t="${t##*:}" ;; *) return 0 ;; esac
-  t="${t%-no-npu}"
-  case "$t" in alpha|beta|rc|stable|edge|kernel-next|linux-next) echo "$t" ;; latest) echo stable ;; esac
-}
-
-# What boots next: the staged image if there is one, else the running one.
-next_dep() { if [ -n "$(field staged ref)" ]; then echo staged; else echo booted; fi; }
-# The edition of what boots next, as a tag suffix, so switch and rollback --to keep an edition
-# change staged by npu on|off. A staged image pinned by digest (from rollback --to, or npu on|off
-# on a pinned machine) names no edition in its ref, so its edition label is read from the
-# registry. "?" when it has none (images from before the label), "!" when the registry can't be
-# reached: guessing could turn the IOMMU off, or leave it off, against what was asked.
-next_suffix() {
-  local d t; d="$(next_dep)"
-  [ "$d" = staged ] || { echo "$suffix"; return; }
-  t="$(field staged ref)"; t="${t##*/}"
-  case "$t" in
-    *@*) # Pinned by digest: the image's edition label says which (images built since it was added carry it).
-      case "$(staged_edition)" in npu) echo "" ;; no-npu) echo "-no-npu" ;; error) echo "!" ;; *) echo "?" ;; esac ;;
-    *:*-no-npu) echo "-no-npu" ;; *:*) echo "" ;; *) echo "?" ;; esac
-}
-edition_label='{{index .Labels "io.github.n4berius.halos.edition"}}'
-kernel_label='{{index .Labels "io.github.n4berius.halos.kernel"}}'
-auth_args() { [ ! -r /etc/ostree/auth.json ] || echo --authfile /etc/ostree/auth.json; }
-# The edition label of the staged image (its ref is bound to one digest), nothing when it has
-# none, or "error" when the registry can't be asked.
-staged_edition() {
-  local auth ref out; read -ra auth <<< "$(auth_args)"
-  ref="$(field staged ref)"
-  [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] || return 0
-  out="$(skopeo inspect "${auth[@]}" --no-tags --format "$edition_label" "docker://$ref" 2>/dev/null)" || { echo error; return 0; }
-  printf '%s' "$out" | tr -cd 'a-z-'
-}
-# next_suffix, or stop when it can't be told. Call it in the main shell, not in $(...).
-need_suffix() {
-  sfx="$(next_suffix)"
-  [ "$sfx" != "!" ] || die "a change pinned to one exact build is staged for the next boot: $(describe staged).
-Its edition couldn't be read from the registry: check the network, or reboot to it first, then run this again."
-  [ "$sfx" != "?" ] || die "a change pinned to one exact build is staged for the next boot: $(describe staged).
-Its edition can't be told (it was built before images carried an edition label), so reboot to it first, then run this again."
-}
-# Is there an AMD NPU (XDNA) in this machine? Read from PCI, which works on either edition.
-has_npu() {
-  local d
-  for d in "${HALOGEN_SYS:-/sys}"/bus/pci/devices/*; do
-    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x1022 ] || continue
-    # The PCI ids the kernel's amdxdna driver takes (Strix Halo is 17f0).
-    case "$(cat "$d/device" 2>/dev/null)" in 0x1502|0x17f0|0x17f2|0x17f3|0x1b0b|0x1b0c) return 0 ;; esac
-  done
-  return 1
-}
+# The OS commands are halos's now (src/console/oscmd.go): halosctl hands them over until it goes.
+case "${1:-version}" in
+  version|upgrade|switch|rollback|npu|power|history)
+    [ $# -gt 0 ] || set -- version
+    exec "${HALOS_BIN:-/usr/bin/halos}" "$@" ;;
+esac
 
 record() {
   mkdir -p "$(dirname "$history")"
@@ -179,86 +88,12 @@ record() {
     "${SUDO_USER:-root}" >> "$history"
 }
 
-yes=0; sfx=""; reboot=0; check=0; skip=0; to=""; question=""; email=""; staging=0; json=0
+yes=0; reboot=0; check=0; skip=0; to=""; email=""; staging=0
 confirm() {
   [ "$yes" = 1 ] && return 0
   [ -t 0 ] || die "nothing changed: add --yes to confirm without a terminal"
   local a; read -rp "$1 [y/N] " a
   case "$a" in y|Y|yes|YES) ;; *) echo "Nothing changed."; exit 1 ;; esac
-}
-finish() {
-  if [ "$reboot" = 1 ]; then
-    if [ "$(systemctl --user --machine=halogen@.host is-active halogen-fetch.service 2>/dev/null)" = activating ]; then
-      echo "Not rebooting: Halogen is downloading models (sudo halogenctl fetch-logs). Reboot when it is done."
-      return 0
-    fi
-    echo "Rebooting now."; systemctl reboot
-  else
-    echo "It applies at the next reboot, which stops Halogen for a few minutes: sudo systemctl reboot"
-  fi
-}
-# Exact digest, edition label and release of an image in the registry, as
-# "<digest> <edition> <release>". skopeo prints a missing label as an empty string, so the edition
-# is empty, and the line has two spaces there, on images from before the label. Uses bootc's
-# registry login, if there is one (a private package).
-remote() {
-  local auth out; read -ra auth <<< "$(auth_args)"
-  if ! out="$(skopeo inspect "${auth[@]}" --no-tags \
-      --format "{{.Digest}} $edition_label $kernel_label {{index .Labels \"org.opencontainers.image.version\"}}" "docker://$1" 2>&1)"; then
-    printf '%s\n' "$out" | tr -cd '[:print:]\n' | tail -n 3 >&2
-    die "could not read $1 from the registry. Is there a release for it yet, and is the network up?"
-  fi
-  printf '%s' "$out" | tr -cd '[:print:]'
-}
-# Switch to another image, after showing from -> to and asking. With "pin", switch to its
-# exact digest, so the machine stays on that build even if the tag is ever pushed again.
-switch_to() {
-  local what="$1" target="$2" pin="${3:-}" info digest from staged rest edition kernel release want=npu want_kernel=fedora
-  info="$(remote "$target")"; digest="${info%% *}"; rest="${info#* }"
-  edition="${rest%% *}"; rest="${rest#* }"; kernel="${rest%% *}"; release="${rest#* }"
-  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "the registry gave no usable digest for $target"
-  # The tag names an edition; the image's label must agree, when it has one.
-  # A digest names one exact build already chosen (upgrade's first signed switch): it keeps its edition.
-  case "$target" in *@sha256:*) want="$edition" ;; *-no-npu) want=no-npu ;; esac
-  case "$edition" in
-    '') ;;   # built before images carried the label
-    npu|no-npu) [ "$edition" = "$want" ] || die "$target is the $edition edition in the registry, not $want; nothing changed" ;;
-    *) die "$target has an edition label halosctl doesn't know ($(tr -cd 'a-z0-9.-' <<< "$edition")); nothing changed" ;;
-  esac
-  # The same for the kernel: only the kernel-next tags carry the test kernel (the same key signs
-  # both, so a channel tag moved onto a kernel-next build would otherwise pass unnoticed).
-  case "$target" in *@sha256:*) want_kernel="$kernel" ;; *:kernel-next|*:kernel-next-no-npu) want_kernel=next ;; esac
-  case "$kernel" in
-    '') ;;   # built before images carried the label
-    fedora|next) [ "$kernel" = "$want_kernel" ] || die "$target has the $kernel kernel in the registry, not $want_kernel; nothing changed" ;;
-    *) die "$target has a kernel label halosctl doesn't know ($(tr -cd 'a-z0-9.-' <<< "$kernel")); nothing changed" ;;
-  esac
-  from="$(describe booted)"
-  echo "Now:   $from"
-  [ -z "$(field staged ref)" ] || echo "Staged for the next boot, and replaced by this: $(describe staged)"
-  echo "After: $target ($release)"
-  need_policy
-  confirm "${question:-Switch to it?}"
-  [ -z "$pin" ] || target="$(repo)@$digest"
-  if ! bootc switch "$sig_flag" "$target"; then
-    die "bootc did not switch; nothing changed. If it says the image was rejected, that image isn't signed with halOS's key: this machine takes only signed images, and releases before 0.19.1-alpha.3 aren't signed."
-  fi
-  load
-  staged="$(describe staged || echo "$target ($release)")"
-  if [ -n "$(field staged digest)" ] && [ "$(field staged digest)" != "$digest" ]; then
-    echo "Note: the image changed in the registry just now; staged instead: $staged"
-  fi
-  # A tag pointed back at an older build (by someone with access to the registry but not the
-  # key, or a mistake): say so before the reboot. rollback --to goes back on purpose.
-  # Only for the same image name (the first signed upgrade): other channels and the other edition
-  # are built at other times, so an older build there is normal.
-  if [ "$what" = upgrade ] && [ -n "$(field staged timestamp)" ] && [[ "$(field staged timestamp)" < "$(field booted timestamp)" ]]; then
-    echo "Warning: the staged image was built before the one running ($(field staged timestamp) vs $(field booted timestamp))."
-    echo "Its channel may have moved back. Check with sudo halosctl version before rebooting; sudo bootc rollback undoes the staging."
-    reboot=0
-  fi
-  record "$what" "$from" "$staged"
-  finish
 }
 
 # Unlock over SSH (#13): /usr/libexec/halogen/ssh-unlock keeps the keys on the EFI partition.
@@ -414,7 +249,6 @@ set_passwords() { # on|off; fails (without stopping setup) when sshd won't take 
 }
 
 cmd="${1:-version}"; [ $# = 0 ] || shift
-case "$cmd" in history|setup|power|ssh-unlock|tang-unlock|ssh-passwords|fail2ban|https|ups) ;; *) load ;; esac
 args=(); src=(); thps=(); tpm_mode=""; ups_user=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -428,7 +262,6 @@ while [ $# -gt 0 ]; do
     --to) [ $# -ge 2 ] || die "--to needs a release, such as 0.20.7-1-stable"; to="$2"; shift ;;
     --email) [ $# -ge 2 ] || die "--email needs an address"; email="$2"; shift ;;
     --staging) staging=1 ;;
-    --json) json=1 ;;
     --thp) [ $# -ge 2 ] || die "--thp needs a key thumbprint"; thps+=("$2"); shift ;;
     --tpm) [ $# -ge 2 ] || die "--tpm needs and, or or off"; tpm_mode="$2"; shift ;;
     --user) [ $# -ge 2 ] || die "--user needs the NUT server's monitor user name"; ups_user="$2"; shift ;;
@@ -448,210 +281,9 @@ if [ -n "$email" ] || [ "$staging" = 1 ]; then
   if [ "$cmd" != https ] || [ "${args[0]:-}" != letsencrypt ]; then die "--email and --staging go with https letsencrypt"; fi
 fi
 [ -z "$ups_user" ] || { [ "$cmd" = ups ] && [ "${args[0]:-}" = on ]; } || die "--user goes with ups on"
-[ "$json" = 0 ] || [ "$cmd" = version ] || die "--json goes with version"
-case "$cmd" in switch|npu|power|ssh-unlock|tang-unlock|ssh-passwords|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]} (for an older release: halosctl rollback --to <version>)"
+case "$cmd" in ssh-unlock|tang-unlock|ssh-passwords|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]}"
 
 case "$cmd" in
-  version)
-    ch="$(channel)"
-    # --json: the same facts for halOS's console and scripts. Text from the images' labels is cut
-    # to printable characters, as field does.
-    if [ "$json" = 1 ]; then
-      status | jq --arg release "${HALOS_RELEASE:-$(field booted version)}" --arg edition "${HALOGEN_VARIANT:-unknown}" \
-        --arg channel "$ch" --arg hv "${HALOGEN_VERSION:-unknown}" --arg hi "${HALOGEN_IMAGE:-unknown}" \
-        --arg kernel "${HALOS_KERNEL:-fedora}" '
-        def p: if type == "string" then gsub("[\u0000-\u001f\u007f-\u009f]"; "") else . end;
-        def dep(d): (d // {}) | .image // null | if . == null then null else
-          {ref: (.image.image | p), version: (.version | p), digest: (.imageDigest | p), built: (.timestamp | p)} end;
-        {release: $release, edition: $edition, kernel: $kernel,
-         channel: (if $channel == "" then null else $channel end),
-         halogen: {version: $hv, image: $hi},
-         signatures_checked: ((.spec.image.signature // "") == "containerPolicy"),
-         rollback_queued: (.status.rollbackQueued // false),
-         booted: dep(.status.booted), staged: dep(.status.staged), rollback: dep(.status.rollback)}'
-      exit 0
-    fi
-    echo "halOS ${HALOS_RELEASE:-$(field booted version)}, ${HALOGEN_VARIANT:-unknown} edition"
-    if [ -n "$ch" ]; then echo "Channel:   $ch"
-    else echo "Channel:   none, pinned to this release (follow one with: sudo halosctl switch release)"; fi
-    echo "Halogen:   ${HALOGEN_VERSION:-unknown} (${HALOGEN_IMAGE:-unknown})"
-    echo "Image:     $(booted_ref)"
-    echo "Digest:    $(field booted digest)"
-    echo "Built:     $(field booted timestamp)"
-    if queued; then echo "Next boot: $(describe rollback) (rollback queued)"
-    else echo "Next boot: $(describe staged || echo "no change staged")"; fi
-    echo "Rollback:  $(describe rollback || echo "none")"
-    if verified; then echo "Signatures: checked on every update (halOS's key)"
-    else echo "Signatures: not checked yet; sudo halosctl upgrade turns it on"; fi
-    ;;
-  upgrade)
-    if ! verified; then
-      # Once per machine: an upgrade with the signature check on is a switch to the same image name
-      # with --enforce-container-sigpolicy. It fetches the newest image of that name, so it is also
-      # the upgrade. An image pinned by digest stays the same build.
-      ref="$(field "$(next_dep)" ref)"; name="${ref%@*}"; name="${name%:*}"
-      echo "This machine doesn't check halOS's signature on its updates yet. This upgrade turns it on:"
-      echo "from then on it takes only images signed with halOS's key."
-      if [ "$check" = 1 ]; then echo "Check skipped; turn it on with: sudo halosctl upgrade"; exit 0; fi
-      question="Download the newest image of this name and check its signature from now on?"
-      switch_to upgrade "$(repo)${ref#"$name"}"
-      exit 0
-    fi
-    need_policy
-    [ -n "$(channel)" ] || echo "Note: this machine is pinned to one release, so an upgrade finds nothing newer. To follow new releases: sudo halosctl switch <channel>"
-    if ! found="$(bootc upgrade --check 2>&1)"; then printf '%s\n' "$found" >&2; die "bootc could not check for updates"; fi
-    printf '%s\n' "$found"
-    # bootc says "No changes in: <image>" when nothing newer is in the registry than what this
-    # machine already has, which includes an update staged earlier. Then there is nothing to
-    # stage, so don't ask. Any other answer (an update, or wording we don't know) goes on.
-    if grep -qi '^No changes in' <<< "$found"; then
-      if [ -n "$(field staged digest)" ] && [ "$(field staged digest)" != "$(field booted digest)" ]; then
-        echo "An update is already staged: $(describe staged). Reboot to use it: sudo systemctl reboot"
-      else echo "Already up to date."; fi
-      exit 0
-    fi
-    [ "$check" = 0 ] || exit 0
-    from="$(describe booted)"; before="$(field staged digest)"
-    echo "Now:   $from"
-    confirm "Download and stage the newest release on this channel?"
-    bootc upgrade
-    load; after="$(field staged digest)"
-    if [ -z "$after" ] || [ "$after" = "$before" ]; then echo "No new update was staged."; exit 0; fi
-    record upgrade "$from" "$(describe staged)"
-    # ISO times sort as text. An older build means the channel moved back; say so before a reboot.
-    if [[ "$(field staged timestamp)" < "$(field booted timestamp)" ]]; then
-      echo "Warning: the staged image was built before the one running ($(field staged timestamp) vs $(field booted timestamp))."
-      echo "Its channel may have moved back. Check with sudo halosctl version before rebooting."
-    fi
-    finish
-    ;;
-  switch)
-    [ "${#args[@]}" = 1 ] || die "which channel? alpha, release, edge, kernel-next or linux-next"
-    case "${args[0]}" in
-      alpha|beta|rc|edge|kernel-next|linux-next) ch="${args[0]}" ;;
-      release|stable|latest) ch=stable ;;
-      *) die "unknown channel ${args[0]}: use alpha, release, edge, kernel-next or linux-next" ;;
-    esac
-    # Machines that followed beta or rc keep working: stable releases move both tags too.
-    case "$ch" in beta|rc) echo "Note: $ch releases are no longer made; $ch gets the same releases as release (stable)." ;; esac
-    # A test kernel: say so before asking, and how to come back.
-    [ "$ch" != kernel-next ] || echo "Note: kernel-next is edge with a test kernel (Linux 7.4 release candidate) instead of Fedora 45's. To go back: sudo halosctl switch edge (or rollback, before any upgrade on kernel-next)."
-    [ "$ch" != linux-next ] || echo "Note: linux-next is the development line of the new console (sudo halos console). To go back: sudo halosctl switch edge (or rollback, before any upgrade on linux-next)."
-    # Compared with what boots next: a staged switch to another channel can be undone this way.
-    [ "$ch" != "$(channel "$(next_dep)")" ] || { echo "Already on $ch. For its newest release: sudo halosctl upgrade"; exit 0; }
-    need_suffix
-    switch_to switch "$(repo):$ch$sfx"
-    ;;
-  rollback)
-    # Web search's drop-in (root's, in /etc) names a network file that older images don't have, and
-    # Quadlet then makes no halogen.service at all; the older halogenctl has no web-search off.
-    if [ -e /etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf ]; then
-      echo "Note: web search is on. An image from before web search can't start Halogen with it on. Turn it off first (sudo halogenctl web-search off), or after the rollback remove /etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf."
-    fi
-    if [ -n "$to" ]; then
-      # Releases are <Halogen version>-<halOS number>-<stage> (0.20.7-1-stable) since November
-      # 2026; the older forms (0.20.7-alpha.3, 0.20.7-rc.1, 0.20.7) still have their images.
-      [[ "$to" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+|-[1-9][0-9]{0,3}-(alpha|rc|stable))?$ ]] || die "not a release: $to (such as 0.20.7-1-stable or 0.20.7-2-alpha)"
-      # A plain version (0.20.7) is followed, not pinned: it moves with that Halogen version's
-      # stable releases and their weekly rebuilds with Fedora's fixes. Every other release is pinned.
-      pin=pin
-      if [[ "$to" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        pin=""; echo "This follows $to: the newest stable release on Halogen $to and its weekly rebuild. Follow a channel again later with: sudo halosctl switch <channel>"
-      else
-        echo "This pins the machine to $to; follow a channel again later with: sudo halosctl switch <channel>"
-        # An exact release never gets the weekly rebuild with Fedora's fixes; the plain version does.
-        if [[ "$to" =~ -stable$ ]]; then echo "An exact release gets no weekly Fedora fixes. To stay on this Halogen version with them: sudo halosctl rollback --to ${to%%-*}"; fi
-      fi
-      need_suffix
-      switch_to rollback "$(repo):$to$sfx" ${pin:+"$pin"}
-      exit 0
-    fi
-    ! queued || die "a rollback is already queued. Reboot to apply it (sudo systemctl reboot), or undo it with: sudo bootc rollback"
-    target="$(describe rollback)" || die "there is no previous image to go back to. Older releases: sudo halosctl history, then halosctl rollback --to <version>"
-    from="$(describe booted)"
-    echo "Now:   $from"
-    echo "After: $target"
-    staged="$(describe staged || true)"
-    [ -z "$staged" ] || echo "This drops the update staged for the next boot: $staged"
-    confirm "Go back to it?"
-    bootc rollback
-    record rollback "$from" "$target"
-    finish
-    ;;
-  npu)
-    [ "${#args[@]}" = 1 ] || die "npu on or npu off?"
-    case "${args[0]}" in
-      on) want=npu; new="" ;;
-      off) want=no-npu; new="-no-npu" ;;
-      *) die "npu on or npu off, not ${args[0]}" ;;
-    esac
-    ! queued || die "a rollback is queued for the next boot. Reboot first, then run this again."
-    next="$(next_dep)"; need_suffix
-    now="npu"; [ "$sfx" = "" ] || now="no-npu"
-    [ "$want" != "$now" ] || { echo "Already the $want edition$([ "$next" = staged ] && echo " at the next boot")."; exit 0; }
-    # Keep the channel, or the exact release the machine is pinned to.
-    ch="$(channel "$next")"
-    if [ -n "$ch" ]; then target="$(repo):$ch$new"; pin=""
-    else
-      tag="$(field "$next" ref)"; tag="${tag##*/}"
-      # Pinned by digest: the release that boots next is its version label (a staged rollback --to
-      # keeps its own release), not necessarily the one running.
-      case "$tag" in *@*) tag="$(field "$next" version)" ;; *:*) tag="${tag##*:}"; tag="${tag%-no-npu}" ;; *) tag="" ;; esac
-      [ -n "$tag" ] || tag="${HALOS_RELEASE:-}"
-      # A stable rebuild (0.20.6-r2) is published under its plain version (scripts/release-info.sh),
-      # which the other edition has too.
-      [[ ! "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$ ]] || tag="${tag%-r*}"
-      # Every new-style release (0.20.7-1-stable) has an exact tag for both editions.
-      [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+|-[1-9][0-9]{0,3}-(alpha|rc|stable))?$ ]] \
-        || die "this machine follows no channel and its release ($tag) has no tag for the other edition. Follow a channel first: sudo halosctl switch <channel>"
-      target="$(repo):$tag$new"; pin=pin
-      # A plain version tag (0.19.0) moves with stable releases and weekly rebuilds: keep following it.
-      if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then pin=""; fi
-    fi
-    if [ "$want" = no-npu ]; then
-      echo "The no-NPU edition turns the IOMMU off: Halogen measured 13-16% faster prefill, and no"
-      echo "NPU models run. The IOMMU stops plugged-in devices from reading memory. Without it, a device"
-      echo "plugged into a USB4/Thunderbolt port or PCIe slot can read all of it, including the disk"
-      echo "encryption key while the machine runs. Use it only where nobody untrusted can touch the machine."
-      echo "Your NPU models and checkpoints stay in /srv/models, so npu on needs no new download."
-      echo "HALOGEN_NPU_* settings in halogen.env are ignored on this edition."
-    else
-      if ! has_npu; then
-        echo "Warning: this machine shows no AMD NPU, so the NPU edition's NPU models can't run here."
-      fi
-      echo "The NPU edition keeps the IOMMU on, which the NPU needs. Its first start downloads any"
-      echo "NPU models not already in /srv/models/npu."
-    fi
-    switch_to "npu-${args[0]}" "$target" ${pin:+"$pin"}
-    ;;
-  power)
-    acpi="${HALOGEN_SYS:-/sys}/firmware/acpi"; pp="${HALOS_PLATFORM_PROFILE:-/usr/libexec/halogen/platform-profile}"
-    saved_file="${HALOS_PROFILE_FILE:-/etc/halos/platform-profile}"
-    [ -e "$acpi/platform_profile" ] || die "this machine's firmware offers no power profile (no $acpi/platform_profile), so there is nothing to set"
-    now="$(tr -cd 'a-z-' < "$acpi/platform_profile")"
-    offers="$( { tr -cd 'a-z -' < "$acpi/platform_profile_choices"; } 2>/dev/null || true)"
-    chosen=""; [ ! -r "$saved_file" ] || chosen="$(tr -cd 'a-z-' < "$saved_file")"
-    if [ "${#args[@]}" = 0 ]; then
-      echo "Power profile: $now"
-      echo "Chosen:        ${chosen:-performance (the default)}"
-      [ "$now" = "${chosen:-performance}" ] || echo "They differ: something changed it since boot. Set it again with: sudo halosctl power ${chosen:-performance}"
-      echo "Offered:       $offers"
-      echo "Change it with: sudo halosctl power low-power|balanced|performance (applies at once, no restart)"
-      exit 0
-    fi
-    [ "${#args[@]}" = 1 ] || die "one profile: low-power, balanced or performance"
-    if [ "$reboot$yes$check$skip" != 0000 ] || [ -n "$to" ]; then die "power applies at once and takes no options"; fi
-    want="${args[0]}"
-    case "$want" in low-power|balanced|performance) ;; *) die "unknown profile: use low-power, balanced or performance" ;; esac
-    "$pp" check "$want" || die "this firmware does not offer $want (it offers: $offers); nothing changed"
-    if [ "$want" = "$now" ] && [ "$want" = "${chosen:-performance}" ]; then echo "Already $want."; exit 0; fi
-    mkdir -p "$(dirname "$saved_file")"
-    printf '%s\n' "$want" > "$saved_file.new" && mv -f "$saved_file.new" "$saved_file"
-    record power "$now" "$want"
-    "$pp" apply || die "saved $want, but the firmware did not take it; it is tried again at the next boot"
-    echo "Power profile: $want, now and at every boot. Halogen keeps running; no restart needed."
-    [ "$want" = performance ] || echo "Halogen serves slower at $want than at performance (sudo halogenctl bench measures it)."
-    ;;
   ssh-unlock)
     [ "${#args[@]}" -le 1 ] || die "ssh-unlock on, off, record, or nothing for its state"
     [ "${#src[@]}" = 0 ] || [ "${args[0]:-}" = on ] || die "--github, --gitlab, --codeberg and --key go with ssh-unlock on"
@@ -1152,9 +784,6 @@ case "$cmd" in
         echo "UPS off: a power cut stops this machine without warning. The password is removed from this machine." ;;
       *) die "ups on <ups>@<server>, off, or nothing for its state" ;;
     esac
-    ;;
-  history)
-    if [ -s "$history" ]; then cat "$history"; else echo "No changes recorded yet. Changes made with halosctl are listed here."; fi
     ;;
   setup)
     # First-boot setup: how the disk unlocks, a Hugging Face token, settings, HTTPS. Each step can be

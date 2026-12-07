@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- The release commands are part of `halos` now: `sudo halos version`, `upgrade`, `switch`,
+  `rollback`, `npu`, `power` and `history` (#218). They work as before. The old names
+  (`sudo halosctl upgrade` and so on) still work and give the command to `halos`.
 - The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.
   halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
   of history; `sudo halos console` (Engine and Health screens) and `sudo halos api engine` show them.

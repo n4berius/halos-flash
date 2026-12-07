@@ -53,8 +53,8 @@ is newer than the newest alpha. A channel never moves backwards: if you run an o
 again, it moves no channel. `scripts/channels.sh` calculates this from the git tags, for the
 release and for the Monday rebuild.
 
-To pick a channel on a machine, run `sudo halosctl switch alpha|release|edge|kernel-next|linux-next`.
-Then `sudo halosctl upgrade` gets the newest release of that channel.
+To pick a channel on a machine, run `sudo halos switch alpha|release|edge|kernel-next|linux-next`.
+Then `sudo halos upgrade` gets the newest release of that channel.
 
 `edge`, `kernel-next` and `linux-next` each come from their own branch: `main`, `kernel-next` and
 `linux-next`. The two long-lived branches take the changes of `main` regularly (a merge). An image
@@ -142,7 +142,7 @@ policy on each machine manually, or reinstall it, to move to a new key.
 If the key **leaked**, do not make a bridge release: an attacker can forge a release signed with
 that key. Make a new key pair. Replace the two secrets at the same time. Put the new public key
 in the image. Before the next upgrade, put the new public key in place on each machine manually:
-`sudo cp halos-flash.pub /etc/pki/containers/halos-flash.pub`. Then run `sudo halosctl upgrade`.
+`sudo cp halos-flash.pub /etc/pki/containers/halos-flash.pub`. Then run `sudo halos upgrade`.
 
 To check an image yourself with the key, install cosign, then run:
 

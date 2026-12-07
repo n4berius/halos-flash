@@ -13,7 +13,7 @@ information about how Halogen itself works, see its
 
 | Machine | Memory | Disk | Release | Edition |
 |---|---|---|---|---|
-| [AMD Ryzen AI Halo Developer Platform](https://www.microcenter.com/product/711961/amd-ryzen-ai-halo-developer-platform-linux-os) (Micro Center) | 128 GB | 2 TB NVMe | `v0.18.23-alpha.2` to `v0.20.6`, and the `kernel-next` test kernel | With NPU, and without NPU through `halosctl npu off` |
+| [AMD Ryzen AI Halo Developer Platform](https://www.microcenter.com/product/711961/amd-ryzen-ai-halo-developer-platform-linux-os) (Micro Center) | 128 GB | 2 TB NVMe | `v0.18.23-alpha.2` to `v0.20.6`, and the `kernel-next` test kernel | With NPU, and without NPU through `halos npu off` |
 
 On that machine, these items work:
 
@@ -26,7 +26,7 @@ On that machine, these items work:
 Since `v0.20.0`, these items also work:
 
 - The selftest, the benchmark and `flash check`
-- The change between the two editions with `halosctl npu off` and `on`
+- The change between the two editions with `halos npu off` and `on`
 - Tab completion and restarts
 - A `model pull` of OvisOCR3
 - LUKS with TPM unlock, and the fabric clock with Secure Boot on
@@ -59,8 +59,8 @@ settings give Halogen its memory in all cases.
 IOMMU off, a device in a USB4/Thunderbolt port or a PCIe slot can read all the memory of the
 machine. While the machine runs, this memory includes the disk encryption key.
 
-You can change the edition later, without a new install: `sudo halosctl npu off` moves to the
-no-NPU edition, and `sudo halosctl npu on` moves back. The change keeps the same channel or
+You can change the edition later, without a new install: `sudo halos npu off` moves to the
+no-NPU edition, and `sudo halos npu on` moves back. The change keeps the same channel or
 release, and applies at the next reboot. `/srv` does not change. The NPU models and your own
 checkpoints stay on disk, so a return to the NPU edition downloads nothing. While the NPU is off,
 the `HALOGEN_NPU_*` settings have no effect. For each one, the log shows "ignored
@@ -584,7 +584,7 @@ for the passphrase without the server. Nobody has tested this on real hardware y
 | `curl localhost:8731` gets "connection reset" | Only releases before `v0.18.23-alpha.3`. Use `127.0.0.1` instead of `localhost` |
 | `/dev/accel/accel0` is missing | Use the NPU edition, and check the IOMMU and the firmware |
 | The fabric clock is not held | `systemctl status halogen-fabric-clock` |
-| The selftest warns about the power profile | `sudo halosctl power` shows the profile. `systemctl status halos-platform-profile` tells what occurred at boot |
+| The selftest warns about the power profile | `sudo halos power` shows the profile. `systemctl status halos-platform-profile` tells what occurred at boot |
 | Halogen does not start after a change to the config | Run `sudo halogenctl status`, then check the NPU model names |
 | "start of the service was attempted too often" | Halogen crashed 3 times in 15 minutes. This is its guard against a crash loop. To see why, run `sudo halogenctl logs`. If the GPU is stuck, reboot. If not, `sudo halogenctl restart` tries again. On releases before `v0.19.1-alpha.4`, first run `sudo systemctl --user -M halogen@ reset-failed halogen.service`, then `sudo halogenctl restart` |
 | Halogen does not start after `flash use` | `sudo halogenctl logs` tells why. `sudo halogenctl flash use official` goes back |

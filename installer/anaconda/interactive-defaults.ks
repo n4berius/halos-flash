@@ -6,7 +6,7 @@ bootc --source-imgref containers-storage:@TARGET_IMAGE@ --target-imgref @TARGET_
 # the check on for every update (bootc's in-place switch, made for an installer's %post). It needs
 # the disk's top level at /sysroot inside the new system, which Anaconda's bootc install doesn't
 # bind (only its OSTree install does), so bind it here. Should it fail, the install still boots,
-# the selftest warns, and halosctl upgrade turns it on later.
+# the selftest warns, and halos upgrade turns it on later.
 root="${ANA_INSTALL_PATH:-/mnt/sysroot}"; physical=/mnt/sysimage
 [ -d "$physical/ostree/deploy" ] || { echo "halOS: no OSTree deployment at $physical" > /dev/console; exit 1; }
 mount --bind "$physical" "$root/sysroot" || exit 1

@@ -35,6 +35,7 @@ tests/selftest.sh
 tests/endpoint.sh
 tests/login-status.sh
 tests/halosctl.sh
+tests/os-commands.sh
 tests/ups.sh
 tests/https.sh
 tests/ssh-unlock.sh
