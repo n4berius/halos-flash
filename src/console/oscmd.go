@@ -109,11 +109,11 @@ func osHooks() osEnv {
 // osRun is one run of an OS command: the parsed options and bootc's status, read once per state.
 type osRun struct {
 	osEnv
-	rel                      map[string]string
-	yes, reboot, check, json bool
-	to, question             string
-	st                       map[string]any
-	suffix                   string // the running edition's tag suffix
+	rel                            map[string]string
+	yes, reboot, check, skip, json bool
+	to, question                   string
+	st                             map[string]any
+	suffix                         string // the running edition's tag suffix
 }
 
 type osExit struct{ code int }
@@ -138,6 +138,7 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 	}()
 	cmd := args[0]
 	var words []string
+	skip := false
 	for i := 1; i < len(args); i++ {
 		switch a := args[i]; a {
 		case "--yes", "-y":
@@ -146,6 +147,8 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			r.reboot = true
 		case "--check":
 			r.check = true
+		case "--skip": // setup's; halosctl took it with any command
+			skip = true
 		case "--json":
 			r.json = true
 		case "--to":
@@ -171,12 +174,6 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 	if r.json && cmd != "version" {
 		r.die("--json goes with version")
 	}
-	if r.to != "" && cmd != "rollback" {
-		r.die("--to goes with rollback")
-	}
-	if r.check && cmd != "upgrade" {
-		r.die("--check goes with upgrade")
-	}
 	switch cmd {
 	case "switch", "npu", "power":
 	default:
@@ -184,7 +181,8 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			r.die("unexpected %s (for an older release: halos rollback --to <version>)", words[0])
 		}
 	}
-	r.rel = releaseVars(r.release)
+	r.skip = skip
+	r.rel = releaseEnv(r.release)
 	if r.rel["HALOGEN_VARIANT"] != "" && r.rel["HALOGEN_VARIANT"] != "npu" {
 		r.suffix = "-no-npu"
 	}
@@ -210,24 +208,6 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		r.npuCmd(words)
 	}
 	return 0
-}
-
-// releaseVars reads the image's release.env as plain KEY=VALUE lines, printable text only. Only
-// this file says which release, edition and Halogen this is: never the environment.
-func releaseVars(path string) map[string]string {
-	out := map[string]string{}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return out
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
-		if !ok || strings.HasPrefix(k, "#") {
-			continue
-		}
-		out[k] = clean(strings.Trim(v, `"'`))
-	}
-	return out
 }
 
 // --- bootc's status ---------------------------------------------------------------------------
@@ -507,7 +487,7 @@ func (r *osRun) confirm(q string) {
 	if !r.terminal() {
 		r.die("nothing changed: add --yes to confirm without a terminal")
 	}
-	fmt.Fprintf(r.out, "%s [y/N] ", q)
+	fmt.Fprintf(r.err, "%s [y/N] ", q)
 	a, _ := r.readLine()
 	switch a {
 	case "y", "Y", "yes", "YES":
@@ -648,18 +628,27 @@ func (r *osRun) warnOlder() {
 
 // --- the commands -----------------------------------------------------------------------------
 
+// osDep is one deployment in version --json; a field bootc doesn't give is null, as before.
 type osDep struct {
-	Ref     string `json:"ref"`
-	Version string `json:"version"`
-	Digest  string `json:"digest"`
-	Built   string `json:"built"`
+	Ref     *string `json:"ref"`
+	Version *string `json:"version"`
+	Digest  *string `json:"digest"`
+	Built   *string `json:"built"`
 }
 
 func (r *osRun) dep(d string) *osDep {
 	if jget(r.st, "status", d, "image") == nil {
 		return nil
 	}
-	return &osDep{r.field(d, "ref"), r.field(d, "version"), r.field(d, "digest"), r.field(d, "timestamp")}
+	f := func(name string) *string {
+		key := map[string][]string{"ref": {"image", "image"}, "version": {"version"}, "digest": {"imageDigest"}, "timestamp": {"timestamp"}}[name]
+		if _, ok := jget(jget(r.st, "status", d, "image"), key...).(string); !ok {
+			return nil
+		}
+		v := r.field(d, name)
+		return &v
+	}
+	return &osDep{f("ref"), f("version"), f("digest"), f("timestamp")}
 }
 
 func (r *osRun) versionCmd() {
@@ -968,7 +957,7 @@ func (r *osRun) powerCmd(words []string) {
 	if len(words) != 1 {
 		r.die("one profile: low-power, balanced or performance")
 	}
-	if r.reboot || r.yes || r.check || r.to != "" {
+	if r.reboot || r.yes || r.check || r.skip || r.to != "" {
 		r.die("power applies at once and takes no options")
 	}
 	want := words[0]

@@ -14,6 +14,9 @@ func TestOSCommandsScript(t *testing.T) {
 			t.Skip(p + " isn't installed")
 		}
 	}
+	if os.Getenv("HALOS_TEST_NO_REPO") == "1" {
+		t.Skip("no repository here (the image build)")
+	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +28,26 @@ func TestOSCommandsScript(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	t.Logf("%s", out)
+}
+
+// Under sudo the test hooks are ignored: halos reads only the real paths and the real uid.
+func TestOSHooksUnderSudo(t *testing.T) {
+	for _, k := range []string{"HALOGEN_RELEASE_FILE", "HALOS_HISTORY", "HALOS_POLICY", "HALOS_KEY", "HALOS_IMAGE_KEY",
+		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE"} {
+		t.Setenv(k, "/tmp/hook")
+	}
+	t.Setenv("HALOS_FAKE_UID", "4242")
+	e := osHooks()
+	if e.history != "/tmp/hook" || e.uid != 4242 {
+		t.Fatalf("hooks not taken outside sudo: %+v", e)
+	}
+	t.Setenv("SUDO_COMMAND", "/usr/bin/halos history")
+	e = osHooks()
+	if e.release != "/usr/share/halogen/release.env" || e.history != "/var/lib/halos/history" || e.policy != "/etc/containers/policy.json" ||
+		e.key != "/etc/pki/containers/halos-flash.pub" || e.imageKey != "/usr/etc/pki/containers/halos-flash.pub" || e.sys != "/sys" ||
+		e.profile != "/etc/halos/platform-profile" || e.platformProfile != "/usr/libexec/halogen/platform-profile" || e.uid != os.Geteuid() {
+		t.Fatalf("a hook was taken under sudo: %+v", e)
+	}
 }
 
 func TestReleaseNames(t *testing.T) {

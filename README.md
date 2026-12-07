@@ -28,8 +28,8 @@ desktop after the installation.
 
 - 🔒 **Secure from the start:** Secure Boot, optional disk encryption (LUKS) that unlocks with the TPM,
   a tang server or SSH, and signed images that the machine checks before each update.
-- 🔁 **Safe updates:** `sudo halos upgrade` installs a new image, and
-  `sudo halos rollback` goes back to the previous one.
+- 🔁 **Safe updates:** `sudo halosctl upgrade` installs a new image, and
+  `sudo halosctl rollback` goes back to the previous one.
 - 🧠 **Flash and NPU models:** the pinned Halogen release, its models, and your own checkpoints.
 - 🌐 **Ready for clients:** an OpenAI-compatible API on port 8731, with HTTPS when you want it.
 - 📊 **Live numbers and 30 days of history** in `sudo halos console`, and a `halogenctl selftest` for
@@ -94,7 +94,7 @@ After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) wi
 | Serves | Flash and NPU models | Flash only |
 | IOMMU | On (`iommu=pt`), which the NPU needs | Off (`amd_iommu=off`), for 13-16% more prefill (Halogen's measurement) |
 
-`sudo halos npu off` and `npu on` change the edition without a new install.
+`sudo halosctl npu off` and `npu on` change the edition without a new install.
 [Choose an edition](INSTALL.md#1-choose-an-edition) tells the other differences, and the security
 trade-off of the IOMMU.
 
@@ -112,7 +112,7 @@ the `v`.
 | Newest `main` build with a test kernel (a Linux 7.4 release candidate) | `kernel-next` |
 
 For the edition without the NPU, add `-no-npu`. A machine follows a channel with
-`sudo halos switch` and updates with `sudo halos upgrade`
+`sudo halosctl switch` and updates with `sudo halosctl upgrade`
 ([details](docs/GUIDE.md#updates-and-rollback)). Each Monday, a workflow builds the newest stable
 release again with the Fedora updates.
 

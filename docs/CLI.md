@@ -39,12 +39,13 @@ Common options:
 ### Updates
 
 These commands are part of `halos` (on `linux-next`). The old names, such as
-`sudo halosctl upgrade`, still work: halosctl gives them to `halos`. halosctl and halogenctl go
+`sudo halosctl upgrade`, still work: halosctl gives them to `halos`. Older releases have only
+the `halosctl` names. halosctl and halogenctl go
 away when all their commands are in `halos`.
 
 | Command | What it does |
 |---|---|
-| `halos version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. This is the default when you give no command. |
+| `halos version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. `sudo halosctl` with no command does the same. |
 | `halos version --json` | Gives the same data as JSON, for scripts. |
 | `halos upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
 | `halos switch alpha\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` is the test releases. `beta` and `rc` still work and get the stable releases. There are no more beta or rc releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. `linux-next` is every change to the `linux-next` branch, where larger work such as the new console (`sudo halos console`) lands before `main`; it may break. Each channel also gets the newer releases of the more stable channels. |
