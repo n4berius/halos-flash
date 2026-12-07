@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -156,10 +157,33 @@ func readHalogenFile(ctx context.Context, c Config, path string) (string, error)
 	return out.String(), nil
 }
 
+var hgnName = regexp.MustCompile(`^[A-Za-z0-9._-]+\.hgn$`)
+
+// readHalogenHead is the first 4 bytes of a file in Halogen's folders, read as halogen: proof
+// that a plain file (not a link) is there, without reading a checkpoint of many GiB.
+func readHalogenHead(ctx context.Context, c Config, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := asHalogen(ctx, c, nil, c.Self, "_read", path, "4")
+	var out strings.Builder
+	cmd.Stdout = &limited{w: &out, n: 4}
+	if err := cmd.Run(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
 // readStep is `halos _read <file>`, run as halogen: a plain file, opened without following a
 // link at its own name and without waiting on a FIFO, at most 1 MiB to standard output. It
 // reads only what its caller could read anyway.
-func readStep(path string, w io.Writer) int {
+func readStep(path string, limit int64, w io.Writer) int {
+	// Every folder on the way must be itself (no link anywhere), as render-config refuses a
+	// checkpoint folder that is a link.
+	if d := filepath.Dir(path); !filepath.IsAbs(path) {
+		return 2
+	} else if real, err := filepath.EvalSymlinks(d); err != nil || real != d {
+		return 1
+	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return 1
@@ -168,7 +192,7 @@ func readStep(path string, w io.Writer) int {
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return 1
 	}
-	io.Copy(w, io.LimitReader(f, readLimit))
+	io.Copy(w, io.LimitReader(f, min(limit, readLimit)))
 	return 0
 }
 
@@ -225,6 +249,9 @@ func envLines(text string) (set map[string]string, commented map[string]bool, du
 			commented[k] = true
 			continue
 		}
+		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
+			v = v[1 : len(v)-1] // as render-config strips one pair of quotes
+		}
 		set[k] = cut(clean(v), 512)
 		count[k]++
 	}
@@ -252,7 +279,7 @@ func infoGet(text, key string) string {
 
 // validCheckpoint: a plain folder name, as flash-checkpoint's valid_name allows.
 func validCheckpoint(n string) bool {
-	if n == "" || n == "." || n == ".." || len(n) > 80 || strings.HasPrefix(n, ".") {
+	if n == "" || len(n) > 255 || !(n[0] >= 'a' && n[0] <= 'z' || n[0] >= 'A' && n[0] <= 'Z' || n[0] >= '0' && n[0] <= '9') {
 		return false
 	}
 	for _, r := range n {
@@ -299,12 +326,22 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 	// (or has gone): the same test, read from the folder's halos.info.
 	h.Flash.Served = h.Flash.Chosen
 	if h.Flash.Chosen != "official" && validCheckpoint(h.Flash.Chosen) {
-		info, err := readHalogenFile(ctx, c, filepath.Join(c.Models, "flash", h.Flash.Chosen, "halos.info"))
-		if err != nil || infoGet(info, "verified") != "pass" {
-			why := "not verified (sudo halogenctl flash verify " + h.Flash.Chosen + "), so Halogen serves the official checkpoint"
-			if err != nil {
-				why = "not downloaded, so Halogen serves the official checkpoint"
+		dir := filepath.Join(c.Models, "flash", h.Flash.Chosen)
+		info, err := readHalogenFile(ctx, c, filepath.Join(dir, "halos.info"))
+		why := ""
+		switch file := infoGet(info, "checkpoint"); {
+		case err != nil:
+			why = "not downloaded, so Halogen serves the official checkpoint"
+		case infoGet(info, "verified") != "pass":
+			why = "not verified (sudo halogenctl flash verify " + h.Flash.Chosen + "), so Halogen serves the official checkpoint"
+		case !hgnName.MatchString(file):
+			why = "its halos.info names no checkpoint file, so Halogen serves the official checkpoint"
+		default:
+			if _, err := readHalogenHead(ctx, c, filepath.Join(dir, file)); err != nil {
+				why = "its checkpoint file is missing, so Halogen serves the official checkpoint"
 			}
+		}
+		if why != "" {
 			h.Flash.FallbackReason, h.Flash.Served = &why, "official"
 		}
 	} else if h.Flash.Chosen != "official" {
@@ -318,6 +355,13 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 	set, _, dups := envLines(env)
 	if id, ok := set["HALOGEN_MODEL_ID"]; ok && id != "" {
 		h.ModelID, h.ModelIDSet = id, true
+	} else if h.Flash.Served != "official" {
+		// render-config's default for an own checkpoint: Halogen's family name for Peonist's
+		// own downloads, else the folder's name (the dashboard's /health answer wins when it runs).
+		h.ModelID = map[string]string{"qwen3.8-27b": "halogen-qwen3.8-27b", "qwen4-35b-a3b": "halogen-qwen4-35b-a3b"}[h.Flash.Served]
+		if h.ModelID == "" {
+			h.ModelID = h.Flash.Served
+		}
 	}
 	allowed := map[string]bool{}
 	if b, err := os.ReadFile(filepath.Join(c.Usr, "options.allowed")); err == nil {
@@ -330,9 +374,14 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 			h.Duplicates = append(h.Duplicates, d)
 		}
 	}
+	// As render-config: the off file (followed, like its -f), unless web search is on, which
+	// keeps the key (its container reaches Halogen past the front door).
 	h.APIKey = "on"
-	if st, err := os.Lstat(filepath.Join(c.Etc, "halos/api-key-off")); err == nil && st.Mode().IsRegular() {
+	if st, err := os.Stat(filepath.Join(c.Etc, "halos/api-key-off")); err == nil && st.Mode().IsRegular() {
 		h.APIKey = "off"
+		if exists(filepath.Join(c.Etc, "containers/systemd/users/970/halogen.container.d/30-web-search.conf")) {
+			h.APIKey = "on (web search keeps it)"
+		}
 	}
 	if h.Halogen.State == "unknown" && env == "" {
 		return h, errors.New("couldn't ask halogen's service manager or read its settings")

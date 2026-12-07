@@ -185,7 +185,7 @@ func (m *model) viewHistory(h int) string {
 			tabs = append(tabs, sDim.Render(" "+r.Name+" "))
 		}
 	}
-	head := []string{" History " + strings.Join(tabs, "") + sDim.Render("   ←/→ span  t selftest")}
+	head := []string{cut(" History "+strings.Join(tabs, "")+sDim.Render("   ←/→ span  t selftest"), m.w)}
 	if m.histOS == nil {
 		return strings.Join(head, "\n") + "\n\n " + sDim.Render("Reading the history…")
 	}

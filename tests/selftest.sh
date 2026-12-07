@@ -68,6 +68,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"IPIngressBytes --value nut-monitor"*) echo "${FAKE_UPS_IPIN-512}" ;; *"IPAddressDeny --value nut-monitor"*) echo "0.0.0.0/0 ::/0" ;;
   *"IPAddressAllow --value nut-monitor"*) echo "127.0.0.0/8 10.0.0.0/8" ;; *"ActiveEnterTimestamp nut-monitor"*) echo "@1700000500" ;; *"NRestarts nut-monitor"*) echo "${FAKE_UPS_NR-0}" ;;
   *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
+  *"is-active halos-history"*) echo "${FAKE_HIST:-active}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -98,7 +99,8 @@ printf '%s\n' '-w /etc/passwd -p wa -k accounts' '-w /nonexistent/preload -p wa 
 # A container set up like Halogen's starts, unless FAKE_CC says it doesn't (1) or can't be checked (2).
 f container-check '[ "$PWD" = / ] || exit 9; case "${FAKE_CC:-0}" in 0) echo "container-check: starts" ;; 1) echo "Error: crun: open /run/secrets/x: No such file or directory" >&2; exit 1 ;; 3) echo "container-check: the port published from an internal network does not answer" >&2; exit 3 ;; *) exit 2 ;; esac'
 export HALOS_CONTAINER_CHECK="$fake/container-check"
-export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR"; : > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"
+export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR" "$work/history-empty" "$work/history-link"
+: > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"; ln -s "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv" "$work/history-link/raw-$(date -u +%F).csv"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_SYSFS="$work/sys" \
   HALOGEN_DEV="$work/dev" HALOGEN_CMDLINE="$work/cmdline" HALOGEN_MEMINFO="$work/meminfo" \
   HALOGEN_MODELS_DIR="$work/models" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_CLOCK="$fake/fabric-clock" \
@@ -384,6 +386,12 @@ FAKE_DASH_DENY='' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboar
 FAKE_DASH_DUMP_UID=61234 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-nodump: .*dumpable.*restart halos-dashboard.*systemctl cat halos-dashboard'
 FAKE_DASH_PID=0 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-nodump:'
 ok "the selftest checks the dashboard's address filter is on and that it isn't dumpable"
+
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
+FAKE_HIST=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: halos-history.service is inactive'
+HALOS_HISTORY_DIR="$work/history-empty" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
+HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
+ok "the selftest says whether the console's history is saved"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'

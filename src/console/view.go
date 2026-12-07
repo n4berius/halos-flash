@@ -43,6 +43,10 @@ func (m *model) titleBar() string {
 		}
 	}
 	right := strings.Join(tabs, "") + " " + sDim.Render(m.now().Format("15:04:05")) + " "
+	if lipgloss.Width(right) > m.w-12 { // narrow: only the screen shown, with its number
+		right = lipgloss.NewStyle().Background(cAccent).Foreground(lipgloss.Color("#0B1220")).Bold(true).
+			Render(fmt.Sprintf(" %d/%d %s ", m.screen+1, screens, screenNames[m.screen])) + " "
+	}
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		left = cut(left, max(0, m.w-lipgloss.Width(right)-1))
@@ -229,8 +233,8 @@ func (m *model) engineBody(w int) string {
 		b = append(b, sWarn.Render("  you chose "+clean(h.Flash.Chosen)+": "+clean(*h.Flash.FallbackReason)))
 	}
 	id := h.ModelID
-	if id == "" && m.snap.Info != nil {
-		id = m.snap.Info.Model // Halogen's own default, as it serves it
+	if m.snap.Info != nil && m.snap.Info.Model != "" {
+		id = m.snap.Info.Model // what Halogen itself says it serves
 	}
 	if id != "" {
 		b = append(b, row("Model id", lw, clean(id)))

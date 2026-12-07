@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	tea "charm.land/bubbletea/v2"
@@ -26,8 +27,16 @@ const usage = `usage: sudo halos console
 `
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "_read" { // run as halogen by the console itself (native.go)
-		os.Exit(readStep(os.Args[2], os.Stdout))
+	if len(os.Args) >= 3 && len(os.Args) <= 4 && os.Args[1] == "_read" { // run as halogen by the console itself (native.go)
+		limit := int64(readLimit)
+		if len(os.Args) == 4 {
+			n, err := strconv.ParseInt(os.Args[3], 10, 64)
+			if err != nil || n < 1 {
+				os.Exit(2)
+			}
+			limit = n
+		}
+		os.Exit(readStep(os.Args[2], limit, os.Stdout))
 	}
 	if len(os.Args) != 2 {
 		fmt.Fprint(os.Stderr, usage)

@@ -245,7 +245,9 @@ case "$*" in
 "--user is-active halogen-fetch.service") echo inactive; exit 3 ;;
 "is-active "*|"is-enabled "*) echo inactive; exit 3 ;;
 *) exit 2 ;; esac`)
-	c.Self = bin("halos", `[ "$1" = _read ] && [ $# = 2 ] && exec cat -- "$2"`)
+	c.Self = bin("halos", `[ "$1" = _read ] || exit 2
+[ $# = 3 ] && exec head -c "$3" -- "$2"
+exec cat -- "$2"`)
 	c.HalogenUID = -1
 	c.Release, c.Configs, c.Models, c.Etc, c.Usr, c.VarLib = d+"/release.env", d+"/configs", d+"/models", d+"/etc", d+"/usr", d+"/varlib"
 	write(t, c.Release, "HALOS_RELEASE=0.22.2-1-alpha\nHALOGEN_VARIANT=npu\nHALOGEN_VERSION=0.22.2\nHALOGEN_IMAGE=\"x\"\n")
@@ -488,12 +490,17 @@ func TestNative(t *testing.T) {
 	os.Symlink(d+"/f", d+"/link")
 	syscall.Mkfifo(d+"/fifo", 0o600)
 	var b strings.Builder
-	if readStep(d+"/f", &b) != 0 || b.String() != "abc" {
+	os.Symlink(d, d+"/dirlink")
+	if readStep(d+"/f", readLimit, &b) != 0 || b.String() != "abc" {
 		t.Fatal("plain file")
 	}
-	for _, p := range []string{d + "/link", d + "/fifo", d, d + "/none"} {
+	b.Reset()
+	if readStep(d+"/f", 2, &b) != 0 || b.String() != "ab" {
+		t.Fatal("plain file")
+	}
+	for _, p := range []string{d + "/link", d + "/fifo", d, d + "/none", d + "/dirlink/f", "f"} {
 		start := time.Now()
-		if readStep(p, &b) == 0 || time.Since(start) > time.Second {
+		if readStep(p, readLimit, &b) == 0 || time.Since(start) > time.Second {
 			t.Fatalf("%s was read", p)
 		}
 	}
@@ -503,8 +510,8 @@ func TestNative(t *testing.T) {
 			t.Fatalf("channelOf(%s) = %q", ref, got)
 		}
 	}
-	set, com, dups := envLines("HALOGEN_A=1\n # HALOGEN_B=2\nHALOGEN_A=3\nPATH=/x\nhalogen_c=1\nHALOGEN_D=\x1b[2Jx\n")
-	if set["HALOGEN_A"] != "3" || !com["HALOGEN_B"] || len(dups) != 1 || set["PATH"] != "" || set["HALOGEN_D"] != "[2Jx" {
+	set, com, dups := envLines("HALOGEN_Q=\"x y\"\nHALOGEN_A=1\n # HALOGEN_B=2\nHALOGEN_A=3\nPATH=/x\nhalogen_c=1\nHALOGEN_D=\x1b[2Jx\n")
+	if set["HALOGEN_A"] != "3" || !com["HALOGEN_B"] || len(dups) != 1 || set["PATH"] != "" || set["HALOGEN_D"] != "[2Jx" || set["HALOGEN_Q"] != "x y" {
 		t.Fatalf("envLines: %v %v %v", set, com, dups)
 	}
 	// A chosen checkpoint that isn't verified (or isn't there) is served as the official one.
@@ -516,10 +523,20 @@ func TestNative(t *testing.T) {
 	if err != nil || h.Flash.Served != "official" || h.Flash.FallbackReason == nil || !strings.Contains(*h.Flash.FallbackReason, "not verified") {
 		t.Fatalf("unverified: %+v %v", h.Flash, err)
 	}
-	write(t, c.Models+"/flash/mine/halos.info", "verified=pass\n")
-	if h, _ = readHalogen(ctx, c); h.Flash.Served != "mine" || h.Flash.FallbackReason != nil || h.Flash.ByMemory {
-		t.Fatalf("verified: %+v", h.Flash)
+	write(t, c.Models+"/flash/mine/halos.info", "verified=pass\ncheckpoint=model.hgn\n")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" || !strings.Contains(*h.Flash.FallbackReason, "file is missing") {
+		t.Fatalf("no file: %+v", h.Flash)
 	}
+	write(t, c.Models+"/flash/mine/model.hgn", "HGN1")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "mine" || h.Flash.FallbackReason != nil || h.Flash.ByMemory || h.ModelID != "mine" {
+		t.Fatalf("verified: %+v %q", h.Flash, h.ModelID)
+	}
+	write(t, c.Etc+"/containers/systemd/users/970/halogen.container.d/30-web-search.conf", "")
+	write(t, c.Etc+"/halos/api-key-off", "")
+	if h, _ = readHalogen(ctx, c); h.APIKey != "on (web search keeps it)" {
+		t.Fatal(h.APIKey)
+	}
+	os.Remove(c.Etc + "/containers/systemd/users/970/halogen.container.d/30-web-search.conf")
 	write(t, c.Configs+"/flash-checkpoint", "../../etc\n")
 	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" {
 		t.Fatalf("bad name: %+v", h.Flash)
@@ -534,8 +551,9 @@ func TestNative(t *testing.T) {
 	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" {
 		t.Fatalf("27B missing: %+v", h.Flash)
 	}
-	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\n")
-	if h, _ = readHalogen(ctx, c); h.Flash.Served != "qwen3.8-27b" || !h.Flash.ByMemory {
+	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\ncheckpoint=qwen38-27b-ht4.hgn\n")
+	write(t, c.Models+"/flash/qwen3.8-27b/qwen38-27b-ht4.hgn", "HGN1")
+	if h, _ = readHalogen(ctx, c); h.Flash.Served != "qwen3.8-27b" || !h.Flash.ByMemory || h.ModelID != "halogen-qwen3.8-27b" {
 		t.Fatalf("27B: %+v", h.Flash)
 	}
 }
@@ -629,6 +647,28 @@ func TestSettings(t *testing.T) {
 	if m.edit != nil {
 		t.Fatal("a locked setting opened")
 	}
+	// In a small window the editor's input and choices stay on screen.
+	drive(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	m.setSel = find("HALOGEN_MODEL_ID")
+	m.key("enter")
+	m.key("end")
+	m.key("enter")
+	m.key("x")
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "> x") {
+		t.Fatalf("typing out of sight:\n%s", out)
+	}
+	if lines := strings.Split(ansi.Strip(m.render()), "\n"); !strings.Contains(lines[0], "5/5 Settings") {
+		t.Fatalf("title: %q", lines[0])
+	}
+	m.key("esc")
+	m.key("esc")
+	m.setSel = find("HALOGEN_ACCESS_LOG")
+	m.key("enter")
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "▸") {
+		t.Fatalf("choices out of sight:\n%s", out)
+	}
+	m.key("esc")
+	drive(t, m, tea.WindowSizeMsg{Width: 140, Height: 45})
 	m.key("c")
 	if n := len(m.shownSettings()); n == 0 || n > 6 {
 		t.Fatalf("set only: %d", n)
@@ -755,5 +795,30 @@ func TestHistory(t *testing.T) {
 			}
 		}
 		os.WriteFile(filepath.Join(os.Getenv("HALOS_CONSOLE_PREVIEW"), "history.ans"), []byte(m.render()), 0o644)
+	}
+}
+
+func TestKinds(t *testing.T) {
+	b, err := os.ReadFile("../../files/usr/share/halogen/option-kinds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := parseKinds(string(b))
+	for _, c := range []struct {
+		name, v string
+		ok      bool
+	}{{"HALOGEN_THINKING_BUDGET_MESSAGE", "Time to answer now.", true}, {"HALOGEN_THINKING_BUDGET_MESSAGE", "stop </think>", false},
+		{"HALOGEN_THINKING_BUDGET_MESSAGE", "a <|im_end|>", false}, {"HALOGEN_THINKING_BUDGET_MESSAGE", strings.Repeat("x", 2001), false},
+		{"HALOGEN_MODEL_ID", " x", false}, {"HALOGEN_MODEL_ID", strings.Repeat("é", 100), true}, {"HALOGEN_KV_SLOTS", "65", false},
+		{"HALOGEN_KV_SLOTS", "-1", false}, {"HALOGEN_KV_SLOTS", "8", true}, {"HALOGEN_PLD", "3,3", true}, {"HALOGEN_PLD", "3,9", false},
+		{"HALOGEN_ACCESS_LOG", "all", true}, {"HALOGEN_ACCESS_LOG", "loud", false}} {
+		if got := k[c.name].check(c.v) == ""; got != c.ok {
+			t.Fatalf("%s=%.30q: %v (%s)", c.name, c.v, got, k[c.name].check(c.v))
+		}
+	}
+	for name, kind := range k {
+		if kind.Kind == "form" && kind.Form == nil && kind.Not == nil {
+			t.Fatalf("%s: a form this console can't check", name)
+		}
 	}
 }

@@ -54,6 +54,10 @@ func (m *model) openEditor(idx int) {
 		m.notice = s.Name + " can't be changed here: " + s.Command
 		return
 	}
+	if s.Kind != nil && s.Kind.Kind == "choice" && len(s.Kind.Choices) == 0 {
+		m.notice = s.Name + ": this machine offers nothing to choose from."
+		return
+	}
 	e := &editor{idx: idx}
 	if s.option() {
 		e.pick = append(e.pick, Choice{"", "Halogen's default: remove the line"})
@@ -386,6 +390,9 @@ func (m *model) viewSettings(h int) string {
 	if !wide && detail != "" {
 		dl := strings.Split(detail, "\n")
 		limit := max(4, rows/2)
+		if m.edit != nil {
+			limit = max(limit, rows-2) // the editor needs its choices and its input line
+		}
 		if len(dl) > limit-2 {
 			dl = dl[:limit-2]
 		}

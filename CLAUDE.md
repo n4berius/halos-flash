@@ -395,8 +395,10 @@ name, but allows saying halOS runs Halogen.
   key), systemctl (`--user is-active` as halogen: uid 970, `XDG_RUNTIME_DIR`, its own session),
   root's files under `/etc` and `/var/lib/halos`, and Halogen's files (`/srv/configs`,
   `/srv/models/flash/*/halos.info`) only as halogen, by running itself (`halos _read <file>`:
-  `O_NOFOLLOW|O_NONBLOCK`, plain files only, 1 MiB, 5 s), every 30 s. It mirrors render-config's
-  checkpoint choice (auto by memory, a name not verified = official) but doesn't run it. Only
+  `O_NOFOLLOW|O_NONBLOCK`, no link in any folder on the way, plain files only, 1 MiB or a given
+  count, 5 s), every 30 s. It mirrors render-config's checkpoint choice (auto by memory; a name
+  without `halos.info`, `verified=pass`, a `checkpoint=*.hgn` or that file = official), its API
+  key rule (the web-search drop-in keeps the key) and its quote stripping, but doesn't run it. Only
   `halogenctl selftest --json` is still called (one JSON object per line: header, checks as
   they run, summary; on fd 3, everything else to /dev/null; `as_owner`/`run`/`run_alone` close fd 3
   so nothing run as halogen can write to or hold the report). The dashboard's
@@ -414,8 +416,9 @@ name, but allows saying halOS runs Halogen.
   `settingsview.go`; owner asked for a "fake edit" to make real later): halOS's switches read
   where halosctl/halogenctl keep them (the UPS line's target only, never its password), and
   every option of the installed `halogen.env.default` with `halogen.env`'s value, `option-kinds`
-  (the same checks as settings-tui's `Kind.check`; a form regex RE2 can't compile is checked as
-  one line), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
+  (the same checks as settings-tui's `value_ok` and `Kind.check`, lengths in characters; RE2 has
+  no look-ahead, so `(?!.*(X)).{a,b}` is checked as "no X, a to b characters", and the Go test
+  fails on any other form it can't compile), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
   typed value; an accepted value goes into `m.preview` only. History (`history.go`,
   `healthview.go`): `halos collect` is `halos-history.service` (DynamicUser, its StateDirectory
   `/var/lib/private/halos-history` only, no network, `ProtectProc=invisible` but not

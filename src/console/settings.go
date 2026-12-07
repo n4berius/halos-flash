@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Kind is one line of /usr/share/halogen/option-kinds: what an option takes.
@@ -24,6 +25,8 @@ type Kind struct {
 	Choices []Choice
 	Lo, Hi  string // int and dec: either may be empty
 	Form    *regexp.Regexp
+	Not     *regexp.Regexp // forms of the shape (?!.*(X)).{a,b}: X must not appear
+	NotLen  [2]int
 	MaxLen  int
 	Presets []string
 	Hint    string
@@ -32,8 +35,9 @@ type Kind struct {
 type Choice struct{ Value, Label string }
 
 var (
-	intRe = regexp.MustCompile(`^-?[0-9]+$`)
-	decRe = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+	lookAhead = regexp.MustCompile(`^\(\?!\.\*(.+)\)\.\{([0-9]+),([0-9]+)\}$`)
+	intRe     = regexp.MustCompile(`^-?[0-9]+$`)
+	decRe     = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 )
 
 const maxValue = 4096
@@ -68,10 +72,18 @@ func parseKinds(text string) map[string]*Kind {
 		case "int", "dec":
 			k.Lo, k.Hi, _ = strings.Cut(f[2], "..")
 		case "form":
-			// Python's re and Go's RE2 agree on the simple forms option-kinds uses; one that
-			// doesn't compile here is checked only for being one line.
+			// Python's re and Go's RE2 agree on the simple forms option-kinds uses. RE2 has no
+			// look-ahead, so the one form that uses it, "(?!.*(X)).{a,b}" (no X, a to b
+			// characters), is checked in two steps; any other form RE2 can't compile is checked
+			// when it is saved.
 			if re, err := regexp.Compile(`^(?:` + f[2] + `)$`); err == nil {
 				k.Form = re
+			} else if m := lookAhead.FindStringSubmatch(f[2]); m != nil {
+				lo, _ := strconv.Atoi(m[2])
+				hi, _ := strconv.Atoi(m[3])
+				if re, err := regexp.Compile(m[1]); err == nil && lo <= hi {
+					k.Not, k.NotLen = re, [2]int{lo, hi}
+				}
 			}
 		case "text":
 			if n, err := strconv.Atoi(f[2]); err == nil && n > 0 {
@@ -87,13 +99,17 @@ func parseKinds(text string) map[string]*Kind {
 
 // check says why a value isn't accepted, or "" when it is (the settings screen's Kind.check).
 func (k *Kind) check(v string) string {
+	// settings-tui's value_ok first: one printable line, no space at either end.
 	if strings.ContainsAny(v, "\n\r") || clean(v) != v {
 		return "has characters a setting can't hold"
 	}
+	if strings.TrimSpace(v) != v {
+		return "starts or ends with a space"
+	}
+	if utf8.RuneCountInString(v) > maxValue {
+		return fmt.Sprintf("is longer than %d characters", maxValue)
+	}
 	if k == nil {
-		if len(v) > maxValue {
-			return fmt.Sprintf("is longer than %d characters", maxValue)
-		}
 		return ""
 	}
 	switch {
@@ -120,6 +136,12 @@ func (k *Kind) check(v string) string {
 		if hi, err := strconv.ParseFloat(k.Hi, 64); err == nil && n > hi {
 			return "is above " + k.Hi
 		}
+	case k.Not != nil:
+		if n := utf8.RuneCountInString(v); n < k.NotLen[0] || n > k.NotLen[1] || k.Not.MatchString(v) {
+			return fmt.Sprintf("must be %d to %d characters without %s", k.NotLen[0], k.NotLen[1], k.Not.String())
+		}
+	case k.Kind == "form" && k.Form == nil:
+		return "" // checked when it is saved
 	case k.Form != nil:
 		if !k.Form.MatchString(v) {
 			if len(k.Presets) > 0 {
@@ -127,7 +149,7 @@ func (k *Kind) check(v string) string {
 			}
 			return "doesn't have the right form"
 		}
-	case len(v) > k.MaxLen:
+	case utf8.RuneCountInString(v) > k.MaxLen:
 		return fmt.Sprintf("is longer than %d characters", k.MaxLen)
 	}
 	return ""
@@ -163,6 +185,8 @@ func (k *Kind) takes() string {
 			return what + ", at most " + k.Hi
 		}
 		return what
+	case k.Not != nil:
+		return fmt.Sprintf("text of %d to %d characters", k.NotLen[0], k.NotLen[1])
 	case k.Kind == "form":
 		return "a value of the form shown below"
 	}
@@ -303,7 +327,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 
 	saved := fileWord(filepath.Join(c.Etc, "halos/platform-profile"))
 	now := readWord(filepath.Join(c.Sys, "firmware/acpi/platform_profile"))
-	pk := &Kind{Kind: "choice"}
+	pk := &Kind{Kind: "choice", MaxLen: maxValue}
 	pc, _ := os.ReadFile(filepath.Join(c.Sys, "firmware/acpi/platform_profile_choices"))
 	for _, p := range strings.Fields(cut(string(pc), 400)) {
 		if p == "low-power" || p == "balanced" || p == "performance" {
