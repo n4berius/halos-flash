@@ -35,10 +35,6 @@ func (s Setting) request(v string) (Request, bool) {
 		}
 	case "Power profile":
 		return r("power", v)
-	case "Dashboard":
-		if onoff {
-			return r("dashboard", v)
-		}
 	case "fail2ban":
 		if onoff {
 			return r("fail2ban", v)

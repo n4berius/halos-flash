@@ -64,7 +64,7 @@ type model struct {
 	profile    string
 	npu        bool
 	disks      []Disk
-	hist       map[string][]float64 // tile numbers, one per new dashboard sample
+	hist       map[string][]float64 // tile numbers, one per new engine sample
 	lastT      int64
 	cpuHist    []float64
 	gpuHist    []float64

@@ -1,6 +1,6 @@
 // halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
 // system, halOS's release and storage), the journal and the selftest, in one full-screen view.
-// It reads the machine itself (bootc, systemd, halOS's files, the dashboard, the journal, /proc
+// It reads the machine itself (bootc, systemd, halOS's files, halos-engine's numbers, the journal, /proc
 // and /sys), so it needs root; only the selftest still runs through halogenctl. Changes from its
 // Settings screen go, after a question, to halosd (`halos daemon`, daemon.go), which runs a fixed
 // list of them.
@@ -104,6 +104,8 @@ func main() {
 	case "console":
 	case "collect": // halos-history.service, as a user of its own
 		os.Exit(collectMain(defaultConfig()))
+	case "collect-engine": // halos-engine.service, as a user of its own: Halogen's one /metrics reader
+		os.Exit(collectEngineMain())
 	case "daemon": // halosd.service, root, started by halosd.socket
 		os.Exit(daemonMain(defaultConfig()))
 	case "-h", "--help", "help":

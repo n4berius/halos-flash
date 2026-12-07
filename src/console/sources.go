@@ -40,7 +40,8 @@ type Config struct {
 	Self       string // this program, run as halogen to read its files
 	Endpoint   string // the helper that prints where other machines reach Halogen
 	Journal    string // journalctl
-	Dashboard  string // halogen-dashboard's own address (127.0.0.1 only)
+	Engine     string // halos-engine.service's live numbers (snapshot.json, its own user's)
+	EngineHist string // halos-engine.service's state folder: Halogen's history (its own user's)
 	Health     string // Halogen's /health, straight to the engine
 	Mounts     string // the mount table read for Storage (Proc's self/mountinfo)
 	Socket     string // halosd's socket, which applies the Settings screen's changes
@@ -59,7 +60,8 @@ func defaultConfig() Config {
 		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock", Auth: "/usr/libexec/halos/halos-auth", Cryptsetup: "/usr/sbin/cryptsetup",
 		Endpoint:  "/usr/libexec/halogen/endpoint",
 		Journal:   "/usr/bin/journalctl",
-		Dashboard: "http://127.0.0.1:18732/api/snapshot",
+		Engine:     "/run/halos-engine/snapshot.json",
+		EngineHist: "/var/lib/private/halos-engine",
 		Health:    "http://127.0.0.1:18731/health",
 		Mounts:    "/proc/self/mountinfo",
 		Boot:      "/boot",
@@ -167,9 +169,9 @@ func readEndpoint(ctx context.Context, c Config) string {
 	return cut(clean(line), 120)
 }
 
-// --- Engine: halogen-dashboard's /api/snapshot ---------------------------------------------
-// The dashboard is Halogen's only reader of /metrics (two of its gauges reset on every read),
-// so the console asks the dashboard, never /metrics itself.
+// --- Engine: halos-engine.service's snapshot.json (engine_collect.go) -----------------------
+// The collector is Halogen's only reader of /metrics (two of its gauges reset on every read),
+// so the console reads what the collector wrote, never /metrics itself.
 
 type Snapshot struct {
 	Info   *Info      `json:"info"`
@@ -193,7 +195,7 @@ type Info struct {
 	LastScrapeOK   *int64   `json:"last_scrape_ok"`
 }
 
-// NPUInfo is Halogen's /health "npu" as the dashboard passes it on: the models it serves and
+// NPUInfo is Halogen's /health "npu" as the collector passes it on: the models it serves and
 // those loaded on the NPU now (they load and unload as requests come).
 type NPUInfo struct {
 	Status   string   `json:"status"`
@@ -205,7 +207,7 @@ type NPUInfo struct {
 	Error    *string  `json:"error"`
 }
 
-// CacheInfo is Halogen's /cache as the dashboard keeps it (every 5 s).
+// CacheInfo is Halogen's /cache as the collector keeps it (every 5 s).
 type CacheInfo struct {
 	T             int64   `json:"t"`
 	Entries       float64 `json:"entries"`
@@ -261,18 +263,27 @@ type Sample struct {
 	CacheDiskBytes    *float64 `json:"cache_disk_bytes"`
 	CacheDiskBudget   *float64 `json:"cache_disk_budget"`
 	CacheLookupRate   *float64 `json:"cache_lookup_hit_rate"`
-	Totals            *struct {
-		Requests        float64 `json:"requests"`
-		PromptTokens    float64 `json:"prompt_tokens"`
-		PredictedTokens float64 `json:"predicted_tokens"`
-		CachedTokens    float64 `json:"cached_tokens"`
-		CacheRewrites   float64 `json:"cache_rewrites"`
-		CacheDiskHits   float64 `json:"cache_disk_hits"`
-		CacheDiskCuts   float64 `json:"cache_disk_cut_backs"`
-	} `json:"totals"`
+	Totals            *Totals  `json:"totals"`
 }
 
-// tileFields are the Sample numbers drawn with a history (the dashboard's tiles).
+// Totals are Halogen's counters since the collector first saw it, carried across its restarts.
+type Totals struct {
+	Requests           float64 `json:"requests"`
+	PromptTokens       float64 `json:"prompt_tokens"`
+	PredictedTokens    float64 `json:"predicted_tokens"`
+	CachedTokens       float64 `json:"cached_tokens"`
+	DraftTokens        float64 `json:"draft_tokens"`
+	DraftAccepted      float64 `json:"draft_accepted"`
+	StructuredRequests float64 `json:"structured_requests"`
+	CacheHits          float64 `json:"cache_hits"`
+	CacheMisses        float64 `json:"cache_misses"`
+	CacheEvicted       float64 `json:"cache_evicted"`
+	CacheRewrites      float64 `json:"cache_rewrites"`
+	CacheDiskHits      float64 `json:"cache_disk_hits"`
+	CacheDiskCuts      float64 `json:"cache_disk_cut_backs"`
+}
+
+// tileFields are the Sample numbers drawn with a history (the Engine screen's tiles).
 var tileFields = []string{"gen_speed", "throughput", "prefill_speed", "prefill_throughput", "busy_slots",
 	"queued", "busy_for", "kv_use", "prompt_cache_hit_rate", "draft_acceptance", "requests_per_min", "mean_service_time"}
 
@@ -285,9 +296,8 @@ func (s *Sample) field(name string) *float64 {
 	}[name]
 }
 
-// Only the address asked: no redirects, no proxy from the environment. When the dashboard or
-// Halogen is stopped, another local user could listen on its port; the answer is then only
-// numbers on the screen (cleaned), never a request somewhere else.
+// Only the address asked: no redirects, no proxy from the environment. When Halogen is stopped,
+// another local user could listen on its port; the answer is then only whether it said 200.
 var httpc = &http.Client{
 	Timeout:       3 * time.Second,
 	Transport:     &http.Transport{Proxy: nil},
@@ -310,15 +320,35 @@ func getJSON(ctx context.Context, url string, v any) error {
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v)
 }
 
-func readSnapshot(ctx context.Context, c Config) (Snapshot, error) {
-	var s Snapshot
-	err := getJSON(ctx, c.Dashboard, &s)
+// readEngine reads the collector's snapshot.json: its own user's file, so no link, a plain file,
+// at most 4 MiB, and only numbers and short strings come out of it. Older than 15 s means the
+// collector has stopped.
+func readEngine(c Config, now time.Time) (engSnapshot, error) {
+	var s engSnapshot
+	b, err := readOwn(c.Engine, 4<<20)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return s, errors.New("no numbers from halos-engine.service yet")
+		}
+		return s, errors.New(cut(clean(err.Error()), 120))
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return engSnapshot{}, errors.New("halos-engine.service's snapshot doesn't read")
+	}
 	s.sanitize()
-	return s, err
+	if age := now.Sub(time.UnixMilli(s.Written)); age > 15*time.Second {
+		return s, fmt.Errorf("halos-engine.service stopped writing %s ago", age.Round(time.Second))
+	}
+	return s, nil
 }
 
-// Whoever answers on the dashboard's port is trusted with numbers only: when the dashboard is
-// off another local user can listen there. So every number is made finite and kept within
+func readSnapshot(ctx context.Context, c Config) (Snapshot, error) {
+	s, err := readEngine(c, time.Now())
+	return s.Snapshot, err
+}
+
+// The collector's own user writes the snapshot, so it is trusted with numbers only: every
+// number is made finite and kept within
 // [0, maxNum] (a negative count would become a huge repeat count when drawn), lists are cut
 // and strings shortened before anything uses them.
 const (
@@ -411,35 +441,43 @@ func (s *Snapshot) sanitize() {
 	}
 }
 
-// readSeries asks the dashboard for the last few minutes of the tile numbers, so the
-// sparklines aren't empty at start. Missing values (an outage) come as NaN.
+// readSeries gives Halogen's tile numbers over the n steps before now, oldest first (NaN where
+// none): the last 4 minutes from the snapshot's sparklines (2 s apart), longer spans from the
+// collector's history files.
 func readSeries(ctx context.Context, c Config, now time.Time, n int, step time.Duration) (map[string][]float64, error) {
-	to := now.UnixMilli()
-	from := to - int64(n)*step.Milliseconds()
-	u := strings.TrimSuffix(c.Dashboard, "/snapshot") + fmt.Sprintf("/series?from=%d&to=%d&step=%d", from, to, step.Milliseconds())
-	var raw map[string]json.RawMessage
-	if err := getJSON(ctx, u, &raw); err != nil {
+	if n < 1 || step <= 0 {
+		return nil, errors.New("no span")
+	}
+	if step < engRecentStep || time.Duration(n)*step > engRecentN*engRecentStep {
+		return readHistoryCols(c.EngineHist, engCols, now.Add(-time.Duration(n)*step), now, n), nil
+	}
+	s, err := readEngine(c, now)
+	if err != nil {
 		return nil, err
 	}
+	group := int(step / engRecentStep)
 	out := map[string][]float64{}
 	for _, f := range tileFields {
-		var col []*float64
-		if json.Unmarshal(raw[f], &col) != nil {
-			continue
+		col := s.Recent[f]
+		if len(col) > engRecentN {
+			col = col[len(col)-engRecentN:]
 		}
-		if len(col) > 0 {
-			col = col[:len(col)-1] // the live samples cover the newest bucket
-		}
-		if len(col) > n {
-			col = col[len(col)-n:]
-		}
-		h := make([]float64, 0, len(col))
-		for _, v := range col {
-			if v == nil || math.IsNaN(*v) {
-				h = append(h, math.NaN())
-			} else {
-				h = append(h, fnum(*v))
+		h := make([]float64, 0, n)
+		for end := len(col); end > 0 && len(h) < n; end -= group {
+			sum, k := 0.0, 0
+			for _, v := range col[max(0, end-group):end] {
+				if v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) {
+					sum, k = sum+fnum(*v), k+1
+				}
 			}
+			if k > 0 {
+				h = append(h, sum/float64(k))
+			} else {
+				h = append(h, math.NaN())
+			}
+		}
+		for i, j := 0, len(h)-1; i < j; i, j = i+1, j-1 {
+			h[i], h[j] = h[j], h[i]
 		}
 		out[f] = h
 	}

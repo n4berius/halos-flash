@@ -1,6 +1,6 @@
 package main
 
-// The Engine screen: what halogen-dashboard's page shows, drawn in the terminal from the same
+// The Engine screen: what halogen-dashboard's page showed, drawn in the terminal from the same
 // /api/snapshot (live numbers, the prompt cache, the KV pool, the NPU and the event log).
 
 import (
@@ -45,7 +45,7 @@ func (m *model) matrixBody(w, poolRows int) string {
 	s, in, c := m.snap.Latest, m.snap.Info, m.snap.Cache
 	if s == nil || in == nil {
 		if m.snapErr != "" {
-			return sDim.Render("The dashboard isn't answering (sudo halosctl dashboard on).")
+			return sDim.Render("No numbers from halos-engine.service (" + m.snapErr + ").")
 		}
 		return sDim.Render("reading…")
 	}
@@ -174,7 +174,7 @@ func secs(p *float64) string {
 	}
 }
 
-// --- tiles: the dashboard's live values, each with its last few minutes ---------------------
+// --- tiles: the live values, each with its last few minutes ---------------------
 
 type tile struct{ label, field, value string }
 
@@ -383,7 +383,7 @@ func (m *model) engineHeader() string {
 	in, s := m.snap.Info, m.snap.Latest
 	if in == nil {
 		if m.snapErr != "" {
-			msg := " The dashboard isn't answering: " + m.snapErr + ". It is where these numbers come from (sudo halosctl dashboard on)."
+			msg := " " + m.snapErr + ". halos-engine.service is where these numbers come from (sudo systemctl status halos-engine)."
 			if m.healthOK {
 				msg += " Halogen itself answers /health."
 			}

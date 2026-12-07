@@ -9,7 +9,7 @@ import (
 )
 
 // clean keeps text that is safe to draw on root's terminal. Much of what the console shows comes
-// from the halogen user's side (the journal, Halogen's answers, the dashboard), so a control
+// from the halogen user's side (the journal, Halogen's answers, halos-engine's numbers), so a control
 // character could otherwise move the cursor, set the clipboard (OSC 52) or change the title.
 // An allow-list: tabs become spaces, and only graphic characters and the space stay, so control
 // and format characters (zero-width, bidirectional, line separators) and invalid UTF-8 go.

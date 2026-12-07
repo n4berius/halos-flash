@@ -361,9 +361,6 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	add(g, "Power profile", val, src, "performance", "The firmware's power profile, set at every boot. performance read prompts about 22% faster on freyja than balanced.",
 		"sudo halosctl power <low-power|balanced|performance>", pk)
 
-	add(g, "Dashboard", onOff(systemUnit(ctx, c, "is-enabled", "halos-dashboard.service") == "enabled"), "systemd", "on",
-		"halogen-dashboard's web page on port 8732, private networks only.", "sudo halosctl dashboard on|off", onOffKind)
-
 	hs := envFile(filepath.Join(c.Etc, "halos/https.env"))
 	mode := hs["HALOS_HTTPS"]
 	if mode == "" {

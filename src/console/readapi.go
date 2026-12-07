@@ -124,7 +124,7 @@ func apiSettings(ctx context.Context, c Config, filter string) ([]SettingView, e
 var spans = map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
 
 // apiHistory: the machine's numbers over a span, in at most points steps (averages), oldest
-// first; nulls where nothing was saved. Halogen's own history is the dashboard's (engine tool).
+// first; nulls where nothing was saved. Halogen's own history is halos-engine.service's (engine_history).
 func apiHistory(c Config, span string, points int) (map[string]any, error) {
 	d, ok := spans[span]
 	if !ok {
@@ -208,7 +208,7 @@ func apiSelftest(ctx context.Context, c Config) map[string]any {
 func apiEngine(ctx context.Context, c Config) (any, error) {
 	s, err := readSnapshot(ctx, c)
 	if err != nil {
-		return map[string]any{"dashboard": "not answering", "halogen_up": healthUp(ctx, c)}, nil
+		return map[string]any{"collector": err.Error(), "halogen_up": healthUp(ctx, c)}, nil
 	}
 	return s, nil
 }
@@ -314,7 +314,7 @@ func mcpTools() []mcpTool {
 	return []mcpTool{
 		{Name: "status", Title: "Machine status", Description: "halOS's release, channel and next boot; Halogen's service, checkpoint, model id and API settings; CPU, memory, GPU, temperatures, power profile, NPU and every mounted disk. Read-only.",
 			InputSchema: obj(map[string]any{}), Annotations: readOnly},
-		{Name: "engine", Title: "Halogen engine", Description: "Halogen's live numbers from halogen-dashboard: speeds, slots, queue, KV pool, prompt cache, draft acceptance, NPU models loaded and recent events. Read-only.",
+		{Name: "engine", Title: "Halogen engine", Description: "Halogen's live numbers from halos-engine.service: speeds, slots, queue, KV pool, prompt cache, draft acceptance, NPU models loaded and recent events. Read-only.",
 			InputSchema: obj(map[string]any{}), Annotations: readOnly},
 		{Name: "settings", Title: "Settings", Description: "halOS's switches and every Halogen option: value, where it comes from, default, what it takes and the command that changes it. Optional filter on name or group. Read-only: changes go through the console or halosctl/halogenctl.",
 			InputSchema: obj(map[string]any{"filter": map[string]any{"type": "string", "maxLength": 80, "description": "Only settings whose name or group contains this text"}}), Annotations: readOnly},
