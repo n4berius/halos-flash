@@ -10,6 +10,14 @@ it promotes.
 
 ## Unreleased
 
+- A smaller image: about 390 MB less on disk and 195 MB less to download. Gone: Wi-Fi and
+  Bluetooth firmware (the image never had a Wi-Fi stack), programs nothing in halOS uses (among
+  them `rpm-ostree`, NFS, crash-dump and cloud tools), the admin tools `btop`, `nvtop`, `htop`,
+  `amd-smi`, `rocm-smi`, `tmux` and `vim` (the console shows the same data; `nano` stays), man
+  pages, package documentation and translations. The AMD GPU and NPU drivers and firmware stay.
+  The selftest now checks the GPU through its driver (`gpu-sysfs`) instead of `amd-smi`, and the
+  idle `systemd-oomd` and RAID watchers are off (#PR).
+
 - Releases are now cut from `main`, alpha or stable, and never promoted: each release builds
   `main` under the next number. There are no more RC releases. A machine on `rc` (or `beta`) gets the
   stable releases. `halosctl switch` no longer offers `rc`, but still accepts it (#207).

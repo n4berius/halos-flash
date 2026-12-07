@@ -70,7 +70,7 @@ recommendations.
   network (`ss -tlnp`-equivalent from the unit files), such as avahi and rpcbind.
 - Sysctls with no runtime cost, such as `kernel.dmesg_restrict`, `kernel.kptr_restrict`,
   `net.ipv4.conf.*.rp_filter`, `fs.protected_*` and `kernel.yama.ptrace_scope`. Before suggesting
-  one, check that `preflight`, `halogenctl doctor`, `amd-smi`, `nvtop` and podman don't need what
+  one, check that `preflight`, `halogenctl doctor`, the selftest's GPU check and podman don't need what
   it removes.
 - Supply chain: everything pinned in `versions.env` is checked by digest or hash; the Containerfile
   verifies what it downloads; workflows use pinned actions, minimal `permissions:` and no secrets

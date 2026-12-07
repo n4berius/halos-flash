@@ -20,6 +20,8 @@ echo "ASUS" > "$work/sys/class/dmi/id/board_vendor"; echo "board" > "$work/sys/c
 echo "1.02" > "$work/sys/class/dmi/id/bios_version"
 echo up > "$work/sys/class/net/enp1s0/operstate"; echo 5000 > "$work/sys/class/net/enp1s0/speed"
 touch "$work/dev/kfd" "$work/dev/dri/renderD128" "$work/dev/accel/accel0" "$work/dev/tpmrm0"
+mkdir -p "$work/sys/class/drm/card1/device"; echo 0x1002 > "$work/sys/class/drm/card1/device/vendor"
+echo 7 > "$work/sys/class/drm/card1/device/gpu_busy_percent"
 mkdir -p "$work/models/flash" "$work/models/decider" "$work/models/LFM" "$work/models/custom"; mkdir -p "$work/hstate"; touch "$work/hstate/fetch-stamp"
 echo 'SECRET-KEY-MARKER' > "$work/configs/api-key"; echo 'hf_SECRET-TOKEN-MARKER' > "$work/configs/hf-token"
 printf 'MemTotal: 130000000 kB\n' > "$work/meminfo"
@@ -59,7 +61,6 @@ f lsblk 'echo "${FAKE_LSBLK-/dev/nvme0n1p3 crypto_LUKS}"'
 f cryptsetup '[ -n "${FAKE_NO_TPM:-}" ] || printf "Tokens:\n  0: systemd-tpm2\n"'
 # Unlock from a tang server (#44): FAKE_TANG is its short state; a server named down... doesn't answer.
 f tang-unlock 'case "$1" in status) echo "${FAKE_TANG:-off}" ;; thumbprints) case "$2" in *down*) echo "tang-unlock: no answer" >&2; exit 1 ;; esac; echo abc ;; bound) [ -z "${FAKE_TANG_BOUND:-}" ] || echo "$FAKE_TANG_BOUND" ;; *) exit 1 ;; esac'
-f amd-smi 'if [ -n "${FAKE_NOGPU:-}" ]; then echo "ERROR:root:Unable to detect any GPU devices"; exit 255; fi; printf "GPU: 0\n    BDF: 0000:c3:00.0\n"'
 f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
 f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOLLOWS:-ghcr.io/n4berius/halos-flash:stable}\",\"signature\":\"${FAKE_SIG:-containerPolicy}\"}}}" ;; *) echo "Booted image: ghcr.io/n4berius/halos-flash:9.9.9" ;; esac'
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
@@ -152,7 +153,7 @@ jq -se --argjson n "$(grep -cE '^(PASS|WARN|FAIL|SKIP|INFO) ' "$work/out")" \
   "$work/json" > /dev/null || { head -n 5 "$work/json" >&2; echo "selftest --json is wrong" >&2; exit 1; }
 if "$selftest" --bogus > /dev/null 2>&1; then echo "the selftest took an unknown option" >&2; exit 1; fi
 grep -q "runuser -u halogen -- test -f $work/hstate/fetch-stamp" "$work/runuser.log" || { echo "the stamp wasn't checked as halogen, in halogen's own folder" >&2; exit 1; }
-for id in secure-boot image-signatures signature-files ssh-unlock kernel-iommu memory selinux-denials firewall luks-tpm gpu-kfd npu-device npu-label \
+for id in secure-boot image-signatures signature-files ssh-unlock kernel-iommu memory selinux-denials firewall luks-tpm gpu-kfd gpu-sysfs npu-device npu-label \
   fabric-clock server preflight container-start api-ipv4 api-ipv6 proxy api-models api-key dashboard dashboard-filter dashboard-nodump npu-folder folder-LFM folder-flash folder-logs; do
   expect "^PASS $id:"
 done
@@ -541,7 +542,7 @@ FAKE_LSBLK='/dev/nvme0n1p2 xfs' FAKE_SSHU='on 1' "$selftest" > "$work/out" 2>&1 
 expect "^WARN ssh-unlock: the disk isn't encrypted, yet SSH unlock keys"
 ok "unlocking over SSH is shown when set up, offered when not, and a warning when unreadable"
 
-rm "$fake/mokutil" "$fake/amd-smi"
+rm "$fake/mokutil"
 "$selftest" > "$work/out" 2>&1 || true
 expect '^SKIP secure-boot:'; expect '^Summary:'
 ok "a missing tool is skipped, and the rest still runs"
@@ -617,7 +618,7 @@ printf 'HALOGEN_VARIANT=no-npu\n' > "$work/release.env"
 ok "kernel-next's test kernel is reported, with a warning once it is three weeks old"
 
 f mokutil 'echo "SecureBoot ${FAKE_SB:-enabled}"'
-f amd-smi 'if [ -n "${FAKE_NOGPU:-}" ]; then echo "ERROR:root:Unable to detect any GPU devices"; exit 255; fi; echo "GPU: 0"'
+rm "$work/sys/class/drm/card1/device/gpu_busy_percent"
 printf 'HALOGEN_VARIANT=npu\n' > "$work/release.env"
 echo 'BOOT_IMAGE=x ttm.pages_limit=32505856 iommu=pt amd_iommu=off' > "$work/cmdline"
 printf 'MemTotal: 60000000 kB\n' > "$work/meminfo"
@@ -626,10 +627,11 @@ if FAKE_SB=disabled FAKE_SELINUX=Permissive FAKE_STATE=inactive FAKE_NOGPU=1 FAK
     "$selftest" > "$work/out" 2>&1; then echo "an unhealthy machine passed" >&2; exit 1; fi
 for line in 'WARN secure-boot' 'FAIL kernel-amdgpu.gttsize' 'FAIL kernel-iommu-off' 'WARN memory: .*serves Qwen3.8-27B' \
   'FAIL failed-units:.*halogen-fabric-clock' 'WARN selinux' 'FAIL firewall: firewalld is not running' \
-  'WARN amd-smi' 'FAIL npu-device' 'FAIL prepare' 'FAIL server' 'WARN api-ipv6'; do
+  'WARN gpu-sysfs' 'FAIL npu-device' 'FAIL prepare' 'FAIL server' 'WARN api-ipv6'; do
   expect "^$line"
 done
 ok "an unhealthy machine gets a FAIL or WARN for each problem"
+echo 7 > "$work/sys/class/drm/card1/device/gpu_busy_percent"
 
 rm "$work/failed"
 for wait in FAKE_JOB=42 FAKE_FETCH=activating; do
