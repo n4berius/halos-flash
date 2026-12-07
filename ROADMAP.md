@@ -28,7 +28,8 @@ first stable release, with first-boot setup (#43), the guided installer (#42), a
 - Disk unlock over SSH (#13, done in #93 and #94).
 - `halogenctl flash convert` (#97) and the tokenizer fix for checkpoints that have no
   vocabulary (#88).
-- The dashboard on port 8732, next to the API (#98, #99, #101, #103).
+- The dashboard on port 8732, next to the API (#98, #99, #101, #103). Replaced on `linux-next` by
+  halOS's own engine collector and the console.
 - HTTPS for the API and the dashboard (#102), with Caddy in front of both (#104): a self-signed
   certificate or your own (#105), Let's Encrypt through DNS-01 (#108), and the offer in
   `halosctl setup` on new installs (#145).

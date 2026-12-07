@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.
+  halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
+  of history; `sudo halos console` (Engine and Health screens) and `sudo halos api engine` show them.
+  Only one program may read Halogen's metrics, so the two can't run side by side (#PR).
 - `halogenctl flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
   choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
   tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).

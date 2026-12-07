@@ -76,7 +76,7 @@ browsers):
 | Windows | `certutil -addstore -f Root halos-ca.crt` (as administrator) |
 
 Then restart the app. To undo the change, remove the file and run the same update command. On
-macOS, use Keychain Access. On Windows, use `certmgr.msc`. For a browser and the dashboard only,
+macOS, use Keychain Access. On Windows, use `certmgr.msc`. For a browser only (the web search page),
 it is sufficient to accept the browser's warning one time.
 
 ## Per agent

@@ -6,7 +6,7 @@ of one line.
 
 | Command | What it controls |
 |---|---|
-| [`halosctl`](#halosctl-the-operating-system) | The operating system: updates, editions, power, SSH, the dashboard, HTTPS |
+| [`halosctl`](#halosctl-the-operating-system) | The operating system: updates, editions, power, SSH, HTTPS |
 | [`halogenctl`](#halogenctl-halogen-and-its-models) | Halogen: the server, its settings, models and checkpoints, checks and benchmarks |
 | [`halogen-enroll-tpm`](#halogen-enroll-tpm) | The TPM unlock of the encrypted disk |
 | [`halos`](#halos-the-console) | A full-screen view of the machine. It changes nothing |
@@ -21,7 +21,7 @@ Common options:
 - `--yes` gives the answer yes to the question that a command asks before it changes
   something. The tables show which commands have it. Without a terminal (a script,
   `ssh host cmd`), these commands refuse unless you give `--yes`. The commands without it
-  (`start`, `stop`, `restart`, `power`, `dashboard`, `records stats`) don't ask. `model remove`
+  (`start`, `stop`, `restart`, `power`, `records stats`) don't ask. `model remove`
   always asks, in a terminal.
 - Press Tab to complete commands, options and names, also after `sudo`. For `halogenctl`, Tab
   also completes the names of your checkpoints and models: `flash use`, `flash check`,
@@ -75,16 +75,15 @@ The `Signatures:` line of `version` shows this.
 | `halosctl tang-unlock off [--yes]` | Removes the tang unlock. Then `halogen-enroll-tpm` can add the TPM unlock again. |
 | `halosctl ssh-passwords [on\|off] [--yes]` | `off`: SSH logins with keys only (first, your account needs a key). `on`: passwords are possible again. Without `on` or `off`, it shows the current state. The console always accepts the password. |
 
-### Network: fail2ban, the dashboard and HTTPS
+### Network: fail2ban and HTTPS
 
 | Command | What it does |
 |---|---|
 | `halosctl fail2ban` | Shows if [fail2ban](GUIDE.md#fail2ban) is on, and which addresses it blocks now because of failed SSH logins (`sshd`) or API keys (`halos-api`). |
 | `halosctl fail2ban on\|off` | Turns fail2ban on (the default) or off. `off` also removes all blocks. |
 | `halosctl fail2ban unban <address>` | Removes the block on one address immediately. |
-| `halosctl dashboard [on\|off]` | Turns on or off the live web page of Halogen's load and health on port 8732. The page is for your local network and has no login. Without `on` or `off`, it shows the state and the address. |
 | `halosctl https` | Shows if HTTPS is on, and what apps use. |
-| `halosctl https self-signed [<name>...] [--yes]` | Turns on HTTPS on the three ports (8731, 8732 and 8730) with halOS's own certificate authority. The certificates are for the names and addresses of this machine, and for other names that you give. Apps must trust the authority one time. |
+| `halosctl https self-signed [<name>...] [--yes]` | Turns on HTTPS on the two ports (8731 and 8730) with halOS's own certificate authority. The certificates are for the names and addresses of this machine, and for other names that you give. Apps must trust the authority one time. |
 | `halosctl https custom <certificate> <key> [--yes]` | Turns on HTTPS with your own certificate and key (PEM files, the key without a passphrase). It shows whose certificate it is, and asks before it changes something. |
 | `halosctl https letsencrypt <cloudflare\|duckdns\|porkbun\|namecheap> <name>... [--email <address>] [--staging] [--yes]` | Turns on HTTPS with Let's Encrypt certificates for public names that you own, through the API of your DNS provider. It opens no port to the internet. It asks for the provider's credential, and does not show it while you type. With `--yes`, it reads the credential as `field=value` lines on standard input. Then it waits for the certificate. If no certificate comes in five minutes, it puts back the previous setting. `--staging` uses the Let's Encrypt test service first. The addresses of this machine keep halOS's authority. |
 | `halosctl https forget-dns [--yes]` | Deletes the saved credential of the DNS provider, when you no longer use Let's Encrypt. It restarts the front door for a short time, so that Caddy also removes its copy. Also revoke the credential at the provider. |
@@ -196,11 +195,11 @@ Press `1` to `5` (or Tab) to go to a screen, and `q` to stop.
 
 | Screen | What it shows | Keys |
 |---|---|---|
-| 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed and requests (from the dashboard). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The slots and KV pool panel (see below). Each mounted disk, with its device and file system. The newest log lines | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
-| 2 Engine | The dashboard's page in the terminal. Live values, each with its last 4 minutes: speeds, busy slots, queue, the age of the oldest request, KV pool use, prompt-cache hits, draft acceptance, requests per minute and service time. The slots and KV pool panel. The prompt cache: entries, memory, the disk tier, hits, tokens saved, evictions. The NPU: each NPU model, and which ones are loaded now. The events: restarts, outages and status changes | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
+| 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed and requests (from the engine collector). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The slots and KV pool panel (see below). Each mounted disk, with its device and file system. The newest log lines | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
+| 2 Engine | Halogen's engine in the terminal. Live values, each with its last 4 minutes: speeds, busy slots, queue, the age of the oldest request, KV pool use, prompt-cache hits, draft acceptance, requests per minute and service time. The slots and KV pool panel. The prompt cache: entries, memory, the disk tier, hits, tokens saved, evictions. The NPU: each NPU model, and which ones are loaded now. The events: restarts, outages and status changes | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
 | 3 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
 | 4 Health | The history over 1 hour, 6 hours, 24 hours, 7 days or 30 days. This machine: CPU, memory, swap, disk read and write, network in and out, GPU use and memory, temperatures, GPU power and load. Halogen: speeds, requests a minute, busy slots, queue, KV pool use, prompt-cache hits, draft acceptance and time per request. Each chart shows the value now, the average and the peak. `t` goes to the selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | History: the left and right arrows change the span, `r` reads it again. Selftest: `r` runs it, `f` shows only warnings and failures. `t` changes between the two |
-| 5 Settings | halOS's switches (channel, edition, power profile, dashboard, HTTPS, fail2ban, SSH, disk unlock, UPS), Halogen's switches (checkpoint, API key, records, prompt cache, web search) and every Halogen option: its value now, where the value comes from, the default, what it takes and the command that changes it. The UPS password is never shown | Enter tries a new value: a list of choices, or a value that you type, checked as `halogenctl settings` checks it. Then the console tells what the change does and asks. Enter or `y` applies it, Esc keeps it as a preview only. `R` restarts Halogen (it asks first), so that changes in `halogen.env` take effect. `c` shows only what `halogen.env` sets, `x` removes the previews |
+| 5 Settings | halOS's switches (channel, edition, power profile, HTTPS, fail2ban, SSH, disk unlock, UPS), Halogen's switches (checkpoint, API key, records, prompt cache, web search) and every Halogen option: its value now, where the value comes from, the default, what it takes and the command that changes it. The UPS password is never shown | Enter tries a new value: a list of choices, or a value that you type, checked as `halogenctl settings` checks it. Then the console tells what the change does and asks. Enter or `y` applies it, Esc keeps it as a preview only. `R` restarts Halogen (it asks first), so that changes in `halogen.env` take effect. `c` shows only what `halogen.env` sets, `x` removes the previews |
 
 The slots and KV pool panel shows one cell for each slot (green when busy), the KV pool as a
 grid of cells (blue: used; yellow: reserved for the requests that run now; grey: free), the
@@ -208,8 +207,13 @@ regions of the pool (green: a request writes in it; purple: a conversation keeps
 turns) and the entries of the prompt cache. Halogen gives totals, not the place of each
 request in the pool, so the grid shows how full the pool is, not a map.
 
-The live numbers and the history of Halogen come from the dashboard, which keeps 30 days. If
-the dashboard is off (`halosctl dashboard off`), the console tells only if Halogen answers. The
+The live numbers and the history of Halogen come from `halos-engine.service`, halOS's engine
+collector. It is the only reader of Halogen's metrics (some of Halogen's speed numbers reset at
+each read, so a second reader would make both wrong). It writes a snapshot every second to
+`/run/halos-engine/` and saves the numbers every 10 seconds in
+`/var/lib/private/halos-engine/`: each 10-second value for 2 days, the average of each minute and
+the events (restarts, outages, status changes) for 30 days. It can reach only this machine and
+opens no port. If it stops, the console says so. The
 history of the machine comes from `halos-history.service`. It saves the numbers every
 10 seconds in `/var/lib/private/halos-history/`: each 10-second value for 2 days, and the
 average of each minute for 30 days (less than 10 MB in total). The service has no network and
@@ -223,7 +227,7 @@ over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 | Command | What it prints |
 |---|---|
 | `sudo halos api status` | The release, the channel and the next boot; Halogen's service, checkpoint and model id; CPU, memory, GPU, temperatures, the power profile, the NPU and each mounted disk |
-| `sudo halos api engine` | Halogen's live numbers from the dashboard (as the Engine screen) |
+| `sudo halos api engine` | Halogen's live numbers from the engine collector (as the Engine screen) |
 | `sudo halos api settings [<filter>]` | Each setting: its value, where the value comes from, the default, what it takes and the command that changes it |
 | `sudo halos api history <1h\|6h\|24h\|7d\|30d> [<points>]` | The machine's saved numbers over the span, as averages (10 to 500 points, 120 if not given) |
 | `sudo halos api logs <halogen\|front-door\|warnings\|everything> [<lines>]` | The newest journal lines of one source (at most 500) |
@@ -267,7 +271,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 |---|---|
 | Update channel | `halosctl switch <channel> --yes`: downloads the image, which starts at the next boot |
 | Edition | `halosctl npu on\|off --yes`: the same, for the other edition |
-| Power profile, dashboard, fail2ban | `halosctl power <profile>`, `halosctl dashboard on\|off`, `halosctl fail2ban on\|off` |
+| Power profile, fail2ban | `halosctl power <profile>`, `halosctl fail2ban on\|off` |
 | HTTPS | `halosctl https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
 | Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
 | API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
@@ -429,6 +433,6 @@ change lockdown: a stolen laptop certificate must not open SSH again.
 | `/run/halos/model-names` | The names of your checkpoints and models, for Tab completion (root writes it, the `wheel` group can read it) |
 | `/srv/configs/flash-checkpoint` | The Flash checkpoint that `flash use` chose (`official`, `auto` or a name; no file is `auto`) |
 | `/srv/configs/flash-drafter` | The draft head of each of your Flash checkpoints that does not use the official one (`flash drafter`), as `<name>=off`, `<name>=official-r2` or `<name>=<file>` |
-| `/etc/halos/proxy.env` | Optional: more networks that can see the dashboard (`HALOS_DASHBOARD_ALLOW`) |
+| `/etc/halos/proxy.env` | Optional: more networks that can see the web search page (`HALOS_DASHBOARD_ALLOW`, a name from the old dashboard) |
 | `/var/lib/halos/history` | What `halosctl history` shows |
 | `/var/log/audit/` | The audit log (`sudo ausearch -i -k halos-config`; [the keys](GUIDE.md#logs-and-the-audit-trail)) |
