@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"net"
 	"os"
 	"path/filepath"
@@ -416,6 +417,75 @@ func TestFlashOnDisk(t *testing.T) {
 		}
 		if err != nil && !strings.Contains(err.Error(), "sudo halogenctl flash use "+name) {
 			t.Errorf("%s: no command in %v", name, err)
+		}
+	}
+}
+
+// A change needs someone who logged in; the display's sign-in counts only from the kiosk's
+// unit. The command then runs with the admin's login uid, and an audit record names them.
+func TestDaemonNeedsLogin(t *testing.T) {
+	c := daemonConfig(t)
+	wrap := filepath.Join(t.TempDir(), "halos")
+	write(t, wrap, "#!/bin/sh\n[ \"$1\" = _as-login ] || exit 9\necho \"login uid $2\"\nshift 2\nexec \"$@\"\n")
+	os.Chmod(wrap, 0o755)
+	c.Self = wrap
+	var records []string
+	kiosk := int32(0)
+	d := &daemon{c: c, acts: actions(), allowed: func(uint32) bool { return true }, logf: func(string, ...any) {},
+		needLogin: true, fromKiosk: func(pid int32) bool { return pid == kiosk && pid != 0 },
+		auditf: func(m string) { records = append(records, m) }}
+	ctx := context.Background()
+	req := Request{Action: "power", Args: []string{"balanced"}}
+
+	r := d.handle(ctx, peer{text: "uid 0, pid 7", pid: 7}, req)
+	if r.OK || !strings.Contains(r.Error, "logged in") || len(records) != 0 {
+		t.Errorf("no login: %+v %q", r, records)
+	}
+	req.For = "root" // a service saying it is the display
+	if r = d.handle(ctx, peer{pid: 7}, req); r.OK {
+		t.Errorf("for: from outside the kiosk: %+v", r)
+	}
+	kiosk = 7
+	if r = d.handle(ctx, peer{pid: 7}, req); !r.OK || !strings.Contains(r.Output, "login uid 0") {
+		t.Errorf("for: from the kiosk: %+v", r)
+	}
+	req.For = ""
+	r = d.handle(ctx, peer{pid: 8, user: "admin", loginUID: "1000"}, req)
+	if !r.OK || !strings.Contains(r.Output, "login uid 1000\nhalosctl power balanced") {
+		t.Errorf("a login: %+v", r)
+	}
+	want := "op=halosd-action acct=" + hex.EncodeToString([]byte("admin")) + " via=local cmd=" +
+		hex.EncodeToString([]byte("power balanced")) + " res=requested"
+	if len(records) != 2 || records[1] != want {
+		t.Errorf("records: %q", records)
+	}
+	// Reads need no login.
+	if r = d.handle(ctx, peer{pid: 9}, Request{Action: "list"}); !r.OK {
+		t.Errorf("list: %+v", r)
+	}
+	// A laptop is named by its certificate and runs without a login uid.
+	r = d.handle(ctx, peer{remote: true, role: "admin", user: "remote-lap"}, Request{Action: "power", Args: []string{"balanced"}})
+	if !r.OK || strings.Contains(r.Output, "login uid") || !strings.Contains(records[len(records)-1], "via=laptop") {
+		t.Errorf("laptop: %+v %q", r, records)
+	}
+}
+
+func TestInUnit(t *testing.T) {
+	if inUnit(0, "x.service") || inUnit(int32(os.Getpid()), "no-such-unit-here.service") {
+		t.Error("inUnit")
+	}
+}
+
+// render-config ignores a value left starting with a quote, so halosd refuses to write one.
+func TestUnmatchedQuote(t *testing.T) {
+	for v, want := range map[string]bool{`"1.0`: true, `'1.0`: true, `""1.0"`: true, `"'x'"`: true,
+		`"1.0"`: false, `1.0"`: false, `say "hi"`: false, `'`: true, `""`: false} {
+		if unmatchedQuote(v) != want {
+			t.Errorf("%s: %v", v, !want)
+		}
+		var k *Kind
+		if (k.check(v) != "") != want {
+			t.Errorf("check %s: %q", v, k.check(v))
 		}
 	}
 }
