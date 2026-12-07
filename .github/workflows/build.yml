@@ -214,7 +214,7 @@ jobs:
           cmp "$RUNNER_TEMP/whole/inputs" "$RUNNER_TEMP/merged/inputs"
           # The same files, types and modes, and the same contents but for compiled programs (two
           # builds of halogen-dashboard differ byte for byte; bf16-to-hgn and Caddy don't).
-          list() { (cd "$1" && find . -printf '%P %y %m\n' | LC_ALL=C sort); }
+          list() { (cd "$1" && find . -mindepth 1 -printf '%P %y %m\n' | LC_ALL=C sort); }
           diff <(list "$RUNNER_TEMP/whole/tree") <(list "$RUNNER_TEMP/merged/tree")
           (cd "$RUNNER_TEMP/whole/tree" && find . -type f -print0) | while IFS= read -r -d '' f; do
             if [ "$(head -c 4 "$RUNNER_TEMP/whole/tree/$f" | od -An -tx1 | tr -d ' ')" = 7f454c46 ]; then
