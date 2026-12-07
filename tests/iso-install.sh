@@ -337,7 +337,7 @@ else
   rec_has '^RECLOGIN 0 900$' # the shell has an audit login id (root), and it ends when idle
   rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and halosctl run with that login id
   rec_has '^PASS recovery-switch: not set'; rec_has '^PASS debug-shell: off'
-  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive on$'
+  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
   rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
   rec_has '^LOCKOFF-RC=0$'; rec_has '^UNLOCK active noflag$'
   timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }

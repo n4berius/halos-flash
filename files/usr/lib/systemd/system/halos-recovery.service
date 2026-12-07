@@ -7,7 +7,7 @@ After=systemd-user-sessions.service plymouth-quit-wait.service
 # Not Conflicts=halos-kiosk.service: both are wanted by multi-user.target, and a conflict would
 # turn the console's start into a stop at every boot (the conditions are checked later). The two
 # kernel-line conditions keep them apart.
-Conflicts=getty@tty1.service autovt@tty1.service
+Conflicts=getty@tty1.service autovt@tty1.service kmsconvt@tty1.service
 Before=getty@tty1.service
 StartLimitIntervalSec=0
 
