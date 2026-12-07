@@ -91,7 +91,7 @@ One staged pipeline for pull requests, `main`, `linux-next`, `kernel-next` and a
    an `oci-archive` artifact with its digest as a job output. `build (npu)` and
    `build (no-npu)` are `main`'s required checks.
 4. `iso` (`install test (…)`): builds the USB installer and installs it in a QEMU VM with
-   Secure Boot, LUKS and TPM, then runs the selftest and the probe scripts. About 25 to 40
+   Secure Boot (the NPU edition on LUKS with TPM unlock, the no-NPU edition unencrypted), then runs the selftest and the probe scripts. About 25 to 40
    minutes. A new push cancels the previous run: don't push mid-run unless you mean to.
 5. On `main` and the long-lived branches only: `push` (to a `-pending` tag no machine follows),
    `sign` (cosign, keyless and halOS's key), `publish` (copies the tested, signed digest to the
@@ -124,15 +124,16 @@ is one binary, `halos`, that is to become the only interface:
 of the two bash tools (about 2,900 lines) is rewritten in Go inside `halos`, a group per branch and
 pull request; only after the rewrite are both tools and every reference to them deleted. Until
 then, don't add new features to `halosctl` or `halogenctl` without asking: add them to `halos`.
-The console must not call either tool (only `halogenctl selftest --json` remains, for now).
+New console code must not add calls to either tool. halosd's actions still run them until each
+group is rewritten, and the console's screens call only `halogenctl selftest --json`.
 
 ## Testing
 
 - **Run `tests/run.sh` before every push.** CI also runs shellcheck: install it (`apt-get install
   shellcheck` in a cloud session) and run `shellcheck -x` on changed scripts.
-- In the Ubuntu cloud sandbox, `tests/run.sh` fails with "rm: command not found" because a guard
-  folder is on `PATH`. Run it with
-  `PATH=$(echo "$PATH" | tr ':' '\n' | grep -v rm-guard | paste -sd:) tests/run.sh`.
+- If `tests/run.sh` stops with "rm: command not found", the cloud sandbox's `rm` guard is on: don't
+  get around it. Run `tests/static.sh` and the single tests you need, rely on CI's `check` job,
+  and say which ran.
 - Run only what failed while you fix it; run the whole suite again before you push.
 - Go: `scripts/go-test.sh` (Caddy, needs network); `go test ./...` in `src/console` on
   `linux-next`.

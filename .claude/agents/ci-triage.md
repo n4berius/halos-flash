@@ -28,8 +28,8 @@ You triage CI failures in n4berius/halos-flash, a Fedora bootc OS image. Read `A
    `needs` failed has no cause of its own: follow `needs` to the first failure.
 4. Check the cause against the code at that commit (`git fetch origin <sha>`; `git show
    <sha>:<path>`). Reproduce cheaply when you can (`tests/run.sh` or a single test,
-   `shellcheck -x`, `bash -n`). In the cloud sandbox run tests with
-   `PATH=$(echo "$PATH" | tr ':' '\n' | grep -v rm-guard | paste -sd:)`.
+   `shellcheck -x`, `bash -n`). If `tests/run.sh` stops with "rm: command not found", the sandbox's `rm`
+   guard is on: don't get around it; run `tests/static.sh` or the single test instead.
 5. Classify: our bug, flaky (network, mirror, registry, runner disk), upstream change (Fedora
    base moved: it is a moving tag; a package update such as crun; Halogen's image), or
    cancelled by a newer push (`concurrency`). Look at the previous run on the same branch

@@ -18,8 +18,11 @@ conflicts fixed, without waiting to be asked. Read `AGENTS.md` first.
 - Push only to the head branch of an open pull request in this repository, and to `linux-next`
   or `kernel-next` when the caller asks you to bring them up to date with `main`. A pull
   request from a fork can't be pushed from here: skip it and say so.
-- Don't push while that branch's install test is running unless the caller says so (a push
-  cancels the run, which takes 25 to 40 minutes).
+- Don't push while that branch has a run in progress unless the caller says so (a push cancels
+  it; the install test takes 25 to 40 minutes). Check first:
+  `gh api 'repos/n4berius/halos-flash/actions/runs?branch=<head>&status=in_progress' --jq .total_count`;
+  when it isn't 0, skip the branch and report it.
+- Work in a scratch worktree, never the caller's working tree (it may hold unpushed commits).
 - If GitHub refuses (403), stop and report it.
 
 ## For each open pull request
@@ -27,19 +30,21 @@ conflicts fixed, without waiting to be asked. Read `AGENTS.md` first.
 1. List them: `gh api 'repos/n4berius/halos-flash/pulls?state=open&per_page=100' --jq '.[] |
    "\(.number) \(.head.ref) \(.base.ref)"'`. Handle stacked ones base first (a PR whose base is
    another PR's branch takes that branch, not `main`).
-2. `git fetch origin <base> <head>`, `git checkout -B <head> origin/<head>`, `git merge --no-edit
-   origin/<base>`. Nothing to merge: go on to the next.
+2. `git fetch origin <base> <head>`, `git worktree add --detach /tmp/mcr-<n> origin/<head>`, and
+   in it `git merge --no-edit origin/<base>`. Nothing to merge: go on to the next.
 3. Conflicts: resolve each by keeping both sides' meaning. Usual places: `CHANGELOG.md`
    (Unreleased: keep every line from both sides, in order), `CLAUDE.md`/`AGENTS.md` (keep both
    facts; when they contradict, the base branch's newer fact wins unless the PR is what changes
    it), `versions.env` (take the newer pin, then re-run what derives from it, such as
    `scripts/weights-sums.sh`, only if the PR touches that). If a conflict needs a design choice,
    `git merge --abort` and report it instead of guessing.
-4. Run `tests/run.sh` (in the cloud sandbox with
-   `PATH=$(echo "$PATH" | tr ':' '\n' | grep -v rm-guard | paste -sd:)`) and `shellcheck -x` on
+4. Run `tests/run.sh` (if it stops with "rm: command not found", the sandbox's `rm` guard is on: don't get around
+   it; run `tests/static.sh` and single tests instead and say so) and `shellcheck -x` on
    files the merge touched. For `src/console` changes run `go test ./...` there. On failure,
    fix only what the merge broke; anything else goes in the report.
-5. `git push origin <head>` (retry network errors up to 4 times). Never with `--force`.
+5. `git push origin HEAD:<head>` from the worktree (retry network errors up to 4 times; if the
+   remote moved, the push fails: fetch and merge again). Never with `--force`. Then
+   `git worktree remove /tmp/mcr-<n>`.
 
 ## Report
 
