@@ -335,11 +335,6 @@ The OS is small, but it includes these tools for maintenance:
 | `sudo halos console` | halOS's own view of the machine: Halogen, the system, the release, the disks, the journal and the selftest in one screen ([CLI.md](CLI.md#halos-the-console)) |
 | `halos remote` (on your laptop) | Reads the machine and makes the console's changes over the network, with no SSH, after you enrol the laptop with a one-time code ([CLI.md](CLI.md#remote-access-from-your-laptop)) |
 | `halos recovery`, `halos do lockdown` | The boot menu password and the recovery boot (a root shell at the screen when nothing else works), and lockdown: SSH and the other login prompts off ([CLI.md](CLI.md#recovery-boot)) |
-| `amd-smi metric` | GPU temperature, power and clocks. On Strix Halo, some fields show N/A |
-| `nvtop` | Live GPU use, and which process holds GPU memory |
-| `htop` | Live CPU and memory use |
-| `btop` | Live CPU, memory, disks, network, processes and GPU use in one screen. It doesn't show the NPU |
-| `tmux` | Lets a long command continue if your SSH connection stops |
 | `lspci`, `lsusb` | Show the hardware |
 | `nvme list`, `sudo nvme smart-log /dev/nvme0` | Disk health |
 | `fwupdmgr` | Firmware updates from the vendor, if the board supports them |
@@ -1377,7 +1372,8 @@ sudo halogenctl flash pull someone/Some-Flash-HGN --revision <commit> --as mine
   new commit of the repository. It also removes files that the new commit doesn't have. It doesn't
   replace the checkpoint that Halogen serves: first switch to the official one.
 - **Resumes.** If a download stops, run the same command again to continue it. A pull can take
-  hours. So over SSH, run it in `tmux`, which keeps it alive if the connection stops.
+  hours. If your SSH connection stops, the pull goes on by itself. Run the same command again: while
+  the pull still runs, it says so; once it has stopped, it continues the download.
 - **Your token.** It uses your Hugging Face token if you saved one. Gated and private repositories
   need it.
 
