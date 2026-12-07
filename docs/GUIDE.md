@@ -173,17 +173,17 @@ again. `halosctl` controls the OS, and `halogenctl` controls Halogen. OS changes
 reboot, or immediately with `--reboot`. Each command asks before it changes something:
 
 ```bash
-sudo halos version            # release, edition, channel, Halogen version, staged update, rollback image
-sudo halos switch release     # follow a channel: alpha, release (stable), edge, kernel-next or linux-next
-sudo halos upgrade            # stage the newest release on your channel (--check only looks)
-sudo halos rollback           # back to the previous image (--to 0.20.5 for an older one)
-sudo halos history            # every change made with halosctl
-sudo halos npu off            # the no-NPU edition (faster prefill, IOMMU off); npu on goes back
+sudo halosctl version            # release, edition, channel, Halogen version, staged update, rollback image
+sudo halosctl switch release     # follow a channel: alpha, release (stable), edge, kernel-next or linux-next
+sudo halosctl upgrade            # stage the newest release on your channel (--check only looks)
+sudo halosctl rollback           # back to the previous image (--to 0.20.5 for an older one)
+sudo halosctl history            # every change made with halosctl
+sudo halosctl npu off            # the no-NPU edition (faster prefill, IOMMU off); npu on goes back
 ```
 
 A machine that you install from a release stays on that exact build, so an upgrade finds nothing
-new. To get new releases, select a channel one time (`sudo halos switch alpha`, for example)
-and reboot. Then `sudo halos upgrade` stages the newest release on that channel.
+new. To get new releases, select a channel one time (`sudo halosctl switch alpha`, for example)
+and reboot. Then `sudo halosctl upgrade` stages the newest release on that channel.
 
 - Each channel also gets newer releases of the more stable channels. For example, `alpha` gets a
   stable release when it is newer than the newest alpha.
@@ -196,7 +196,7 @@ and reboot. Then `sudo halos upgrade` stages the newest release on that channel.
 
 If you use `bootc` directly: a `bootc switch` to the name that the machine already follows does
 nothing ("Image specification is unchanged"), even when that tag now points to a newer build. To
-get the newest build of the current name, use `sudo bootc upgrade` (or `sudo halos upgrade`).
+get the newest build of the current name, use `sudo bootc upgrade` (or `sudo halosctl upgrade`).
 
 Machines from before `halosctl` (`v0.19.0-alpha.1` and older, also those on the old image name
 `ghcr.io/n4berius/halogen-flash-bootc`, which gets no new builds) must switch one time by hand.
@@ -216,13 +216,13 @@ is correct. So nobody can give you a different image as a halOS image. `sudo hal
 selftest` shows this check as `image-signatures`. Machines that you install from `v0.20.0-alpha.4`
 or later do the check from the start.
 
-Older installs turn the check on at their next `sudo halos upgrade`, after a reboot into
+Older installs turn the check on at their next `sudo halosctl upgrade`, after a reboot into
 `v0.20.0-alpha.4` or later. `halosctl` tells you about the check and asks. Then it stages the newest
 image of the name that the machine follows, with the check on. So the first upgrade to such a
 release installs without the check, and the next upgrade turns it on. Each upgrade needs a reboot.
 
-- Releases before `0.19.1-alpha.3` don't have the key signature. So `halos rollback --to`
-  can't go back to them. `halos rollback` to the previous image on the disk still works.
+- Releases before `0.19.1-alpha.3` don't have the key signature. So `halosctl rollback --to`
+  can't go back to them. `halosctl rollback` to the previous image on the disk still works.
 - The rules are in `/etc/containers/policy.json`. halOS images need the halOS signature. The
   machine accepts images from other registries (Halogen's own, or containers that you run with
   podman) as before. If somebody changes or removes that file, `halosctl` refuses to switch. It
@@ -231,19 +231,19 @@ release installs without the check, and the next upgrade turns it on. Each upgra
 - `halosctl` also refuses to switch if `/etc/pki/containers/halos-flash.pub` isn't the copy from
   the image.
 - If you use `bootc switch` manually, add `--enforce-container-sigpolicy`. If you don't, the
-  machine stops the check. `halosctl` always adds it. `sudo halos version` tells you if the
+  machine stops the check. `halosctl` always adds it. `sudo halosctl version` tells you if the
   machine checks updates. When it doesn't check them, the SSH login message also tells you.
 - The `signature-files` line of the selftest compares the policy, the registry setting and the
   halOS public key with the copies of the image in `/usr/etc`. It also warns about a policy file
   in the home folder of root, because that file replaces the system file.
-- If the name that you follow ever points back to an older build, `halos upgrade` tells you.
+- If the name that you follow ever points back to an older build, `halosctl upgrade` tells you.
   It then does not reboot automatically, so you can examine the build first. (The other channels
   and the other edition have different build times, so `switch` and `npu` don't compare them.)
 
 ## Power profile
 
 ```bash
-sudo halos power performance  # firmware power profile: low-power, balanced or performance (the default)
+sudo halosctl power performance  # firmware power profile: low-power, balanced or performance (the default)
 ```
 
 `power` applies immediately and needs no reboot. halOS sets `performance` at each boot, unless
@@ -440,7 +440,7 @@ So change their address to `https://`.
 If Caddy doesn't answer with a new setting, `halosctl` puts back the previous setting, including
 the certificate. The halOS tools (`halogenctl bench`, the API checks of the selftest, the check of
 the login line) connect to Halogen directly on the machine, so they work the same in each mode.
-halOS releases before `v0.20.1-alpha.3` have no HTTPS and no Caddy. After `sudo halos rollback`
+halOS releases before `v0.20.1-alpha.3` have no HTTPS and no Caddy. After `sudo halosctl rollback`
 to one of them, the API uses plain HTTP again.
 
 ### Self-signed
@@ -665,7 +665,7 @@ a DNS name. The relay uses IPv4 only, so give an IPv4 address or a name with an 
 `sudo halogenctl web-search off` turns web search off again. Halogen restarts.
 
 **Warning:** Turn web search off before you go back to a halOS image from before web search
-(`sudo halos rollback`). That image can't start Halogen while web search is on, and its
+(`sudo halosctl rollback`). That image can't start Halogen while web search is on, and its
 `halogenctl` can't turn it off. If you forgot, remove the file
 `/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf` and run
 `sudo halogenctl restart`.
