@@ -12,7 +12,7 @@ it promotes.
 
 - `halogenctl flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
   choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
-  tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#DROPBF16).
+  tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).
 - Releases are now cut from `main`, alpha or stable, and never promoted: each release builds
   `main` under the next number. There are no more RC releases. A machine on `rc` (or `beta`) gets the
   stable releases. `halosctl switch` no longer offers `rc`, but still accepts it (#207).
