@@ -1,0 +1,168 @@
+# AGENTS.md: where halOS stands and how to work on it
+
+This is the short, current guide for any coding agent (Claude Code, Codex and others) working
+in this repository. `CLAUDE.md` imports it and then holds the long reference: every design
+decision, every subsystem and every lesson learned. When the two differ, this file describes
+the newer state; fix `CLAUDE.md` in the same pull request.
+
+## What halOS is
+
+halOS (formerly halogen-bootc) is a Fedora 45 bootc OS image, plus a USB installer, for one job:
+running [Halogen](https://github.com/peonist-ai/halogen-flash-server) on a dedicated AMD Strix
+Halo 128 GB server. It configures and deploys Halogen and never modifies it (closed source,
+Peonist's EULA). Halogen's [docs](https://github.com/peonist-ai/halogen-flash-server/tree/main/docs)
+are the authority on its settings: read them, don't guess.
+
+The owner, n4berius, is not a programmer. Explain changes in plain language, keep pull requests
+focused, and always say what was and wasn't tested, and whether real hardware ("freyja", the
+owner's NPU-edition machine) was involved.
+
+Long-term goal (owner, December 2026): a Talos-style appliance built on Fedora. Immutable and
+API-driven, with no login shell, no SSH and no package manager in the end; the display shows only
+the console; changes need a signed-in admin; a read-only API and a built-in MCP server; mTLS,
+SELinux and trusted boot. That work lives on `linux-next` and merges into `main` when finished.
+
+## Where it stands (December 2026)
+
+- `main` pins Halogen 0.22.2 (Flash-Next, Qwen3.8-27B and Qwen4-35B-A3B checkpoints). Newest
+  release: `v0.22.2-2-alpha`. The update bot's PR for Halogen 0.22.3 is open.
+- The staged CI pipeline (#206) and releases from `main` without promotion (#207) are merged.
+- The console (`halos`, phases 1 to 4) is merged into `linux-next`; phase 5 (recovery boot,
+  lockdown) and its hardening are open pull requests against it. None of it has run on freyja yet.
+- Next: rewrite `halosctl` and `halogenctl` in Go inside `halos`, then remove them; a one-question
+  installer with first-boot setup on the console; host settings (name, network) from the console.
+- Open issues (labels `priority: high/medium/low`) and `ROADMAP.md` hold the order of the work.
+
+## Branches and releases (owner's decisions, #206 and #207)
+
+- **Trunk-based.** `main` is protected. Work on a short-lived branch and open a pull request
+  into `main`. Never push to `main`, force-push it, or move release tags.
+- **`main` publishes `:edge`**, and only after the VM install test and the signature checks
+  pass for that exact image digest.
+- **Two long-lived branches** merge `main` regularly and publish their own channel:
+  - `linux-next`: larger work before `main`. Today that is the console (`halos`), the single
+    install ISO with settings chosen after install, recovery boot and lockdown. Images
+    `:linux-next[-no-npu]`. Console pull requests target `linux-next`, and may be stacked
+    (`claude/*` branches, one PR each).
+  - `kernel-next`: `main` plus Fedora's newer test kernel. Images `:kernel-next[-no-npu]`.
+    `kernel-next-update` pull requests target it.
+- **Releases** are cut by the owner from `main` only: Actions > Release > Run workflow (alpha or
+  stable), or a new-style tag pushed by hand on a `main` commit. Tags look like
+  `v0.22.2-1-stable` (`v<Halogen version>-<halOS number>-<stage>`; `scripts/next-tag.sh` numbers
+  them). No promotion and no rc step any more. **Never create tags or releases yourself.**
+
+## Standing rules
+
+- **Keep open pull requests current.** After any pull request merges, update every other open
+  pull request from its base branch (merge, never rebase or force-push) and fix its conflicts
+  right away, without being asked. `CHANGELOG.md` (Unreleased) and `CLAUDE.md` are the usual
+  conflicts. The long-lived branches follow the same rule: merge `main` into `linux-next` and
+  `kernel-next` after `main` moves. The `merge-conflict-resolver` subagent does this.
+- **Never commit secrets.** The API key and the HF token live only on the machine, under
+  `/srv/configs`. Never open or print them, also not on a test machine.
+- **Stop on a refusal.** If GitHub or a registry refuses an action (403 from the session proxy),
+  stop and tell the owner. Don't work around it.
+- **No cross-run CI caches** (owner's decision, #122, reaffirmed #206). Artifacts pass only
+  between jobs of the same run.
+- **Merging is the owner's.** GitHub's auto-merge is on for the repository: the owner turns it on
+  for a pull request, and it merges itself once the required checks pass. No agent merges a pull
+  request, approves one, or turns auto-merge on or off.
+- **Before asking the owner to merge:** run the `code-reviewer` subagent and fix or answer what it
+  finds; also `security-auditor` when the change touches services, permissions, the firewall,
+  containers, secrets, the installer, LUKS/TPM or network exposure. Hardening it suggests goes in
+  its own pull request, once the owner agrees.
+- **Every user-visible change** adds a plain-language line under **Unreleased** in
+  `CHANGELOG.md` with its PR number, and keeps `ROADMAP.md` in step.
+- **Naming:** **halOS** in prose, `halos-flash` where a name must be lowercase. Names that refer to
+  Halogen the server stay (`halogen` user, `/srv/models`, `HALOGEN_*`). Peonist's trademark
+  policy doesn't allow "halogen" in our product's name.
+
+## The CI pipeline (`.github/workflows/build.yml`)
+
+One staged pipeline for pull requests, `main`, `linux-next`, `kernel-next` and a weekly run:
+
+1. `prepare`: works out the line (`edge`, `linux-next`, `kernel-next`) from the branch or the
+   pull request's target, what changed (`scripts/needs-build.sh`), and resolves the Fedora base
+   digest once.
+2. Beside it, `check` (`tests/run.sh`, shellcheck, the Go tests) and the **helpers as their own
+   jobs**: one `helper` job per part of `Containerfile.helpers` (`build-helpers.sh --part`), plus
+   `helpers (whole)` comparing the whole stage with the merged parts.
+3. `build` ×4 (edition × kernel) merges the helper parts and builds the OS image, saving it as
+   an `oci-archive` artifact with its digest as a job output. `build (npu)` and
+   `build (no-npu)` are `main`'s required checks.
+4. `iso` (`install test (…)`): builds the USB installer and installs it in a QEMU VM with
+   Secure Boot, LUKS and TPM, then runs the selftest and the probe scripts. About 25 to 40
+   minutes. A new push cancels the previous run: don't push mid-run unless you mean to.
+5. On `main` and the long-lived branches only: `push` (to a `-pending` tag no machine follows),
+   `sign` (cosign, keyless and halOS's key), `publish` (copies the tested, signed digest to the
+   channel). Every leg gates on its own digest.
+
+Other workflows: `release.yml`, `refresh.yml` (weekly stable rebuild), and the update bots
+`halogen-update.yml` (daily: a PR for a new Halogen release), `kernel-next-update.yml`,
+`searxng-update.yml`, `flash-catalog-update.yml`.
+
+Read a failed job's log with `gh api repos/n4berius/halos-flash/actions/jobs/<job id>/logs`
+(only `gh api` works in cloud sessions). The `ci-triage` subagent does this for you.
+
+## The console: `halos` (on `linux-next`)
+
+`src/console` (Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`)
+is one binary, `halos`, that is to become the only interface:
+
+- `sudo halos console`: full-screen dashboard (Overview, Engine, Health with 30 days of history
+  from `halos collect`, Storage, Logs, Settings). On the display it runs as a kiosk on tty1
+  (`halos-kiosk.service`); changes need an admin's sign-in (PAM through `halos-auth`).
+- `halosd` (`halos daemon`): root service on `/run/halosd/api.sock`. It runs only a fixed list of
+  checked actions, one at a time. The console's Settings screen sends changes through it.
+- Remote access: `halosd-remote.socket` on TCP 8733 with mTLS that halosd ends itself. Laptops
+  enrol with a one-time invitation code (`halos remote enroll`), roles `admin` and `read`.
+- `halos api …` (read-only JSON) and `halos mcp` (stdio MCP server, read-only tools).
+- Recovery boot (password-protected GRUB entry) and lockdown (off by default for now) are
+  phase 5, PR #209, with hardening in PR #211.
+
+**Plan: `halos` replaces `halosctl` and `halogenctl`** (owner's decision, 2026-12-07). Each part
+of the two bash tools (about 2,900 lines) is rewritten in Go inside `halos`, a group per branch and
+pull request; only after the rewrite are both tools and every reference to them deleted. Until
+then, don't add new features to `halosctl` or `halogenctl` without asking: add them to `halos`.
+The console must not call either tool (only `halogenctl selftest --json` remains, for now).
+
+## Testing
+
+- **Run `tests/run.sh` before every push.** CI also runs shellcheck: install it (`apt-get install
+  shellcheck` in a cloud session) and run `shellcheck -x` on changed scripts.
+- In the Ubuntu cloud sandbox, `tests/run.sh` fails with "rm: command not found" because a guard
+  folder is on `PATH`. Run it with
+  `PATH=$(echo "$PATH" | tr ':' '\n' | grep -v rm-guard | paste -sd:) tests/run.sh`.
+- Run only what failed while you fix it; run the whole suite again before you push.
+- Go: `scripts/go-test.sh` (Caddy, needs network); `go test ./...` in `src/console` on
+  `linux-next`.
+- Podman 6, systemd units, SELinux and Halogen itself can't run in a cloud session (cgroups v1).
+  Rootless Podman 4.9.3 works for network experiments. Everything else is checked by CI's VM
+  install test and, for hardware, on freyja. Say plainly which of these ran.
+- `cmd | grep -q` under `set -o pipefail` fails at random on long output (SIGPIPE): write to a
+  file and grep that.
+- `tests/vm-login.py` types through QEMU `sendkey`: add long checks as `SCRIPTS` on the probe
+  disk, not as typed lines; every new typed character needs a key mapping.
+
+## Subagents (`.claude/agents/`)
+
+All are narrow and have the fewest tools they need. Reviewers and debuggers only read and
+report; the session that called them makes fixes.
+
+| Agent | Use it for | Changes files? |
+|---|---|---|
+| `code-reviewer` | QA review of a PR or branch before the owner merges | No |
+| `security-auditor` | Security audit and no-cost hardening ideas | No |
+| `ci-triage` | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
+| `install-test-debugger` | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
+| `merge-conflict-resolver` | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `linux-next`/`kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
+| `halogen-bump` | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+
+## Where to find things
+
+`CLAUDE.md` has the full layout table and how each subsystem works. In short: `Containerfile`
+(the OS image), `Containerfile.helpers` (helpers built from source), `Containerfile.installer`
+and `installer/` (USB installer), `files/` (everything copied into the image), `variants/`
+(per-edition settings), `scripts/` (build, release and update scripts), `src/` (halOS's own
+source), `tests/`, `docs/` (user guide `GUIDE.md`, `CLI.md`, `CLIENTS.md`; user docs follow the
+`ste100` skill), `versions.env` (every pinned input).
