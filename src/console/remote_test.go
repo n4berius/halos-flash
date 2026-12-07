@@ -120,8 +120,12 @@ func TestInviteEnroll(t *testing.T) {
 	cert, _ := parseCertPEM([]byte(ans.Cert))
 	ca, _ := parseCertPEM([]byte(ans.CA))
 	mac, _ := hex.DecodeString(ans.MAC)
-	if string(mac) != string(enrollMAC(n[4:], enrollResTag, ca.Raw, cert.Raw)) {
+	if string(mac) != string(answerMAC(n[4:], ca.Raw, cert.Raw, "laptop", "read")) ||
+		string(mac) == string(answerMAC(n[4:], ca.Raw, cert.Raw, "laptop", "admin")) {
 		t.Error("answer MAC")
+	}
+	if normCode("abc0-1x8 ") != "ABCOIXB" {
+		t.Errorf("normCode: %q", normCode("abc0-1x8 "))
 	}
 	serial := cert.SerialNumber.Text(16)
 	if clientRole(dir, serial, "laptop", now) != "read" || clientRole(dir, serial, "other", now) != "" ||
@@ -146,18 +150,28 @@ func TestRemote(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	enrollPause = 0
+	write(t, c.remoteFlag(), "on\n")
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	addr := l.Addr().String()
 	var log strings.Builder
-	d := &daemon{c: c, acts: actions(), allowed: func(uint32) bool { return false },
+	sock := filepath.Join(t.TempDir(), "api.sock")
+	ll, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{c: c, acts: actions(), allowed: func(uint32) bool { return true },
 		logf: func(f string, a ...any) { log.WriteString(strings.TrimSpace(strings.ReplaceAll(f, "%s", "_")) + "\n") }}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error)
-	go func() { done <- d.serve(ctx, nil, 0, l) }()
+	go func() { done <- d.serve(ctx, ll, 0, l) }()
+	// Both listeners answer, each as itself: the local one runs a local action.
+	if r, err := call(ctx, sock, Request{Action: "remote", Args: []string{"on"}}); err != nil || !r.OK {
+		t.Fatalf("local socket beside the remote one: %+v %v", r, err)
+	}
 
 	dir, _ := hostsDir()
 	run := func(args ...string) (string, string, int) {
@@ -190,6 +204,10 @@ func TestRemote(t *testing.T) {
 	}
 	if st, err := os.Stat(filepath.Join(dir, "127.0.0.1", "key.pem")); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("key file: %v %v", err, st)
+	}
+	_, errs, rc = run("enroll", addr, strings.ToLower(code))
+	if rc == 0 || !strings.Contains(errs, "--replace") {
+		t.Errorf("enrolled twice without --replace: %q", errs)
 	}
 	out, _, rc = run("machines")
 	if rc != 0 || !strings.HasPrefix(out, "127.0.0.1\t"+addr) {
@@ -227,6 +245,14 @@ func TestRemote(t *testing.T) {
 		!strings.Contains(nout.String(), "Nothing changed") {
 		t.Errorf("a no: %q", nout.String())
 	}
+
+	// Remote access off: every connection is closed before TLS.
+	os.Remove(c.remoteFlag())
+	_, errs, rc = run("127.0.0.1", "clients")
+	if rc == 0 {
+		t.Errorf("remote access off, still answered: %q", errs)
+	}
+	write(t, c.remoteFlag(), "on\n")
 
 	// Removed: its next request is refused.
 	removeClient(c.apiDir(), "laptop")
@@ -293,7 +319,7 @@ func TestInviteScreen(t *testing.T) {
 	}
 	dc := c
 	dc.Systemctl = filepath.Join(t.TempDir(), "systemctl")
-	write(t, dc.Systemctl, "#!/bin/sh\n[ \"$*\" = 'enable --now halosd-remote.socket' ] || [ \"$*\" = 'is-enabled halosd-remote.socket' ] || exit 2\n[ \"$1\" = is-enabled ] && { echo disabled; exit 1; }\nexit 0\n")
+	write(t, dc.Systemctl, "#!/bin/sh\n[ \"$*\" = 'is-active halosd-remote.socket' ] || exit 2\necho active\n")
 	os.Chmod(dc.Systemctl, 0o755)
 	var log strings.Builder
 	d := &daemon{c: dc, acts: actions(), allowed: func(uint32) bool { return true }, logf: func(f string, a ...any) { log.WriteString(f + "\n") }}
@@ -334,14 +360,22 @@ func TestInviteScreen(t *testing.T) {
 		!strings.Contains(m.notice, "Remote access is now on") {
 		t.Fatalf("invite: %q", m.notice)
 	}
-	d.lastMu.Lock()
-	soon := d.exitSoon
-	d.lastMu.Unlock()
-	if !soon {
-		t.Error("halosd doesn't restart for its new socket")
+	codeSeen := strings.Fields(m.notice[strings.Index(m.notice, "Code for mac (read): "):])[4]
+	if !remoteOn(c) {
+		t.Error("inviting didn't turn remote access on")
+	}
+	// The code leaves the screen after two minutes.
+	m.expire()
+	if !strings.Contains(m.notice, "Code for mac") {
+		t.Error("the code went at once")
+	}
+	m.codeUntil = time.Now().Add(-time.Second)
+	m.expire()
+	if strings.Contains(m.notice, "Code for") || !strings.Contains(m.notice, "hidden") {
+		t.Errorf("the code stayed: %q", m.notice)
 	}
 	// Enrol it, then remove it from the screen.
-	code := strings.Fields(m.notice[strings.Index(m.notice, "Code for mac (read): "):])[4]
+	code := codeSeen
 	n := normCode(code)
 	csr := csrFor(t)
 	if _, err := enroll(c.apiDir(), n[:4], csr, enrollMAC(n[4:], enrollReqTag, csr), time.Now()); err != nil {
@@ -361,5 +395,43 @@ func TestInviteScreen(t *testing.T) {
 	}
 	if cs, _ := loadClients(c.apiDir()); len(cs) != 0 {
 		t.Errorf("still enrolled: %+v", cs)
+	}
+}
+
+func TestListeners(t *testing.T) {
+	a, _ := net.Listen("tcp", "127.0.0.1:0")
+	b, _ := net.Listen("tcp", "127.0.0.1:0")
+	fa, _ := a.(*net.TCPListener).File()
+	fb, _ := b.(*net.TCPListener).File()
+	pa, pb := a.Addr().(*net.TCPAddr).Port, b.Addr().(*net.TCPAddr).Port
+	a.Close()
+	b.Close()
+	files := []*os.File{fa, fb}
+	local, remote, err := namedListeners(2, "remote:local", func(i int, _ string) *os.File { return files[i] })
+	if err != nil || local.Addr().(*net.TCPAddr).Port != pb || remote.Addr().(*net.TCPAddr).Port != pa {
+		t.Fatalf("by name: %v %v %v", local, remote, err)
+	}
+	local.Close()
+	remote.Close()
+	c, _ := net.Listen("tcp", "127.0.0.1:0")
+	fc, _ := c.(*net.TCPListener).File()
+	c.Close()
+	local, remote, err = namedListeners(1, "", func(int, string) *os.File { return fc })
+	if err != nil || local == nil || remote != nil {
+		t.Errorf("unnamed: %v %v %v", local, remote, err)
+	} else {
+		local.Close()
+	}
+	t.Setenv("LISTEN_PID", "1")
+	if _, _, err := listeners(); err == nil {
+		t.Error("another process's sockets were taken")
+	}
+}
+
+func TestSelftestOneAtATime(t *testing.T) {
+	selftestMu.Lock()
+	defer selftestMu.Unlock()
+	if _, err := actions()["selftest"].data(context.Background(), Config{}, nil); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Errorf("a second selftest: %v", err)
 	}
 }

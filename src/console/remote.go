@@ -1,9 +1,12 @@
 package main
 
 // Phase 4: the laptop client over mTLS (owner's choice; SSH stays, keys only, until this works on
-// freyja). halosd itself ends the TLS: halosd-remote.socket (TCP 8733, private networks only,
-// off until the first invitation) hands it the connection, so no other process stands between a
-// laptop's certificate and what halosd lets it do. A connection without a client certificate can
+// freyja). halosd itself ends the TLS: halosd-remote.socket (TCP 8733, private networks only)
+// hands it the connection, so no other process stands between a
+// laptop's certificate and what halosd lets it do. Remote access is off until the first
+// invitation: root's /etc/halos/remote-access says on, and without it halosd closes each
+// connection before any TLS (systemd refuses to start a socket while its service runs, so
+// halosd can't open the port from inside an action; the socket always listens). A connection without a client certificate can
 // only enrol; with one, each request is checked against clients.json again (a removed laptop
 // stops at its next request), by role: read runs only the read actions, admin also the changes.
 // Inviting, removing and turning remote access on or off stay on the machine (the console or
@@ -57,18 +60,20 @@ func (d *daemon) tlsConfig() *tls.Config {
 		if err := ensurePKI(dir, time.Now()); err != nil {
 			return nil, err
 		}
+		pkiMu.Lock() // not while ensurePKI writes a renewed key and certificate
 		cert, err := tls.LoadX509KeyPair(filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key"))
+		ca, _, cerr := loadCA(dir)
+		pkiMu.Unlock()
 		if err != nil {
 			return nil, err
 		}
-		ca, _, err := loadCA(dir)
-		if err != nil {
-			return nil, err
+		if cerr != nil {
+			return nil, cerr
 		}
 		pool := x509.NewCertPool()
 		pool.AddCert(ca)
 		return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
-			ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: pool}, nil
+			ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: pool, SessionTicketsDisabled: true}, nil
 	}}
 }
 
@@ -76,18 +81,47 @@ func (d *daemon) tlsConfig() *tls.Config {
 func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 	defer d.conns.Done()
 	defer conn.Close()
-	if !privateAddr(conn.RemoteAddr()) { // halosd-remote.socket's IPAddressAllow, again
+	if !remoteOn(d.c) || !privateAddr(conn.RemoteAddr()) { // off, or outside the socket's IPAddressAllow
+		return
+	}
+	select { // handshakes in progress are capped too
+	case handshakes <- struct{}{}:
+	default:
 		return
 	}
 	tc := tls.Server(conn, d.tlsConfig())
 	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	err := tc.HandshakeContext(hctx)
 	cancel()
+	<-handshakes
 	if err != nil {
 		return
 	}
 	who := peer{remote: true, text: "laptop at " + cut(clean(conn.RemoteAddr().String()), 60)}
-	if pc := tc.ConnectionState().PeerCertificates; len(pc) > 0 {
+	pc := tc.ConnectionState().PeerCertificates
+	if len(pc) == 0 { // only enrolment: a few at a time, so the LAN can't tie halosd up
+		select {
+		case anonSlots <- struct{}{}:
+			defer func() { <-anonSlots }()
+		default:
+			return
+		}
+		// One request, within 10 seconds: an enrolment (anything else gets "not enrolled").
+		tc.SetDeadline(time.Now().Add(10 * time.Second))
+		sc := bufio.NewScanner(tc)
+		sc.Buffer(make([]byte, 16<<10), 16<<10)
+		if !sc.Scan() {
+			return
+		}
+		var req Request
+		r := Response{Error: "not a request"}
+		if json.Unmarshal(sc.Bytes(), &req) == nil {
+			r = d.handle(ctx, who, req)
+		}
+		json.NewEncoder(tc).Encode(r)
+		return
+	}
+	if len(pc) > 0 {
 		who.client, who.serial = pc[0].Subject.CommonName, pc[0].SerialNumber.Text(16)
 		if !clientNameRe.MatchString(who.client) {
 			return
@@ -125,6 +159,8 @@ func (d *daemon) may(who peer, a action) bool {
 var (
 	enrollMu    sync.Mutex // enrolment attempts one at a time, and a pause after a wrong one
 	enrollPause = time.Second
+	anonSlots   = make(chan struct{}, 8)  // connections without a certificate at once
+	handshakes  = make(chan struct{}, 16) // TLS handshakes at once
 )
 
 // enrollReq is the enrol action: Args = invitation id, the CSR (base64 DER), the HMAC (hex).
@@ -141,11 +177,11 @@ func (d *daemon) enrollReq(who peer, req Request) Response {
 		return r
 	}
 	enrollMu.Lock()
-	defer enrollMu.Unlock()
 	ans, err := enroll(d.c.apiDir(), req.Args[0], csr, mac, time.Now())
+	enrollMu.Unlock()
 	if err != nil {
 		d.logf("%s: enrolment refused: %s", who.text, err)
-		time.Sleep(enrollPause) // about one guess a second at most
+		time.Sleep(enrollPause) // this connection waits; the cap on connections bounds the guesses
 		r.Error = err.Error()
 		return r
 	}
@@ -162,21 +198,39 @@ func mustJSON(v any) json.RawMessage {
 	return b
 }
 
-// remoteState says whether remote access is on (halosd-remote.socket enabled).
+func (c Config) remoteFlag() string { return filepath.Join(c.Etc, "halos", "remote-access") }
+
+// remoteOn: root's flag file is there, a plain file.
+func remoteOn(c Config) bool {
+	st, err := os.Lstat(c.remoteFlag())
+	return err == nil && st.Mode().IsRegular()
+}
+
+// remoteState is what the Settings screen shows.
 func remoteState(ctx context.Context, c Config) string {
-	return systemUnit(ctx, c, "is-enabled", remoteSocket)
+	if !remoteOn(c) {
+		return "off"
+	}
+	if st := systemUnit(ctx, c, "is-active", remoteSocket); st != "active" {
+		return "on, but " + remoteSocket + " is " + orDash(st) + ": sudo systemctl enable --now " + remoteSocket
+	}
+	return "on"
 }
 
 func remoteOnOff(ctx context.Context, c Config, a []string) (string, error) {
-	verb := map[string]string{"on": "enable", "off": "disable"}[a[0]]
-	out, code := runAction(ctx, time.Minute, []string{c.Systemctl, verb, "--now", remoteSocket}, "")
-	if code != 0 {
-		return "", errors.New("systemctl " + verb + " " + remoteSocket + " failed: " + cut(out, 300))
+	if a[0] == "off" {
+		if err := os.Remove(c.remoteFlag()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		return "Remote access is off: halosd closes every laptop's connection at once. Enrolled laptops are kept.", nil
 	}
-	if a[0] == "on" {
-		return "Remote access is on: port " + remotePort + ", private networks only, enrolled laptops only.", nil
+	if err := os.MkdirAll(filepath.Dir(c.remoteFlag()), 0o755); err != nil {
+		return "", err
 	}
-	return "Remote access is off: nothing listens on port " + remotePort + ". Enrolled laptops are kept.", nil
+	if err := writePrivate(c.remoteFlag(), []byte("on\n")); err != nil {
+		return "", err
+	}
+	return "Remote access is on: port " + remotePort + ", private networks only, enrolled laptops only.", nil
 }
 
 // clientInvite makes a one-time code, and turns remote access on.
@@ -186,7 +240,7 @@ func clientInvite(ctx context.Context, c Config, a []string) (string, error) {
 		return "", err
 	}
 	on := ""
-	if remoteState(ctx, c) != "enabled" {
+	if !remoteOn(c) {
 		if _, err := remoteOnOff(ctx, c, []string{"on"}); err != nil {
 			return "", err
 		}
@@ -271,7 +325,7 @@ func remoteCall(ctx context.Context, conf *tls.Config, addr string, req Request)
 }
 
 // enrollRemote makes the key and the request, sends them, checks the answer and keeps it.
-func enrollRemote(ctx context.Context, dir, addr, code string) (string, error) {
+func enrollRemote(ctx context.Context, dir, addr, code string, replace bool) (string, error) {
 	code = normCode(code)
 	if len(code) != 24 {
 		return "", errors.New("the code has 24 letters and digits (dashes don't matter)")
@@ -280,6 +334,18 @@ func enrollRemote(ctx context.Context, dir, addr, code string) (string, error) {
 	addr, err := withPort(addr)
 	if err != nil {
 		return "", err
+	}
+	h, _, _ := net.SplitHostPort(addr)
+	alias := strings.Trim(h, "[]")
+	if !hostRe.MatchString(alias) {
+		alias = strings.NewReplacer(":", "-", "%", "-").Replace(alias)
+		if !hostRe.MatchString(alias) {
+			alias = "machine"
+		}
+	}
+	hd := filepath.Join(dir, alias)
+	if _, err := os.Lstat(hd); err == nil && !replace { // checked before the code is used up
+		return "", fmt.Errorf("%s is enrolled here already (%s). To enrol it again: halos remote enroll %s <code> --replace", alias, hd, addr)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -312,7 +378,7 @@ func enrollRemote(ctx context.Context, dir, addr, code string) (string, error) {
 		return "", errors.New("the answer holds no certificates")
 	}
 	mac, _ := hex.DecodeString(ans.MAC)
-	if !hmac.Equal(mac, enrollMAC(secret, enrollResTag, ca.Raw, cert.Raw)) {
+	if !hmac.Equal(mac, answerMAC(secret, ca.Raw, cert.Raw, ans.Name, ans.Role)) {
 		return "", errors.New("the answer doesn't match the code: something between you and the machine changed it. Nothing was kept")
 	}
 	pool := x509.NewCertPool()
@@ -330,21 +396,19 @@ func enrollRemote(ctx context.Context, dir, addr, code string) (string, error) {
 		return "", errors.New("the certificate isn't for this laptop's key")
 	}
 	name := ans.Name
-	if !clientNameRe.MatchString(name) {
-		return "", errors.New("the machine named this laptop oddly")
+	if !clientNameRe.MatchString(name) || (ans.Role != "admin" && ans.Role != "read") {
+		return "", errors.New("the machine named this laptop or its role oddly")
 	}
-	h, _, _ := net.SplitHostPort(addr)
-	alias := strings.Trim(h, "[]")
-	if !hostRe.MatchString(alias) {
-		alias = strings.NewReplacer(":", "-", "%", "-").Replace(alias)
-		if !hostRe.MatchString(alias) {
-			alias = "machine"
-		}
-	}
-	hd := filepath.Join(dir, alias)
-	if err := os.MkdirAll(hd, 0o700); err != nil {
+	// The four files go into a new folder that then takes the name, so a failure never leaves
+	// a key with another certificate.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	tmp, err := os.MkdirTemp(dir, "."+alias+".")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
 	kder, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return "", err
@@ -353,9 +417,18 @@ func enrollRemote(ctx context.Context, dir, addr, code string) (string, error) {
 		name string
 		data []byte
 	}{{"key.pem", pemBlock("PRIVATE KEY", kder)}, {"cert.pem", []byte(ans.Cert)}, {"ca.pem", []byte(ans.CA)}, {"address", []byte(addr + "\n")}} {
-		if err := writePrivate(filepath.Join(hd, f.name), f.data); err != nil {
+		if err := writePrivate(filepath.Join(tmp, f.name), f.data); err != nil {
 			return "", err
 		}
+	}
+	if replace {
+		old := tmp + ".old"
+		if os.Rename(hd, old) == nil {
+			defer os.RemoveAll(old)
+		}
+	}
+	if err := os.Rename(tmp, hd); err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("Enrolled as %s (%s). Saved as %q in %s.\nTry: halos remote %s status", name, ans.Role, alias, hd, alias), nil
 }
@@ -388,7 +461,7 @@ func hostConfig(dir, alias string) (*tls.Config, string, error) {
 		strings.TrimSpace(string(ab)), nil
 }
 
-const remoteUsage = `usage: halos remote enroll <address> <code>   enrol this computer with a code from the machine
+const remoteUsage = `usage: halos remote enroll <address> <code> [--replace]   enrol this computer with a code from the machine
        halos remote <machine> list               what the machine lets this computer do
        halos remote <machine> <action> [<arg>...] [--yes]
        halos remote machines                     the machines enrolled here
@@ -403,10 +476,10 @@ func remoteMain(args []string, in io.Reader, out, errw io.Writer) int {
 	}
 	ctx := context.Background()
 	switch {
-	case len(args) == 3 && args[0] == "enroll":
+	case (len(args) == 3 || len(args) == 4 && args[3] == "--replace") && args[0] == "enroll":
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		msg, err := enrollRemote(ctx, dir, args[1], args[2])
+		msg, err := enrollRemote(ctx, dir, args[1], args[2], len(args) == 4)
 		if err != nil {
 			fmt.Fprintln(errw, "halos remote:", err)
 			return 1
@@ -467,7 +540,13 @@ func runRequest(args []string, in io.Reader, out, errw io.Writer, where string, 
 			return 1
 		}
 	}
-	r, err := send(context.Background(), req)
+	limit := 50 * time.Minute // halosd's own limit is 45 minutes (switch and upgrade)
+	if readAction(req.Action) || req.Action == "list" {
+		limit = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	r, err := send(ctx, req)
 	if err != nil {
 		fmt.Fprintln(errw, "halos:", err)
 		return 1
@@ -479,7 +558,7 @@ func runRequest(args []string, in io.Reader, out, errw io.Writer, where string, 
 			for _, ch := range a.Args {
 				as = append(as, strings.Join(ch, "|"))
 			}
-			fmt.Fprintf(out, "%-16s %-40s %s\n", a.Name, cut(strings.Join(as, " "), 40), a.About)
+			fmt.Fprintf(out, "%-16s %-40s %s\n", cut(clean(a.Name), 30), cut(clean(strings.Join(as, " ")), 40), cut(clean(a.About), 300))
 		}
 	case len(r.Data) > 0:
 		var v any

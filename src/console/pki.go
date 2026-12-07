@@ -308,8 +308,10 @@ func newInvite(dir, name, role, by string, now time.Time) (string, error) {
 	return strings.Join(g, "-"), nil
 }
 
+// normCode drops dashes and spaces and takes the characters people type for base32's
+// letters (it has no 0, 1 or 8), so a typo doesn't use up one of the three tries.
 func normCode(code string) string {
-	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(code))
+	return strings.NewReplacer("-", "", " ", "", "0", "O", "1", "I", "8", "B").Replace(strings.ToUpper(code))
 }
 
 func enrollMAC(secret, tag string, parts ...[]byte) []byte {
@@ -321,10 +323,15 @@ func enrollMAC(secret, tag string, parts ...[]byte) []byte {
 	return m.Sum(nil)
 }
 
+// answerMAC covers everything the laptop keeps or shows from the answer.
+func answerMAC(secret string, ca, cert []byte, name, role string) []byte {
+	return enrollMAC(secret, enrollResTag, ca, cert, []byte(name), []byte{0}, []byte(role))
+}
+
 type enrollAnswer struct {
 	Cert string `json:"cert"` // PEM
 	CA   string `json:"ca"`   // PEM
-	MAC  string `json:"mac"`  // hex HMAC(secret, tag || ca DER || cert DER)
+	MAC  string `json:"mac"`  // hex HMAC(secret, tag || ca DER || cert DER || name || 0 || role)
 	Name string `json:"name"`
 	Role string `json:"role"`
 }
@@ -340,14 +347,22 @@ func enroll(dir, id string, csrDER, mac []byte, now time.Time) (enrollAnswer, er
 		return ans, err
 	}
 	id = normCode(id)
+	live := inv[:0] // expired ones go, so old secrets don't stay on disk
+	for _, i := range inv {
+		if now.Before(i.Expires) {
+			live = append(live, i)
+		}
+	}
+	inv = live
 	idx := -1
 	for n, i := range inv {
-		if i.ID == id && now.Before(i.Expires) {
+		if i.ID == id {
 			idx = n
 		}
 	}
 	if idx < 0 {
-		return ans, errors.New("no open invitation with that code (they last 15 minutes)")
+		saveJSON(filepath.Join(dir, "invites.json"), inv)
+		return ans, errors.New("the code doesn't match an open invitation (they last 15 minutes)")
 	}
 	in := inv[idx]
 	if !hmac.Equal(mac, enrollMAC(in.Secret, enrollReqTag, csrDER)) {
@@ -356,7 +371,7 @@ func enroll(dir, id string, csrDER, mac []byte, now time.Time) (enrollAnswer, er
 			inv = append(inv[:idx], inv[idx+1:]...)
 		}
 		saveJSON(filepath.Join(dir, "invites.json"), inv)
-		return ans, errors.New("the code doesn't match")
+		return ans, errors.New("the code doesn't match an open invitation (they last 15 minutes)")
 	}
 	inv = append(inv[:idx], inv[idx+1:]...) // one time
 	if err := saveJSON(filepath.Join(dir, "invites.json"), inv); err != nil {
@@ -390,7 +405,7 @@ func enroll(dir, id string, csrDER, mac []byte, now time.Time) (enrollAnswer, er
 		return ans, err
 	}
 	ans = enrollAnswer{Cert: string(pemBlock("CERTIFICATE", der)), CA: string(pemBlock("CERTIFICATE", ca.Raw)),
-		MAC: hex.EncodeToString(enrollMAC(in.Secret, enrollResTag, ca.Raw, der)), Name: in.Name, Role: in.Role}
+		MAC: hex.EncodeToString(answerMAC(in.Secret, ca.Raw, der, in.Name, in.Role)), Name: in.Name, Role: in.Role}
 	return ans, nil
 }
 

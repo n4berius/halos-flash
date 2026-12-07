@@ -64,6 +64,10 @@ Simplified Technical English (#152).
 7. Try the settings screen (`halogenctl settings`) on the test machine over SSH. Then extend it:
    the `:fast` and `:qad` forms of own NPU checkpoints. (Pick lists and value checks for every
    setting: #179.)
+8. On the `linux-next` branch (#205): try the console on the test machine (the display on
+   tty1, Settings that apply through halosd), then a laptop over remote access (`halos remote`,
+   mTLS on port 8733). Once that works, turn SSH off by default (lockdown, with a recovery path),
+   toward the long-term goal: no shell and no SSH, only the console and an API.
 
 Later: a first real `flash convert` on the test machine (time and quality). Then its GPU (HIP)
 build and the Qwen4 models.

@@ -70,7 +70,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
   *"is-active halos-history"*) echo "${FAKE_HIST:-active}" ;;
   *"is-active halosd.socket"*) echo "${FAKE_HALOSD:-active}" ;;
-  *"is-enabled halosd-remote.socket"*) echo "${FAKE_REMOTE:-disabled}" ;;
+  *"is-active halosd-remote.socket"*) echo "${FAKE_RSOCK:-active}" ;;
   *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
@@ -404,12 +404,15 @@ HALOS_API_SOCK=/nonexistent "$selftest" > "$work/out" 2>&1 || true; expect "^WAR
 HALOS_API_SOCK="$work/api-open.sock" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: .*isn't a socket only root"
 FAKE_HALOSD=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN halosd: halosd.socket is inactive'
 ok "the selftest says whether halosd's socket is there for root only"
-"$selftest" > "$work/out" 2>&1 || true; expect '^INFO remote-access: off'
-FAKE_REMOTE=enabled HALOS_API_DIR="$work/api-none" "$selftest" > "$work/out" 2>&1 || true; expect '^INFO remote-access: on .*first laptop'
+HALOS_REMOTE_FLAG="$work/remote-access" "$selftest" > "$work/out" 2>&1 || true; expect '^INFO remote-access: off'
+: > "$work/remote-access"; export HALOS_REMOTE_FLAG="$work/remote-access"
+FAKE_RSOCK=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN remote-access: on, but halosd-remote.socket is inactive'
+HALOS_API_DIR="$work/api-none" "$selftest" > "$work/out" 2>&1 || true; expect '^INFO remote-access: on .*first laptop'
 /usr/bin/mkdir -p "$work/api"; /usr/bin/chmod 700 "$work/api"; printf '[{"name": "mac"}, {"name": "pc"}]\n' > "$work/api/clients.json"
-FAKE_REMOTE=enabled HALOS_API_DIR="$work/api" "$selftest" > "$work/out" 2>&1 || true; expect '^PASS remote-access: on .*2 laptop'
+HALOS_API_DIR="$work/api" "$selftest" > "$work/out" 2>&1 || true; expect '^PASS remote-access: on .*2 laptop'
 /usr/bin/chmod 755 "$work/api"
-FAKE_REMOTE=enabled HALOS_API_DIR="$work/api" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN remote-access: on, but .*0700"
+HALOS_API_DIR="$work/api" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN remote-access: on, but .*0700"
+unset HALOS_REMOTE_FLAG
 ok "the selftest says whether remote access is on and its folder root's alone"
 
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS kiosk: the display shows the console'

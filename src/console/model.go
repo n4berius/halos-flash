@@ -108,6 +108,7 @@ type model struct {
 	signedIn  string    // the admin signed in on the display
 	lastKey   time.Time // the last key while signed in
 	signedAt  time.Time // when the sign-in began
+	codeUntil time.Time // an invitation code is in the notice until then
 	fails     int       // wrong sign-ins in a row on the display
 	waitUntil time.Time // no sign-in before this, after 3 wrong ones
 	login     *login
@@ -278,6 +279,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case sysTick:
+		m.expire()
 		return m, m.readSys()
 	case sysMsg:
 		if m.cpuPrev.Total > 0 {
@@ -418,9 +420,7 @@ func (m *model) key(k string) tea.Cmd {
 			m.notice = "Not applied: " + describe(p.req) + "."
 			return nil
 		}
-		if m.signedIn != "" && !m.unlocked() {
-			m.signedIn, m.notice = "", "Signed out (5 minutes without a key, or 15 minutes in all)."
-		}
+		m.expire()
 		if m.signedIn != "" {
 			m.lastKey = m.now()
 		}

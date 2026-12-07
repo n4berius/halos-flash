@@ -398,7 +398,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		"sudo halosctl ups on <ups>@<host>|off", nil)
 
 	const rg = "Remote access (laptops)"
-	add(rg, "Remote access", onOff(remoteState(ctx, c) == "enabled"), "halosd-remote.socket", "off",
+	add(rg, "Remote access", remoteState(ctx, c), "/etc/halos/remote-access", "off",
 		"Lets enrolled laptops reach halosd over mTLS on port "+remotePort+", from private networks only (halos remote on the laptop).",
 		"sudo halos do remote on|off", onOffKind)
 	nameKind := func(hint string) *Kind {

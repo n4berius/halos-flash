@@ -70,10 +70,12 @@ type action struct {
 	limit   time.Duration
 	data    func(ctx context.Context, c Config, a []string) (any, error) // a read action: no lock, no question
 	local   bool                                                         // on the machine only, never from a laptop
-	reload  bool                                                         // changes halosd's own sockets: it exits soon after
 }
 
-var onOffArgs = []string{"on", "off"}
+var (
+	onOffArgs  = []string{"on", "off"}
+	selftestMu sync.Mutex
+)
 
 // halosctl takes the command first and its options after it; power, dashboard and fail2ban
 // ask nothing and refuse --yes, so only the commands that ask get it.
@@ -153,16 +155,24 @@ func actions() map[string]action {
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiHistory(c, a[0], 120) }},
 		"logs": {about: "The last 200 lines of a journal (halos api logs)", args: [][]string{{"halogen", "front-door", "warnings", "everything"}},
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiLogs(ctx, c, a[0], 200) }},
-		"selftest": {about: "Run the selftest, read-only (halos api selftest)",
-			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiSelftest(ctx, c), nil }},
+		"selftest": {about: "Run the selftest, read-only (halos api selftest); one at a time",
+			data: func(ctx context.Context, c Config, a []string) (any, error) {
+				// Parallel runs would load the machine beside inference and break each other
+				// (the container check's container has one fixed name).
+				if !selftestMu.TryLock() {
+					return nil, errors.New("busy: a selftest runs already; try again when it ends")
+				}
+				defer selftestMu.Unlock()
+				return apiSelftest(ctx, c), nil
+			}},
 		"clients": {about: "The laptops enrolled for remote access",
 			data: clientList},
 
 		// Remote access (phase 4): only on the machine.
 		"remote": {about: "Turn remote access for enrolled laptops on or off (port " + remotePort + ", private networks)", args: [][]string{onOffArgs},
-			local: true, reload: true, native: remoteOnOff},
+			local: true, native: remoteOnOff},
 		"client-invite": {about: "Make a one-time code (15 minutes) that enrols a laptop; turns remote access on", args: [][]string{nil, {"admin", "read"}},
-			local: true, reload: true, native: clientInvite},
+			local: true, native: clientInvite},
 		"client-remove": {about: "Remove an enrolled laptop: its certificate stops working at once", args: [][]string{nil},
 			local: true, native: clientRemove},
 	}
@@ -406,7 +416,6 @@ type daemon struct {
 	allowed  func(uid uint32) bool
 	idleTick time.Duration // how often the idle exit is looked at (10 s; tests shorten it)
 	logf     func(format string, a ...any)
-	exitSoon bool // set under lastMu by an action that changed halosd's sockets
 }
 
 func (d *daemon) touch() { d.lastMu.Lock(); d.last = time.Now(); d.lastMu.Unlock() }
@@ -528,11 +537,6 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		}
 		r.Output, r.Exit = runAction(ctx, limit, a.argv(d.c, req.Args), who.user)
 		r.OK = r.Exit == 0
-	}
-	if a.reload && r.OK {
-		d.lastMu.Lock()
-		d.exitSoon = true // systemd starts it again with the sockets as they are now
-		d.lastMu.Unlock()
 	}
 	d.logf("%s: exit %d", shown, r.Exit)
 	return r
@@ -658,6 +662,9 @@ func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {
 		d.touch()
 		var req Request
 		var r Response
+		if who.remote && !remoteOn(d.c) { // remote access turned off meanwhile
+			return
+		}
 		if who.client != "" { // a laptop removed meanwhile, or past its date, stops here
 			who.role = clientRole(d.c.apiDir(), who.serial, who.client, time.Now())
 		}
@@ -681,13 +688,20 @@ func listeners() (local, remote net.Listener, err error) {
 		return nil, nil, errors.New("halos daemon runs from halosd.socket (systemd hands it the socket)")
 	}
 	n, _ := strconv.Atoi(os.Getenv("LISTEN_FDS"))
-	names := strings.Split(os.Getenv("LISTEN_FDNAMES"), ":")
+	return namedListeners(n, os.Getenv("LISTEN_FDNAMES"), func(i int, name string) *os.File { return os.NewFile(uintptr(3+i), name) })
+}
+
+// namedListeners sorts systemd's sockets by name; one without a name counts as local.
+func namedListeners(n int, fdnames string, fd func(int, string) *os.File) (local, remote net.Listener, err error) {
+	names := strings.Split(fdnames, ":")
 	for i := 0; i < n && i < 4; i++ {
 		name := "local"
-		if i < len(names) {
+		if i < len(names) && names[i] != "" {
 			name = names[i]
 		}
-		l, err := net.FileListener(os.NewFile(uintptr(3+i), name))
+		f := fd(i, name)
+		l, err := net.FileListener(f)
+		f.Close() // FileListener made its own copy
 		if err != nil {
 			return nil, nil, err
 		}
@@ -733,10 +747,7 @@ func (d *daemon) serve(ctx context.Context, l net.Listener, idle time.Duration, 
 				closeAll()
 				return
 			case <-t.C:
-				d.lastMu.Lock()
-				soon := d.exitSoon
-				d.lastMu.Unlock()
-				if (soon || idle > 0 && d.idleFor() > idle) && d.mu.TryLock() {
+				if idle > 0 && d.idleFor() > idle && d.mu.TryLock() {
 					closeAll() // systemd starts it again at the next connection
 					d.mu.Unlock()
 					return
@@ -750,6 +761,10 @@ func (d *daemon) serve(ctx context.Context, l net.Listener, idle time.Duration, 
 		go func(x net.Listener) {
 			for {
 				conn, err := x.Accept()
+				if err != nil && isTemporary(err) {
+					time.Sleep(100 * time.Millisecond) // out of file descriptors and the like: wait, don't stop
+					continue
+				}
 				if err != nil {
 					closeAll() // one failing ends both, so systemd starts it afresh
 					if errors.Is(err, net.ErrClosed) {
@@ -837,4 +852,14 @@ func call(ctx context.Context, sock string, req Request) (Response, error) {
 	}
 	r.Output, r.Error = cut(cleanLines(r.Output), 256<<10), cut(clean(r.Error), 400)
 	return r, nil
+}
+
+// isTemporary: an accept error that passes (EMFILE, ENFILE, ECONNABORTED, ENOBUFS, ENOMEM).
+func isTemporary(err error) bool {
+	for _, e := range []syscall.Errno{syscall.EMFILE, syscall.ENFILE, syscall.ECONNABORTED, syscall.ENOBUFS, syscall.ENOMEM} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }

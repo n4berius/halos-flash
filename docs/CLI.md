@@ -308,8 +308,10 @@ certificate (mTLS). The machine makes its own certificate authority in `/var/lib
 
 Only the machine can invite a laptop, remove a laptop, or turn remote access on or off. To
 remove a laptop: the console's "Remove a laptop", or `sudo halos do client-remove <name>`. Its
-certificate stops at its next request. To close the port: `sudo halos do remote off` (the
-laptops stay enrolled). A laptop's certificate lasts 397 days; then invite it again.
+certificate stops at its next request. To turn remote access off: `sudo halos do remote off`.
+The laptops stay enrolled, and `halosd` closes every connection on port 8733 before it reads
+anything. A laptop's certificate lasts 397 days; then invite it again with a new code
+(`halos remote enroll <address> <code> --replace`).
 
 Safety:
 
@@ -319,7 +321,11 @@ Safety:
 - The code protects the enrolment from a device between the laptop and the machine. The laptop
   signs its request with the code, and the machine signs its answer with the code. A device
   that does not know the code cannot change either. Three wrong tries end the code.
-- The code is on the screen for 15 minutes. Do not leave it there for other persons to see.
+- The code goes off the screen after 2 minutes, or when the display signs out. Do not let
+  other persons see it. If you mistype it, `0`, `1` and `8` count as `O`, `I` and `B`.
+- One selftest runs at a time, and at most 8 connections without a certificate.
+- The laptop keeps its key in `~/.config/halos/hosts/<machine>/key.pem`. Anyone who copies
+  this file can act as the laptop. Keep it out of backups that other persons can read.
 - For now, `halos remote` runs on Linux. SSH (keys only) stays on until this works on your
   machine; then a later release turns SSH off.
 

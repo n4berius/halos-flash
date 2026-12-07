@@ -49,6 +49,22 @@ type loginMsg struct {
 
 // unlocked: an admin signed in and pressed a key within the last 5 minutes. Outside the kiosk
 // the console is already root's (sudo), so it is always unlocked.
+// expire signs out an idle display, and takes an invitation code off the screen after two
+// minutes or at the sign-out, so a passer-by can't read it (it would enrol a laptop as admin).
+// It runs at every key and every system tick (2 s), so it doesn't wait for a key.
+func (m *model) expire() {
+	if m.signedIn != "" && !m.unlocked() {
+		m.signedIn, m.notice = "", "Signed out (5 minutes without a key, or 15 minutes in all)."
+		m.codeUntil = time.Time{}
+	}
+	if !m.codeUntil.IsZero() && (m.now().After(m.codeUntil) || m.kiosk && m.signedIn == "") {
+		m.codeUntil = time.Time{}
+		if strings.Contains(m.notice, "Code for ") {
+			m.notice = "The invitation code is hidden now. If the laptop didn't enrol in time, invite it again."
+		}
+	}
+}
+
 func (m *model) unlocked() bool {
 	return !m.kiosk || (m.signedIn != "" && m.now().Sub(m.lastKey) < unlockIdle && m.now().Sub(m.signedAt) < signInMax)
 }

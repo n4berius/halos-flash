@@ -484,25 +484,34 @@ name, but allows saying halOS runs Halogen.
   from either.
   Phase 4 (owner chose an mTLS API; SSH stays, keys only, until it works on freyja):
   `halosd-remote.socket` (TCP 8733, `FileDescriptorName=remote`, `IPAddressAllow` the private
-  ranges, off until the first invitation; firewalld service `halos-api`, open) hands halosd a
-  second listener (`listeners()` reads `LISTEN_FDNAMES`; halosd.socket is `local`). halosd ends
+  ranges, enabled; firewalld service `halos-api`, open) hands halosd a second listener; remote
+  access is off until the first invitation: without root's `/etc/halos/remote-access` halosd
+  closes each connection before TLS, and checks it again at each request (systemd refuses to
+  start a socket while its service runs, `socket_test_startable` EBUSY, so an action inside
+  halosd can't open the port: code review) (`listeners()` reads `LISTEN_FDNAMES`; halosd.socket is `local`). halosd ends
   the TLS itself (`remote.go`, TLS 1.3, `VerifyClientCertIfGiven`, keys reread at each
   handshake), so nothing stands between a certificate and what it may do; `privateAddr` checks
-  the address again. PKI (`pki.go`) in `/var/lib/halos/api` (0700, files 0600, no links): a
+  the address again; at most 16 handshakes and 8 connections without a certificate (one
+  request, 10 s each), the 1 s pause after a wrong enrolment outside `enrollMu`, temporary
+  `Accept` errors waited out. PKI (`pki.go`) in `/var/lib/halos/api` (0700, files 0600, no links): a
   P-256 authority (20 years, never replaced: laptops pin it), a server certificate for the
   fixed name `halos-api` (2 years, renewed within 30 days), `clients.json`, `invites.json`.
   Enrolment: `client-invite <name> admin|read` (local only) gives a 24-character base32 code
   (4 = invitation id, 20 = secret, 15 minutes, once, 3 wrong tries end it); the laptop sends a
-  CSR with HMAC(secret, tag‖CSR), the answer carries HMAC(secret, tag‖CA‖cert), and the laptop
+  CSR with HMAC(secret, tag‖CSR), the answer carries HMAC(secret, tag‖CA‖cert‖name‖0‖role), and the laptop
   also checks the server's certificate chains to that CA. Each request rereads the role
   (`clientRole`: serial, name, date), so `client-remove` cuts at once. `may`: a laptop never
   runs `local` actions (invite, remove, `remote on|off`); `read` runs only the `data` actions
   (`status`, `engine`, `settings`, `history`, `logs`, `selftest`, `clients`: `Response.Data`,
-  no lock). Actions with `reload` set `exitSoon`, so halosd exits within 10 s and systemd hands
-  it the sockets as they are now. Laptop: `halos remote enroll|machines|<machine> <action>`
-  (`~/.config/halos/hosts/<machine>`, `termSafe` on printed JSON); `sudo halos do` is the same
+  no lock; `selftest` one at a time). The console takes an invitation code off the screen after 2
+  minutes or at the display's sign-out (`expire`, at every key and system tick; security
+  audit). Laptop: `halos remote enroll|machines|<machine> <action>`
+  (`~/.config/halos/hosts/<machine>`, written as a new folder renamed into place, refused when
+  there unless `--replace`, checked before the code is used; `termSafe` on printed JSON); `sudo halos do` is the same
   against the local socket. Settings group "Remote access (laptops)". Selftest
-  `remote-access` (`HALOS_API_DIR` hook). Not yet: a macOS/Windows build of the client (the
+  `remote-access` (`HALOS_REMOTE_FLAG`, `HALOS_API_DIR` hooks). Left for the owner (audit):
+  the read role sees `logs everything` and every setting; the inviter isn't recorded in
+  clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Not yet: a macOS/Windows build of the client (the
   package is Linux-only), the TUI against a remote machine, SSH off.
   Next: phase 5 (lockdown by default with a recovery path).
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)

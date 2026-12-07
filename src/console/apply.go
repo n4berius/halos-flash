@@ -189,6 +189,9 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 	default:
 		delete(m.preview, msg.name)
 		m.notice = "Done: " + what
+		if msg.req.Action == "client-invite" {
+			m.codeUntil = m.now().Add(2 * time.Minute)
+		}
 		if len(tail) > 0 {
 			m.notice += "\n" + strings.Join(tail, "\n")
 		}

@@ -323,8 +323,9 @@ RUN set -eu; \
     # Web search's page (8730): open as the dashboard's is; Caddy answers it only from private networks,
     # and says "off" until sudo halogenctl web-search bundled.
     firewall-offline-cmd --add-service=halos-search; \
-    # Remote access for laptops (8733, phase 4): open as the dashboard's is; nothing listens until
-    # the first laptop is invited, and halosd answers only private networks and enrolled certificates.
+    # Remote access for laptops (8733, phase 4): open as the dashboard's is; halosd closes every
+    # connection until the first laptop is invited, then answers only private networks and
+    # enrolled certificates.
     firewall-offline-cmd --add-service=halos-api; \
     # Only ports firewalld itself opens are reachable: by default it also lets through any port a
     # rootful container publishes (traffic DNAT'd by others), which something with CAP_NET_ADMIN
@@ -335,7 +336,7 @@ RUN set -eu; \
     grep -qx 'StrictForwardPorts=yes' /etc/firewalld/firewalld.conf; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
     systemctl enable halos-dashboard.service; \
-    systemctl enable halos-history.service halosd.socket halos-kiosk.service; \
+    systemctl enable halos-history.service halosd.socket halosd-remote.socket halos-kiosk.service; \
     # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts.
     systemctl mask getty@tty1.service autovt@tty1.service; \
     systemctl enable halos-proxy.service; \

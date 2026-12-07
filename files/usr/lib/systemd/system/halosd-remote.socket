@@ -3,9 +3,12 @@ Description=halOS daemon's socket for enrolled laptops (mTLS, private networks o
 Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
 
 [Socket]
-# Off until the first laptop is invited (sudo halos do client-invite, or the console's
-# Settings): halosd ends the TLS itself and asks each request for an enrolled laptop's
-# certificate; without one, only enrolment with a one-time code answers.
+# Always listening: remote access itself is off until the first laptop is invited (the
+# console's Settings, or sudo halos do client-invite), and while it is off (no
+# /etc/halos/remote-access) halosd closes each connection before any TLS. systemd refuses to
+# start a socket while its service runs, so halosd couldn't open the port from an action.
+# halosd ends the TLS itself and asks each request for an enrolled laptop's certificate;
+# without one, only enrolment with a one-time code answers.
 ListenStream=8733
 FileDescriptorName=remote
 Service=halosd.service

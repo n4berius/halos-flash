@@ -536,12 +536,16 @@ if have systemctl; then
   else say WARN halosd "halosd.socket is ${dstate:-unknown}, so sudo halos console can't apply changes: sudo systemctl enable --now halosd.socket"; fi
 fi
 # Remote access for laptops (phase 4, halosd-remote.socket, mTLS on 8733): off until the first
-# invitation. Its certificates and the enrolled laptops are root's alone.
+# invitation (root's /etc/halos/remote-access). Its certificates and the enrolled laptops are
+# root's alone.
 if have systemctl; then
-  rstate="$(run systemctl is-enabled halosd-remote.socket)"
+  rflag="${HALOS_REMOTE_FLAG:-/etc/halos/remote-access}"
   apidir="${HALOS_API_DIR:-/var/lib/halos/api}"
-  if [ "$rstate" != enabled ]; then
+  rstate="$(run systemctl is-active halosd-remote.socket)"
+  if [ ! -f "$rflag" ] || [ -L "$rflag" ]; then
     say INFO remote-access "off: no laptop can reach halosd (to enrol one: the console's Settings, or sudo halos do client-invite <name> admin)"
+  elif [ "$rstate" != active ]; then
+    say WARN remote-access "on, but halosd-remote.socket is ${rstate:-unknown}, so laptops can't connect: sudo systemctl enable --now halosd-remote.socket"
   elif [ -L "$apidir" ] || { [ -e "$apidir" ] && [ "$(stat -c '%u %a' "$apidir" 2> /dev/null)" != "$(id -u) 700" ]; }; then
     say WARN remote-access "on, but $apidir isn't a folder only root can open (0700): it holds the authority's key"
   elif [ ! -d "$apidir" ]; then
