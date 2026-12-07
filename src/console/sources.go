@@ -48,6 +48,7 @@ type Config struct {
 	Boot       string // /boot: GRUB's files and the boot entries (recovery.go)
 	GrubCfg    string // halOS's recovery entry, copied to /boot/grub2/custom.cfg
 	Unshare    string // unshare(1), for changes to /boot in a mount namespace of their own; "" in tests
+	Cryptsetup string // cryptsetup, to check the boot menu password isn't the disk's passphrase; "" in tests
 }
 
 func defaultConfig() Config {
@@ -55,7 +56,7 @@ func defaultConfig() Config {
 		Proc: "/proc", Sys: "/sys", Dev: "/dev",
 		Halogenct: "/usr/bin/halogenctl", Halosctl: "/usr/bin/halosctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
-		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock", Auth: "/usr/libexec/halos/halos-auth",
+		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock", Auth: "/usr/libexec/halos/halos-auth", Cryptsetup: "/usr/sbin/cryptsetup",
 		Endpoint:  "/usr/libexec/halogen/endpoint",
 		Journal:   "/usr/bin/journalctl",
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",

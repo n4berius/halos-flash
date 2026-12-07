@@ -481,6 +481,10 @@ if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
   || grep -qE '^(SocketMode|SocketUser|SocketGroup)=' <(grep -v -e '^SocketMode=0600$' -e '^SocketUser=root$' -e '^SocketGroup=root$' files/usr/lib/systemd/system/halosd.socket); then
   echo "halosd lost its UMask, LimitCORE or its root-only socket" >&2; exit 1
 fi
+for l in ProtectKernelLogs=yes RestrictRealtime=yes SystemCallArchitectures=native \
+  'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK'; do
+  grep -qxF "$l" "$u" || { echo "halosd lost $l" >&2; exit 1; }
+done
 # And the console on the display (halos-kiosk): it runs the selftest, whose podman as halogen
 # needs newuidmap (setuid), and bootc; changes still need a sign-in and halosd.
 k=files/usr/lib/systemd/system/halos-kiosk.service
@@ -497,8 +501,15 @@ if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || grep -q '^Conf
   || ! grep -q 'if \[ -n "${superusers}" \]; then' files/usr/share/halos/grub/custom.cfg; then
   echo "the recovery shell lost its kernel-line condition, or its GRUB entry its password" >&2; exit 1
 fi
+# The recovery shell sets its audit login id itself (no PAM to break) and ends when idle.
+if grep -q '^PAMName=' files/usr/lib/systemd/system/halos-recovery.service \
+  || ! grep -qx 'TMOUT=900' files/usr/share/halos/recovery.bashrc \
+  || ! grep -q '"/proc/self/loginuid", \[\]byte("0")' src/console/recovery.go; then
+  echo "the recovery shell lost its login id or idle end, or depends on PAM" >&2; exit 1
+fi
 # Lockdown: sshd and every login prompt skip their start while /etc/halos/lockdown exists.
-for d in sshd.service sshd.socket sshd@.service getty@.service kmsconvt@.service serial-getty@.service; do
+for d in sshd.service sshd.socket sshd@.service getty@.service kmsconvt@.service serial-getty@.service \
+  sshd-unix-local.socket sshd-vsock.socket sshd-unix-export.socket; do
   grep -qx 'ConditionPathExists=!/etc/halos/lockdown' "files/usr/lib/systemd/system/$d.d/50-halos-lockdown.conf" \
     || { echo "$d lost its lockdown condition" >&2; exit 1; }
 done

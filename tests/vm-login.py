@@ -207,11 +207,14 @@ SELFTEST = ("halogenctl selftest > /tmp/st 2>&1; rc=$?; cat /tmp/st > /dev/ttyS0
 RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
     "echo RECBOOT $(systemctl is-active halos-recovery.service) $(systemctl is-active halos-kiosk.service) "
     "$(grep -c halos_recovery /boot/grub2/grubenv); "
-    "halos recovery status; "
+    "halos recovery status; echo RECLOGIN $(cat /proc/self/loginuid) $TMOUT; "
+    "halos do dashboard on --yes > /dev/null 2>&1; echo ASLOGIN $? "
+    "$(ausearch -m USER_CMD 2> /dev/null | grep -c halosd-action) "
+    "$(ausearch -k halosctl --loginuid 0 2> /dev/null | grep -c type=SYSCALL); "
     "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service autovt@tty4.service kmsconvt@tty5.service; "
     "echo LOCKDOWN $(systemctl is-active sshd.service) $(systemctl is-active getty@tty3.service) "
     "$(systemctl is-active autovt@tty4.service) $(systemctl is-active kmsconvt@tty5.service) $(cat /etc/halos/lockdown); "
-    "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|lockdown|kiosk):' /tmp/rst; "
+    "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|recovery-switch|lockdown|kiosk|debug-shell):' /tmp/rst; "
     "halos do lockdown off --yes; echo LOCKOFF-RC=$?; "
     "echo UNLOCK $(systemctl is-active sshd.service) $(test -e /etc/halos/lockdown && echo flag || echo noflag); "
     "echo RECOVERY-END; } > /tmp/rec.out 2>&1; cat /tmp/rec.out > /dev/ttyS0\n")
@@ -463,7 +466,9 @@ def wait_serial(marker, seconds):
     sys.exit(f"{marker} never reached the serial log")
 
 if mode == "recovery":
-    run("recovery")
+    # Sourced, not run with bash: TMOUT is the shell's own variable (not exported), and the
+    # report reads it from the root shell itself.
+    typed(f". {PROBE}/recovery.sh\n")
     log = wait_serial("RECOVERY-END", 600)
     (out / "recovery.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("RECOVERY-START")[-1].split("RECOVERY-END")[0]))
     typed("systemctl poweroff\n")

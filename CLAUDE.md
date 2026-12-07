@@ -1,5 +1,10 @@
 # Notes for Claude Code
 
+@AGENTS.md
+
+`AGENTS.md` (imported above) is the short, current guide: where the work stands, branches,
+the pipeline, the console and the subagents. This file is the long reference.
+
 halOS (formerly halogen-bootc) is a Fedora 45 bootc OS image, plus an Anaconda USB installer, for one job:
 running [halogen-flash-server](https://github.com/peonist-ai/halogen-flash-server) ("Halogen")
 on a dedicated AMD Strix Halo 128 GB server. It configures and deploys Halogen. It never
@@ -40,6 +45,9 @@ name, but allows saying halOS runs Halogen.
   follows tags by digest, and halosctl only checks the shape (`rollback --to`, `npu`).
   `rollback --to <X.Y.Z>` follows the plain tag (no digest pin), like `npu` does; every other `--to`
   pins by digest, and `npu on|off` keeps that exact release. Don't create tags or releases yourself.
+- After any pull request merges, update every other open pull request from its base (merge, never
+  rebase) and fix its conflicts, without being asked (owner's standing rule; `merge-conflict-resolver` subagent).
+  GitHub auto-merge is on; only the owner turns it on for a PR. No agent merges a PR itself.
 - Branches (owner's decision, #206/#207): short-lived branches with pull requests into `main`.
   Two long-lived branches merge `main` regularly and publish their own channel: `linux-next`
   (larger work such as the console, before `main`) and `kernel-next` (main with the test kernel).
@@ -67,8 +75,8 @@ name, but allows saying halOS runs Halogen.
 | `src/` | halOS's own source: `dashboard-nodump.c` (built in `Containerfile.helpers`' dashboard stage), `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
 | `tests/` | `run.sh` (fast checks, no GPU or network), `iso-install.sh` + `vm-login.py` (QEMU install test) |
 | `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md or `.claude/agents` |
-| `.claude/agents/` | Subagents: `code-reviewer` (QA review before merge) and `security-auditor` (audit, zero-cost hardening ideas). Both only read and report |
-| `.github/workflows/` | `build.yml`, one staged pipeline (also weekly, Thursday 05:37 UTC; runs on main, the long-lived branches `linux-next` and `kernel-next` (owner's choice, #206: each merges main regularly) and pull requests): `prepare` (the line, from the branch or a pull request's target: `edge` (main, other branches), `linux-next` (Fedora's kernel, images tagged `linux-next`, `build.sh` names them `…-linux-next`), `kernel-next` (also `kernel-next-update/*`: only the test kernel; the NPU edition install-tested); output `kernels`/`iso_legs` as JSON for the matrices; what changed: `needs-build.sh`, and `--iso` for the install test, which builds too; publish only on main, not pull requests, and then always with the install test; `whole` weekly or when the helpers' build changes; the Fedora base resolved once, `base`), beside it `check`, `helper` ×5 (`--part`), `helpers (whole)` (the whole `helpers` stage, as release/refresh/local builds take it, compared with the merged parts: same files and modes, same contents except ELF programs, since two builds of halogen-dashboard differ byte for byte), `build` ×4 (edition × kernel; `scripts/ci-unpack-helpers.sh` (each tar into its own folder, members only under `<name>/`) then `--merge`, `build.sh`; saves the image as a gzip `oci-archive` artifact `image-<edition>-<kernel>` when an install test or publish takes it, and its digest (`scripts/archive-digest.sh`) as the job output `digest-<edition>-<kernel>`, which no other job can change; names `build (npu)`/`build (no-npu)` are main's required checks), `iso` ×3 (`install test (…)`: compares the archive with that output, builds the USB installer, VM install, then uploads `tested-<edition>-<kernel>`), and on main `push` (packages: `skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`, which no machine follows), `sign` (needs `check` and the install tests; per leg: the `tested-` digest and the pending tag must equal the build output; the only job with the signing environment and `id-token`), `publish` (refuses unless main's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to the line's channel, `edge`, `linux-next` or `kernel-next` `[-no-npu]`; `sign-image.sh`'s keyless identity names those three branches, and the `signing` environment must allow them). Every leg gates on its own digest, never on a matrix's combined result, so a failed leg stops only its own channel. Every job that builds is read-only; the install test installs the same image (config and layers) whose archive digest is pushed. iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
+| `.claude/agents/` | Subagents (table in `AGENTS.md`): `code-reviewer` (QA review before merge), `security-auditor` (audit, zero-cost hardening ideas), `ci-triage` (a failed run's cause from its job logs) and `install-test-debugger` (the VM install test) only read and report; `merge-conflict-resolver` (merges the base into open PRs and main into the long-lived branches, fixes conflicts; never rebases or merges a PR) and `halogen-bump` (finishes a Halogen update PR) change files on a branch |
+| `.github/workflows/` | `build.yml`, one staged pipeline (also weekly, Thursday 05:37 UTC; runs on main, the long-lived branches `linux-next` and `kernel-next` (owner's choice, #206: each merges main regularly) and pull requests): `prepare` (the line, from the branch or a pull request's target: `edge` (main, other branches), `linux-next` (Fedora's kernel, images tagged `linux-next`, `build.sh` names them `…-linux-next`), `kernel-next` (also `kernel-next-update/*`: only the test kernel; the NPU edition install-tested); output `kernels`/`iso_legs` as JSON for the matrices; what changed: `needs-build.sh`, and `--iso` for the install test, which builds too; publish only on main and the long-lived branches, not pull requests, and then always with the install test; `whole` weekly or when the helpers' build changes; the Fedora base resolved once, `base`), beside it `check`, `helper` ×5 (`--part`), `helpers (whole)` (the whole `helpers` stage, as release/refresh/local builds take it, compared with the merged parts: same files and modes, same contents except ELF programs, since two builds of halogen-dashboard differ byte for byte), `build` ×4 (edition × kernel; `scripts/ci-unpack-helpers.sh` (each tar into its own folder, members only under `<name>/`) then `--merge`, `build.sh`; saves the image as a gzip `oci-archive` artifact `image-<edition>-<kernel>` when an install test or publish takes it, and its digest (`scripts/archive-digest.sh`) as the job output `digest-<edition>-<kernel>`, which no other job can change; names `build (npu)`/`build (no-npu)` are main's required checks), `iso` ×3 (`install test (…)`: compares the archive with that output, builds the USB installer, VM install, then uploads `tested-<edition>-<kernel>`), and on main `push` (packages: `skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`, which no machine follows), `sign` (needs `check` and the install tests; per leg: the `tested-` digest and the pending tag must equal the build output; the only job with the signing environment and `id-token`), `publish` (refuses unless main's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to the line's channel, `edge`, `linux-next` or `kernel-next` `[-no-npu]`; `sign-image.sh`'s keyless identity names those three branches, and the `signing` environment must allow them). Every leg gates on its own digest, never on a matrix's combined result, so a failed leg stops only its own channel. Every job that builds is read-only; the install test installs the same image (config and layers) whose archive digest is pushed. iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
 
 ## How the running system works
 
@@ -536,7 +544,7 @@ name, but allows saying halOS runs Halogen.
   `halos recovery status|password|off|next-boot` (root; password twice without echo, or one
   line on stdin). The guided installer asks for it (`boot_password` unattended) and its own
   `%post` runs `save-recovery <disk>` with the hash. Lockdown: halosd action `lockdown on|off`
-  (admin laptops too; `on` refuses without the recovery boot) writes root's `/etc/halos/lockdown`;
+  (local only, never a laptop: a stolen certificate must not reopen SSH; `on` refuses without the recovery boot) writes root's `/etc/halos/lockdown`;
   drop-ins `50-halos-lockdown.conf` give sshd.service/.socket, sshd@, getty@, kmsconvt@ (autovt@; lockdown's idle-prompt stop reads kmscon's children: only login/agetty with nothing under them) and
   serial-getty@ `ConditionPathExists=!/etc/halos/lockdown`; on stops them, off starts sshd when
   enabled and restarts getty.target. Selftest `recovery` and `lockdown` (`HALOS_BOOT`,
@@ -544,6 +552,29 @@ name, but allows saying halOS runs Halogen.
   `RECOV`), then the no-NPU run's second boot is a recovery boot (`halos recovery next-boot`
   before upsmon's shutdown): root shell on tty1, switch cleared, lockdown on and off.
   Not done: lockdown by default, the TUI setting the password, macOS/Windows client.
+  Hardening (owner agreed all ten audit ideas of phases 3 and 5): halosd's `needLogin` (on in
+  `daemonMain`, off in tests; for the record, not a wall: a root process with no login uid may
+  set its own): a change on the local socket needs the caller's login uid, or
+  `for:<name>` sent from a process whose cgroup is `/system.slice/halos-kiosk.service`
+  (`inUnit`); reads need none. Each change writes an `AUDIT_USER_CMD` record (`audit.go`,
+  netlink; acct and cmd hex-encoded) and runs as `halos _as-login <uid> <argv>` (writes
+  `/proc/self/loginuid` from the main thread, `init` locks it; refuses to run without it), so the halosctl/halogenctl exit rules record
+  the admin. halosd.service adds ProtectKernelLogs, RestrictRealtime, native syscalls,
+  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` (not ProtectClock: its device
+  list; not ProtectHome: /root). render-config ignores a value that, after one matching pair of
+  quotes comes off, starts with a quote (podman's env file); settings-tui's `value_ok` and the
+  console's `Kind.check` refuse it (`unmatchedQuote`). `lockdown` is a `local` action. Drop-ins
+  for systemd-ssh-generator's `sshd-unix-local|vsock|unix-export.socket` (they start the packaged
+  `sshd@.service`, which the build checks exists); lockdown stops them and off starts the
+  `generated` ones. the recovery shell writes its own login uid 0 (no `PAMName`: a broken PAM stack
+  must not take the last way in) and runs `bash --rcfile /usr/share/halos/recovery.bashrc -i`
+  (`TMOUT=900`, not exported); VM `RECLOGIN 0 900`. cryptsetup `--test-passphrase` needs
+  `--disable-external-tokens --token-type=halos-none`: else a TPM token unlocks and any
+  passphrase "matches" (also fixed in tang-unlock). Boot menu
+  password: the installer's `same_secret` (admin, root, LUKS), `halos recovery password`'s
+  `sameAsOther` (cryptsetup `--test-passphrase` per crypttab volume, halos-auth for SUDO_USER).
+  Selftest `recovery-switch` (grubenv's `halos_recovery`: none PASS, halOS's value WARN, else
+  FAIL) and `debug-shell`.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the
@@ -1697,7 +1728,8 @@ name, but allows saying halOS runs Halogen.
 
 Open issues are the source of truth, prioritised with the `priority: high/medium/low` labels
 and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the order and
-[CHANGELOG.md](CHANGELOG.md) what each release changed. When this file was last updated (after
+[CHANGELOG.md](CHANGELOG.md) what each release changed. `AGENTS.md` has the current state (branches,
+pipeline, console); the notes below are the history per Halogen version. When this list was started (after
 `v0.20.0`):
 
 - Released: `v0.20.0` (2026-11-09), the first stable on Halogen 0.20.0, promoted from `rc.2`

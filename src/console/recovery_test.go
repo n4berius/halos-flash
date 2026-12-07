@@ -188,6 +188,36 @@ func TestBootPasswordFromStdin(t *testing.T) {
 	}
 }
 
+// The boot menu password must not be the disk's passphrase or the admin's own password.
+func TestSameAsOther(t *testing.T) {
+	c := recoveryConfig(t)
+	d := t.TempDir()
+	c.Dev = filepath.Join(d, "dev")
+	c.Cryptsetup = filepath.Join(d, "cryptsetup")
+	write(t, c.Cryptsetup, "#!/bin/sh\n[ \"$*\" = \"open --test-passphrase --disable-external-tokens --token-type=halos-none --key-file=- "+c.Dev+"/disk/by-uuid/u1\" ] || exit 9\n[ \"$(cat)\" = disk-pass1 ]\n")
+	c.Auth = filepath.Join(d, "auth")
+	write(t, c.Auth, "#!/bin/sh\n[ \"$(tr '\\0' ' ')\" = 'admin admin-pass1 ' ]\n")
+	os.Chmod(c.Cryptsetup, 0o755)
+	os.Chmod(c.Auth, 0o755)
+	os.MkdirAll(c.Etc, 0o755)
+	write(t, c.Etc+"/crypttab", "# comment\nluks-x UUID=u1 none discard\n")
+	ctx := context.Background()
+	for pw, want := range map[string]string{"disk-pass1": "the disk's passphrase", "admin-pass1": "admin's password", "Tr0ub4dor&3": ""} {
+		if got := sameAsOther(ctx, c, pw, "admin"); got != want {
+			t.Errorf("%s: %q", pw, got)
+		}
+	}
+	if sameAsOther(ctx, c, "admin-pass1", "") != "" {
+		t.Error("no admin named, yet checked")
+	}
+	t.Setenv("SUDO_USER", "admin")
+	var out, errOut bytes.Buffer
+	if recoveryMain(c, []string{"password"}, strings.NewReader("admin-pass1\n"), &out, &errOut) != 1 ||
+		!strings.Contains(errOut.String(), "of its own") || recoveryState(c).Password {
+		t.Errorf("the admin's password was taken: %q", errOut.String())
+	}
+}
+
 func TestKmsconIdle(t *testing.T) {
 	proc := t.TempDir()
 	c := Config{Proc: proc}
