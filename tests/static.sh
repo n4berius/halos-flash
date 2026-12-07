@@ -446,7 +446,17 @@ for unit in files/usr/lib/systemd/system/*.service; do
     || { echo "$unit has an [Install] section but the Containerfile doesn't enable it" >&2; exit 1; }
 done
 # Every root unit halOS ships keeps its sandbox: a read-only system and no new privileges.
+# Except halosd: it runs halosctl and halogenctl for the console (bootc writes /sysroot and /etc,
+# power writes /sys, halogenctl /etc/containers/systemd), and NoNewPrivileges would stop
+# SELinux's domain changes for the programs they run. Its socket is root's alone (0600).
+u=files/usr/lib/systemd/system/halosd.service
+if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
+  || ! grep -qx 'SocketMode=0600' files/usr/lib/systemd/system/halosd.socket \
+  || grep -qE '^(SocketMode|SocketUser|SocketGroup)=' <(grep -v -e '^SocketMode=0600$' -e '^SocketUser=root$' -e '^SocketGroup=root$' files/usr/lib/systemd/system/halosd.socket); then
+  echo "halosd lost its UMask, LimitCORE or its root-only socket" >&2; exit 1
+fi
 for unit in files/usr/lib/systemd/system/*.service; do
+  [ "$unit" != "$u" ] || continue
   # systemd takes the last line of a setting, so each appears exactly once.
   if ! grep -qx 'ProtectSystem=strict' "$unit" || ! grep -qx 'NoNewPrivileges=yes' "$unit" \
     || [ "$(grep -cE '^(ProtectSystem|NoNewPrivileges)=' "$unit")" != 2 ]; then

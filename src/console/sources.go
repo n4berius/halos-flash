@@ -51,7 +51,7 @@ func defaultConfig() Config {
 		Proc: "/proc", Sys: "/sys", Dev: "/dev",
 		Halogenct: "/usr/bin/halogenctl", Halosctl: "/usr/bin/halosctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
-		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halos/api.sock",
+		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock",
 		Endpoint:  "/usr/libexec/halogen/endpoint",
 		Journal:   "/usr/bin/journalctl",
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",

@@ -1,6 +1,6 @@
 package main
 
-// halosd (phase 3): `halos daemon`, root, started by halosd.socket on /run/halos/api.sock. It
+// halosd (phase 3): `halos daemon`, root, started by halosd.socket on /run/halosd/api.sock. It
 // runs a fixed list of actions, each with its arguments checked here, so the console (and, in
 // phase 4, the laptop client) can change the machine without a shell. Most actions still run
 // halosctl or halogenctl with fixed arguments and --yes: their checks, locks and reverts stay
@@ -24,7 +24,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,13 +64,42 @@ type action struct {
 	restart bool
 	argv    func(c Config, a []string) []string
 	native  func(ctx context.Context, c Config, a []string) (string, error)
+	check   func(ctx context.Context, c Config, a []string) error // before it runs, with the arguments checked
 	limit   time.Duration
 }
 
 var onOffArgs = []string{"on", "off"}
 
-func halosctl(c Config, a ...string) []string   { return append([]string{c.Halosctl, "--yes"}, a...) }
+// halosctl takes the command first and its options after it; power, dashboard and fail2ban
+// ask nothing and refuse --yes, so only the commands that ask get it.
+func halosctl(c Config, a ...string) []string {
+	argv := append([]string{c.Halosctl}, a...)
+	switch a[0] {
+	case "switch", "npu", "upgrade", "https":
+		argv = append(argv, "--yes")
+	}
+	return argv
+}
 func halogenctl(c Config, a ...string) []string { return append([]string{c.Halogenct}, a...) }
+
+// flashOnDisk: halosd switches only to a checkpoint already downloaded. halogenctl flash use
+// would download a listed one first (up to about 68 GB), past halosd's time limit and holding
+// its lock; that stays a command to run by hand.
+func flashOnDisk(ctx context.Context, c Config, a []string) error {
+	name := a[0]
+	switch name {
+	case "official", "auto", "flash-next":
+		return nil
+	case "27b":
+		name = "qwen3.8-27b"
+	case "35b-a3b":
+		name = "qwen4-35b-a3b"
+	}
+	if _, err := readHalogenFile(ctx, c, filepath.Join(c.Models, "flash", name, "halos.info")); err != nil {
+		return fmt.Errorf("%s isn't downloaded. To download it and switch: sudo halogenctl flash use %s", name, a[0])
+	}
+	return nil
+}
 
 func actions() map[string]action {
 	simple := func(about string, choices []string, run func(Config, string) []string) action {
@@ -97,7 +128,7 @@ func actions() map[string]action {
 			argv: func(c Config, a []string) []string { return halogenctl(c, "cache", a[0], "--yes") }},
 		"web-search": {about: "Web search off or with SearXNG on this machine (sudo halogenctl web-search); your own SearXNG needs halogenctl", args: [][]string{{"off", "bundled"}}, restart: true,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "web-search", a[0], "--yes") }},
-		"flash-use": {about: "Serve another Flash checkpoint (sudo halogenctl flash use); restarts Halogen", args: [][]string{nil}, restart: true,
+		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halogenctl flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "flash", "use", a[0], "--yes") }},
 		"halogen-restart": {about: "Restart Halogen, so saved settings take effect (sudo halogenctl restart)", restart: true,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "restart") }},
@@ -241,7 +272,7 @@ func setOption(ctx context.Context, c Config, a []string) (string, error) {
 func readHalogenExact(ctx context.Context, c Config, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := asHalogen(ctx, c, nil, c.Self, "_read", path, strconv.Itoa(readLimit+1))
+	cmd := asHalogen(ctx, c, nil, c.Self, "_read", path, strconv.Itoa(readLimit+1)) // _read allows one byte more, to tell
 	var out strings.Builder
 	cmd.Stdout = &limited{w: &out, n: readLimit + 1}
 	if err := cmd.Run(); err != nil {
@@ -291,6 +322,11 @@ func writeStep(path, want string, in io.Reader) int {
 	if err != nil || !st.Mode().IsRegular() {
 		f.Close()
 		fmt.Fprintln(os.Stderr, "not a plain file")
+		return 1
+	}
+	if st.Size() > readLimit {
+		f.Close()
+		fmt.Fprintln(os.Stderr, "it is larger than 1 MiB; edit it by hand")
 		return 1
 	}
 	h := sha256.New()
@@ -371,7 +407,7 @@ func (d *daemon) list() []ActionInfo {
 	return out
 }
 
-func (d *daemon) handle(ctx context.Context, who string, req Request) Response {
+func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	r := Response{ID: req.ID}
 	if req.Action == "list" {
 		r.OK, r.Actions = true, d.list()
@@ -389,6 +425,9 @@ func (d *daemon) handle(ctx context.Context, who string, req Request) Response {
 	if !d.mu.TryLock() {
 		d.lastMu.Lock()
 		r.Error = "busy: another action runs (" + d.running + "); try again when it ends"
+		if d.running == "" {
+			r.Error = "busy: halosd is stopping after its idle time; try again"
+		}
 		d.lastMu.Unlock()
 		return r
 	}
@@ -401,7 +440,14 @@ func (d *daemon) handle(ctx context.Context, who string, req Request) Response {
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
 	}
-	d.logf("%s asked: %s", who, shown)
+	d.logf("%s asked: %s", who.text, shown)
+	if a.check != nil {
+		if err := a.check(ctx, d.c, req.Args); err != nil {
+			r.Error, r.Exit = cut(clean(err.Error()), 400), 1
+			d.logf("%s: refused", shown)
+			return r
+		}
+	}
 	if a.native != nil {
 		out, err := a.native(ctx, d.c, req.Args)
 		if err != nil {
@@ -414,7 +460,7 @@ func (d *daemon) handle(ctx context.Context, who string, req Request) Response {
 		if limit == 0 {
 			limit = 45 * time.Minute // switch and upgrade download a whole image
 		}
-		r.Output, r.Exit = runAction(ctx, limit, a.argv(d.c, req.Args))
+		r.Output, r.Exit = runAction(ctx, limit, a.argv(d.c, req.Args), who.user)
 		r.OK = r.Exit == 0
 	}
 	d.logf("%s: exit %d", shown, r.Exit)
@@ -422,16 +468,27 @@ func (d *daemon) handle(ctx context.Context, who string, req Request) Response {
 }
 
 // runAction runs one command with no terminal (its own session), a plain environment, a time
-// limit, and its output (both streams) cut to printable text, at most 256 KiB.
-func runAction(ctx context.Context, limit time.Duration, argv []string) (string, int) {
+// limit, and its output (both streams) cut to printable text, at most 256 KiB. At the limit the
+// whole group gets SIGTERM, so halosctl's and halogenctl's traps put things back (Halogen
+// started again, a switch undone), and SIGKILL 30 s later. user (the caller's login name) is
+// SUDO_USER, which halosctl's history records.
+func runAction(ctx context.Context, limit time.Duration, argv []string, user string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8", "HOME=/root"}
+	if user != "" {
+		cmd.Env = append(cmd.Env, "SUDO_USER="+user)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd.Cancel = func() error {
+		pg := -cmd.Process.Pid
+		syscall.Kill(pg, syscall.SIGTERM)
+		go func() { time.Sleep(30 * time.Second); syscall.Kill(pg, syscall.SIGKILL) }()
+		return nil
+	}
+	cmd.WaitDelay = 35 * time.Second
 	var out strings.Builder
 	w := &limited{w: &out, n: 256 << 10}
 	cmd.Stdout, cmd.Stderr = w, w
@@ -458,16 +515,25 @@ func cleanLines(s string) string {
 	return strings.Join(ls, "\n")
 }
 
-// peerUID gives the caller's uid and, for the journal, who logged in: halosd runs from systemd,
-// so the audit rules on halosctl and halogenctl (auid set) don't record what it runs for them.
-func peerUID(conn net.Conn) (uint32, string, bool) {
+// peer is who connected: for the journal, and the login name for halosctl's history.
+type peer struct {
+	text string // uid, pid and login uid
+	user string // the login uid's name, if it is a plain name
+}
+
+var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+
+// peerUID gives the caller's uid and who logged in: halosd runs from systemd, so the audit
+// rules on halosctl and halogenctl (auid set) don't record what it runs for them.
+func peerUID(conn net.Conn) (uint32, peer, bool) {
+	var p peer
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
-		return 0, "", false
+		return 0, p, false
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {
-		return 0, "", false
+		return 0, p, false
 	}
 	var cred *syscall.Ucred
 	var cerr error
@@ -475,15 +541,19 @@ func peerUID(conn net.Conn) (uint32, string, bool) {
 		cred, cerr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 	})
 	if cerr != nil || cred == nil {
-		return 0, "", false
+		return 0, p, false
 	}
-	who := fmt.Sprintf("uid %d, pid %d", cred.Uid, cred.Pid)
+	p.text = fmt.Sprintf("uid %d, pid %d", cred.Uid, cred.Pid)
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/loginuid", cred.Pid)); err == nil {
 		if l := strings.TrimSpace(string(b)); l != "4294967295" && l != "" {
-			who += ", login uid " + cut(clean(l), 12)
+			p.text += ", login uid " + cut(clean(l), 12)
+			if u, err := user.LookupId(l); err == nil && userRe.MatchString(u.Username) {
+				p.user = u.Username
+				p.text += " (" + u.Username + ")"
+			}
 		}
 	}
-	return cred.Uid, who, true
+	return cred.Uid, p, true
 }
 
 func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
@@ -497,6 +567,7 @@ func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64<<10), 64<<10)
 	enc := json.NewEncoder(conn)
+	enc.SetEscapeHTML(false) // < > & stay one byte, so 256 KiB of output fits the client's line
 	for {
 		// A client that sends nothing for a minute is dropped, so a stuck one can't keep the
 		// daemon from its idle exit. An action's own time doesn't count: the deadline is reset.
@@ -513,6 +584,7 @@ func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
 			r = d.handle(ctx, who, req)
 		}
 		d.touch()
+		conn.SetWriteDeadline(time.Now().Add(time.Minute)) // a client that stops reading is dropped
 		if enc.Encode(r) != nil {
 			return
 		}
@@ -605,6 +677,9 @@ func call(ctx context.Context, sock string, req Request) (Response, error) {
 	if !sc.Scan() {
 		if werr != nil {
 			return r, werr
+		}
+		if err := sc.Err(); err != nil {
+			return r, fmt.Errorf("halosd's answer couldn't be read (%s)", cut(clean(err.Error()), 120))
 		}
 		return r, errors.New("halosd closed the connection")
 	}

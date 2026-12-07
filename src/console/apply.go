@@ -74,9 +74,32 @@ func effect(req Request) string {
 	switch req.Action {
 	case "set", "unset":
 		return "It is saved in halogen.env and takes effect when Halogen restarts: R on this screen restarts it (it asks first)."
-	case "switch", "npu":
+	case "npu":
+		if req.Args[0] == "off" {
+			return "It downloads the no-NPU edition now (a few minutes) and boots it at the next restart. " +
+				"It turns the IOMMU off: Halogen measured 13-16% faster prefill, and no NPU models run. Without the IOMMU, " +
+				"a device plugged into a USB4/Thunderbolt port or PCIe slot can read all memory, including the disk " +
+				"encryption key while the machine runs. Use it only where nobody untrusted can touch the machine."
+		}
+		return "It downloads the NPU edition now (a few minutes) and boots it at the next restart; nothing stops before that."
+	case "switch", "upgrade":
 		return "It downloads the image now (a few minutes) and boots it at the next restart; nothing stops before that."
-	case "api-key", "records", "cache", "web-search", "flash-use":
+	case "api-key":
+		if req.Args[0] == "off" {
+			return "Anyone who can reach port 8731 can then use Halogen: send prompts, read the replies and fill its memory. " +
+				"The firewall lets every address reach 8731, also over IPv6, Tailscale or a port forward, and fail2ban " +
+				"has no wrong keys to count. Do this only on a network you control. Halogen restarts if it runs."
+		}
+		return "It restarts Halogen if it is running: requests in progress stop."
+	case "web-search":
+		if req.Args[0] == "bundled" {
+			return "Its first start downloads SearXNG's image (about 100 MB); searches then go from this machine to public " +
+				"search engines, and their queries can hold text from your conversations. Halogen restarts if it runs."
+		}
+		return "It restarts Halogen if it is running: requests in progress stop."
+	case "https":
+		return "It restarts the front door (Caddy); apps must then use the new address scheme (http or https)."
+	case "records", "cache", "flash-use":
 		return "It restarts Halogen if it is running: requests in progress stop."
 	}
 	return ""

@@ -192,7 +192,7 @@ func readStep(path string, limit int64, w io.Writer) int {
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return 1
 	}
-	io.Copy(w, io.LimitReader(f, min(limit, readLimit)))
+	io.Copy(w, io.LimitReader(f, min(limit, readLimit+1)))
 	return 0
 }
 

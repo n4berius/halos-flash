@@ -522,7 +522,7 @@ fi
 # halosd (the console's changes): its socket waits for root; the service starts on demand.
 if have systemctl; then
   dstate="$(run systemctl is-active halosd.socket)"
-  dsock="${HALOS_API_SOCK:-/run/halos/api.sock}"
+  dsock="${HALOS_API_SOCK:-/run/halosd/api.sock}"
   if [ "$dstate" = active ] && [ -S "$dsock" ] && [ ! -L "$dsock" ] && [ "$(stat -c '%u %a' "$dsock" 2> /dev/null)" = "$(id -u) 600" ]; then
     say PASS halosd "halosd.socket waits for the console's changes (root only)"
   elif [ "$dstate" = active ]; then

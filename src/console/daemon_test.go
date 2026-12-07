@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,7 +118,7 @@ func daemonConfig(t *testing.T) Config {
 	c.Self, _ = filepath.Abs(os.Args[0])
 	d := t.TempDir()
 	c.Halosctl = filepath.Join(d, "halosctl")
-	write(t, c.Halosctl, "#!/bin/sh\necho \"halosctl $*\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$3\" = performance ] && exit 4\nexit 0\n")
+	write(t, c.Halosctl, "#!/bin/sh\necho \"halosctl $*\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$2\" = performance ] && exit 4\nexit 0\n")
 	os.Chmod(c.Halosctl, 0o755)
 	return c
 }
@@ -173,7 +174,8 @@ func TestDaemon(t *testing.T) {
 	}
 	var log strings.Builder
 	me := uint32(os.Getuid())
-	d := &daemon{c: c, acts: actions(), allowed: func(uid uint32) bool { return uid == me },
+	var deny atomic.Bool
+	d := &daemon{c: c, acts: actions(), allowed: func(uid uint32) bool { return uid == me && !deny.Load() },
 		logf: func(f string, a ...any) { log.WriteString(strings.TrimSpace(strings.ReplaceAll(f, "%s", "_")) + "\n") }}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -195,7 +197,7 @@ func TestDaemon(t *testing.T) {
 		t.Errorf("list: %+v", r)
 	}
 	r = ask(Request{ID: 2, Action: "power", Args: []string{"balanced"}})
-	if !r.OK || r.Exit != 0 || !strings.Contains(r.Output, "halosctl --yes power balanced") || strings.Contains(r.Output, "\x1b") {
+	if !r.OK || r.Exit != 0 || !strings.Contains(r.Output, "halosctl power balanced") || strings.Contains(r.Output, "\x1b") {
 		t.Errorf("power: %+v", r)
 	}
 	r = ask(Request{ID: 3, Action: "power", Args: []string{"performance"}})
@@ -220,9 +222,13 @@ func TestDaemon(t *testing.T) {
 
 	// Busy: another action holds the lock.
 	d.mu.Lock()
+	d.lastMu.Lock()
 	d.running = "upgrade"
+	d.lastMu.Unlock()
 	r = ask(Request{ID: 7, Action: "power", Args: []string{"balanced"}})
+	d.lastMu.Lock()
 	d.running = ""
+	d.lastMu.Unlock()
 	d.mu.Unlock()
 	if r.OK || !strings.Contains(r.Error, "busy") || !strings.Contains(r.Error, "upgrade") {
 		t.Errorf("busy: %+v", r)
@@ -240,7 +246,7 @@ func TestDaemon(t *testing.T) {
 	if !strings.Contains(string(buf[:n]), "not a request") {
 		t.Errorf("garbage: %q", buf[:n])
 	}
-	d.allowed = func(uint32) bool { return false }
+	deny.Store(true)
 	r = ask(Request{ID: 8, Action: "list"})
 	if r.OK || r.Error != "not allowed" {
 		t.Errorf("not allowed: %+v", r)
@@ -336,7 +342,7 @@ func TestApply(t *testing.T) {
 	m.key("end") // performance: the fake halosctl fails it
 	m.key("enter")
 	run(m, m.key("enter"))
-	if !strings.HasPrefix(m.notice, "Not applied (power performance)") || !strings.Contains(m.notice, "halosctl --yes power performance") {
+	if !strings.HasPrefix(m.notice, "Not applied (power performance)") || !strings.Contains(m.notice, "halosctl power performance") {
 		t.Fatalf("a failure: %q", m.notice)
 	}
 
@@ -363,5 +369,53 @@ func TestApply(t *testing.T) {
 	run(m, m.key("enter"))
 	if !strings.HasPrefix(m.notice, "Not applied: halosd doesn't answer") {
 		t.Fatalf("no halosd: %q", m.notice)
+	}
+}
+
+// Each action's command line as halosctl and halogenctl take it: the command first, --yes last,
+// and only for commands that ask (power, dashboard and fail2ban refuse it).
+func TestActionArgv(t *testing.T) {
+	c := defaultConfig()
+	acts := actions()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"power", []string{"balanced"}, "/usr/bin/halosctl power balanced"},
+		{"dashboard", []string{"off"}, "/usr/bin/halosctl dashboard off"},
+		{"fail2ban", []string{"on"}, "/usr/bin/halosctl fail2ban on"},
+		{"https", []string{"self-signed"}, "/usr/bin/halosctl https self-signed --yes"},
+		{"switch", []string{"edge"}, "/usr/bin/halosctl switch edge --yes"},
+		{"npu", []string{"off"}, "/usr/bin/halosctl npu off --yes"},
+		{"upgrade", nil, "/usr/bin/halosctl upgrade --yes"},
+		{"api-key", []string{"off"}, "/usr/bin/halogenctl api-key off --yes"},
+		{"records", []string{"on"}, "/usr/bin/halogenctl records on --yes"},
+		{"cache", []string{"off"}, "/usr/bin/halogenctl cache off --yes"},
+		{"web-search", []string{"bundled"}, "/usr/bin/halogenctl web-search bundled --yes"},
+		{"flash-use", []string{"auto"}, "/usr/bin/halogenctl flash use auto --yes"},
+		{"halogen-restart", nil, "/usr/bin/halogenctl restart"},
+	} {
+		if got := strings.Join(acts[tc.name].argv(c, tc.args), " "); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// flash-use refuses a checkpoint that isn't downloaded (halogenctl would download it first).
+func TestFlashOnDisk(t *testing.T) {
+	c := daemonConfig(t)
+	ctx := context.Background()
+	write(t, c.Models+"/flash/mine/halos.info", "repo=x\n")
+	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "repo=peonist-ai/x\n")
+	for name, ok := range map[string]bool{"official": true, "auto": true, "flash-next": true, "mine": true, "27b": true,
+		"35b-a3b": false, "other": false} {
+		err := flashOnDisk(ctx, c, []string{name})
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "sudo halogenctl flash use "+name) {
+			t.Errorf("%s: no command in %v", name, err)
+		}
 	}
 }

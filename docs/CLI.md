@@ -220,7 +220,7 @@ over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 ### halosd: how the console makes changes
 
 The console sends each change to `halosd`, a root service. systemd starts it when the console
-connects to `/run/halos/api.sock` (only root can connect), and it stops after 10 minutes with
+connects to `/run/halosd/api.sock` (only root can connect), and it stops after 10 minutes with
 nothing to do. It does one change at a time, and only the changes in this list:
 
 | Change | What it runs |
@@ -255,7 +255,7 @@ ask for it: `sudo journalctl -u halosd`.
 | `/srv/configs/searxng/settings.yml` | SearXNG's settings, when web search uses SearXNG on this machine |
 | `/etc/halos/web-search.env` | Which web search is on, and the address of your own SearXNG (root's, written by `halogenctl web-search`) |
 | `/srv/models/` | The models, and your own checkpoints |
-| `/run/halos/api.sock` | halosd's socket, for the console's changes (only root) |
+| `/run/halosd/api.sock` | halosd's socket, for the console's changes (only root) |
 | `/var/lib/private/halos-history/` | The history that the console shows: CPU, memory, disk, network and GPU numbers (`halos-history.service`) |
 | `/etc/halos/https.env` | The HTTPS setting (only root can change it) |
 | `/etc/halos/https/` | Your certificate and key, and the credential of the DNS provider for Let's Encrypt (only root) |

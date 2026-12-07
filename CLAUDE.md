@@ -430,19 +430,29 @@ name, but allows saying halOS runs Halogen.
   `O_NOFOLLOW|O_NONBLOCK`, plain files, 16 MiB, numbers 0..1e15 only; spans over a day read the
   minute files. Selftest `history`.
   Phase 3 (owner: all phases, on the `linux-next` branch): `halos daemon` (`daemon.go`) is
-  `halosd.service`, root, started by `halosd.socket` (`/run/halos/api.sock`, 0600, enabled) and
+  `halosd.service`, root, started by `halosd.socket` (`/run/halosd/api.sock`, 0600, enabled) and
   gone after 10 minutes idle (exits only when no action holds its lock). JSON lines; callers must
   be uid 0 (SO_PEERCRED); the journal names the caller's pid and login uid (it runs from systemd,
   so the halosctl/halogenctl audit rules, which need an auid, don't record what it runs; `set`
   logs the name only). A fixed action list (`actions()`), each argument a listed choice or a
-  checked word: `halosctl --yes power|dashboard|fail2ban|https off/self-signed|switch|npu|upgrade`,
-  `halogenctl api-key|records|cache|web-search off/bundled|flash use … --yes`, `restart`, and
+  checked word: `halosctl power|dashboard|fail2ban …` (no `--yes`: they refuse it),
+  `halosctl https off|self-signed|switch|npu|upgrade … --yes` (the command first: halosctl takes
+  `$1` as the command), `halogenctl api-key|records|cache|web-search off/bundled|flash use … --yes`
+  (flash use only for a checkpoint with `halos.info`: halogenctl would download a listed one first,
+  past the 45 min limit), `restart`, and
   `set|unset` of a Halogen option (in `options.allowed`, not in `locked.env`, the kind's check)
   done natively: `editEnv` is settings-tui's `EnvFile` (`\s`/lstrip as unicode space), read as
   halogen (`_read`) and written as halogen by `halos _write <file> <sha256 before>` (no linked
   folder, `O_NOFOLLOW`, plain file, 1 MiB, refuses when the hash changed, `CreateTemp`+0640+
   rename). One action at a time (`TryLock`, else "busy"); each command in its own session,
-  plain env, 256 KiB of cleaned output, 45 min limit. Clients idle a minute are dropped. The
+  plain env (plus `SUDO_USER` from the caller's login uid, for halosctl's history), 256 KiB of
+  cleaned output, 45 min limit (SIGTERM to the group so the scripts' traps put things back,
+  SIGKILL 30 s later). Clients idle a minute, or not reading an answer for a minute, are
+  dropped. The socket has its own folder (`/run/halos` is halos-status's RuntimeDirectory).
+  `tests/static.sh` exempts halosd.service from `ProtectSystem=strict`/`NoNewPrivileges=yes`
+  (it runs bootc, systemctl, firewalld; NNP would stop SELinux domain changes) but needs its
+  `UMask=0077`, `LimitCORE=0` and the root-only socket. The ask screen repeats the scripts'
+  own warnings (`api-key off`, `npu off`, `web-search bundled`), which `--yes` skips. The
   Settings screen (`apply.go`): after `try` accepts a value, `Setting.request` maps it to an
   action (SSH, unlock, UPS, HTTPS custom/Let's Encrypt and external search stay previews with
   their command), the editor asks (`e.ask`, what it runs and does), Enter/y sends it, and the

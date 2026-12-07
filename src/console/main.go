@@ -26,7 +26,7 @@ const usage = `usage: sudo halos console
   collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
             for the console's Health screen. Not for running by hand.
   daemon    what halosd.service runs: carries out the console's changes, one at a time, for
-            root only, on /run/halos/api.sock. Not for running by hand.
+            root only, on /run/halosd/api.sock. Not for running by hand.
 `
 
 func main() {
