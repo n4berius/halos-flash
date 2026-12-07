@@ -47,9 +47,16 @@ it promotes.
 - A recovery boot, the way back in when nothing else works: the guided installer asks for a
   boot menu password (or `sudo halos recovery password` sets one), and the boot menu's "halOS
   recovery" entry then asks for user `root` and that password and restarts into a root shell
-  on the screen. A normal boot never asks. Lockdown (`sudo halos do lockdown on`, the console's
-  Settings or an admin laptop) turns SSH and the other screens' login prompts off and needs the
+  on the screen. A normal boot never asks. Lockdown (`sudo halos do lockdown on` or the console's
+  Settings) turns SSH and the other screens' login prompts off and needs the
   recovery boot; it is off by default for now (#209).
+- Security hardening of the console (#HARDEN): `halosd` makes changes only for a person who
+  logged in, and the audit log names that admin or laptop. `halosd` runs in a tighter sandbox.
+  A setting whose value opens a quote is refused. Only the machine itself can turn lockdown on
+  or off, never a laptop. Lockdown also closes systemd's own SSH sockets. The recovery shell
+  gets an audit login id and stops after 15 idle minutes. The boot menu password can not be the
+  same as the disk passphrase or the admin password. The selftest checks GRUB's saved recovery
+  switch and warns when systemd's debug shell is on.
 - A display connected to the machine shows the console instead of a login prompt. Changes
   there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
   while lockdown is off (#205, #209).
