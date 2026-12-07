@@ -239,8 +239,6 @@ selftest_has 'PASS image-signatures:'   # the installer's %post turned bootc's s
 selftest_has 'PASS kernel-amdgpu.gttsize:'
 selftest_has 'PASS kernel-iommu:'
 selftest_has 'PASS firewall:'
-# The dashboard (halos-dashboard.service) runs sandboxed, its start found a key to hand over, and it
-# answers on 8732, though Halogen itself isn't up in the VM (so the key itself isn't tried).
 selftest_has 'PASS proxy:'
 selftest_has 'PASS folder-logs: .* on its own volume'
 selftest_has 'PASS audit: auditd keeps .* loaded and locked'
@@ -253,9 +251,11 @@ selftest_has 'PASS network-port:'
 selftest_has 'PASS firewall-ports:'
 selftest_has 'INFO records: off'
 selftest_has 'PASS prompt-cache: on'
-selftest_has 'PASS dashboard:'
-selftest_has 'PASS dashboard-filter:'
-selftest_has 'PASS dashboard-nodump:'
+# The engine collector (halos-engine.service) runs sandboxed, its start found a key to hand over,
+# and it writes its snapshot, though Halogen itself isn't up in the VM (so the filter may be unproven).
+selftest_has 'PASS engine:'
+selftest_has '(PASS|INFO) engine-filter:'
+selftest_has 'PASS engine-nodump:'
 selftest_has 'PASS history:'   # halos-history.service (the console's 30 days) runs sandboxed and writes
 selftest_has 'PASS kiosk:'     # the console runs on the display's tty1
 selftest_has 'PASS halosd:'   # halosd.socket (the console's changes) waits, root's, 0600
@@ -265,7 +265,7 @@ selftest_has 'PASS prepare:'
 # it, and off went back to plain HTTP.
 https_has() { grep -qE "$1" "$out/https.txt" || { echo "https: expected '$1'" >&2; cat "$out/https.txt" >&2; exit 1; }; }
 https_has '^HTTPS-RC=0'; https_has '^CURL 503'; https_has '^REDIRECT 308'; https_has '^PASS https: on, self-signed'
-https_has '^PASS proxy:'; https_has '^PASS dashboard:'; https_has '^OFF-RC=0'; https_has '^BACK 503'
+https_has '^PASS proxy:'; https_has '^PASS engine:'; https_has '^OFF-RC=0'; https_has '^BACK 503'
 # The DNS credential: loaded by systemd (root's file, read-only, Caddy's user by ACL: no "other"
 # bits), none in Caddy's runtime folder, readable by Caddy's own user, gone after forget-dns (which empties the folder and restarts Caddy),
 # and Caddy starts again with the folder empty (systemd 262 refuses it with the folder gone).

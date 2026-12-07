@@ -475,7 +475,7 @@ case "${1:-status}" in
   api-key)
     # The key apps send (bare: print it), and whether Halogen requires it (on by default). Off is
     # root's /etc/halos/api-key-off, which render-config reads at Halogen's start; the key file
-    # stays, so on again uses the same key, and the dashboard, bench and selftest keep sending it.
+    # stays, so on again uses the same key, and the engine collector, bench and selftest keep sending it.
     koff="${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}"
     kstate=on; [ ! -f "$koff" ] || kstate=off
     yes=0; args=()

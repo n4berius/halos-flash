@@ -369,7 +369,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	if n := hs["HALOS_HTTPS_NAMES"]; n != "" && mode != "off" {
 		mode += " (" + n + ")"
 	}
-	add(g, "HTTPS", mode, "/etc/halos/https.env", "off", "HTTPS on ports 8731 and 8732: a self-signed authority, your own certificate, or Let's Encrypt.",
+	add(g, "HTTPS", mode, "/etc/halos/https.env", "off", "HTTPS on ports 8731 and 8730: a self-signed authority, your own certificate, or Let's Encrypt.",
 		"sudo halosctl https self-signed|custom <cert> <key>|letsencrypt <provider> <name>|off",
 		&Kind{Kind: "choice", Choices: []Choice{{"off", ""}, {"self-signed", ""}, {"custom", ""}, {"letsencrypt", ""}}})
 

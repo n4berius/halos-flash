@@ -1,60 +1,11 @@
-# The helper programs the OS image carries, built from source (#122): halogen-dashboard with
-# halOS's dashboard-nodump library, Caddy, tool-eval-bench's Python source and the console. scripts/build-helpers.sh builds this file once
+# The helper programs the OS image carries, built from source (#122): Caddy, tool-eval-bench's
+# Python source and the console. scripts/build-helpers.sh builds this file once
 # and exports the last stage's tree; scripts/build.sh hands that tree to the Containerfile as the
 # build context "helpers", so CI builds them once for its four image jobs instead of four times.
 # FEDORA_BOOTC_IMAGE is the base by digest, the same one the OS image is then built on.
 ARG FEDORA_BOOTC_IMAGE
 
-# halogen-dashboard (Quaternion's live page of Halogen's load), built from its pinned commit: the
-# web page first (the binary embeds it), then the collector. Node and Rust stay in this stage.
-# Packages' install scripts never run (--ignore-scripts): the page builds without them.
-# Also gathers the licences of what the binary carries: the embedded web page's font (IBM Plex
-# Sans, SIL OFL 1.1), uPlot, Svelte and the two small parts Svelte's runtime uses (clsx,
-# esm-env), and the Rust crates it is built from.
-FROM ${FEDORA_BOOTC_IMAGE} AS dashboard
-RUN dnf -y --setopt=install_weak_deps=False install cargo rust gcc nodejs pnpm git-core jq
-ARG HALOGEN_DASHBOARD_COMMIT
-RUN set -eu; \
-    git clone -q https://github.com/Quat3rnion/halogen-dashboard /src; \
-    cd /src; git checkout -q "$HALOGEN_DASHBOARD_COMMIT"; \
-    [ "$(git rev-parse HEAD)" = "$HALOGEN_DASHBOARD_COMMIT" ]; \
-    mkdir -p "$(realpath /root)"; \
-    (cd web && pnpm install --frozen-lockfile --ignore-scripts && pnpm build); \
-    sed -i 's|^\( *\)halogen_url: url.into(),$|\1halogen_url: std::env::var("HALOS_HALOGEN_URL_SHOWN").unwrap_or_else(\|_\| url.into()),|' \
-      crates/collector/src/collector.rs; \
-    [ "$(grep -c 'HALOS_HALOGEN_URL_SHOWN' crates/collector/src/collector.rs)" = 1 ] \
-      || { echo "halOS's Halogen URL patch no longer applies to the dashboard" >&2; exit 1; }; \
-    cargo build --release --locked --bin halogen-dashboard; \
-    ./target/release/halogen-dashboard --version; \
-    lic=/out/licenses; mkdir -p "$lic/web"; \
-    cp LICENSE-MIT LICENSE-APACHE "$lic/"; \
-    echo "halOS changed crates/collector/src/collector.rs: the page's \"Halogen URL\" is HALOS_HALOGEN_URL_SHOWN when set (the address other machines use), else the address the collector reads." > "$lic/HALOS-CHANGES.txt"; \
-    svelte_deps="$(realpath web/node_modules/svelte)/.."; \
-    for p in @fontsource-variable/ibm-plex-sans uplot svelte clsx esm-env; do \
-      d="web/node_modules/$p"; case "$p" in clsx|esm-env) d="$svelte_deps/$p" ;; esac; \
-      f="$(find "$d/" -maxdepth 1 -iname 'licen[cs]e*' | head -n 1)"; \
-      [ -n "$f" ] || { echo "no licence file for $p" >&2; exit 1; }; \
-      cp "$f" "$lic/web/$(echo "$p" | tr / _ | tr -d @)-LICENSE"; \
-    done; \
-    { echo "Rust crates halogen-dashboard is built from (name, version, licence), from Cargo.lock at $HALOGEN_DASHBOARD_COMMIT."; \
-      echo "Their licence texts are at https://crates.io/crates/<name>/<version>."; echo; \
-      cargo metadata --format-version 1 --locked --filter-platform x86_64-unknown-linux-gnu \
-        | jq -r '.packages[] | select(.name != "halogen-dashboard") | "\(.name) \(.version) \(.license // "see crates.io")"' | sort -u; \
-    } > "$lic/crates.txt"; \
-    grep -q '^axum ' "$lic/crates.txt" && grep -q '^rusqlite ' "$lic/crates.txt" \
-      || { echo "the crate list is incomplete" >&2; exit 1; }
-# halOS's own small library, preloaded into the dashboard so a crash can't put the API key in the
-# journal (src/dashboard-nodump.c). Same base image, so the same glibc as the os stage.
-COPY src/dashboard-nodump.c /halos-src/
-RUN set -eu; \
-    gcc -O2 -shared -fPIC -Wall -Wextra -Werror -o /out/dashboard-nodump.so /halos-src/dashboard-nodump.c; \
-    [ -z "$(LD_PRELOAD=/out/dashboard-nodump.so /usr/bin/true 2>&1)" ]; \
-    chmod 0755 /out; \
-    setpriv --reuid=65534 --regid=65534 --clear-groups cat /proc/self/environ > /dev/null; \
-    ! LD_PRELOAD=/out/dashboard-nodump.so setpriv --reuid=65534 --regid=65534 --clear-groups cat /proc/self/environ > /dev/null 2>&1; \
-    { echo "dashboard stage:"; rpm -q cargo rust gcc nodejs pnpm | sed 's/^/  /'; } > /toolchain.txt
-
-# Caddy, halOS's front door (halos-proxy.service): Halogen's API on 8731 and the dashboard on 8732,
+# Caddy, halOS's front door (halos-proxy.service): Halogen's API on 8731 and web search on 8730,
 # over HTTP or HTTPS. Built from src/caddy, whose go.mod and go.sum pin every module by version and
 # hash, because Fedora's caddy package has no DNS providers for Let's Encrypt's DNS-01 challenge.
 # DuckDNS and Namecheap go through halOS's own modules (src/caddy/dnsproviders), since their
@@ -186,14 +137,8 @@ RUN set -eu; \
 
 # Each helper's files on their own, one folder per program (the paths the OS image copies from).
 # CI builds each of these in a job of its own (scripts/build-helpers.sh --part <name>) and merges
-# them (--merge); a local build takes the "helpers" stage below, which is the same four together.
+# them (--merge); a local build takes the "helpers" stage below, which is the same three together.
 # The compilers each stage used go with it (toolchain.txt), for the build record (#121).
-FROM scratch AS out-dashboard
-COPY --from=dashboard /src/target/release/halogen-dashboard /dashboard/halogen-dashboard
-COPY --from=dashboard /out/licenses/ /dashboard/licenses/
-COPY --from=dashboard /out/dashboard-nodump.so /dashboard/dashboard-nodump.so
-COPY --from=dashboard /toolchain.txt /dashboard/toolchain.txt
-
 FROM scratch AS out-caddy
 COPY --from=caddy /out/caddy /caddy/caddy
 COPY --from=caddy /out/licenses/ /caddy/licenses/
@@ -212,7 +157,6 @@ COPY --from=console /toolchain.txt /console/toolchain.txt
 
 # What the OS image copies (Containerfile, COPY --from=helpers): every helper's folder.
 FROM scratch AS helpers
-COPY --from=out-dashboard / /
 COPY --from=out-caddy / /
 COPY --from=out-tool-eval-bench / /
 COPY --from=out-console / /

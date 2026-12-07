@@ -58,15 +58,15 @@ func defaultConfig() Config {
 		Halogenct: "/usr/bin/halogenctl", Halosctl: "/usr/bin/halosctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
 		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock", Auth: "/usr/libexec/halos/halos-auth", Cryptsetup: "/usr/sbin/cryptsetup",
-		Endpoint:  "/usr/libexec/halogen/endpoint",
-		Journal:   "/usr/bin/journalctl",
+		Endpoint:   "/usr/libexec/halogen/endpoint",
+		Journal:    "/usr/bin/journalctl",
 		Engine:     "/run/halos-engine/snapshot.json",
 		EngineHist: "/var/lib/private/halos-engine",
-		Health:    "http://127.0.0.1:18731/health",
-		Mounts:    "/proc/self/mountinfo",
-		Boot:      "/boot",
-		GrubCfg:   "/usr/share/halos/grub/custom.cfg",
-		Unshare:   "/usr/bin/unshare",
+		Health:     "http://127.0.0.1:18731/health",
+		Mounts:     "/proc/self/mountinfo",
+		Boot:       "/boot",
+		GrubCfg:    "/usr/share/halos/grub/custom.cfg",
+		Unshare:    "/usr/bin/unshare",
 	}
 }
 

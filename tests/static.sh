@@ -100,17 +100,22 @@ hf = open("Containerfile.helpers").read()
 bs = open("scripts/build.sh").read()
 assert '--build-context "helpers=$HALOS_HELPERS/tree"' in bs and 'scripts/build-helpers.sh --check "$HALOS_HELPERS"' in bs \
   and '--build-arg "FEDORA_BOOTC_IMAGE=$BASE_IMAGE"' in bs, "build.sh doesn't build on the helpers' base, or doesn't check them"
-for stage in ("dashboard", "caddy"):
+for stage in ("caddy", "console"):
     assert f"FROM ${{FEDORA_BOOTC_IMAGE}} AS {stage}\n" in hf, f"Containerfile.helpers has no {stage} stage"
     assert f" AS {stage}\n" not in cf and f"--from={stage} " not in cf, f"the Containerfile builds {stage} itself again"
 assert "bf16-to-hgn" not in hf and "bf16-to-hgn" not in cf, "bf16-to-hgn is still built or copied"
-# halogen-dashboard (Quaternion's) is built from an exact commit, and its and its parts' licences ship.
-assert re.fullmatch(r"[0-9a-f]{40}", pins["HALOGEN_DASHBOARD_COMMIT"]), "HALOGEN_DASHBOARD_COMMIT must be a full commit"
-assert 'git checkout -q "$HALOGEN_DASHBOARD_COMMIT"' in hf and "pnpm install --frozen-lockfile" in hf \
-  and "cargo build --release --locked --bin halogen-dashboard" in hf and "pnpm install --frozen-lockfile --ignore-scripts && pnpm build" in hf, "halogen-dashboard isn't built from its pin"
-assert "COPY src/dashboard-nodump.c" in hf and "COPY --from=helpers dashboard/dashboard-nodump.so /usr/lib64/halos/dashboard-nodump.so" in cf \
-  and "PR_SET_DUMPABLE, 0" in open("src/dashboard-nodump.c").read(), "the dashboard's not-dumpable library isn't built or shipped"
-assert "/usr/share/licenses/halogen-dashboard/" in cf and "ibm-plex-sans" in hf and "crates.txt" in hf, "halogen-dashboard's licences aren't shipped"
+# halogen-dashboard and its web page are gone (December 2026, linux-next): halOS's own collector
+# (halos collect-engine) is Halogen's only /metrics reader now (one reader: its rates reset per read).
+assert "HALOGEN_DASHBOARD_COMMIT" not in pins and "halogen-dashboard" not in hf and "dashboard" not in cf.lower().replace("halos-dashboard.xml", ""), \
+  "halogen-dashboard is still pinned, built or shipped"
+assert not os.path.exists("files/usr/lib/systemd/system/halos-dashboard.service"), "the dashboard's unit is still shipped"
+eng = open("files/usr/lib/systemd/system/halos-engine.service").read()
+for line in ("DynamicUser=yes", "IPAddressDeny=any", "IPAddressAllow=localhost", "SocketBindDeny=any", "LimitCORE=0",
+             "ExecStart=/usr/bin/halos collect-engine", "ExecStartPre=+/usr/libexec/halogen/engine-key"):
+    assert line + "\n" in eng, f"halos-engine.service lacks {line}"
+assert "systemctl enable halos-engine.service" in cf, "the engine collector isn't enabled"
+# The firewalld service file stays, so a zone changed by hand that still names it keeps loading.
+assert os.path.exists("files/usr/lib/firewalld/services/halos-dashboard.xml"), "a zone naming halos-dashboard would fail to load"
 notices = open("THIRD-PARTY-NOTICES.md").read()
 # halOS's own sources hold no compiled program (a local go build once left one beside the console).
 import subprocess
@@ -307,8 +312,7 @@ assert "caddy adapt --config /usr/share/halos/proxy/Caddyfile.https" in cf and "
 assert "caddy adapt --config /usr/share/halos/proxy/Caddyfile.letsencrypt" in cf and "for dns in cloudflare duckdns porkbun namecheap" in cf, "the Let's Encrypt Caddyfile isn't checked at build for every DNS provider"
 assert "caddy validate --config /usr/share/halos/proxy/Caddyfile" in cf and "systemctl enable halos-proxy.service" in cf, "the proxy isn't checked or enabled"
 assert "caddyserver/caddy" in notices and "halos-caddy/modules.txt" in notices, "THIRD-PARTY-NOTICES doesn't credit Caddy"
-assert "Quat3rnion/halogen-dashboard" in notices and "IBM Plex" in notices, "THIRD-PARTY-NOTICES doesn't credit halogen-dashboard and its font"
-assert '--build-arg "HALOGEN_DASHBOARD_COMMIT=$HALOGEN_DASHBOARD_COMMIT"' in open("scripts/build.sh").read(), "build.sh doesn't pass the dashboard pin"
+assert "Quat3rnion/halogen-dashboard" in notices, "THIRD-PARTY-NOTICES doesn't credit the collector code ported from halogen-dashboard"
 # tool-eval-bench (MIT) comes from an exact commit, with its licence, and build.sh passes the pin.
 assert re.fullmatch(r"[0-9a-f]{40}", pins["TOOL_EVAL_BENCH_COMMIT"]), "TOOL_EVAL_BENCH_COMMIT must be a full commit"
 assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pins["TOOL_EVAL_BENCH_VERSION"]), "TOOL_EVAL_BENCH_VERSION must be a release number"
@@ -316,7 +320,6 @@ assert 'git checkout -q "$TOOL_EVAL_BENCH_COMMIT"' in hf and "grep -qx 'license 
 assert "COPY --from=helpers tool-eval-bench/licenses/ /usr/share/licenses/tool-eval-bench/" in cf, "tool-eval-bench's licence isn't shipped"
 assert "SeraphimSerapis/tool-eval-bench" in notices, "THIRD-PARTY-NOTICES doesn't credit tool-eval-bench"
 assert '--build-arg "TOOL_EVAL_BENCH_COMMIT=$TOOL_EVAL_BENCH_COMMIT"' in open("scripts/build.sh").read(), "build.sh doesn't pass the tool-eval-bench pin"
-assert "--add-service=halos-dashboard" in cf and "halos-dashboard.service" in cf, "the dashboard isn't enabled with its port"
 # The public key machines get is the one the signing script checks with (#46).
 sign = open("scripts/sign-image.sh").read()
 embedded = re.search(r"PUBLIC_KEY='(-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----)'", sign, re.S).group(1)

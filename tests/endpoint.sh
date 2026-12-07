@@ -66,9 +66,5 @@ FAKE_ADDRS='fd00::7' is freyja
 FAKE_ADDRS='fd00::7' FAKE_HOST='bad name' is '<this machine>'
 ok "Let's Encrypt's public name comes first; IPv6-only falls back to the host name; nothing but host-name characters"
 
-FAKE_DHCP_DOMAIN=lan.example RUNTIME_DIRECTORY="$work/run" "$ep" dashboard
-[ "$(cat "$work/run/halogen-url")" = http://freyja.lan.example:8731 ] || fail "the dashboard got $(cat "$work/run/halogen-url")"
-[ "$(stat -c %a "$work/run/halogen-url")" = 600 ] || fail "the dashboard's file isn't private"
-FAKE_ADDRS='' FAKE_HOST='bad name' RUNTIME_DIRECTORY="$work/run" "$ep" dashboard
-[ ! -s "$work/run/halogen-url" ] || fail "a name that isn't one reached the dashboard: $(cat "$work/run/halogen-url")"
-ok "the dashboard's runtime folder gets the url, or nothing"
+if "$ep" dashboard > /dev/null 2>&1; then fail "the dashboard mode (gone) was taken"; fi
+ok "only url and fqdn are modes"
