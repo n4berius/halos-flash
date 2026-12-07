@@ -46,7 +46,7 @@ grep -q "^$user:" /etc/subgid || usermod --add-subgids 200000-265535 "$user"
 loginctl enable-linger "$user"
 uid="$(id -u "$user")"
 if [ -n "$dir" ]; then
-  [ -f "$dir/.runner" ] || { echo "$dir isn't a configured runner folder (no .runner file)" >&2; exit 2; }
+  [ -f "$dir/run.sh" ] && [ -f "$dir/config.sh" ] || { echo "$dir isn't a runner folder (no run.sh and config.sh)" >&2; exit 2; }
   touch "$dir/.env"
   sed -i '/^XDG_RUNTIME_DIR=/d;/^DBUS_SESSION_BUS_ADDRESS=/d' "$dir/.env"
   printf 'XDG_RUNTIME_DIR=/run/user/%s\nDBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus\n' "$uid" "$uid" >> "$dir/.env"
