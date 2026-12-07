@@ -155,11 +155,14 @@ COPY --from=helpers caddy/caddy /usr/libexec/halogen/caddy
 COPY --from=helpers caddy/licenses/ /usr/share/licenses/halos-caddy/
 COPY --from=helpers tool-eval-bench/tool_eval_bench/ /usr/lib/halos/tool-eval-bench/tool_eval_bench/
 COPY --from=helpers tool-eval-bench/licenses/ /usr/share/licenses/tool-eval-bench/
+COPY --from=helpers console/halos /usr/bin/halos
+COPY --from=helpers console/licenses/ /usr/share/licenses/halos-console/
 # The compilers each helper stage used, for the build record (scripts/build-info.sh, #121).
 COPY --from=helpers bf16-to-hgn/toolchain.txt /tmp/toolchain-1.txt
 COPY --from=helpers dashboard/toolchain.txt /tmp/toolchain-2.txt
 COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-3.txt
 COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-4.txt
+COPY --from=helpers console/toolchain.txt /tmp/toolchain-5.txt
 
 # Upstream's clock script and terms, unmodified and checked by hash.
 RUN set -eu; \
@@ -210,6 +213,9 @@ RUN set -eu; \
       /usr/libexec/halogen/caddy adapt --config /usr/share/halos/search/relay.caddy --adapter caddyfile > /dev/null; \
     grep -q '@SECRET@' /usr/share/halos/search/settings.yml; \
     chmod 0755 /usr/bin/halosctl /usr/bin/halogenctl /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
+    # The console (built and tested in Containerfile.helpers) runs here too, and wants root.
+    /usr/bin/halos --help | grep -q 'sudo halos console'; \
+    if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every
     # file's time to 0, which would make time-checked caches look stale at every run).
@@ -297,7 +303,7 @@ RUN set -eu; \
       || { echo "versions.env must pin the 27B download to a commit with its hashes (scripts/pin-model.sh 27B)" >&2; exit 1; }; \
     printf '%s\n' "$HALOGEN_35B_REVISION" | grep -qxE '[0-9a-f]{40}' && [ -n "$HALOGEN_35B_REPO" ] && [ -n "$HALOGEN_35B_SHA256" ] \
       || { echo "versions.env must pin the 35B-A3B download to a commit with its hashes (scripts/pin-model.sh 35B)" >&2; exit 1; }; \
-    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt > /usr/share/halogen/toolchains.txt; \
+    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt /tmp/toolchain-5.txt > /usr/share/halogen/toolchains.txt; \
     rm -f /tmp/toolchain-*.txt; \
     rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/share/halogen/packages.txt; \
     grep -q '^kernel-core-' /usr/share/halogen/packages.txt; \

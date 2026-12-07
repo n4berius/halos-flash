@@ -60,7 +60,7 @@ name, but allows saying halOS runs Halogen.
 | `files/usr/libexec/halogen/settings-tui`, `files/usr/share/halogen/npu-models.list`, `files/usr/share/halogen/option-kinds` | The settings screen behind `halogenctl settings` (Python curses), its list of Halogen's NPU models, and what each option takes (from FLAGS.md; check it with every Halogen pin) |
 | `docs/` | `GUIDE.md` (using the machine: settings, updates, each feature and its reasons; INSTALL.md holds only the installation, first boot and disk unlock), `CLI.md` (every command; update it with a command or option), `CLIENTS.md` (connecting apps and coding agents, and trusting the certificate per agent, from each project's docs and source) |
 | `CHANGELOG.md`, `ROADMAP.md` | What each release changed (PRs add to Unreleased), and the order of the work ahead |
-| `src/` | halOS's own source: `dashboard-nodump.c` (built in `Containerfile.helpers`' dashboard stage), `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`) |
+| `src/` | halOS's own source: `dashboard-nodump.c` (built in `Containerfile.helpers`' dashboard stage), `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
 | `tests/` | `run.sh` (fast checks, no GPU or network), `iso-install.sh` + `vm-login.py` (QEMU install test) |
 | `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md or `.claude/agents` |
 | `.claude/agents/` | Subagents: `code-reviewer` (QA review before merge) and `security-auditor` (audit, zero-cost hardening ideas). Both only read and report |
@@ -388,6 +388,20 @@ name, but allows saying halOS runs Halogen.
   `/var/log/audit`, `/var/home`, `/var/srv/configs`, `/var/srv/logs` (4 GiB, #107) and `/var/srv/models`. The guided install
   names them `halos-root`, `-var`, `-log`, `-audit`, `-home`, `-configs`, `-logs`, `-models` (VG `halos`);
   older installs keep Anaconda's `<product>_<hostname>` names (freyja: `halogen_freyja`).
+- Console (phase 1 and 2 of the owner's console plan, Claude Doc "halOS console: one TUI and a remote
+  client"): `sudo halos console` (`src/console`) is read-only and root-only. It reads `halosctl
+  version --json` (at start and on `r` only: bootc status is under the os-update audit key),
+  `halogenctl status --json` (every 5 min and on `r`: render-config twice through systemd-run, an
+  audit record each) and `halogenctl selftest --json` (one JSON object per line: header, checks as
+  they run, summary; on fd 3, everything else to /dev/null; `as_owner`/`run`/`run_alone` close fd 3
+  so nothing run as halogen can write to or hold the report), the dashboard's
+  `127.0.0.1:18732/api/snapshot` (never Halogen's `/metrics`: one reader only), Halogen's `/health`
+  when the dashboard is off, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Every
+  string drawn goes through `clean` (an allow-list: graphic characters and space; format characters
+  go). Commands run in their own process group, killed whole at their limit or on quit, with
+  `WaitDelay`; HTTP follows no redirect and no proxy; journal lines over 1 MiB are skipped; user
+  units show as `<uid>/<unit>`, self-given names in brackets. Next phases (root
+  `halosd`, actions, laptop client over SSH forced command, opt-in lockdown) wait for the owner.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

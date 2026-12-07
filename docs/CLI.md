@@ -1,6 +1,6 @@
 # halOS command reference
 
-halOS has three commands of its own. Run them with `sudo`. `halosctl help` gives the same
+halOS has four commands of its own. Run them with `sudo`. `halosctl help` gives the same
 data in short form. If you give `halogenctl` a command that it doesn't know, it prints a summary
 of one line.
 
@@ -9,6 +9,7 @@ of one line.
 | [`halosctl`](#halosctl-the-operating-system) | The operating system: updates, editions, power, SSH, the dashboard, HTTPS |
 | [`halogenctl`](#halogenctl-halogen-and-its-models) | Halogen: the server, its settings, models and checkpoints, checks and benchmarks |
 | [`halogen-enroll-tpm`](#halogen-enroll-tpm) | The TPM unlock of the encrypted disk |
+| [`halos`](#halos-the-console) | A full-screen view of the machine. It changes nothing |
 
 [INSTALL.md](../INSTALL.md) tells how to install, and [Running halOS](GUIDE.md) tells the
 reasons for each feature. This page tells what each command does. Halogen's
@@ -40,6 +41,7 @@ Common options:
 | Command | What it does |
 |---|---|
 | `halosctl version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. This is the default when you give no command. |
+| `halosctl version --json` | Gives the same data as JSON, for scripts. |
 | `halosctl upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
 | `halosctl switch alpha\|rc\|release\|edge\|kernel-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` and `rc` are test releases. `beta` still works and gets the same releases as `rc`. There are no more beta releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. Each channel also gets the newer releases of the more stable channels. |
 | `halosctl rollback [--to <release>] [--reboot] [--yes]` | Starts the previous image at the next boot. With `--to`, it starts an exact release, for example `0.20.7-1-stable` or an older name such as `0.20.0`. An exact release such as `0.20.7-1-stable` never changes, so it gets no weekly Fedora fixes. With a plain version such as `0.20.7`, the machine is not pinned: it follows the newest stable release of that Halogen version and its weekly rebuild. |
@@ -99,6 +101,7 @@ after a change, halOS puts back the previous setting automatically.
 | Command | What it does |
 |---|---|
 | `halogenctl status` | Shows the state of the download-and-check step and of the server, which Flash checkpoint Halogen serves, and the model name that apps must use. This is the default. |
+| `sudo halogenctl status --json` | Gives the same data as JSON, for scripts. It contains no secret. |
 | `halogenctl start`, `stop`, `restart` | Starts, stops or restarts Halogen. Before a restart, it downloads only what is missing or changed. |
 | `halogenctl logs [lines]` | Shows the logs of Halogen and of the download step together (100 lines by default). On a terminal, it shows new lines as they come. |
 | `halogenctl fetch-logs [lines]` | Shows only the log of the download-and-check step. |
@@ -135,6 +138,7 @@ To change the settings, run `sudo halogenctl settings`. You can also edit the fi
 | Command | What it does |
 |---|---|
 | `halogenctl selftest` | Runs the checklist of the hardware and the setup. It changes nothing. It shows PASS, WARN, FAIL, SKIP or INFO for each item, with what to do. |
+| `sudo halogenctl selftest --json` | Runs the same checklist and writes one JSON object on each line: a header, each item when it is done, and a summary. |
 | `halogenctl bench [--quick]` | Measures the server while it runs, with Halogen's own tool, and saves the report in `/srv/configs/bench/`. `--quick` takes less than a minute. |
 | `halogenctl bench tools [--quick]` | Measures how well the model calls tools, with [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), while the server runs. A full run is 69 scenarios, three times each, at the settings of the public leaderboard, and takes tens of minutes or more. `--quick` is 15 scenarios, one time. The report goes in `/srv/configs/bench/tools/`. |
 
@@ -184,6 +188,22 @@ with Secure Boot off that check does not stop a changed boot loader from getting
 When a tang server unlocks the disk with `--tpm and` or `--tpm off` (`halosctl tang-unlock`), the
 command refuses: a TPM-only unlock would let the machine unlock away from your network. After a
 BIOS or Secure Boot change, use `sudo halosctl tang-unlock renew` instead.
+
+## halos: the console
+
+`sudo halos console` shows the machine in one full-screen view. It changes nothing. To make
+changes, use `halosctl` and `halogenctl`. Press `1`, `2` or `3` (or Tab) to go to a screen,
+and `q` to stop.
+
+| Screen | What it shows | Keys |
+|---|---|---|
+| 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed, slots, KV cache and requests (from the dashboard). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The use of each disk volume. The newest log lines | `r` reads the state again |
+| 2 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
+| 3 Health | The selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | `r` runs the selftest, `f` shows only warnings and failures |
+
+The live numbers of Halogen come from the dashboard. If the dashboard is off
+(`halosctl dashboard off`), the console tells only if Halogen answers. You can use the console
+over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 
 ## Files
 

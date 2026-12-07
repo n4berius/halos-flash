@@ -1,0 +1,465 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+const (
+	screenOverview = iota
+	screenLogs
+	screenHealth
+	screens
+)
+
+var screenNames = []string{"Overview", "Logs", "Health"}
+
+const (
+	sysEvery = 2 * time.Second
+	// halogenctl status asks render-config twice, and each run from a login is an audit record
+	// (its exec rule), so it is read every 5 minutes and on r; the engine line is live anyway.
+	// halosctl version (bootc status, also under the os-update audit key) only at start and on r.
+	statusEvery = 5 * time.Minute
+	histLen     = 120
+	maxLogs     = 5000
+)
+
+type model struct {
+	cfg    Config
+	ctx    context.Context
+	cancel context.CancelFunc
+	now    func() time.Time
+
+	w, h   int
+	screen int
+	host   string
+
+	osInfo   OSInfo
+	osErr    string
+	endpoint string
+	hal      HalogenStatus
+	halErr   string
+	halAt    time.Time
+
+	snap     Snapshot
+	snapErr  string
+	healthOK bool
+
+	cpuPrev    CPUTimes
+	cpu        float64
+	mem        Mem
+	load       string
+	uptime     time.Duration
+	gpu        GPU
+	cpuTemp    int64
+	hasCPUTemp bool
+	profile    string
+	npu        bool
+	disks      []Disk
+	genHist    []float64
+	prefHist   []float64
+	cpuHist    []float64
+	gpuHist    []float64
+
+	logSrc    int
+	logs      []LogLine
+	logCh     chan LogLine
+	logCancel context.CancelFunc
+	logOff    int // lines scrolled up from the newest
+
+	checks   []Check
+	header   *Check
+	summary  *Check
+	running  bool
+	stCh     chan Check
+	stDone   chan error
+	stErr    string
+	stAt     time.Time
+	sel      int
+	problems bool
+}
+
+func newModel(ctx context.Context, cfg Config) *model {
+	h, _ := os.Hostname()
+	ctx, cancel := context.WithCancel(ctx) // quitting ends every command still running
+	return &model{cfg: cfg, ctx: ctx, cancel: cancel, now: time.Now, host: cut(clean(h), 40), w: 100, h: 30}
+}
+
+// --- messages -----------------------------------------------------------------------------
+
+type sysMsg struct {
+	cpu      CPUTimes
+	mem      Mem
+	load     string
+	uptime   time.Duration
+	gpu      GPU
+	cpuTemp  int64
+	hasTemp  bool
+	profile  string
+	npu      bool
+	disks    []Disk
+	snap     Snapshot
+	snapErr  error
+	healthOK bool
+}
+type sysTick struct{}
+type halMsg struct {
+	st  HalogenStatus
+	err error
+}
+type halTick struct{}
+type osMsg struct {
+	info     OSInfo
+	err      error
+	endpoint string
+}
+type logMsg struct {
+	ch   chan LogLine
+	line LogLine
+	ok   bool
+}
+type checkMsg struct {
+	ch chan Check
+	c  Check
+	ok bool
+}
+
+// checkDone comes once every line has been read: the run's error is sent before its channel closes.
+type checkDone struct {
+	ch  chan Check
+	err error
+}
+
+func (m *model) readSys() tea.Cmd {
+	cfg, ctx := m.cfg, m.ctx
+	return func() tea.Msg {
+		var s sysMsg
+		s.cpu, _ = readCPU(cfg.Proc)
+		s.mem, _ = readMem(cfg.Proc)
+		s.load = readLoad(cfg.Proc)
+		s.uptime = readUptime(cfg.Proc)
+		s.gpu = readGPU(cfg.Sys)
+		s.cpuTemp, s.hasTemp = readCPUTemp(cfg.Sys)
+		s.profile = readWord(cfg.Sys + "/firmware/acpi/platform_profile")
+		s.npu = npuPresent(cfg.Dev)
+		s.disks = readDisks(cfg.Volumes)
+		s.snap, s.snapErr = readSnapshot(ctx, cfg)
+		if s.snapErr != nil {
+			s.healthOK = healthUp(ctx, cfg)
+		}
+		return s
+	}
+}
+
+func (m *model) readHal() tea.Cmd {
+	cfg, ctx := m.cfg, m.ctx
+	return func() tea.Msg { st, err := readHalogen(ctx, cfg); return halMsg{st, err} }
+}
+
+func (m *model) readOS() tea.Cmd {
+	cfg, ctx := m.cfg, m.ctx
+	return func() tea.Msg {
+		info, err := readOS(ctx, cfg)
+		return osMsg{info, err, readEndpoint(ctx, cfg)}
+	}
+}
+
+func after(d time.Duration, msg tea.Msg) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
+}
+
+func waitLog(ch chan LogLine) tea.Cmd {
+	return func() tea.Msg { l, ok := <-ch; return logMsg{ch, l, ok} }
+}
+
+func waitCheck(ch chan Check, done chan error) tea.Cmd {
+	return func() tea.Msg {
+		c, ok := <-ch
+		if !ok {
+			return checkDone{ch, <-done}
+		}
+		return checkMsg{ch, c, ok}
+	}
+}
+
+// startLogs follows the chosen journal source from its last 300 lines.
+func (m *model) startLogs() tea.Cmd {
+	if m.logCancel != nil {
+		m.logCancel()
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	ch := make(chan LogLine, 256)
+	m.logCancel, m.logCh, m.logs, m.logOff = cancel, ch, nil, 0
+	cfg, src := m.cfg, logSources[m.logSrc]
+	go func() {
+		defer close(ch)
+		if err := followJournal(ctx, cfg, src, 300, ch); err != nil && ctx.Err() == nil {
+			ch <- LogLine{Time: time.Now(), Unit: "console", Priority: 3, Text: "journalctl stopped: " + cut(clean(err.Error()), 200)}
+		}
+	}()
+	return waitLog(ch)
+}
+
+func (m *model) startSelftest() tea.Cmd {
+	if m.running {
+		return nil
+	}
+	ch, done := make(chan Check, 64), make(chan error, 1)
+	m.stCh, m.stDone, m.running, m.checks, m.header, m.summary, m.stErr, m.sel = ch, done, true, nil, nil, nil, "", 0
+	m.stAt = m.now()
+	cfg, ctx := m.cfg, m.ctx
+	go func() { err := runSelftest(ctx, cfg, ch); done <- err; close(ch) }()
+	return waitCheck(ch, done)
+}
+
+func (m *model) Init() tea.Cmd {
+	return tea.Batch(m.readSys(), m.readHal(), m.readOS(), m.startLogs())
+}
+
+func push(h []float64, v float64) []float64 {
+	h = append(h, v)
+	if len(h) > histLen {
+		h = h[len(h)-histLen:]
+	}
+	return h
+}
+
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = msg.Width, msg.Height
+	case sysTick:
+		return m, m.readSys()
+	case sysMsg:
+		if m.cpuPrev.Total > 0 {
+			m.cpu = cpuPercent(m.cpuPrev, msg.cpu)
+			m.cpuHist = push(m.cpuHist, m.cpu)
+		}
+		m.cpuPrev = msg.cpu
+		m.mem, m.load, m.uptime, m.gpu = msg.mem, msg.load, msg.uptime, msg.gpu
+		m.cpuTemp, m.hasCPUTemp, m.profile, m.npu, m.disks = msg.cpuTemp, msg.hasTemp, msg.profile, msg.npu, msg.disks
+		if m.gpu.Found {
+			m.gpuHist = push(m.gpuHist, float64(m.gpu.Busy))
+		}
+		m.healthOK = msg.healthOK
+		if msg.snapErr != nil {
+			m.snap, m.snapErr = Snapshot{}, cut(clean(msg.snapErr.Error()), 120)
+		} else {
+			m.snap, m.snapErr = msg.snap, ""
+			if l := m.snap.Latest; l != nil {
+				m.genHist = push(m.genHist, val(l.Throughput))
+				m.prefHist = push(m.prefHist, val(l.PrefillThroughput))
+			}
+		}
+		return m, after(sysEvery, sysTick{})
+	case halTick:
+		return m, m.readHal()
+	case halMsg:
+		if msg.err != nil {
+			m.halErr = clean(msg.err.Error())
+		} else {
+			m.hal, m.halErr, m.halAt = msg.st, "", m.now()
+		}
+		return m, after(statusEvery, halTick{})
+	case osMsg:
+		if msg.err != nil {
+			m.osErr = clean(msg.err.Error())
+		} else {
+			m.osInfo, m.osErr = msg.info, ""
+		}
+		if msg.endpoint != "" {
+			m.endpoint = msg.endpoint
+		}
+	case logMsg:
+		if msg.ch != m.logCh || !msg.ok {
+			return m, nil // a source left behind, or journalctl ended
+		}
+		m.logs = append(m.logs, msg.line)
+		if len(m.logs) > maxLogs {
+			m.logs = m.logs[len(m.logs)-maxLogs:]
+		}
+		if m.logOff > 0 {
+			m.logOff++ // stay on the same lines while scrolled up
+		}
+		return m, waitLog(msg.ch)
+	case checkMsg:
+		if msg.ch != m.stCh {
+			return m, nil
+		}
+		c := msg.c
+		switch c.Type {
+		case "header":
+			m.header = &c
+		case "summary":
+			m.summary = &c
+		case "check":
+			m.checks = append(m.checks, c)
+		}
+		return m, waitCheck(msg.ch, m.stDone)
+	case checkDone:
+		if msg.ch != m.stCh {
+			return m, nil
+		}
+		m.running = false
+		if msg.err != nil && m.summary == nil {
+			m.stErr = cut(clean(msg.err.Error()), 200)
+		}
+	case tea.KeyPressMsg:
+		return m, m.key(msg.String())
+	}
+	return m, nil
+}
+
+func (m *model) key(k string) tea.Cmd {
+	switch k {
+	case "q", "ctrl+c":
+		m.cancel()
+		return tea.Quit
+	case "1", "2", "3":
+		m.screen = int(k[0] - '1')
+		return nil
+	case "tab":
+		m.screen = (m.screen + 1) % screens
+		return nil
+	case "shift+tab":
+		m.screen = (m.screen + screens - 1) % screens
+		return nil
+	case "ctrl+l":
+		return tea.ClearScreen
+	}
+	switch m.screen {
+	case screenOverview:
+		if k == "r" {
+			return tea.Batch(m.readHal(), m.readOS())
+		}
+	case screenLogs:
+		page := m.logRows() - 1
+		switch k {
+		case "s", "right":
+			m.logSrc = (m.logSrc + 1) % len(logSources)
+			return m.startLogs()
+		case "S", "left":
+			m.logSrc = (m.logSrc + len(logSources) - 1) % len(logSources)
+			return m.startLogs()
+		case "up", "k":
+			m.logOff++
+		case "down", "j":
+			m.logOff--
+		case "pgup", "b":
+			m.logOff += page
+		case "pgdown", "space":
+			m.logOff -= page
+		case "home", "g":
+			m.logOff = len(m.logs)
+		case "end", "G":
+			m.logOff = 0
+		}
+		m.logOff = clamp(m.logOff, 0, max(0, len(m.logs)-m.logRows()))
+	case screenHealth:
+		list := m.shownChecks()
+		switch k {
+		case "r", "enter":
+			return m.startSelftest()
+		case "f":
+			m.problems = !m.problems
+			m.sel = 0
+		case "up", "k":
+			m.sel--
+		case "down", "j":
+			m.sel++
+		case "pgup":
+			m.sel -= 10
+		case "pgdown":
+			m.sel += 10
+		case "home", "g":
+			m.sel = 0
+		case "end", "G":
+			m.sel = len(list) - 1
+		}
+		m.sel = clamp(m.sel, 0, max(0, len(m.shownChecks())-1))
+	}
+	return nil
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func val(p *float64) float64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+func (m *model) shownChecks() []Check {
+	if !m.problems {
+		return m.checks
+	}
+	var out []Check
+	for _, c := range m.checks {
+		if c.Status == "WARN" || c.Status == "FAIL" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (m *model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.WindowTitle = "halOS console: " + m.host
+	return v
+}
+
+func (m *model) render() string {
+	if m.w < 40 || m.h < 12 {
+		return "The window is too small for the console (40×12 at least)."
+	}
+	top := m.titleBar()
+	foot := m.footer()
+	bodyH := m.h - lipgloss.Height(top) - lipgloss.Height(foot)
+	var body string
+	switch m.screen {
+	case screenLogs:
+		body = m.viewLogs(bodyH)
+	case screenHealth:
+		body = m.viewHealth(bodyH)
+	default:
+		body = m.viewOverview(bodyH)
+	}
+	body = lipgloss.NewStyle().Width(m.w).Height(bodyH).MaxHeight(bodyH).Render(body)
+	return lipgloss.JoinVertical(lipgloss.Left, top, body, foot)
+}
+
+func fmtDur(d time.Duration) string {
+	d = d.Round(time.Minute)
+	days := int(d.Hours()) / 24
+	h := int(d.Hours()) % 24
+	mins := int(d.Minutes()) % 60
+	if days > 0 {
+		return fmt.Sprintf("%dd %dh", days, h)
+	}
+	return fmt.Sprintf("%dh %02dm", h, mins)
+}
+
+func gib(b uint64) string { return fmt.Sprintf("%.1f GiB", float64(b)/(1<<30)) }
+
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "–"
+	}
+	return s
+}

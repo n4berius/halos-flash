@@ -115,6 +115,12 @@ assert "COPY src/dashboard-nodump.c" in hf and "COPY --from=helpers dashboard/da
   and "PR_SET_DUMPABLE, 0" in open("src/dashboard-nodump.c").read(), "the dashboard's not-dumpable library isn't built or shipped"
 assert "/usr/share/licenses/halogen-dashboard/" in cf and "ibm-plex-sans" in hf and "crates.txt" in hf, "halogen-dashboard's licences aren't shipped"
 notices = open("THIRD-PARTY-NOTICES.md").read()
+# halOS's own sources hold no compiled program (a local go build once left one beside the console).
+import subprocess
+for f in subprocess.run(["git", "ls-files", "-z", "src"], capture_output=True, check=True).stdout.decode().split("\0"):
+    if f and os.path.isfile(f):
+        with open(f, "rb") as fh:
+            assert fh.read(4) != b"\x7fELF", f"{f} is a compiled program: only sources belong in src/"
 # Caddy (halos-proxy) is built from src/caddy's pinned modules, with its four DNS providers, and its
 # licences ship.
 gomod = open("src/caddy/go.mod").read()

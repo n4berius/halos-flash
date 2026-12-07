@@ -9,3 +9,8 @@ updates:
     directory: /src/caddy
     schedule:
       interval: weekly
+  # halOS's console (src/console): Bubble Tea and Lip Gloss.
+  - package-ecosystem: gomod
+    directory: /src/console
+    schedule:
+      interval: weekly

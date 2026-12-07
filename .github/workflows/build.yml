@@ -47,7 +47,7 @@ jobs:
       - name: Go tests
         run: scripts/go-test.sh
       - name: go.mod and go.sum are unchanged
-        run: git diff --exit-code -- src/caddy
+        run: git diff --exit-code -- src/caddy src/console
 
   # bf16-to-hgn, halogen-dashboard and Caddy (Containerfile.helpers), built once on the base by
   # digest and handed to the four image jobs as an artifact of this run only (#122): they took

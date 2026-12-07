@@ -10,6 +10,12 @@ it promotes.
 
 ## Unreleased
 
+- New: `sudo halos console`, a full-screen view of the machine in the style of Talos's
+  dashboard. It shows Halogen (service, checkpoint, model id and live speed), the system (CPU,
+  memory, GPU, temperatures, power), the release and the next boot, the disks, the journal and
+  the selftest. It only reads: changes still go through `halosctl` and `halogenctl` (#205).
+- `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
+  the same facts as JSON, for scripts and for the console (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
   GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU (#203).
 - Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull

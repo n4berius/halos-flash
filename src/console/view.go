@@ -1,0 +1,489 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+)
+
+// One palette, readable on dark and light terminals; status colours mean the same everywhere.
+var (
+	cAccent = lipgloss.Color("#38BDF8")
+	cGood   = lipgloss.Color("#4ADE80")
+	cWarn   = lipgloss.Color("#FACC15")
+	cBad    = lipgloss.Color("#F87171")
+	cDim    = lipgloss.Color("#7C8696")
+	cBorder = lipgloss.Color("#3B4252")
+	cBarBg  = lipgloss.Color("#1E2430")
+
+	sBold   = lipgloss.NewStyle().Bold(true)
+	sDim    = lipgloss.NewStyle().Foreground(cDim)
+	sAccent = lipgloss.NewStyle().Foreground(cAccent)
+	sGood   = lipgloss.NewStyle().Foreground(cGood)
+	sWarn   = lipgloss.NewStyle().Foreground(cWarn)
+	sBad    = lipgloss.NewStyle().Foreground(cBad)
+	sTitle  = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
+)
+
+func (m *model) titleBar() string {
+	left := sTitle.Render(" halOS ") + sDim.Render("▸ ") + sBold.Render(m.host)
+	if m.endpoint != "" {
+		left += sDim.Render("  " + m.endpoint)
+	}
+	var tabs []string
+	for i, n := range screenNames {
+		label := fmt.Sprintf(" %d %s ", i+1, n)
+		if i == m.screen {
+			tabs = append(tabs, lipgloss.NewStyle().Background(cAccent).Foreground(lipgloss.Color("#0B1220")).Bold(true).Render(label))
+		} else {
+			tabs = append(tabs, sDim.Render(label))
+		}
+	}
+	right := strings.Join(tabs, "") + " " + sDim.Render(m.now().Format("15:04:05")) + " "
+	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		left = cut(left, max(0, m.w-lipgloss.Width(right)-1))
+		gap = max(1, m.w-lipgloss.Width(left)-lipgloss.Width(right))
+	}
+	line := left + strings.Repeat(" ", gap) + right
+	return lipgloss.NewStyle().Width(m.w).Render(line) + "\n" + sDim.Render(strings.Repeat("─", m.w))
+}
+
+func (m *model) footer() string {
+	keys := map[int]string{
+		screenOverview: "r refresh",
+		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
+		screenHealth:   "r run selftest  f problems only  ↑↓ select",
+	}[m.screen]
+	s := " 1-3/Tab screens  " + keys + "  q quit   read-only: changes still go through halosctl and halogenctl"
+	return sDim.Render(cut(s, m.w))
+}
+
+// panel draws a titled box exactly w cells wide (borders included) with body inside.
+func panel(title, body string, w, h int) string {
+	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(cBorder).
+		Padding(0, 1).Width(w)
+	if h > 0 {
+		st = st.Height(h).MaxHeight(h)
+	}
+	inner := w - 4
+	var lines []string
+	for _, l := range strings.Split(body, "\n") {
+		lines = append(lines, cut(l, inner))
+	}
+	box := st.Render(strings.Join(lines, "\n"))
+	// The title sits on the top border, Talos-style.
+	parts := strings.SplitN(box, "\n", 2)
+	if len(parts) == 2 && inner > 4 {
+		t := " " + cut(title, inner-2) + " "
+		top := lipgloss.NewStyle().Foreground(cBorder).Render("╭─") + sTitle.Render(t) +
+			lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("─", max(0, w-3-lipgloss.Width(t)))+"╮")
+		box = top + "\n" + parts[1]
+	}
+	return box
+}
+
+// bar draws pct (0-100) as a w-cell gauge, green, then yellow over 75%, red over 90%.
+func bar(pct float64, w int) string {
+	if w < 1 {
+		return ""
+	}
+	pct = max(0, min(100, pct))
+	n := int(pct/100*float64(w) + 0.5)
+	col := cGood
+	if pct > 90 {
+		col = cBad
+	} else if pct > 75 {
+		col = cWarn
+	}
+	return lipgloss.NewStyle().Foreground(col).Render(strings.Repeat("█", n)) +
+		lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("░", w-n))
+}
+
+var sparks = []rune("▁▂▃▄▅▆▇█")
+
+// spark draws the last w values of h, scaled to their own peak.
+func spark(h []float64, w int) string {
+	if w < 1 {
+		return ""
+	}
+	if len(h) > w {
+		h = h[len(h)-w:]
+	}
+	peak := 0.0
+	for _, v := range h {
+		peak = max(peak, v)
+	}
+	var b strings.Builder
+	for i := 0; i < w-len(h); i++ {
+		b.WriteRune(' ')
+	}
+	for _, v := range h {
+		i := 0
+		if peak > 0 {
+			i = int(v / peak * float64(len(sparks)-1))
+		}
+		b.WriteRune(sparks[clamp(i, 0, len(sparks)-1)])
+	}
+	return sAccent.Render(b.String())
+}
+
+// row is "label   value" with the label padded to lw cells.
+func row(label string, lw int, value string) string {
+	return sDim.Render(fmt.Sprintf("%-*s", lw, label)) + value
+}
+
+func badge(state string) string {
+	switch state {
+	case "active", "up", "PASS":
+		return sGood.Render("● " + state)
+	case "activating", "reloading", "deactivating", "degraded", "WARN", "starting":
+		return sWarn.Render("● " + state)
+	case "failed", "down", "FAIL":
+		return sBad.Render("● " + state)
+	default:
+		return sDim.Render("○ " + orDash(state))
+	}
+}
+
+func num(p *float64, format string) string {
+	if p == nil {
+		return sDim.Render("–")
+	}
+	return fmt.Sprintf(format, *p)
+}
+
+// --- Overview -----------------------------------------------------------------------------
+
+func (m *model) viewOverview(h int) string {
+	two := m.w >= 100
+	colW := m.w
+	if two {
+		colW = m.w / 2
+	}
+	engine := panel("Halogen", m.engineBody(colW-4), colW, 0)
+	system := panel("System", m.systemBody(colW-4), colW, 0)
+	osP := panel("halOS", m.osBody(colW-4), colW, 0)
+	disk := panel("Storage", m.diskBody(colW-4), colW, 0)
+	var grid string
+	if two {
+		eh := max(lipgloss.Height(engine), lipgloss.Height(system))
+		oh := max(lipgloss.Height(osP), lipgloss.Height(disk))
+		r1 := lipgloss.JoinHorizontal(lipgloss.Top,
+			panel("Halogen", m.engineBody(colW-4), colW, eh), panel("System", m.systemBody(m.w-colW-4), m.w-colW, eh))
+		r2 := lipgloss.JoinHorizontal(lipgloss.Top,
+			panel("halOS", m.osBody(colW-4), colW, oh), panel("Storage", m.diskBody(m.w-colW-4), m.w-colW, oh))
+		grid = lipgloss.JoinVertical(lipgloss.Left, r1, r2)
+	} else {
+		grid = lipgloss.JoinVertical(lipgloss.Left, engine, system, osP, disk)
+	}
+	left := h - lipgloss.Height(grid)
+	if left >= 4 {
+		grid = lipgloss.JoinVertical(lipgloss.Left, grid,
+			panel("Log: "+logSources[m.logSrc].Name, m.logLines(left-2, m.w-4, 0), m.w, left))
+	}
+	return grid
+}
+
+func (m *model) engineBody(w int) string {
+	const lw = 13
+	h := m.hal
+	var b []string
+	state := clean(h.Halogen.State)
+	if m.halErr != "" && state == "" {
+		state = "unknown"
+	}
+	line := row("Service", lw, badge(state))
+	if h.Halogen.Fetch == "active" || h.Halogen.Fetch == "activating" {
+		line += sWarn.Render("  downloading/checking")
+	}
+	b = append(b, line)
+	served := clean(h.Flash.Served)
+	if served != "" {
+		s := served
+		if h.Flash.ByMemory {
+			s += sDim.Render(" (by memory)")
+		}
+		b = append(b, row("Checkpoint", lw, s))
+	}
+	if h.Flash.FallbackReason != nil {
+		b = append(b, sWarn.Render("  you chose "+clean(h.Flash.Chosen)+": "+clean(*h.Flash.FallbackReason)))
+	}
+	if h.ModelID != "" {
+		b = append(b, row("Model id", lw, clean(h.ModelID)))
+	}
+	if h.APIKey == "off" {
+		b = append(b, row("API key", lw, sBad.Render("off: anyone who reaches 8731 can use it")))
+	}
+	if len(h.Duplicates) > 0 {
+		b = append(b, sWarn.Render("  set twice in halogen.env: "+clean(strings.Join(h.Duplicates, " "))))
+	}
+	if m.halErr != "" {
+		b = append(b, sBad.Render("  status: "+m.halErr))
+	}
+	s := m.snap.Latest
+	switch {
+	case s != nil:
+		b = append(b, row("Engine", lw, badge(clean(s.Status))))
+		sw := max(0, w-lw-22)
+		b = append(b, row("Generation", lw, fmt.Sprintf("%-20s", num(s.Throughput, "%.1f tok/s")))+spark(m.genHist, sw))
+		b = append(b, row("Prefill", lw, fmt.Sprintf("%-20s", num(s.PrefillThroughput, "%.0f tok/s")))+spark(m.prefHist, sw))
+		b = append(b, row("Slots", lw, num(s.BusySlots, "%.0f busy")+", "+num(s.Queued, "%.0f queued")))
+		if s.KVUse != nil {
+			b = append(b, row("KV cache", lw, bar(*s.KVUse*100, max(4, w-lw-8))+fmt.Sprintf(" %3.0f%%", *s.KVUse*100)))
+		}
+		b = append(b, row("Requests", lw, num(s.RequestsPerMin, "%.1f/min")+sDim.Render("  cache hits ")+num(pct(s.CacheHitRate), "%.0f%%")+
+			sDim.Render("  drafts ")+num(pct(s.DraftAcceptance), "%.0f%%")))
+	case m.snapErr != "":
+		if m.healthOK {
+			b = append(b, row("Engine", lw, badge("up")), sDim.Render("  live numbers come from the dashboard, which isn't answering"),
+				sDim.Render("  (sudo halosctl dashboard on)"))
+		} else {
+			b = append(b, row("Engine", lw, badge("down")), sDim.Render("  no answer on /health: sudo halogenctl logs"))
+		}
+	}
+	return strings.Join(b, "\n")
+}
+
+func pct(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p * 100
+	return &v
+}
+
+func (m *model) systemBody(w int) string {
+	const lw = 9
+	bw := max(4, w-lw-16)
+	var b []string
+	b = append(b, row("CPU", lw, bar(m.cpu, bw)+fmt.Sprintf(" %3.0f%%", m.cpu)))
+	if m.mem.Total > 0 {
+		used := m.mem.Total - m.mem.Available
+		b = append(b, row("Memory", lw, bar(100*float64(used)/float64(m.mem.Total), bw)+
+			fmt.Sprintf(" %s/%s", strings.TrimSuffix(gib(used), " GiB"), gib(m.mem.Total))))
+	}
+	if g := m.gpu; g.Found {
+		b = append(b, row("GPU", lw, bar(float64(g.Busy), bw)+fmt.Sprintf(" %3d%%", g.Busy)))
+		if g.GTTTotal > 0 {
+			b = append(b, row("GTT", lw, bar(100*float64(g.GTTUsed)/float64(g.GTTTotal), bw)+
+				fmt.Sprintf(" %s/%s", strings.TrimSuffix(gib(uint64(g.GTTUsed)), " GiB"), gib(uint64(g.GTTTotal)))))
+		}
+		var extra []string
+		if g.HasTemp {
+			extra = append(extra, fmt.Sprintf("GPU %.0f°C", float64(g.TempMilli)/1000))
+		}
+		if m.hasCPUTemp {
+			extra = append(extra, fmt.Sprintf("CPU %.0f°C", float64(m.cpuTemp)/1000))
+		}
+		if g.HasPower {
+			extra = append(extra, fmt.Sprintf("%.0f W", float64(g.PowerMicro)/1e6))
+		}
+		if len(extra) > 0 {
+			b = append(b, row("Sensors", lw, strings.Join(extra, "  ")))
+		}
+		b = append(b, row("", lw, spark(m.gpuHist, max(0, w-lw))))
+	} else {
+		b = append(b, row("GPU", lw, sDim.Render("not found")))
+	}
+	npu := sDim.Render("none")
+	if m.npu {
+		npu = "present"
+	}
+	b = append(b, row("NPU", lw, npu)+sDim.Render("  power profile ")+orDash(m.profile))
+	b = append(b, row("Load", lw, orDash(m.load))+sDim.Render("  up ")+fmtDur(m.uptime))
+	return strings.Join(b, "\n")
+}
+
+func (m *model) osBody(w int) string {
+	const lw = 11
+	o := m.osInfo
+	var b []string
+	if m.osErr != "" && o.Release == "" {
+		return sBad.Render("halosctl version: " + m.osErr)
+	}
+	if o.Release == "" {
+		return sDim.Render("reading…")
+	}
+	ch := sDim.Render("none (pinned)")
+	if o.Channel != nil {
+		ch = clean(*o.Channel)
+	}
+	ed := clean(o.Edition) + " edition"
+	if o.Kernel == "next" {
+		ed += ", " + sWarn.Render("test kernel")
+	}
+	b = append(b, row("Release", lw, sBold.Render(clean(o.Release))+sDim.Render("  ")+ed))
+	b = append(b, row("Channel", lw, ch)+sDim.Render("  Halogen ")+clean(o.Halogen.Version))
+	switch {
+	case o.RollbackQueued && o.Rollback != nil:
+		b = append(b, row("Next boot", lw, dep(o.Rollback)+sWarn.Render(" rollback queued")))
+	case o.Staged != nil:
+		b = append(b, row("Next boot", lw, dep(o.Staged)+sAccent.Render(" staged: reboot to use")))
+	default:
+		b = append(b, row("Next boot", lw, sDim.Render("no change staged")))
+	}
+	if o.Rollback != nil {
+		b = append(b, row("Rollback", lw, dep(o.Rollback)))
+	}
+	sig := sGood.Render("checked on every update")
+	if !o.SignaturesChecked {
+		sig = sWarn.Render("not checked yet: sudo halosctl upgrade")
+	}
+	b = append(b, row("Signatures", lw, sig))
+	return strings.Join(b, "\n")
+}
+
+// dep names a deployment by its release (the image's version label), and the tag it follows
+// when that says something else (a channel).
+func dep(d *Deployment) string {
+	if d == nil {
+		return "–"
+	}
+	ref := clean(d.Ref)
+	tag := ""
+	if i := strings.LastIndex(ref, ":"); i >= 0 && !strings.Contains(ref[i:], "/") {
+		tag = ref[i+1:]
+	}
+	if i := strings.Index(ref, "@sha256:"); i >= 0 {
+		tag = "pinned"
+	}
+	v := clean(d.Version)
+	switch {
+	case v == "":
+		return orDash(tag)
+	case tag == "" || tag == v:
+		return v
+	default:
+		return v + sDim.Render(" ("+tag+")")
+	}
+}
+
+func (m *model) diskBody(w int) string {
+	const lw = 9
+	if len(m.disks) == 0 {
+		return sDim.Render("reading…")
+	}
+	bw := max(4, w-lw-22)
+	var b []string
+	for _, d := range m.disks {
+		p := 100 * float64(d.Used) / float64(d.Total)
+		b = append(b, row(d.Label, lw, bar(p, bw)+fmt.Sprintf(" %3.0f%% of %s", p, gib(d.Total))))
+	}
+	return strings.Join(b, "\n")
+}
+
+// --- Logs ---------------------------------------------------------------------------------
+
+func (m *model) logRows() int { return max(1, m.h-4-3) }
+
+// logLines renders the n lines ending off lines above the newest, each cut to w cells.
+func (m *model) logLines(n, w, off int) string {
+	end := len(m.logs) - off
+	start := max(0, end-n)
+	var out []string
+	for _, l := range m.logs[start:max(start, end)] {
+		ts := l.Time.Format("15:04:05")
+		unit := fmt.Sprintf("%-14s", cut(l.Unit, 14))
+		text := l.Text
+		st := lipgloss.NewStyle()
+		switch {
+		case l.Priority <= 3:
+			st = sBad
+		case l.Priority == 4:
+			st = sWarn
+		}
+		out = append(out, sDim.Render(ts+" ")+sAccent.Render(unit)+" "+st.Render(cut(text, max(0, w-24))))
+	}
+	if len(out) == 0 {
+		return sDim.Render("no lines yet")
+	}
+	return strings.Join(out, "\n")
+}
+
+func (m *model) viewLogs(h int) string {
+	var tabs []string
+	for i, s := range logSources {
+		if i == m.logSrc {
+			tabs = append(tabs, sTitle.Render("["+s.Name+"]"))
+		} else {
+			tabs = append(tabs, sDim.Render(" "+s.Name+" "))
+		}
+	}
+	state := sGood.Render("following")
+	if m.logOff > 0 {
+		state = sWarn.Render(fmt.Sprintf("scrolled up %d lines (End: follow)", m.logOff))
+	}
+	head := " " + strings.Join(tabs, " ") + "   " + state
+	rows := max(1, h-2)
+	return head + "\n\n" + lipgloss.NewStyle().PaddingLeft(1).Render(m.logLines(rows, m.w-2, m.logOff))
+}
+
+// --- Health -------------------------------------------------------------------------------
+
+func statusStyle(s string) lipgloss.Style {
+	switch s {
+	case "PASS":
+		return sGood
+	case "WARN":
+		return sWarn
+	case "FAIL":
+		return sBad
+	default:
+		return sDim
+	}
+}
+
+func (m *model) viewHealth(h int) string {
+	var head []string
+	switch {
+	case m.running:
+		head = append(head, sWarn.Render(fmt.Sprintf(" Running the selftest… %d checks so far", len(m.checks))))
+	case m.summary != nil:
+		s := m.summary
+		head = append(head, fmt.Sprintf(" Selftest at %s: %s  %s  %s  %s", m.stAt.Format("15:04"),
+			sGood.Render(fmt.Sprintf("%d passed", s.Passed)), sWarn.Render(fmt.Sprintf("%d warnings", s.Warnings)),
+			sBad.Render(fmt.Sprintf("%d failed", s.Failed)), sDim.Render(fmt.Sprintf("%d skipped", s.Skipped))))
+	case m.stErr != "":
+		head = append(head, sBad.Render(" The selftest didn't finish: "+m.stErr))
+	default:
+		return "\n " + sBold.Render("Press r to run the selftest.") + "\n\n " +
+			sDim.Render("It checks the hardware and the setup and changes nothing (sudo halogenctl selftest).") + "\n " +
+			sDim.Render("It takes about a minute.")
+	}
+	if m.header != nil {
+		hd := m.header
+		head = append(head, sDim.Render(" "+cut(fmt.Sprintf("%s edition, Halogen %s, kernel %s, %s, BIOS %s",
+			hd.Edition, hd.Halogen, hd.Kernel, hd.Board, hd.BIOS), m.w-2)))
+	}
+	if m.problems {
+		head = append(head, sWarn.Render(" Showing warnings and failures only (f: all)"))
+	}
+	list := m.shownChecks()
+	detail := ""
+	if len(list) > 0 {
+		c := list[clamp(m.sel, 0, len(list)-1)]
+		detail = lipgloss.NewStyle().Width(m.w - 4).Render(statusStyle(c.Status).Render(c.Status+" "+c.Name) + ": " + c.Message)
+		detail = panel("Details", detail, m.w, 0)
+	}
+	rows := max(1, h-len(head)-1-lipgloss.Height(detail))
+	start := 0
+	if m.sel >= rows {
+		start = m.sel - rows + 1
+	}
+	var lines []string
+	for i := start; i < len(list) && i < start+rows; i++ {
+		c := list[i]
+		l := statusStyle(c.Status).Render(fmt.Sprintf(" %-4s ", c.Status)) + sBold.Render(fmt.Sprintf("%-20s", cut(c.Name, 20))) + " " +
+			cut(c.Message, max(0, m.w-29))
+		if i == m.sel {
+			l = lipgloss.NewStyle().Background(cBarBg).Width(m.w).Render(l)
+		}
+		lines = append(lines, l)
+	}
+	for len(lines) < rows {
+		lines = append(lines, "")
+	}
+	return strings.Join(head, "\n") + "\n" + strings.Join(lines, "\n") + "\n" + detail
+}
