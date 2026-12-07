@@ -21,6 +21,8 @@ type editor struct {
 	typing bool
 	input  []rune
 	err    string
+	ask    *Request // applying the tried value through halosd: asked once, Enter applies
+	value  string
 }
 
 type settingsMsg struct {
@@ -111,7 +113,11 @@ func (m *model) try(v string) {
 	if v == "" {
 		shown = "Halogen's default"
 	}
-	m.notice = "Preview only, nothing was saved: " + s.Name + " → " + shown + ". To change it today: " + s.Command
+	if req, ok := s.request(v); ok {
+		e.ask, e.value, e.err = &req, v, ""
+		return
+	}
+	m.notice = "Preview only, nothing was saved: " + s.Name + " → " + shown + ". halosd can't change this one; to change it: " + s.Command
 	m.edit = nil
 }
 
@@ -122,11 +128,24 @@ func (m *model) editKey(k string) tea.Cmd {
 		m.cancel()
 		return tea.Quit
 	case "esc":
+		if e.ask != nil {
+			m.notice = "Kept as a preview, nothing was saved: " + m.settings[e.idx].Name + ". x clears previews."
+			m.edit = nil
+			return nil
+		}
 		if e.typing && len(e.pick) > 0 {
 			e.typing, e.err = false, ""
 			return nil
 		}
 		m.edit = nil
+		return nil
+	}
+	if e.ask != nil {
+		if k == "enter" || k == "y" {
+			req, name := *e.ask, m.settings[e.idx].Name
+			m.edit = nil
+			return m.apply(name, req)
+		}
 		return nil
 	}
 	if e.typing {
@@ -174,7 +193,18 @@ func (m *model) editKey(k string) tea.Cmd {
 
 func (m *model) settingsKey(k string) tea.Cmd {
 	shown := m.shownSettings()
+	if m.askRestart {
+		m.askRestart = false
+		if k == "enter" || k == "y" {
+			return m.apply("", Request{Action: "halogen-restart"})
+		}
+		m.notice = "Halogen wasn't restarted."
+		return nil
+	}
 	switch k {
+	case "R":
+		m.askRestart, m.notice = true, ""
+		return nil
 	case "r":
 		return m.readSettings()
 	case "enter", "e":
@@ -268,6 +298,22 @@ func (m *model) settingsDetail(s Setting, w int) string {
 			}
 		}
 	}
+	if e := m.edit; e != nil && e.ask != nil {
+		shown := e.value
+		if shown == "" {
+			shown = "Halogen's default (the line is commented out)"
+		}
+		b = append(b, sBold.Render(cut(s.Name, w)), "")
+		label("Now", s.Value)
+		label("New", shown)
+		label("Runs", "sudo halosd: "+describe(*e.ask))
+		if ef := effect(*e.ask); ef != "" {
+			label("Then", ef)
+		}
+		b = append(b, "", sWarn.Render(cut("Apply it to this machine?", w)),
+			sDim.Render(cut("Enter (or y) applies, Esc keeps it as a preview only.", w)))
+		return strings.Join(b, "\n")
+	}
 	if e := m.edit; e != nil {
 		b = append(b, sBold.Render(cut(s.Name, w)), sWarn.Render(cut("Preview: nothing is saved yet.", w)), "")
 		if e.typing {
@@ -349,9 +395,12 @@ func wrapStyled(st lipgloss.Style, s string, w int) []string {
 
 func (m *model) viewSettings(h int) string {
 	var head []string
-	head = append(head, sDim.Render(cut(" halOS's switches and Halogen's options, as they are now. Enter tries a new value: a preview, nothing is saved.", m.w)))
+	head = append(head, sDim.Render(cut(" halOS's switches and Halogen's options, as they are now. Enter tries a new value; applying it asks first.", m.w)))
 	if n := len(m.preview); n > 0 {
 		head = append(head, sWarn.Render(cut(fmt.Sprintf(" %d change(s) previewed, not saved (x clears them)", n), m.w)))
+	}
+	if m.askRestart {
+		head = append(head, sWarn.Render(cut(" Restart Halogen now? Requests in progress stop. Enter or y restarts, any other key doesn't.", m.w)))
 	}
 	if m.notice != "" {
 		for _, l := range wrapText(m.notice, m.w-2) {

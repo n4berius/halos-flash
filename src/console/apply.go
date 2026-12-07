@@ -1,0 +1,149 @@
+package main
+
+// Applying a setting through halosd (phase 3). The Settings screen still tries a value as a
+// preview first; for the settings halosd can change it then asks once, says what will happen
+// (a Halogen restart, a reboot to take effect), and only on Enter sends the one request. The
+// rest (SSH, unlock, UPS, HTTPS with a certificate) still show their halosctl command.
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// request is what halosd is asked to do for value v of this setting, if it can do it.
+func (s Setting) request(v string) (Request, bool) {
+	r := func(action string, args ...string) (Request, bool) { return Request{Action: action, Args: args}, true }
+	if s.option() {
+		if v == "" {
+			return r("unset", s.Name)
+		}
+		return r("set", s.Name, v)
+	}
+	onoff := v == "on" || v == "off"
+	switch s.Name {
+	case "Update channel":
+		return r("switch", v)
+	case "Edition":
+		switch v {
+		case "npu":
+			return r("npu", "on")
+		case "no-npu":
+			return r("npu", "off")
+		}
+	case "Power profile":
+		return r("power", v)
+	case "Dashboard":
+		if onoff {
+			return r("dashboard", v)
+		}
+	case "fail2ban":
+		if onoff {
+			return r("fail2ban", v)
+		}
+	case "HTTPS":
+		if v == "off" || v == "self-signed" {
+			return r("https", v)
+		}
+	case "Checkpoint":
+		return r("flash-use", v)
+	case "API key":
+		if onoff {
+			return r("api-key", v)
+		}
+	case "Request records":
+		if onoff {
+			return r("records", v)
+		}
+	case "Prompt cache on disk":
+		if onoff {
+			return r("cache", v)
+		}
+	case "Web search":
+		if v == "off" || v == "bundled" {
+			return r("web-search", v)
+		}
+	}
+	return Request{}, false
+}
+
+// effect says, before asking, what applying does besides the change itself.
+func effect(req Request) string {
+	switch req.Action {
+	case "set", "unset":
+		return "It is saved in halogen.env and takes effect when Halogen restarts: R on this screen restarts it (it asks first)."
+	case "switch", "npu":
+		return "It downloads the image now (a few minutes) and boots it at the next restart; nothing stops before that."
+	case "api-key", "records", "cache", "web-search", "flash-use":
+		return "It restarts Halogen if it is running: requests in progress stop."
+	}
+	return ""
+}
+
+func describe(req Request) string {
+	return strings.TrimSpace(req.Action + " " + strings.Join(req.Args, " "))
+}
+
+type applyMsg struct {
+	name string
+	req  Request
+	r    Response
+	err  error
+}
+
+func (m *model) apply(name string, req Request) tea.Cmd {
+	if m.applying != "" {
+		m.notice = "Still applying " + m.applying + "; wait for it to end."
+		return nil
+	}
+	m.applying = describe(req)
+	m.notice = "Applying " + m.applying + "… (switch and npu take a few minutes)"
+	ctx, sock := m.ctx, m.cfg.Socket
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 50*time.Minute)
+		defer cancel()
+		r, err := call(ctx, sock, req)
+		return applyMsg{name, req, r, err}
+	}
+}
+
+// applied: the notice says how it went with the last lines of the output, and the settings
+// are read again.
+func (m *model) applied(msg applyMsg) tea.Cmd {
+	m.applying = ""
+	what := describe(msg.req)
+	if msg.req.Action == "set" {
+		what = "set " + msg.req.Args[0] // the value is in the list once it is read again
+	}
+	var tail []string
+	for _, l := range strings.Split(strings.TrimSpace(msg.r.Output), "\n") {
+		if strings.TrimSpace(l) != "" {
+			tail = append(tail, l)
+		}
+	}
+	if len(tail) > 6 {
+		tail = tail[len(tail)-6:]
+	}
+	switch {
+	case msg.err != nil:
+		m.notice = "Not applied: " + cut(clean(msg.err.Error()), 200) + ". Is halosd.socket on? (sudo systemctl status halosd.socket)"
+	case !msg.r.OK:
+		why := msg.r.Error
+		if why == "" {
+			why = "it ended with an error"
+		}
+		m.notice = "Not applied (" + what + "): " + why
+		if len(tail) > 0 {
+			m.notice += "\n" + strings.Join(tail, "\n")
+		}
+	default:
+		delete(m.preview, msg.name)
+		m.notice = "Done: " + what
+		if len(tail) > 0 {
+			m.notice += "\n" + strings.Join(tail, "\n")
+		}
+	}
+	return m.readSettings()
+}

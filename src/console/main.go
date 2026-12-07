@@ -1,9 +1,9 @@
 // halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
 // system, halOS's release and storage), the journal and the selftest, in one full-screen view.
-// It only reads: every change still goes through halosctl and halogenctl, whose checks and
-// questions stay where they are. It reads the machine itself (bootc, systemd, halOS's files, the
-// dashboard, the journal, /proc and /sys), so it needs root; only the selftest still runs
-// through halogenctl.
+// It reads the machine itself (bootc, systemd, halOS's files, the dashboard, the journal, /proc
+// and /sys), so it needs root; only the selftest still runs through halogenctl. Changes from its
+// Settings screen go, after a question, to halosd (`halos daemon`, daemon.go), which runs a fixed
+// list of them.
 package main
 
 import (
@@ -20,10 +20,13 @@ import (
 const usage = `usage: sudo halos console
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
-            NPU), the system, halOS's release, storage, the journal and the selftest. It
-            changes nothing. Keys: 1-5 or Tab for the screens, q to quit.
+            NPU), the system, halOS's release, storage, the journal, the selftest, history
+            and settings (a change asks first, then halosd makes it). Keys: 1-5 or Tab for
+            the screens, q to quit.
   collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
             for the console's Health screen. Not for running by hand.
+  daemon    what halosd.service runs: carries out the console's changes, one at a time, for
+            root only, on /run/halos/api.sock. Not for running by hand.
 `
 
 func main() {
@@ -38,6 +41,9 @@ func main() {
 		}
 		os.Exit(readStep(os.Args[2], limit, os.Stdout))
 	}
+	if len(os.Args) == 4 && os.Args[1] == "_write" { // run as halogen by halosd (daemon.go)
+		os.Exit(writeStep(os.Args[2], os.Args[3], os.Stdin))
+	}
 	if len(os.Args) != 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -46,6 +52,8 @@ func main() {
 	case "console":
 	case "collect": // halos-history.service, as a user of its own
 		os.Exit(collectMain(defaultConfig()))
+	case "daemon": // halosd.service, root, started by halosd.socket
+		os.Exit(daemonMain(defaultConfig()))
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return

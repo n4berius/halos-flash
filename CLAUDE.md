@@ -428,8 +428,29 @@ name, but allows saying halOS runs Halogen.
   power, load into `raw-<UTC day>.csv` (kept 2 days) and minute averages into `min-<day>.csv`
   (30 days); it refuses root or no `STATE_DIRECTORY`. The console reads them as root with
   `O_NOFOLLOW|O_NONBLOCK`, plain files, 16 MiB, numbers 0..1e15 only; spans over a day read the
-  minute files. Selftest `history`. Next phases (root
-  `halosd`, actions, laptop client over SSH forced command, opt-in lockdown) wait for the owner.
+  minute files. Selftest `history`.
+  Phase 3 (owner: all phases, on the `linux-next` branch): `halos daemon` (`daemon.go`) is
+  `halosd.service`, root, started by `halosd.socket` (`/run/halos/api.sock`, 0600, enabled) and
+  gone after 10 minutes idle (exits only when no action holds its lock). JSON lines; callers must
+  be uid 0 (SO_PEERCRED); the journal names the caller's pid and login uid (it runs from systemd,
+  so the halosctl/halogenctl audit rules, which need an auid, don't record what it runs; `set`
+  logs the name only). A fixed action list (`actions()`), each argument a listed choice or a
+  checked word: `halosctl --yes power|dashboard|fail2ban|https off/self-signed|switch|npu|upgrade`,
+  `halogenctl api-key|records|cache|web-search off/bundled|flash use … --yes`, `restart`, and
+  `set|unset` of a Halogen option (in `options.allowed`, not in `locked.env`, the kind's check)
+  done natively: `editEnv` is settings-tui's `EnvFile` (`\s`/lstrip as unicode space), read as
+  halogen (`_read`) and written as halogen by `halos _write <file> <sha256 before>` (no linked
+  folder, `O_NOFOLLOW`, plain file, 1 MiB, refuses when the hash changed, `CreateTemp`+0640+
+  rename). One action at a time (`TryLock`, else "busy"); each command in its own session,
+  plain env, 256 KiB of cleaned output, 45 min limit. Clients idle a minute are dropped. The
+  Settings screen (`apply.go`): after `try` accepts a value, `Setting.request` maps it to an
+  action (SSH, unlock, UPS, HTTPS custom/Let's Encrypt and external search stay previews with
+  their command), the editor asks (`e.ask`, what it runs and does), Enter/y sends it, and the
+  answer's last lines become the notice, then the settings are read again; `R` restarts Halogen
+  after asking. Selftest `halosd` (socket active, root's, 0600; `HALOS_API_SOCK` hook). The Go
+  tests' `TestMain` makes the test binary stand in for `halos _read`/`_write`. `halosctl switch
+  linux-next` is a channel (images from the linux-next branch, CI thread's work). Next: a single
+  install ISO, the laptop client over SSH (phase 4), opt-in lockdown (phase 5).
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

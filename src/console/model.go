@@ -94,13 +94,15 @@ type model struct {
 	histHalErr string
 	stView     bool // the Health screen shows the selftest, not the history
 
-	settings []Setting
-	setErr   string
-	setSel   int
-	setOnly  bool
-	preview  map[string]string // values tried in the editor: shown, never saved
-	edit     *editor
-	notice   string
+	settings   []Setting
+	setErr     string
+	setSel     int
+	setOnly    bool
+	preview    map[string]string // values tried in the editor: shown, never saved
+	edit       *editor
+	notice     string
+	applying   string // the request halosd is carrying out, if any
+	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -343,6 +345,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.edit != nil && (m.edit.idx >= len(m.settings)) {
 			m.edit = nil
 		}
+	case applyMsg:
+		return m, m.applied(msg)
 	case logMsg:
 		if msg.ch != m.logCh || !msg.ok {
 			return m, nil // a source left behind, or journalctl ended
@@ -510,7 +514,7 @@ func (m *model) key(k string) tea.Cmd {
 // goTo shows a screen; Settings is read again on the way in.
 func (m *model) goTo(s int) tea.Cmd {
 	was := m.screen
-	m.screen = s
+	m.screen, m.askRestart = s, false
 	if s == screenSettings && was != s {
 		return m.readSettings()
 	}

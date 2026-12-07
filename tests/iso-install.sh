@@ -249,6 +249,7 @@ selftest_has 'PASS dashboard:'
 selftest_has 'PASS dashboard-filter:'
 selftest_has 'PASS dashboard-nodump:'
 selftest_has 'PASS history:'   # halos-history.service (the console's 30 days) runs sandboxed and writes
+selftest_has 'PASS halosd:'   # halosd.socket (the console's changes) waits, root's, 0600
 selftest_has 'PASS prepare:'
 # HTTPS (#102): switched on with halOS's own authority, a client trusting it got an answer
 # (Caddy's 503 note, since Halogen isn't up), plain http:// was redirected, the selftest passed

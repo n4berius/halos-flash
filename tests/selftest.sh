@@ -69,6 +69,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"IPAddressAllow --value nut-monitor"*) echo "127.0.0.0/8 10.0.0.0/8" ;; *"ActiveEnterTimestamp nut-monitor"*) echo "@1700000500" ;; *"NRestarts nut-monitor"*) echo "${FAKE_UPS_NR-0}" ;;
   *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
   *"is-active halos-history"*) echo "${FAKE_HIST:-active}" ;;
+  *"is-active halosd.socket"*) echo "${FAKE_HALOSD:-active}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -99,6 +100,9 @@ printf '%s\n' '-w /etc/passwd -p wa -k accounts' '-w /nonexistent/preload -p wa 
 # A container set up like Halogen's starts, unless FAKE_CC says it doesn't (1) or can't be checked (2).
 f container-check '[ "$PWD" = / ] || exit 9; case "${FAKE_CC:-0}" in 0) echo "container-check: starts" ;; 1) echo "Error: crun: open /run/secrets/x: No such file or directory" >&2; exit 1 ;; 3) echo "container-check: the port published from an internal network does not answer" >&2; exit 3 ;; *) exit 2 ;; esac'
 export HALOS_CONTAINER_CHECK="$fake/container-check"
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api.sock"; chmod 600 "$work/api.sock"
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api-open.sock"; chmod 666 "$work/api-open.sock"
+export HALOS_API_SOCK="$work/api.sock"
 export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR" "$work/history-empty" "$work/history-link"
 : > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"; ln -s "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv" "$work/history-link/raw-$(date -u +%F).csv"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_SYSFS="$work/sys" \
@@ -392,6 +396,12 @@ FAKE_HIST=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history
 HALOS_HISTORY_DIR="$work/history-empty" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
 HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
 ok "the selftest says whether the console's history is saved"
+
+HALOS_API_SOCK=/nonexistent "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: halosd.socket is active but"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS halosd: '
+HALOS_API_SOCK="$work/api-open.sock" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: .*isn't a socket only root"
+FAKE_HALOSD=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN halosd: halosd.socket is inactive'
+ok "the selftest says whether halosd's socket is there for root only"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'

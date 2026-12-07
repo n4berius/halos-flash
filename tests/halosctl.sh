@@ -31,7 +31,7 @@ kl=fedora; case "$ref" in *:kernel-next*) kl=next ;; esac
 case "$ref" in
   *@sha256:*) [ -z "${FAKE_STAGED_FAILS:-}" ] || { echo "Error: network unreachable" >&2; exit 1; }
     case "$*" in *"{{.Digest}}"*) printf "%s %s %s 0.19.0-beta.1\n" "${ref#*@}" "${FAKE_STAGED_EDITION:-}" "${FAKE_STAGED_KERNEL:-}" ;; *) echo "${FAKE_STAGED_EDITION:-}" ;; esac ;;
-  *:beta|*:kernel-next|*:kernel-next-no-npu|*:stable-no-npu|*:0.19.0-alpha.1|*:beta-no-npu|*:0.19.0-alpha.1-no-npu|*:0.19.0-no-npu|*:0.19.0-beta.1|*:0.20.7-2-stable|*:0.20.7-2-stable-no-npu|*:0.20.7-3-alpha|*:0.20.7) printf "%s %s %s 0.19.0-beta.1%s\n" "sha256:fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe" "${FAKE_EDITION-$ed}" "${FAKE_KERNEL-$kl}" "${FAKE_LABEL_TAIL:-}" ;;
+  *:beta|*:linux-next|*:kernel-next|*:kernel-next-no-npu|*:stable-no-npu|*:0.19.0-alpha.1|*:beta-no-npu|*:0.19.0-alpha.1-no-npu|*:0.19.0-no-npu|*:0.19.0-beta.1|*:0.20.7-2-stable|*:0.20.7-2-stable-no-npu|*:0.20.7-3-alpha|*:0.20.7) printf "%s %s %s 0.19.0-beta.1%s\n" "sha256:fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe" "${FAKE_EDITION-$ed}" "${FAKE_KERNEL-$kl}" "${FAKE_LABEL_TAIL:-}" ;;
   *:edge) echo "Error: reading manifest edge: 403 Forbidden" >&2; exit 1 ;;
   *) echo "Error: manifest unknown" >&2; exit 1 ;; esac'
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *is-active*) echo "${FAKE_FETCH:-inactive}" ;; esac'
@@ -129,6 +129,13 @@ has 'changed in the registry' "$work/out"
 if grep -q $'\e' "$work/out" "$work/history"; then echo "an escape code from a label got through" >&2; exit 1; fi
 sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"
 ok "switch beta stages the beta image, records it, and waits for a reboot; a moved tag is reported"
+
+"$ctl" switch linux-next --yes > "$work/out"
+has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:linux-next$' "$work/log"
+has 'development line' "$work/out"
+"$ctl" version > "$work/out"; has '^Next boot: +ghcr.io/n4berius/halos-flash:linux-next' "$work/out"
+sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"; : > "$work/log"
+ok "switch linux-next stages the console's development line"
 
 "$ctl" switch kernel-next --yes > "$work/out"
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:kernel-next$' "$work/log"

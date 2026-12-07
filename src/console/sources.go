@@ -25,7 +25,8 @@ type Config struct {
 	Proc       string // /proc
 	Sys        string // /sys
 	Dev        string // /dev
-	Halogenct  string // halogenctl, for the selftest only
+	Halogenct  string // halogenctl, for the selftest and halosd's actions
+	Halosctl   string // halosctl, for halosd's actions
 	Bootc      string // bootc
 	Systemctl  string // systemctl
 	Release    string // the image's release.env
@@ -42,14 +43,15 @@ type Config struct {
 	Dashboard  string // halogen-dashboard's own address (127.0.0.1 only)
 	Health     string // Halogen's /health, straight to the engine
 	Mounts     string // the mount table read for Storage (Proc's self/mountinfo)
+	Socket     string // halosd's socket, which applies the Settings screen's changes
 }
 
 func defaultConfig() Config {
 	return Config{
 		Proc: "/proc", Sys: "/sys", Dev: "/dev",
-		Halogenct: "/usr/bin/halogenctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
+		Halogenct: "/usr/bin/halogenctl", Halosctl: "/usr/bin/halosctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
-		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos",
+		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halos/api.sock",
 		Endpoint:  "/usr/libexec/halogen/endpoint",
 		Journal:   "/usr/bin/journalctl",
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",

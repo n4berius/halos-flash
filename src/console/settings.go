@@ -321,7 +321,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	}
 	add(g, "Update channel", ch, "bootc", "", "Which releases upgrade follows. Each channel points to the newest release at least that stable.",
 		"sudo halosctl switch <channel>", &Kind{Kind: "choice", Choices: []Choice{{"alpha", "newest, least tested"}, {"rc", "release candidates"},
-			{"stable", "tested releases"}, {"edge", "every change on main"}, {"kernel-next", "edge with Fedora's test kernel"}}})
+			{"stable", "tested releases"}, {"edge", "every change on main"}, {"kernel-next", "edge with Fedora's test kernel"}, {"linux-next", "the new console's development line"}}})
 	add(g, "Edition", orDash(o.Edition), "the image", "", "npu uses the NPU (and keeps the IOMMU on); no-npu turns the IOMMU off for a little more GPU speed.",
 		"sudo halosctl npu on|off", &Kind{Kind: "choice", Choices: []Choice{{"npu", ""}, {"no-npu", ""}}})
 

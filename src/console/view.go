@@ -62,15 +62,21 @@ func (m *model) footer() string {
 		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
 		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
 		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history",
-		screenSettings: "↑↓ select  Enter try a value  c set only  x clear previews  r reread",
+		screenSettings: "↑↓ select  Enter change  R restart Halogen  c set only  x clear previews  r reread",
 	}[m.screen]
 	if m.screen == screenHealth && !m.stView {
 		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest"
 	}
 	if m.screen == screenSettings && m.edit != nil {
-		return sDim.Render(cut(" Editing a preview: Esc cancels. Nothing is saved.", m.w))
+		if m.edit.ask != nil {
+			return sDim.Render(cut(" Enter or y applies it, Esc keeps it as a preview only.", m.w))
+		}
+		return sDim.Render(cut(" Trying a value: Esc cancels. Nothing is saved until you apply it.", m.w))
 	}
-	s := " 1-5/Tab screens  " + keys + "  q quit   read-only: changes still go through halosctl and halogenctl"
+	s := " 1-5/Tab screens  " + keys + "  q quit"
+	if m.applying != "" {
+		s = " applying " + m.applying + "…  " + keys + "  q quit"
+	}
 	return sDim.Render(cut(s, m.w))
 }
 

@@ -519,6 +519,16 @@ if have systemctl; then
     say WARN history "halos-history.service runs but has saved nothing today: sudo journalctl -u halos-history"
   else say WARN history "halos-history.service is ${hstate:-unknown}, so sudo halos console shows no history: sudo systemctl enable --now halos-history"; fi
 fi
+# halosd (the console's changes): its socket waits for root; the service starts on demand.
+if have systemctl; then
+  dstate="$(run systemctl is-active halosd.socket)"
+  dsock="${HALOS_API_SOCK:-/run/halos/api.sock}"
+  if [ "$dstate" = active ] && [ -S "$dsock" ] && [ ! -L "$dsock" ] && [ "$(stat -c '%u %a' "$dsock" 2> /dev/null)" = "$(id -u) 600" ]; then
+    say PASS halosd "halosd.socket waits for the console's changes (root only)"
+  elif [ "$dstate" = active ]; then
+    say WARN halosd "halosd.socket is active but $dsock isn't a socket only root can use: sudo systemctl restart halosd.socket"
+  else say WARN halosd "halosd.socket is ${dstate:-unknown}, so sudo halos console can't apply changes: sudo systemctl enable --now halosd.socket"; fi
+fi
 # fail2ban (#92): shuts out addresses that keep failing SSH logins or API keys. Both jails must
 # be loaded; what it has shut out is said as a number only (addresses stay out of this report).
 if have fail2ban-client && have systemctl; then

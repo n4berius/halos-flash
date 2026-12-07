@@ -43,7 +43,7 @@ Common options:
 | `halosctl version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. This is the default when you give no command. |
 | `halosctl version --json` | Gives the same data as JSON, for scripts. |
 | `halosctl upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
-| `halosctl switch alpha\|rc\|release\|edge\|kernel-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` and `rc` are test releases. `beta` still works and gets the same releases as `rc`. There are no more beta releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. Each channel also gets the newer releases of the more stable channels. |
+| `halosctl switch alpha\|rc\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` and `rc` are test releases. `beta` still works and gets the same releases as `rc`. There are no more beta releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. `linux-next` is the development line of the new console (`sudo halos console`). Each channel also gets the newer releases of the more stable channels. |
 | `halosctl rollback [--to <release>] [--reboot] [--yes]` | Starts the previous image at the next boot. With `--to`, it starts an exact release, for example `0.20.7-1-stable` or an older name such as `0.20.0`. An exact release such as `0.20.7-1-stable` never changes, so it gets no weekly Fedora fixes. With a plain version such as `0.20.7`, the machine is not pinned: it follows the newest stable release of that Halogen version and its weekly rebuild. |
 | `halosctl npu on\|off [--reboot] [--yes]` | Moves to the NPU edition (`on`) or to the no-NPU edition (`off`: the IOMMU is off for faster prefill). It keeps the channel and `/srv`. |
 | `halosctl history` | Shows each change that halosctl made: when, what, from what to what, and who. |
@@ -191,9 +191,9 @@ BIOS or Secure Boot change, use `sudo halosctl tang-unlock renew` instead.
 
 ## halos: the console
 
-`sudo halos console` shows the machine in one full-screen view. It changes nothing. To make
-changes, use `halosctl` and `halogenctl`. Press `1` to `5` (or Tab) to go to a screen, and `q`
-to stop.
+`sudo halos console` shows the machine in one full-screen view. On the Settings screen you can
+also change many settings: the console asks first, then `halosd` makes the change (see below).
+Press `1` to `5` (or Tab) to go to a screen, and `q` to stop.
 
 | Screen | What it shows | Keys |
 |---|---|---|
@@ -201,7 +201,7 @@ to stop.
 | 2 Engine | The dashboard's page in the terminal. Live values, each with its last 4 minutes: speeds, busy slots, queue, the age of the oldest request, KV pool use, prompt-cache hits, draft acceptance, requests per minute and service time. The slots and KV pool panel. The prompt cache: entries, memory, the disk tier, hits, tokens saved, evictions. The NPU: each NPU model, and which ones are loaded now. The events: restarts, outages and status changes | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
 | 3 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
 | 4 Health | The history over 1 hour, 6 hours, 24 hours, 7 days or 30 days. This machine: CPU, memory, swap, disk read and write, network in and out, GPU use and memory, temperatures, GPU power and load. Halogen: speeds, requests a minute, busy slots, queue, KV pool use, prompt-cache hits, draft acceptance and time per request. Each chart shows the value now, the average and the peak. `t` goes to the selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | History: the left and right arrows change the span, `r` reads it again. Selftest: `r` runs it, `f` shows only warnings and failures. `t` changes between the two |
-| 5 Settings | halOS's switches (channel, edition, power profile, dashboard, HTTPS, fail2ban, SSH, disk unlock, UPS), Halogen's switches (checkpoint, API key, records, prompt cache, web search) and every Halogen option: its value now, where the value comes from, the default, what it takes and the command that changes it. The UPS password is never shown | Enter tries a new value: a list of choices, or a value that you type, checked as `halogenctl settings` checks it. It is a preview only: nothing is saved. `c` shows only what `halogen.env` sets, `x` removes the previews |
+| 5 Settings | halOS's switches (channel, edition, power profile, dashboard, HTTPS, fail2ban, SSH, disk unlock, UPS), Halogen's switches (checkpoint, API key, records, prompt cache, web search) and every Halogen option: its value now, where the value comes from, the default, what it takes and the command that changes it. The UPS password is never shown | Enter tries a new value: a list of choices, or a value that you type, checked as `halogenctl settings` checks it. Then the console tells what the change does and asks. Enter or `y` applies it, Esc keeps it as a preview only. `R` restarts Halogen (it asks first), so that changes in `halogen.env` take effect. `c` shows only what `halogen.env` sets, `x` removes the previews |
 
 The slots and KV pool panel shows one cell for each slot (green when busy), the KV pool as a
 grid of cells (blue: used; yellow: reserved for the requests that run now; grey: free), the
@@ -216,6 +216,27 @@ history of the machine comes from `halos-history.service`. It saves the numbers 
 average of each minute for 30 days (less than 10 MB in total). The service has no network and
 can write only in that folder. You can use the console
 over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
+
+### halosd: how the console makes changes
+
+The console sends each change to `halosd`, a root service. systemd starts it when the console
+connects to `/run/halos/api.sock` (only root can connect), and it stops after 10 minutes with
+nothing to do. It does one change at a time, and only the changes in this list:
+
+| Change | What it runs |
+|---|---|
+| Update channel | `halosctl switch <channel> --yes`: downloads the image, which starts at the next boot |
+| Edition | `halosctl npu on\|off --yes`: the same, for the other edition |
+| Power profile, dashboard, fail2ban | `halosctl power <profile>`, `halosctl dashboard on\|off`, `halosctl fail2ban on\|off` |
+| HTTPS | `halosctl https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
+| Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
+| API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
+| A Halogen option | Writes the line in `halogen.env` as the `halogen` user, as `halogenctl settings` does, only if the file did not change after the console read it. Halogen uses it after its next restart (`R`) |
+| Restart Halogen | `halogenctl restart` |
+
+SSH, the disk unlock and the UPS are not in the list: they need a key, a passphrase or a
+password, so use `halosctl` for them. The journal records each change and who logged in to
+ask for it: `sudo journalctl -u halosd`.
 
 ## Files
 
@@ -234,6 +255,7 @@ over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 | `/srv/configs/searxng/settings.yml` | SearXNG's settings, when web search uses SearXNG on this machine |
 | `/etc/halos/web-search.env` | Which web search is on, and the address of your own SearXNG (root's, written by `halogenctl web-search`) |
 | `/srv/models/` | The models, and your own checkpoints |
+| `/run/halos/api.sock` | halosd's socket, for the console's changes (only root) |
 | `/var/lib/private/halos-history/` | The history that the console shows: CPU, memory, disk, network and GPU numbers (`halos-history.service`) |
 | `/etc/halos/https.env` | The HTTPS setting (only root can change it) |
 | `/etc/halos/https/` | Your certificate and key, and the credential of the DNS provider for Let's Encrypt (only root) |

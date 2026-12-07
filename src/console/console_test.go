@@ -626,6 +626,13 @@ func TestSettings(t *testing.T) {
 	}
 	m.key("backspace")
 	m.key("enter")
+	if m.edit == nil || m.edit.ask == nil || describe(*m.edit.ask) != "set HALOGEN_MAX_TOKENS_CAP 12" {
+		t.Fatalf("no question: %+v", m.edit)
+	}
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Apply it to this machine?") || !strings.Contains(out, "Halogen restarts") {
+		t.Fatalf("question not shown:\n%s", out)
+	}
+	m.key("esc")
 	if m.edit != nil || m.preview["HALOGEN_MAX_TOKENS_CAP"] != "12" || !strings.Contains(m.notice, "nothing was saved") {
 		t.Fatalf("preview: %+v %v %q", m.edit, m.preview, m.notice)
 	}
@@ -638,8 +645,17 @@ func TestSettings(t *testing.T) {
 	m.key("enter")
 	m.key("home")
 	m.key("enter")
-	if v, ok := m.preview["HALOGEN_ACCESS_LOG"]; !ok || v != "" {
+	if v, ok := m.preview["HALOGEN_ACCESS_LOG"]; !ok || v != "" || m.edit == nil || describe(*m.edit.ask) != "unset HALOGEN_ACCESS_LOG" {
 		t.Fatal("default")
+	}
+	m.key("esc")
+	// SSH unlock: halosd can't change it, so it stays a preview with its command.
+	m.setSel = find("SSH unlock")
+	m.key("enter")
+	m.key("home")
+	m.key("enter")
+	if m.edit != nil || !strings.Contains(m.notice, "sudo halosctl ssh-unlock") {
+		t.Fatalf("ssh unlock: %+v %q", m.edit, m.notice)
 	}
 	// Fixed ones open nothing; c shows only what halogen.env sets and previews.
 	m.setSel = find("HALOGEN_API_PORT")
