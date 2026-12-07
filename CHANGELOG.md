@@ -25,6 +25,8 @@ it promotes.
   Settings screen it can also apply a change, after it asks: the new root service `halosd`
   (started on demand, root only) makes it with a fixed list of changes (#205).
 - `sudo halosctl switch linux-next` follows the console's development line (#205).
+- `sudo halos api` prints the console's facts as JSON, and `sudo halos mcp` is a read-only MCP
+  server for coding agents: status, engine, settings, history, logs and the selftest (#205).
 - A display connected to the machine shows the console instead of a login prompt. Changes
   there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
   for now (#205).

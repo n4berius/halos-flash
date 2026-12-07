@@ -25,6 +25,10 @@ const usage = `usage: sudo halos console
             the screens, q to quit.
             --kiosk: what halos-kiosk.service runs on the machine's display (tty1): no
             quitting, the journal hidden, and changes only after an admin signs in (L).
+  api       the same facts as JSON, read-only: sudo halos api status | engine | settings
+            [<filter>] | history <1h|6h|24h|7d|30d> [<points>] | logs <source> [<lines>] | selftest
+  mcp       a read-only MCP server on standard input and output (JSON-RPC), for coding agents:
+            ssh -T <admin>@<machine> sudo halos mcp
   collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
             for the console's Health screen. Not for running by hand.
   daemon    what halosd.service runs: carries out the console's changes, one at a time, for
@@ -45,6 +49,23 @@ func main() {
 	}
 	if len(os.Args) == 4 && os.Args[1] == "_write" { // run as halogen by halosd (daemon.go)
 		os.Exit(writeStep(os.Args[2], os.Args[3], os.Stdin))
+	}
+	if len(os.Args) >= 2 && (os.Args[1] == "api" || os.Args[1] == "mcp") {
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "halos: run it with sudo: sudo halos "+os.Args[1])
+			os.Exit(1)
+		}
+		if os.Args[1] == "api" {
+			os.Exit(apiMain(defaultConfig(), os.Args[2:], os.Stdout))
+		}
+		if len(os.Args) != 2 {
+			fmt.Fprint(os.Stderr, usage)
+			os.Exit(2)
+		}
+		if err := mcpServe(context.Background(), defaultConfig(), os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	kiosk := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--kiosk"
 	if len(os.Args) != 2 && !kiosk {

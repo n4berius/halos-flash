@@ -217,6 +217,31 @@ average of each minute for 30 days (less than 10 MB in total). The service has n
 can write only in that folder. You can use the console
 over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 
+### Read-only API and MCP server
+
+`sudo halos api <what>` prints the console's facts as JSON, for scripts. It changes nothing.
+
+| Command | What it prints |
+|---|---|
+| `sudo halos api status` | The release, the channel and the next boot; Halogen's service, checkpoint and model id; CPU, memory, GPU, temperatures, the power profile, the NPU and each mounted disk |
+| `sudo halos api engine` | Halogen's live numbers from the dashboard (as the Engine screen) |
+| `sudo halos api settings [<filter>]` | Each setting: its value, where the value comes from, the default, what it takes and the command that changes it |
+| `sudo halos api history <1h\|6h\|24h\|7d\|30d> [<points>]` | The machine's saved numbers over the span, as averages (10 to 500 points, 120 if not given) |
+| `sudo halos api logs <halogen\|front-door\|warnings\|everything> [<lines>]` | The newest journal lines of one source (at most 500) |
+| `sudo halos api selftest` | Runs the selftest and prints each check |
+
+`sudo halos mcp` gives the same six things to a coding agent, as an MCP server on standard input
+and output. It has no tool that changes the machine. For now an agent reaches it over SSH. For
+example, in a Claude Code `.mcp.json`:
+
+```json
+{"mcpServers": {"halos": {"command": "ssh", "args": ["-T", "admin@freyja.lan", "sudo", "halos", "mcp"]}}}
+```
+
+This needs `sudo` without a password for that one command, or an agent that can answer the
+password question. The API and the MCP server never show the API key or the Hugging Face token.
+They show only the UPS's address (not its password) and only the tang servers' addresses.
+
 ### On the machine's display
 
 When you connect a display to the machine, it shows the console. There is no login prompt

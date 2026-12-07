@@ -475,7 +475,13 @@ name, but allows saying halOS runs Halogen.
   sign-in, and the unit has `StartLimitIntervalSec=0`. The check is `/usr/libexec/halos/halos-auth` (C, `src/console/auth`,
   built with gcc and pam-devel in the console stage, 0700): stdin `<user>\0<password>\0`, PAM
   service `halos-console` (`/etc/pam.d`, system-auth), then wheel membership; exit 0 ok, 1 wrong,
-  2 not wheel, 3 error. Selftest `kiosk`. Next: a single install ISO, phase 4 (owner's end goal
+  2 not wheel, 3 error. Selftest `kiosk`.
+  Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
+  [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`
+  (stdio JSON-RPC 2.0, protocol versions 2025-11-25 back to 2024-11-05, the client's if known;
+  tools/list, tools/call, ping; six read-only tools with `readOnlyHint`, arguments decoded with
+  `DisallowUnknownFields`, structuredContent only for objects). No halosd action is reachable
+  from either. Next: a single install ISO, phase 4 (owner's end goal
   says no SSH: read-only API, MCP server, laptop client over mTLS; transport is an owner
   decision), phase 5 (lockdown by default with a recovery path).
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
