@@ -517,7 +517,7 @@ name, but allows saying halOS runs Halogen.
   the read role sees `logs everything` and every setting; the inviter isn't recorded in
   clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Not yet: a macOS/Windows build of the client (the
   package is Linux-only), the TUI against a remote machine, SSH off.
-  Phase 5 (owner chose a password-protected recovery boot; lockdown off by default until the
+  Phase 5 (#209; owner chose a password-protected recovery boot; lockdown off by default until the
   laptop client works on freyja): `recovery.go`. Recovery boot: GRUB's `user.cfg` (the boot menu
   password, `GRUB2_PASSWORD=grub.pbkdf2.sha512.100000.…`, PBKDF2 in Go's stdlib or the installer's
   `python3 -I`) and `custom.cfg` (`files/usr/share/halos/grub/custom.cfg`, first line `# halOS

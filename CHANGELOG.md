@@ -49,10 +49,10 @@ it promotes.
   recovery" entry then asks for user `root` and that password and restarts into a root shell
   on the screen. A normal boot never asks. Lockdown (`sudo halos do lockdown on`, the console's
   Settings or an admin laptop) turns SSH and the other screens' login prompts off and needs the
-  recovery boot; it is off by default for now (#205).
+  recovery boot; it is off by default for now (#209).
 - A display connected to the machine shows the console instead of a login prompt. Changes
   there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
-  while lockdown is off (#205).
+  while lockdown is off (#205, #209).
 - `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
   the same facts as JSON, for scripts (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
