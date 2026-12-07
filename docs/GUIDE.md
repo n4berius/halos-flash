@@ -1372,7 +1372,8 @@ sudo halogenctl flash pull someone/Some-Flash-HGN --revision <commit> --as mine
   new commit of the repository. It also removes files that the new commit doesn't have. It doesn't
   replace the checkpoint that Halogen serves: first switch to the official one.
 - **Resumes.** If a download stops, run the same command again to continue it. A pull can take
-  hours. If your SSH connection stops, run the same command again later to continue.
+  hours. If your SSH connection stops, the pull goes on by itself. Run the same command again: while
+  the pull still runs, it says so; once it has stopped, it continues the download.
 - **Your token.** It uses your Hugging Face token if you saved one. Gated and private repositories
   need it.
 

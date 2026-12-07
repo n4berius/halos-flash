@@ -10,8 +10,9 @@ it promotes.
 
 ## Unreleased
 
-- A smaller image: about 390 MB less on disk and 195 MB less to download. Gone: Wi-Fi and
-  Bluetooth firmware (the image never had a Wi-Fi stack), programs nothing in halOS uses (among
+- A smaller image: about 355 MB less on disk and 160 MB less to download. Gone: Qualcomm and
+  Realtek Wi-Fi and Bluetooth firmware (the image has no Wi-Fi software; MediaTek's stays for
+  freyja's card, whose driver asks for it at boot), programs nothing in halOS uses (among
   them `rpm-ostree`, NFS, crash-dump and cloud tools), the admin tools `btop`, `nvtop`, `htop`,
   `amd-smi`, `rocm-smi`, `tmux` and `vim` (the console shows the same data; `nano` stays), man
   pages, package documentation and translations. The AMD GPU and NPU drivers and firmware stay.

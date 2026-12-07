@@ -623,7 +623,7 @@ printf 'HALOGEN_VARIANT=npu\n' > "$work/release.env"
 echo 'BOOT_IMAGE=x ttm.pages_limit=32505856 iommu=pt amd_iommu=off' > "$work/cmdline"
 printf 'MemTotal: 60000000 kB\n' > "$work/meminfo"
 echo 'halogen-fabric-clock.service loaded failed failed Hold the clock' > "$work/failed"
-if FAKE_SB=disabled FAKE_SELINUX=Permissive FAKE_STATE=inactive FAKE_NOGPU=1 FAKE_NOIPV6=1 FAKE_FIREWALL=not-running \
+if FAKE_SB=disabled FAKE_SELINUX=Permissive FAKE_STATE=inactive FAKE_NOIPV6=1 FAKE_FIREWALL=not-running \
     "$selftest" > "$work/out" 2>&1; then echo "an unhealthy machine passed" >&2; exit 1; fi
 for line in 'WARN secure-boot' 'FAIL kernel-amdgpu.gttsize' 'FAIL kernel-iommu-off' 'WARN memory: .*serves Qwen3.8-27B' \
   'FAIL failed-units:.*halogen-fabric-clock' 'WARN selinux' 'FAIL firewall: firewalld is not running' \

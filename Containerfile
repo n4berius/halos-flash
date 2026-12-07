@@ -18,12 +18,15 @@ ARG HALOGEN_35B_REVISION
 ARG HALOGEN_35B_SHA256
 
 # A headless AMD server: AMD GPU, NPU and CPU firmware, the wired network firmware (Realtek's
-# rtl_nic, in linux-firmware) and a few admin tools. No Wi-Fi or Bluetooth: the image has no Wi-Fi
-# stack (no NetworkManager Wi-Fi plugin, wpa_supplicant or bluez), so their firmware (about 88 MB)
-# goes. Packages nothing in halOS uses go too (image-slimming report, Dec 2026): libicu (nothing
-# links to it), rpm-ostree and dnf's Python bindings (bootc does updates), cloud, NFS, crash-dump,
-# RAID-check and desktop extras, and passim (fwupd's cache that announces itself on the LAN).
-# nvme-cli stays for disk health. fwupd stays for firmware updates,
+# rtl_nic, in linux-firmware) and a few admin tools. User space has no Wi-Fi stack (no NetworkManager
+# Wi-Fi plugin, wpa_supplicant or bluez), but the kernel's drivers still probe a card at boot, and
+# freyja's MT7925 (#39) then asks for its firmware and the channel rules: mt7xxx-firmware and
+# wireless-regdb stay so the selftest's firmware check stays quiet. Qualcomm/Atheros and Realtek
+# Wi-Fi/Bluetooth firmware goes. Packages nothing in halOS uses go too (image-slimming report,
+# Dec 2026): libicu (nothing links to it), rpm-ostree and dnf's Python bindings (bootc does updates),
+# cloud, NFS, crash-dump, RAID-check and desktop extras, and passim (fwupd's cache that announces
+# itself on the LAN). console-login-helper-messages stays (SSH host keys on the login screen, failed
+# units at login). # nvme-cli stays for disk health. fwupd stays for firmware updates,
 # with udisks2: fwupd finds the EFI partition only through it (EspLocation only picks among what it
 # lists), so without it the Secure Boot revocation list (dbx) can't be updated. It starts on demand.
 # auditd (#107): Fedora's default rules file turns syscall auditing, and file watches with it, off,
@@ -43,7 +46,7 @@ ARG HALOGEN_35B_SHA256
 # Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
-      pciutils usbutils nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
+      pciutils usbutils wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
       python3-httpx python3-pyyaml python3-rich python3-dotenv && \
     dnf -y remove \
       nvidia-gpu-firmware intel-gpu-firmware intel-npu-firmware intel-audio-firmware \
@@ -53,19 +56,19 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       'sssd*' adcli libsmbclient 'samba-*' nfs-utils \
       btrfs-progs nilfs-utils f2fs-tools ntfsprogs ntfs-3g exfatprogs udftools \
       fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim \
-      atheros-firmware mt7xxx-firmware realtek-firmware iw wireless-regdb \
+      atheros-firmware realtek-firmware iw \
       libicu icu-tzdata glibc-gconv-extra fwupd-plugin-uefi-capsule-data \
       rpm-ostree python3-libdnf5 chunkah 7zip criu socat net-tools bind-utils lsof sg3_utils \
       kexec-tools kdump-utils makedumpfile stalld WALinuxAgent-udev NetworkManager-cloud-setup \
-      passim flatpak-session-helper iptables-services console-login-helper-messages zram-generator \
+      passim flatpak-session-helper iptables-services zram-generator \
       'nfs*-utils' nfs-common-utils rpcbind gssproxy quota quota-nls squashfs-tools \
       ntfs-3g-libs ntfs-3g-system-compression unzip whois-nls mkpasswd pinentry \
       libibverbs rdma-core-common vim-minimal vim-data man-db groff-base && \
     dnf clean all && \
     rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf && \
-    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli && \
+    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli mt7xxx-firmware wireless-regdb console-login-helper-messages-profile && \
     ls /usr/lib/firmware/rtl_nic > /dev/null && \
-    for p in atheros-firmware mt7xxx-firmware realtek-firmware libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
+    for p in atheros-firmware realtek-firmware libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
     python3 -I -c 'import curses' && \
