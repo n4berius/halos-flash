@@ -334,6 +334,7 @@ The OS is small, but it includes these tools for maintenance:
 |---|---|
 | `sudo halos console` | halOS's own view of the machine: Halogen, the system, the release, the disks, the journal and the selftest in one screen ([CLI.md](CLI.md#halos-the-console)) |
 | `halos remote` (on your laptop) | Reads the machine and makes the console's changes over the network, with no SSH, after you enrol the laptop with a one-time code ([CLI.md](CLI.md#remote-access-from-your-laptop)) |
+| `halos recovery`, `halos do lockdown` | The boot menu password and the recovery boot (a root shell at the screen when nothing else works), and lockdown: SSH and the other login prompts off ([CLI.md](CLI.md#recovery-boot)) |
 | `amd-smi metric` | GPU temperature, power and clocks. On Strix Halo, some fields show N/A |
 | `nvtop` | Live GPU use, and which process holds GPU memory |
 | `htop` | Live CPU and memory use |

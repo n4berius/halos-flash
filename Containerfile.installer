@@ -35,6 +35,9 @@ COPY installer/guided/plan-install /usr/libexec/halos/plan-install
 # The same key helper as the installed system's halosctl ssh-unlock (#13).
 COPY files/usr/libexec/halogen/ssh-unlock /usr/libexec/halos/ssh-unlock
 COPY installer/guided/save-unlock /usr/libexec/halos/save-unlock
+# The recovery boot (phase 5): the boot menu password and halOS's GRUB entry.
+COPY installer/guided/save-recovery /usr/libexec/halos/save-recovery
+COPY files/usr/share/halos/grub/custom.cfg /usr/share/halos/grub/custom.cfg
 COPY installer/anaconda-shell.conf /usr/lib/systemd/logind.conf.d/anaconda-shell.conf
 COPY installer/allowroot.conf /etc/systemd/user/pipewire.service.d/allowroot.conf
 COPY installer/allowroot.conf /etc/systemd/user/pipewire.socket.d/allowroot.conf
@@ -45,7 +48,7 @@ RUN ed=""; [ "${HALOGEN_VARIANT:-npu}" = npu ] || ed=" - ${HALOGEN_VARIANT} edit
     sed -i "s|@TARGET_IMAGE@|${TARGET_IMAGE}|g" /usr/share/anaconda/interactive-defaults.ks \
       /usr/share/anaconda/halos-guided.ks && \
     ! grep -q '@TARGET_IMAGE@' /usr/share/anaconda/interactive-defaults.ks /usr/share/anaconda/halos-guided.ks && \
-    for c in chvt jq numfmt wipefs lsblk blkid findmnt pvs getent openssl ssh-keygen curl setpriv nm-online mountpoint; do command -v "$c" >/dev/null || exit 1; done
+    for c in chvt jq numfmt wipefs lsblk blkid findmnt pvs getent openssl ssh-keygen curl setpriv nm-online mountpoint python3 install tr; do command -v "$c" >/dev/null || exit 1; done
 
 # What lorax normally does so Anaconda can run. Based on image-builder's example.
 RUN echo 'install:x:0:0:root:/root:/usr/libexec/anaconda/run-anaconda' >> /etc/passwd && \

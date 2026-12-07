@@ -1,0 +1,56 @@
+#!/bin/bash
+# halOS guided install (phase 5): the recovery boot. Run from the %post section plan-install
+# writes into the kickstart: save-recovery <disk>, with the boot menu password's GRUB hash on
+# stdin. It writes user.cfg (the password) and halOS's recovery entry (custom.cfg) into the new
+# system's /boot/grub2, where bootupd's GRUB config reads them, and makes GRUB's environment
+# block if there is none (the entry saves its switch there). Should it fail, the install still
+# boots: sudo halos recovery password sets it up later. Its output lands in the installed
+# system's /var/log/anaconda/ks-script-*.log.
+set -u
+disk="${1:-}"
+root="${ANA_INSTALL_PATH:-/mnt/sysroot}"
+entry="${HALOS_RECOVERY_CFG:-/usr/share/halos/grub/custom.cfg}"
+say() { echo "halOS: $*"; }
+IFS= read -r hash || true
+if ! [[ "$hash" =~ ^grub\.pbkdf2\.sha512\.[0-9]{4,7}\.[0-9A-F]{128}\.[0-9A-F]{128}$ ]]; then
+  say "no boot menu password hash; after the install: sudo halos recovery password"; exit 0
+fi
+boot="${HALOS_SAVE_BOOT:-}" mnt=""   # HALOS_SAVE_BOOT: tests only
+[ -n "$boot" ] || for d in "$root/boot" /mnt/sysimage/boot; do
+  if mountpoint -q "$d" && [ -d "$d/grub2" ]; then boot="$d"; break; fi
+done
+# Not mounted at this point of a bootc install: the partition of the disk installed to that
+# holds grub2/ and loader/ (the guided layout's /boot, XFS).
+if [ -z "$boot" ] && [[ "$disk" =~ ^[a-z0-9]+$ ]]; then
+  while read -r p t; do
+    case "$t" in xfs|ext4) ;; *) continue ;; esac
+    m="$(mktemp -d /run/halos-boot.XXXXXX)" || continue
+    if mount -t "$t" -o rw,nosuid,nodev,noexec "$p" "$m" 2> /dev/null; then
+      if [ -d "$m/grub2" ] && [ ! -L "$m/grub2" ] && [ -d "$m/loader" ]; then boot="$m" mnt="$m"; break; fi
+      umount "$m"
+    fi
+    rmdir "$m"
+  done < <(lsblk -rnpo PATH,FSTYPE "/dev/$disk" 2> /dev/null)
+fi
+if [ -z "$boot" ] || [ ! -d "$boot/grub2" ] || [ -L "$boot/grub2" ]; then
+  say "no /boot with grub2/ found on /dev/$disk; after the install: sudo halos recovery password"; exit 0
+fi
+g="$boot/grub2"; ok=1
+umask 077
+if [ -e "$g/custom.cfg" ] && ! head -c 21 "$g/custom.cfg" | grep -qx '# halOS recovery boot'; then
+  say "$g/custom.cfg is someone else's; the recovery entry wasn't added"; ok=0
+fi
+if [ "$ok" = 1 ] && [ ! -e "$g/grubenv" ]; then
+  { printf '# GRUB Environment Block\n'; printf '%*s' $((1024 - 25)) '' | tr ' ' '#'; } > "$g/grubenv.new" &&
+    chmod 0644 "$g/grubenv.new" && mv -f "$g/grubenv.new" "$g/grubenv" || ok=0
+fi
+if [ "$ok" = 1 ]; then
+  { install -m 0644 "$entry" "$g/custom.cfg" &&
+    printf 'GRUB2_PASSWORD=%s\n' "$hash" > "$g/user.cfg.new" && chmod 0600 "$g/user.cfg.new" &&
+    mv -f "$g/user.cfg.new" "$g/user.cfg"; } || ok=0
+fi
+sync
+if [ -n "$mnt" ]; then umount "$mnt" && rmdir "$mnt"; fi
+if [ "$ok" = 1 ]; then say "boot menu password and recovery entry saved"
+else say "the recovery boot couldn't be saved; after the install: sudo halos recovery password"; fi
+exit 0

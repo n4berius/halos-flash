@@ -144,6 +144,9 @@ func actions() map[string]action {
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
 			args: [][]string{nil}, native: setOption},
 
+		"lockdown": {about: "Lockdown on or off: no SSH and no login prompts; the display's console, laptops and the recovery boot stay (needs the recovery boot)",
+			args: [][]string{onOffArgs}, native: lockdownOnOff},
+
 		// Read actions: what halos api prints, for laptops (any role) and the machine.
 		"status": {about: "Halogen, the system and halOS's release at a glance (halos api status)",
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiStatus(ctx, c), nil }},

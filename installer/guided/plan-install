@@ -13,7 +13,8 @@
 # root locked), admin_user, admin_password, finish (poweroff, the default, or reboot),
 # allow_root_ssh (yes: the installer's own root SSH file, which the image overrides; test only),
 # unlock (both, tpm, ssh or none, the default; with encryption only), ssh_key (one public key, for
-# unlocking over SSH) and admin_ssh (yes: the same key logs the admin user in over SSH).
+# unlocking over SSH), admin_ssh (yes: the same key logs the admin user in over SSH) and
+# boot_password (the boot menu password for the recovery boot; empty: none).
 # The file is read, never run. From any other entry such a volume is ignored, so a stick left
 # plugged in can never start a wipe.
 set -uo pipefail
@@ -54,7 +55,7 @@ if [ "${HALOS_UNATTENDED:-}" = 1 ]; then
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; value="${line#*=}"
     case "$key" in
-      disk|confirm|hostname|luks_passphrase|root_password|admin_user|admin_password|finish|allow_root_ssh|unlock|ssh_key|admin_ssh)
+      disk|confirm|hostname|luks_passphrase|root_password|admin_user|admin_password|finish|allow_root_ssh|unlock|ssh_key|admin_ssh|boot_password)
         ans[$key]="$value" ;;
       *) stop "Unknown answer: $key" ;;
     esac
@@ -96,6 +97,9 @@ secret() { # prompt min-length: the answer in REPLY
   done
 }
 valid_secret() { [ "${#1}" -ge "$2" ] && [[ "$1" =~ ^[[:print:]]+$ ]]; }
+# The boot menu password (GRUB): typed at GRUB's keyboard, which reads it as US English, so
+# printable ASCII without spaces, 8 to 64 characters (as halos recovery password takes).
+valid_bootpw() { [[ "$1" =~ ^[!-~]{8,64}$ ]]; }
 valid_user() {
   [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 1
   case "$1" in
@@ -247,6 +251,8 @@ if [ -n "$unattended" ]; then
   [ -z "$rootpw" ] || valid_secret "$rootpw" 8 || stop "The answers' root password isn't valid."
   valid_user "$admin" || stop "The answers' admin user name isn't valid."
   valid_secret "$adminpw" 8 || stop "The answers' admin password isn't valid."
+  bootpw="${ans[boot_password]:-}"
+  [ -z "$bootpw" ] || valid_bootpw "$bootpw" || stop "The answers' boot menu password isn't valid."
   case "$finish" in reboot|poweroff) ;; *) stop "finish must be reboot or poweroff." ;; esac
   unlock="${ans[unlock]:-none}"
   case "$unlock" in both|tpm|ssh|none) ;; *) stop "unlock must be both, tpm, ssh or none." ;; esac
@@ -280,6 +286,15 @@ else
     say "Use lower-case letters, digits, - and _, starting with a letter, and not a system name such as root or halogen."
   done
   secret "Password for $admin (at least 8 characters)" 8; adminpw="$REPLY"
+  say "" "The boot menu password guards the recovery boot: a boot menu entry that restarts into a" \
+      "root shell on this screen when nothing else lets you in. GRUB asks for user name root and" \
+      "this password there, and when someone edits a boot entry; a normal boot never asks. Keep it" \
+      "safe. Letters, digits and US keyboard symbols, no spaces, 8 to 64 characters."
+  while :; do
+    secret "Boot menu password" 8; bootpw="$REPLY"
+    valid_bootpw "$bootpw" && break
+    say "Use 8 to 64 letters, digits and US keyboard symbols, no spaces."
+  done
   if [ -n "$luks" ]; then
     while :; do
       say "" "How should the encrypted disk unlock at each boot?" \
@@ -305,6 +320,7 @@ else
       "  Encryption:   $([ -n "$luks" ] && echo "on (LUKS2)" || echo off)" \
       "  Root:         $([ -n "$rootpw" ] && echo "console login only" || echo locked)" \
       "  Admin user:   $admin (sudo)$([ -n "$admin_keys" ] && echo ", SSH keys as below")" \
+      "  Recovery:     boot menu entry, behind the boot menu password (user root)" \
       "  Unlock:       $(case "$unlock" in both) echo "TPM, and SSH when it can't" ;; tpm) echo TPM ;; ssh) echo SSH ;; *) [ -n "$luks" ] && echo "passphrase at the keyboard" || echo "nothing to unlock" ;; esac)"
   [ -z "$keys" ] || { say "  SSH keys:"; "$keys_tool" describe <<< "$keys"; }
   yesno "Erase $disk and install halOS now?" || stop "Stopped at your request."
@@ -324,6 +340,17 @@ if [ -n "$rootpw" ]; then
 fi
 adminhash="$(hashed "$adminpw")"
 [ -n "$adminhash" ] || stop "The admin password could not be hashed."
+# The boot menu password as GRUB's password_pbkdf2 takes it (what grub2-mkpasswd-pbkdf2 and
+# halos recovery password write: PBKDF2-HMAC-SHA512, a 64-byte salt, 100,000 rounds). The
+# password reaches Python on stdin.
+boothash=""
+if [ -n "$bootpw" ]; then
+  boothash="$(printf '%s' "$bootpw" | python3 -I -c '
+import hashlib, os, sys
+pw = sys.stdin.buffer.read(); salt = os.urandom(64); n = 100000
+print("grub.pbkdf2.sha512.%d.%s.%s" % (n, salt.hex().upper(), hashlib.pbkdf2_hmac("sha512", pw, salt, n, 64).hex().upper()))')"
+  [[ "$boothash" =~ ^grub\.pbkdf2\.sha512\.100000\.[0-9A-F]{128}\.[0-9A-F]{128}$ ]] || stop "The boot menu password could not be hashed."
+fi
 mib=1024
 umask 077
 {
@@ -374,6 +401,15 @@ umask 077
     echo "/usr/libexec/halos/save-unlock $unlock $disk <<'HALOS_KEYS'"
     [ -z "$keys" ] || printf '%s\n' "$keys"
     echo "HALOS_KEYS"
+    echo "%end"
+  fi
+  # The recovery boot (phase 5): the hash (hex and dots only) and halOS's entry go into the new
+  # /boot through a %post of their own.
+  if [ -n "$boothash" ]; then
+    echo "%post --nochroot --interpreter=/usr/bin/bash"
+    echo "/usr/libexec/halos/save-recovery $disk <<'HALOS_HASH'"
+    printf '%s\n' "$boothash"
+    echo "HALOS_HASH"
     echo "%end"
   fi
 } > "$out" || stop "Could not write $out."

@@ -329,6 +329,60 @@ Safety:
 - For now, `halos remote` runs on Linux. SSH (keys only) stays on until this works on your
   machine; then a later release turns SSH off.
 
+### Recovery boot
+
+The recovery boot is the way back in when nothing else works: you forgot the admin password,
+lockdown is on and no laptop can connect, or the console does not start. It needs a person at
+the machine's keyboard and screen.
+
+```bash
+sudo halos recovery              # status: is it set up?
+sudo halos recovery password     # set the boot menu password and add the recovery entry
+sudo halos recovery next-boot    # make the next boot a recovery boot, to try it
+sudo halos recovery off          # remove both (not while lockdown is on)
+```
+
+The guided installer asks for the boot menu password. Use 8 to 64 letters, digits and the
+symbols of a US keyboard, with no spaces: GRUB reads the keyboard as US English.
+
+To use it:
+
+1. Restart the machine. The boot menu shows for 5 seconds. Press an arrow key to stop the
+   countdown.
+2. Select **halOS recovery: restart into a root shell on this screen**.
+3. GRUB asks for a user name and a password. Type `root` and the boot menu password.
+4. The machine restarts. The screen then shows a root shell, not the console.
+5. Repair what is necessary. For example, `halos do lockdown off`, `passwd <admin>` or
+   `halosctl rollback`. Then `systemctl reboot`. The next boot is a normal boot.
+
+A normal boot never asks for the password. GRUB asks for it only for the recovery entry, to
+edit a boot entry, or for its command line. Older releases that are still on the disk also have
+the recovery boot, if they have the `$halos_recovery` boot argument (releases from phase 5 on).
+
+The password protects against a person at the keyboard. It does not protect against a person
+who removes the disk: `/boot` is not encrypted (INSTALL.md, section 8).
+
+### Lockdown
+
+Lockdown turns off SSH and the login prompts on the other screens (Ctrl-Alt-F2 to F6, and the
+serial port). Then the ways in are the console on the display (sign in with `L`), the enrolled
+laptops and the recovery boot.
+
+```bash
+sudo halos do lockdown on
+sudo halos do lockdown off
+```
+
+You can also use the console's Settings screen (group "Lockdown and recovery") or an admin
+laptop (`halos remote <machine> lockdown on`).
+
+- Lockdown needs the recovery boot. Without it, `lockdown on` stops with a message.
+- SSH sessions that are open stay open until they end. New SSH logins are refused.
+- Lockdown is off by default. It stays off until you have used remote access from a laptop on
+  your machine. A later release makes it the default.
+- The SSH unlock of the disk at boot (`halosctl ssh-unlock`) is not changed. It only asks for
+  the disk passphrase.
+
 ## Files
 
 | Path | What it holds |
@@ -336,6 +390,8 @@ Safety:
 | `/srv/configs/halogen.env` | Your Halogen settings |
 | `/srv/configs/halogen.env.example` | The template of this release, with every option |
 | `/srv/configs/api-key` | The API key |
+| `/etc/halos/lockdown` | Present only while lockdown is on (`sudo halos do lockdown on`) |
+| `/boot/grub2/user.cfg`, `/boot/grub2/custom.cfg` | The boot menu password (as a hash) and halOS's recovery entry (`sudo halos recovery password`) |
 | `/etc/halos/api-key-off` | Present only while the API key is off (`sudo halogenctl api-key off`) |
 | `/etc/ups/upsmon.conf` | The UPS that this machine watches and the NUT server's monitor password (`halosctl ups on`). Only root and the NUT client can read it |
 | `/srv/configs/bench/` | Benchmark reports (`tools/`: the tool-calling benchmark, with every conversation) |

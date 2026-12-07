@@ -66,8 +66,9 @@ Simplified Technical English (#152).
    setting: #179.)
 8. On the `linux-next` branch (#205): try the console on the test machine (the display on
    tty1, Settings that apply through halosd), then a laptop over remote access (`halos remote`,
-   mTLS on port 8733). Once that works, turn SSH off by default (lockdown, with a recovery path),
-   toward the long-term goal: no shell and no SSH, only the console and an API.
+   mTLS on port 8733), then the recovery boot and lockdown (`halos recovery`, `halos do lockdown
+   on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
+   SSH, only the console and an API.
 
 Later: a first real `flash convert` on the test machine (time and quality). Then its GPU (HIP)
 build and the Qwen4 models.

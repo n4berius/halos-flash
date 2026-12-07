@@ -517,7 +517,33 @@ name, but allows saying halOS runs Halogen.
   the read role sees `logs everything` and every setting; the inviter isn't recorded in
   clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Not yet: a macOS/Windows build of the client (the
   package is Linux-only), the TUI against a remote machine, SSH off.
-  Next: phase 5 (lockdown by default with a recovery path).
+  Phase 5 (owner chose a password-protected recovery boot; lockdown off by default until the
+  laptop client works on freyja): `recovery.go`. Recovery boot: GRUB's `user.cfg` (the boot menu
+  password, `GRUB2_PASSWORD=grub.pbkdf2.sha512.100000.…`, PBKDF2 in Go's stdlib or the installer's
+  `python3 -I`) and `custom.cfg` (`files/usr/share/halos/grub/custom.cfg`, first line `# halOS
+  recovery boot`), which bootupd's static `01_users.cfg`/`41_custom.cfg` read (the Containerfile
+  checks both, `blscfg` and `load_env`). The entry, shown only with `superusers` set and not
+  `--unrestricted`, saves `halos_recovery` in `/boot/grub2/grubenv` and reboots; every boot
+  entry carries the GRUB variable `$halos_recovery` (`kargs.d/20-halos-recovery.toml`), which
+  Fedora's blscfg expands when it builds the menu (unset: nothing; a second `blscfg` in the same
+  GRUB run makes no entries, `visible` flag, hence the reboot). `halos-recovery.service`
+  (`ConditionKernelCommandLine=halos.recovery`; kiosk has the negation; exempt from the sandbox
+  rule) clears it (`ExecStartPre`) and runs `halos recovery shell` (a banner, then `bash -l` as
+  root) on tty1; `systemd.setenv=SYSTEMD_SULOGIN_FORCE=1` makes emergency mode usable too. BLS
+  entries stay unrestricted (blscfg passes no users), so a normal boot never asks. `/boot` is
+  changed only by `halos _boot <password|off|next|clear>` under `unshare --mount --propagation
+  private`, which remounts `/boot` rw only when its mount namespace isn't PID 1's.
+  `halos recovery status|password|off|next-boot` (root; password twice without echo, or one
+  line on stdin). The guided installer asks for it (`boot_password` unattended) and its own
+  `%post` runs `save-recovery <disk>` with the hash. Lockdown: halosd action `lockdown on|off`
+  (admin laptops too; `on` refuses without the recovery boot) writes root's `/etc/halos/lockdown`;
+  drop-ins `50-halos-lockdown.conf` give sshd.service/.socket, sshd@, getty@ (autovt@) and
+  serial-getty@ `ConditionPathExists=!/etc/halos/lockdown`; on stops them, off starts sshd when
+  enabled and restarts getty.target. Selftest `recovery` and `lockdown` (`HALOS_BOOT`,
+  `HALOS_LOCKDOWN_FLAG`). The VM test installs with a boot password (normal boots reach login,
+  `RECOV`), then the no-NPU run's second boot is a recovery boot (`halos recovery next-boot`
+  before upsmon's shutdown): root shell on tty1, switch cleared, lockdown on and off.
+  Not done: lockdown by default, the TUI setting the password, macOS/Windows client.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

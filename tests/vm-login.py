@@ -182,6 +182,12 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     # The console owns the display's tty1 (halos-kiosk.service); getty@tty1 is masked.
     "echo KIOSK $(systemctl is-active halos-kiosk.service) $(systemctl is-enabled getty@tty1.service 2>&1 | head -1) "
     "$(ps -o args= -C halos | grep -c -- '--kiosk'); "
+    # The recovery boot (phase 5): the installer's boot menu password and halOS's entry, boot
+    # entries that carry $halos_recovery, and GRUB put nothing of it on this (normal) boot's line.
+    "echo RECOV $(grep -c '^GRUB2_PASSWORD=grub\\.pbkdf2\\.sha512\\.100000\\.' /boot/grub2/user.cfg) "
+    "$(head -n 1 /boot/grub2/custom.cfg | grep -c '^# halOS recovery boot') "
+    "$(grep -l '^options.* \\$halos_recovery' /boot/loader/entries/*.conf | wc -l) "
+    "$(grep -c 'halos_recovery\\|halos\\.recovery' /proc/cmdline) $(stat -c %a /boot/grub2/user.cfg); "
     # Unlock over SSH (#13): no early-boot network settings may stay in the running system.
     "for f in /run/NetworkManager/system-connections/*; do [ -e \"$f\" ] && echo NMRUN $f; done; "
     # Written to a file first and printed at once: the report runs for minutes, and a getty
@@ -195,6 +201,19 @@ SELFTEST = ("halogenctl selftest > /tmp/st 2>&1; rc=$?; cat /tmp/st > /dev/ttyS0
     "cat /run/issue.d/50-halos.issue > /dev/ttyS0; echo ISSUE-END > /dev/ttyS0; "
     "cat /run/motd.d/50-halos > /dev/ttyS0; "
     "echo SELFTEST-RC=$rc > /dev/ttyS0\n")
+
+# A recovery boot (phase 5): typed into the root shell halos-recovery.service gives tty1. The
+# switch in grubenv is already cleared; lockdown goes on (sshd stops, a getty won't start) and off.
+RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
+    "echo RECBOOT $(systemctl is-active halos-recovery.service) $(systemctl is-active halos-kiosk.service) "
+    "$(grep -c halos_recovery /boot/grub2/grubenv); "
+    "halos recovery status; "
+    "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service; "
+    "echo LOCKDOWN $(systemctl is-active sshd.service) $(systemctl is-active getty@tty3.service) $(cat /etc/halos/lockdown); "
+    "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|lockdown|kiosk):' /tmp/rst; "
+    "halos do lockdown off --yes; echo LOCKOFF-RC=$?; "
+    "echo UNLOCK $(systemctl is-active sshd.service) $(test -e /etc/halos/lockdown && echo flag || echo noflag); "
+    "echo RECOVERY-END; } > /tmp/rec.out 2>&1; cat /tmp/rec.out > /dev/ttyS0\n")
 
 # Each step says when it starts on the serial console, so a slow step shows; what Caddy was
 # given, what listens, its status and log come at the end.
@@ -333,7 +352,7 @@ UPSFSD = ("setsid journalctl -f -n 0 -o cat -u nut-monitor > /dev/ttyS0 2>&1 < /
     "echo 'OB LB' > /tmp/upsd.status; echo UPS-FSD-SENT > /dev/ttyS0\n")
 
 SCRIPTS = {"report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG,
-           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD}
+           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD, "recovery": RECOVERY}
 PROBE = "/run/halos-probe"
 
 if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
@@ -392,8 +411,16 @@ while time.time() < deadline:
         luks = False
         asked = True
         continue
-    # tty1 shows the console (halos-kiosk.service), with no login prompt: log in on tty2.
     low = text.lower()
+    # A recovery boot: tty1 is a root shell already (halos-recovery.service), nothing to log in.
+    if mode == "recovery":
+        if "recovery boot" in low:
+            break
+        if "sign in" in low or "overview" in low:
+            print(text)
+            sys.exit("the recovery boot showed the console, not the recovery shell")
+        continue
+    # tty1 shows the console (halos-kiosk.service), with no login prompt: log in on tty2.
     if ("sign in" in low or "screens" in low or "halos" in low and "overview" in low) and "login:" not in text and "passphrase" not in low:
         cmd("sendkey ctrl-alt-f2")
         continue
@@ -408,8 +435,9 @@ if mode == "tang-down":
     sys.exit(0)
 
 # The guided install's test answers (tests/iso-install.sh): the root password is not the disk's.
-typed("root\n"); time.sleep(3)
-typed("rootsecret\n"); time.sleep(5)
+if mode != "recovery":
+    typed("root\n"); time.sleep(3)
+    typed("rootsecret\n"); time.sleep(5)
 # The user services start after the fabric clock, which waits about a minute for a GPU
 # that a VM does not have. Give them time before reporting.
 typed("timeout 180 sh -c 'until journalctl -o cat _SYSTEMD_USER_UNIT=halogen-fetch.service | grep -q halogen-fetch; do sleep 5; done'\n")
@@ -428,6 +456,13 @@ def wait_serial(marker, seconds):
         if marker in log:
             return log
     sys.exit(f"{marker} never reached the serial log")
+
+if mode == "recovery":
+    run("recovery")
+    log = wait_serial("RECOVERY-END", 600)
+    (out / "recovery.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("RECOVERY-START")[-1].split("RECOVERY-END")[0]))
+    typed("systemctl poweroff\n")
+    sys.exit(0)
 
 if mode == "tang":
     run("tang")
@@ -465,6 +500,12 @@ if mode in ("plain", "luks-stale"):   # the first boot only
     log = wait_serial("UPS-END", 600)
     (out / "ups.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("HTTPS-END")[-1].split("UPS-END")[0]))
     if mode == "plain":
+        # The next boot is a recovery boot (phase 5), as the boot menu's entry would make it.
+        typed("halos recovery next-boot > /dev/ttyS0 2>&1; echo NEXTBOOT-RC=$? > /dev/ttyS0\n")
+        log = wait_serial("NEXTBOOT-RC=", 60)
+        if "NEXTBOOT-RC=0" not in log:
+            print(log.split("UPS-END")[-1])
+            sys.exit("halos recovery next-boot failed")
         # The last step of this run: upsmon powers the VM off (tests/iso-install.sh waits for it).
         run("upsfsd")
         wait_serial("UPS-FSD-SENT", 60)

@@ -75,6 +75,10 @@ func (s Setting) request(v string) (Request, bool) {
 		return r("client-invite", v, "read")
 	case "Remove a laptop":
 		return r("client-remove", v)
+	case "Lockdown":
+		if onoff {
+			return r("lockdown", v)
+		}
 	}
 	return Request{}, false
 }
@@ -119,6 +123,13 @@ func effect(req Request) string {
 			return "Enrolled laptops can't reach this machine until it is on again; they stay enrolled."
 		}
 		return "halosd listens on port " + remotePort + " for enrolled laptops, from private networks only."
+	case "lockdown":
+		if req.Args[0] == "off" {
+			return "SSH (if it is enabled) and the login prompts on the other screens come back, now and at every boot."
+		}
+		return "New SSH logins stop at once (open sessions stay until they end) and the other screens lose their login " +
+			"prompts. The ways in are then this console (sign in with L), enrolled laptops and the recovery boot " +
+			"(the boot menu's halOS recovery entry, behind its password). It refuses without the recovery boot."
 	case "records", "cache", "flash-use":
 		return "It restarts Halogen if it is running: requests in progress stop."
 	}

@@ -2,10 +2,12 @@
 Description=halOS console on the machine's display (tty1): the dashboard, no shell
 Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
 After=systemd-user-sessions.service plymouth-quit-wait.service
+# A recovery boot gives the display to halos-recovery.service (a root shell) instead.
+ConditionKernelCommandLine=!halos.recovery
 # Never give up restarting: a stopped console would leave the display blank until a reboot.
 StartLimitIntervalSec=0
 # tty1 belongs to the console: getty@tty1 and autovt@tty1 are masked in the image. tty2 to tty6
-# (Ctrl-Alt-F2 …) keep their login prompts for now, as the way back in while the console is new.
+# (Ctrl-Alt-F2 …) keep their login prompts unless lockdown is on (halos do lockdown on).
 Conflicts=getty@tty1.service autovt@tty1.service
 Before=getty@tty1.service
 

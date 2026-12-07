@@ -488,8 +488,24 @@ if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx '
   || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service' Containerfile; then
   echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
 fi
+# And the recovery boot's root shell (phase 5): only on a boot whose kernel line says
+# halos.recovery, which only the password-protected boot menu entry puts there.
+r=files/usr/lib/systemd/system/halos-recovery.service
+# shellcheck disable=SC2016 # GRUB's and the toml's own $ text
+if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || ! grep -qx 'TTYPath=/dev/tty1' "$r" \
+  || ! grep -qx 'ConditionKernelCommandLine=!halos.recovery' "$k" || grep -q -- '--unrestricted' files/usr/share/halos/grub/custom.cfg \
+  || ! grep -q 'if \[ -n "${superusers}" \]; then' files/usr/share/halos/grub/custom.cfg; then
+  echo "the recovery shell lost its kernel-line condition, or its GRUB entry its password" >&2; exit 1
+fi
+# Lockdown: sshd and every login prompt skip their start while /etc/halos/lockdown exists.
+for d in sshd.service sshd.socket sshd@.service getty@.service serial-getty@.service; do
+  grep -qx 'ConditionPathExists=!/etc/halos/lockdown' "files/usr/lib/systemd/system/$d.d/50-halos-lockdown.conf" \
+    || { echo "$d lost its lockdown condition" >&2; exit 1; }
+done
+# shellcheck disable=SC2016 # the toml's own $ text
+grep -qx 'kargs = \["\$halos_recovery"\]' files/usr/lib/bootc/kargs.d/20-halos-recovery.toml || { echo "the boot entries lost \$halos_recovery" >&2; exit 1; }
 for unit in files/usr/lib/systemd/system/*.service; do
-  if [ "$unit" = "$u" ] || [ "$unit" = "$k" ]; then continue; fi
+  if [ "$unit" = "$u" ] || [ "$unit" = "$k" ] || [ "$unit" = "$r" ]; then continue; fi
   # systemd takes the last line of a setting, so each appears exactly once.
   if ! grep -qx 'ProtectSystem=strict' "$unit" || ! grep -qx 'NoNewPrivileges=yes' "$unit" \
     || [ "$(grep -cE '^(ProtectSystem|NoNewPrivileges)=' "$unit")" != 2 ]; then
