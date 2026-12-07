@@ -89,6 +89,7 @@ HALOGEN_PREFILL_CANCEL	onoff	0=off|1=on: stop reading a cancelled prompt
 HALOGEN_PREFILL_CHUNK	int	1..	8192|16384|32768	tokens per call, e.g. 32768
 HALOGEN_PREFILL_KEEP_TRUNK	onoff	0=off|1=keep trunk weights unpacked (about 5.5 GiB more)
 HALOGEN_PRESENCE_PENALTY	dec	-2..2	0|0.5|1|1.5	from -2 to 2, e.g. 1.5
+HALOGEN_THINK_PRESENCE_PENALTY	dec	-2..2	0|0.5|1|1.5	Qwen4-35B-A3B thinking only, from -2 to 2, e.g. 1.5
 HALOGEN_PROMPT_CACHE	choice	2=resume anywhere|1=resume on chunk boundaries (byte-identical)|0=off
 HALOGEN_QSA_FORCE_SEL	onoff	0=off|1=on
 HALOGEN_QUEUE_TIMEOUT	int	1..	600|1800|3600|7200	seconds, e.g. 3600
