@@ -15,7 +15,7 @@ IFS= read -r hash || true
 if ! [[ "$hash" =~ ^grub\.pbkdf2\.sha512\.[0-9]{4,7}\.[0-9A-F]{128}\.[0-9A-F]{128}$ ]]; then
   say "no boot menu password hash; after the install: sudo halos recovery password"; exit 0
 fi
-boot="${HALOS_SAVE_BOOT:-}" mnt=""   # HALOS_SAVE_BOOT: tests only
+boot="${HALOS_SAVE_BOOT:-}" mnt="" back_ro=""   # HALOS_SAVE_BOOT: tests only
 # writable <dir>: can root write in its grub2/? (A bootc install can mount /boot read-only.)
 writable() { local t="$1/grub2/.halos-write-test"; : > "$t" 2> /dev/null && rm -f "$t"; }
 # A mounted /boot (Anaconda's, maybe read-only): a private bind of it, made writable. Only the
@@ -27,9 +27,14 @@ writable() { local t="$1/grub2/.halos-write-test"; : > "$t" 2> /dev/null && rm -
   if mount --bind "$d" "$m" 2> /dev/null && mount -o remount,bind,rw "$m" 2> /dev/null && writable "$m"; then
     boot="$m" mnt="$m"; break
   fi
-  say "$d is read-only and couldn't be made writable; trying the partition itself"
   mountpoint -q "$m" && umount "$m"
   rmdir "$m"
+  # The file system itself is read-only (bootc's install mounts /boot so): remount it
+  # read-write for these few writes, and read-only again at the end, as ostree does.
+  if mount -o remount,rw "$d" 2> /dev/null && writable "$d"; then
+    boot="$d" back_ro="$d"; break
+  fi
+  say "$d is read-only and couldn't be made writable"
 done
 # Not mounted (or not writable) at this point of a bootc install: the partition of the disk
 # installed to that holds grub2/ and loader/ (the guided layout's /boot, XFS).
@@ -68,6 +73,7 @@ if [ "$ok" = 1 ]; then
 fi
 sync
 if [ -n "$mnt" ]; then umount "$mnt" && rmdir "$mnt"; fi
+if [ -n "$back_ro" ]; then mount -o remount,ro "$back_ro" || say "$back_ro stayed read-write"; fi
 if [ "$ok" = 1 ]; then say "boot menu password and recovery entry saved"
 else say "the recovery boot couldn't be saved; after the install: sudo halos recovery password"; fi
 exit 0
