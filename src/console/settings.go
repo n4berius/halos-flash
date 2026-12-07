@@ -420,6 +420,14 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	add(rg, "Remove a laptop", strings.Join(names, ", "), "/var/lib/halos/api/clients.json", "",
 		"Enrolled laptops. Removing one stops its certificate at once.", "sudo halos do client-remove <name>", rk)
 
+	const lg = "Lockdown and recovery"
+	add(lg, "Lockdown", lockdownState(c), "/etc/halos/lockdown", "off",
+		"No SSH and no login prompt on the other screens: the ways in are this console, enrolled laptops and the recovery boot. Needs the recovery boot.",
+		"sudo halos do lockdown on|off", onOffKind)
+	add(lg, "Recovery boot", recoveryState(c).String(), "/boot/grub2", "off",
+		"A boot menu password, and a menu entry only it opens: it restarts into a root shell on the display. Set it at the machine, where the password is typed.",
+		"sudo halos recovery password", nil)
+
 	const hg = "Halogen switches"
 	ck := h.Flash.Saved
 	if ck == "" {

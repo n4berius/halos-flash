@@ -337,8 +337,24 @@ RUN set -eu; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
     systemctl enable halos-dashboard.service; \
     systemctl enable halos-history.service halosd.socket halosd-remote.socket halos-kiosk.service; \
-    # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts.
-    systemctl mask getty@tty1.service autovt@tty1.service; \
+    # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts
+    # unless lockdown is on. A recovery boot gives tty1 to halos-recovery.service (a root shell).
+    # Fedora's kmscon draws the ttys' login prompts: its preset enables kmsconvt@tty1 (wanted by
+    # getty.target, which conflicts only with getty@tty1) and aliases it as autovt@, so it took
+    # tty1 from the recovery shell (VM test). Masked like getty@tty1; lockdown covers it too.
+    test -f /usr/lib/systemd/system/kmsconvt@.service; \
+    systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service; \
+    systemctl enable halos-recovery.service; \
+    # The recovery boot (phase 5) relies on bootupd's static GRUB config reading user.cfg (the
+    # boot menu password) and custom.cfg (halOS's entry), and on Fedora's blscfg putting GRUB
+    # variables in an entry's options ($halos_recovery, kargs.d/20-halos-recovery.toml).
+    grep -q 'user.cfg' /usr/lib/bootupd/grub2-static/configs.d/01_users.cfg; \
+    grep -q 'password_pbkdf2 root' /usr/lib/bootupd/grub2-static/configs.d/01_users.cfg; \
+    grep -q 'custom.cfg' /usr/lib/bootupd/grub2-static/configs.d/41_custom.cfg; \
+    grep -qx 'blscfg' /usr/lib/bootupd/grub2-static/configs.d/10_blscfg.cfg; \
+    grep -q 'load_env' /usr/lib/bootupd/grub2-static/grub-static-pre.cfg; \
+    head -1 /usr/share/halos/grub/custom.cfg | grep -qx '# halOS recovery boot.*'; \
+    test -x /usr/bin/unshare; \
     systemctl enable halos-proxy.service; \
     systemctl enable halos-https-refresh.timer; \
     systemctl enable auditd.service audit-rules.service; \

@@ -44,9 +44,15 @@ it promotes.
   laptop. The laptop then reads the machine and makes the console's changes over mTLS on port
   8733, from private networks only, as an admin or read-only. Remote access is off until the
   first invitation. `sudo halos do` sends the same changes from a shell on the machine (#205).
+- A recovery boot, the way back in when nothing else works: the guided installer asks for a
+  boot menu password (or `sudo halos recovery password` sets one), and the boot menu's "halOS
+  recovery" entry then asks for user `root` and that password and restarts into a root shell
+  on the screen. A normal boot never asks. Lockdown (`sudo halos do lockdown on`, the console's
+  Settings or an admin laptop) turns SSH and the other screens' login prompts off and needs the
+  recovery boot; it is off by default for now (#209).
 - A display connected to the machine shows the console instead of a login prompt. Changes
   there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
-  for now (#205).
+  while lockdown is off (#205, #209).
 - `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
   the same facts as JSON, for scripts (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and

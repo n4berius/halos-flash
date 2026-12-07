@@ -45,6 +45,9 @@ type Config struct {
 	Mounts     string // the mount table read for Storage (Proc's self/mountinfo)
 	Socket     string // halosd's socket, which applies the Settings screen's changes
 	Auth       string // halos-auth: the kiosk's sign-in (PAM)
+	Boot       string // /boot: GRUB's files and the boot entries (recovery.go)
+	GrubCfg    string // halOS's recovery entry, copied to /boot/grub2/custom.cfg
+	Unshare    string // unshare(1), for changes to /boot in a mount namespace of their own; "" in tests
 }
 
 func defaultConfig() Config {
@@ -58,6 +61,9 @@ func defaultConfig() Config {
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",
 		Health:    "http://127.0.0.1:18731/health",
 		Mounts:    "/proc/self/mountinfo",
+		Boot:      "/boot",
+		GrubCfg:   "/usr/share/halos/grub/custom.cfg",
+		Unshare:   "/usr/bin/unshare",
 	}
 }
 

@@ -135,7 +135,12 @@ answer all the questions and say yes at the end.
    screen of the machine, never over SSH. Most people answer no and use `sudo`.
 5. **Admin user:** a name and a password. You log in with this account, at the machine and over
    SSH. This account can use `sudo`.
-6. **How the disk unlocks at each boot** (only with encryption):
+6. **Boot menu password,** two times. It guards the recovery boot: a boot menu entry that
+   restarts into a root shell on the screen, when nothing else lets you in (see
+   [docs/CLI.md](docs/CLI.md#recovery-boot)). GRUB asks for the user name `root` and this
+   password there, and when somebody edits a boot entry. A normal boot never asks. Use 8 to 64
+   letters, digits and the symbols of a US keyboard, with no spaces. Keep it in a safe place.
+7. **How the disk unlocks at each boot** (only with encryption):
    1. **TPM and SSH** (recommended, Enter): the machine unlocks itself. If it can't (for
       example, after a BIOS update), type the passphrase from another computer over SSH.
    2. **TPM only:** if the TPM can't unlock the disk, type the passphrase at the keyboard of the
@@ -158,7 +163,7 @@ answer all the questions and say yes at the end.
    The first boot still asks for the passphrase at the keyboard. Then `sudo halosctl setup` sets
    up the TPM. It also shows two lines to add on the computer that you unlock from (see
    [Unlock over SSH at boot](#unlock-over-ssh-at-boot)). From the next boot, SSH unlock works.
-7. The installer shows a summary and asks one more time:
+8. The installer shows a summary and asks one more time:
    **"Erase nvme0n1 and install halOS now?"**
 
 The install copies the OS from the USB drive, so it needs no network. It takes a few minutes. Then
@@ -394,25 +399,27 @@ If somebody could take or tamper with the machine itself, make those two ways in
 1. **In the BIOS:** set an administrator (setup) password. Allow boot only from the internal disk:
    turn off USB boot and network (PXE) boot. Check that an external drive on a USB4 port can't boot
    either. To install again later, type the password and turn USB boot on again.
-2. **A boot menu password,** so that nobody can edit the kernel line:
+2. **A boot menu password,** so that nobody can edit the kernel line. The guided installer
+   asks for one. To set or change it later:
 
    ```bash
-   sudo grub2-setpassword
+   sudo halos recovery password
    ```
 
-   Select a password that you will keep. Use only letters, digits and the symbols of a US
-   keyboard. Don't use spaces, backslashes, `*` or `?`, because the command can save them
-   differently from what you type. GRUB asks for the password only when someone edits a boot entry
-   or opens the GRUB command line.
+   Select a password that you will keep. Use 8 to 64 letters, digits and the symbols of a US
+   keyboard, with no spaces: GRUB reads the keyboard as US English. GRUB asks for the user
+   name `root` and this password when someone edits a boot entry, opens the GRUB command line,
+   or selects the recovery entry (a root shell on the screen, see
+   [docs/CLI.md](docs/CLI.md#recovery-boot)). A normal boot never asks.
 
    Check the password one time at the screen of the machine:
 
    1. Reboot. The machine must start automatically, with no password.
-   2. The menu shows only for a short time. As soon as it shows, press an arrow key, then `e`.
-      The machine must ask for the password.
+   2. The menu shows for 5 seconds. As soon as it shows, press an arrow key, then `e`. The
+      machine must ask for the password. Press Esc twice to continue.
 
    Nobody has tested this on halOS hardware yet. If the normal boot starts to ask for the
-   password, remove the password with `sudo rm /boot/grub2/user.cfg`.
+   password, remove it with `sudo halos recovery off`.
 
 These steps make it more difficult to take the key of the disk, but not impossible. The boot files
 on the disk have no encryption. So a person who can open the case can change them and put the

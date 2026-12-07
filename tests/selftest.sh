@@ -71,7 +71,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"is-active halos-history"*) echo "${FAKE_HIST:-active}" ;;
   *"is-active halosd.socket"*) echo "${FAKE_HALOSD:-active}" ;;
   *"is-active halosd-remote.socket"*) echo "${FAKE_RSOCK:-active}" ;;
-  *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;;
+  *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;; *"is-active sshd.service"*) echo "${FAKE_SSHD:-inactive}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -104,7 +104,7 @@ f container-check '[ "$PWD" = / ] || exit 9; case "${FAKE_CC:-0}" in 0) echo "co
 export HALOS_CONTAINER_CHECK="$fake/container-check"
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api.sock"; chmod 600 "$work/api.sock"
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api-open.sock"; chmod 666 "$work/api-open.sock"
-export HALOS_API_SOCK="$work/api.sock"
+export HALOS_API_SOCK="$work/api.sock" HALOS_BOOT="$work/boot" HALOS_LOCKDOWN_FLAG="$work/lockdown"
 export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR" "$work/history-empty" "$work/history-link"
 : > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"; ln -s "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv" "$work/history-link/raw-$(date -u +%F).csv"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_SYSFS="$work/sys" \
@@ -417,7 +417,26 @@ ok "the selftest says whether remote access is on and its folder root's alone"
 
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS kiosk: the display shows the console'
 FAKE_KIOSK=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN kiosk: halos-kiosk.service is failed'
+/usr/bin/cp "$work/cmdline" "$work/cmdline.keep"; echo "BOOT_IMAGE=x halos.recovery" >> "$work/cmdline"
+FAKE_KIOSK=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^INFO kiosk: a recovery boot'
+/usr/bin/cp "$work/cmdline.keep" "$work/cmdline"
 ok "the selftest says whether the display shows the console"
+
+# The recovery boot and lockdown (phase 5).
+"$selftest" > "$work/out" 2>&1 || true; expect '^INFO recovery: off'; expect '^INFO lockdown: off'
+: > "$work/lockdown"
+"$selftest" > "$work/out" 2>&1 || true; expect '^FAIL lockdown: on, but the recovery boot'
+/usr/bin/mkdir -p "$work/boot/grub2" "$work/boot/loader/entries"
+echo 'GRUB2_PASSWORD=grub.pbkdf2.sha512.100000.AB.CD' > "$work/boot/grub2/user.cfg"
+"$selftest" > "$work/out" 2>&1 || true; expect '^WARN recovery: a boot menu password, but no recovery entry'
+/usr/bin/cp "$repo/files/usr/share/halos/grub/custom.cfg" "$work/boot/grub2/custom.cfg"
+printf 'title x\noptions root=UUID=1 rw ostree=/ostree/boot.1/x\n' > "$work/boot/loader/entries/ostree-2.conf"
+"$selftest" > "$work/out" 2>&1 || true; expect '^WARN recovery: password and entry set, but no boot entry'
+printf 'title y\noptions root=UUID=1 rw $halos_recovery ostree=/ostree/boot.1/y\n' > "$work/boot/loader/entries/ostree-1.conf"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS recovery: .*1 of 2 boot entries'; expect '^PASS lockdown: on'
+FAKE_SSHD=active "$selftest" > "$work/out" 2>&1 || true; expect '^WARN lockdown: on, but sshd still runs'
+/usr/bin/rm "$work/lockdown"
+ok "the selftest says whether the recovery boot is set up and lockdown on"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'

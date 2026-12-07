@@ -1,0 +1,5 @@
+# halOS recovery boot (phase 5): a GRUB variable, not an argument. Fedora's GRUB (blscfg) puts
+# its value in when it builds the boot menu: nothing normally, and "halos.recovery ..." on the
+# boot after someone opened the password-protected recovery entry. See src/console/recovery.go.
+kargs = ["$halos_recovery"]
+match-architectures = ["x86_64"]

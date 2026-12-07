@@ -34,6 +34,7 @@ luks_passphrase=$luks
 root_password=rootsecret
 admin_user=admin
 admin_password=adminsecret
+boot_password=bootsecret1
 finish=poweroff
 allow_root_ssh=yes
 unlock=$unlock
@@ -173,6 +174,10 @@ done
 for l in 'WSIMG 0 0' 'WSON 1 1 [1-9][0-9]*' 'WSJSON 1 [1-9]' 'WSOFF 0 0 inactive'; do
   grep -qxE "$l" "$out/report.txt" || { echo "web search: expected '$l'" >&2; grep -E '^WS|web-search|SearXNG|network-config' "$out/report.txt" >&2; exit 1; }
 done
+# The recovery boot (phase 5): the installer saved the boot menu password (as GRUB's hash, 0600)
+# and halOS's entry; the boot entries carry $halos_recovery, and this boot reached the login with
+# no password asked (the entries stay unrestricted) and nothing of it on the kernel line.
+grep -qxE 'RECOV 1 1 [1-9][0-9]* 0 600' "$out/report.txt" || { echo "recovery boot: expected 'RECOV 1 1 <entries> 0 600'" >&2; grep '^RECOV' "$out/report.txt" >&2; exit 1; }
 grep -qE '^uid=[0-9]+\(admin\).*\(wheel\)' "$out/report.txt" || { echo "the admin user is missing or not in wheel" >&2; exit 1; }
 # No password or passphrase in a file or the journal on the installed system.
 if grep -q '^PWLEAK ' "$out/report.txt"; then grep '^PWLEAK ' "$out/report.txt" >&2; echo "a password was written to disk" >&2; exit 1; fi
@@ -316,6 +321,24 @@ else
   # upsmon's own words, which UPSFSD sends to the serial console: it, not something else, did it.
   grep -a 'Executing automatic power-fail shutdown' "$out/firstboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
   echo "UPS verified: a real forced shutdown"
+
+  # Before that, halos recovery next-boot set GRUB's switch, as the boot menu's recovery entry
+  # does: this boot must give tty1 a root shell (no login), clear the switch, and turn lockdown on
+  # and off.
+  echo "=== second boot: a recovery boot ==="
+  vm "${probe[@]}" -nic none -serial "file:$out/recoveryboot.log" &
+  pid=$!
+  python3 "$here/vm-login.py" "$out/monitor.sock" "$out/recoveryboot.log" "$out" recovery
+  cat "$out/recovery.txt"
+  rec_has() { grep -qE "$1" "$out/recovery.txt" || { echo "recovery boot: expected '$1'" >&2; exit 1; }; }
+  rec_has ' halos\.recovery systemd\.setenv=SYSTEMD_SULOGIN_FORCE=1'
+  rec_has '^RECBOOT active inactive 0$'
+  rec_has '^Recovery boot: this is a recovery boot$'
+  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
+  rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
+  rec_has '^LOCKOFF-RC=0$'; rec_has '^UNLOCK active noflag$'
+  timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }
+  echo "recovery boot and lockdown verified"
 fi
 
 if [ -n "$luks" ]; then
