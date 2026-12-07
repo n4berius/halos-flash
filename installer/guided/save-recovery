@@ -16,17 +16,29 @@ if ! [[ "$hash" =~ ^grub\.pbkdf2\.sha512\.[0-9]{4,7}\.[0-9A-F]{128}\.[0-9A-F]{12
   say "no boot menu password hash; after the install: sudo halos recovery password"; exit 0
 fi
 boot="${HALOS_SAVE_BOOT:-}" mnt=""   # HALOS_SAVE_BOOT: tests only
+# writable <dir>: can root write in its grub2/? (A bootc install can mount /boot read-only.)
+writable() { local t="$1/grub2/.halos-write-test"; : > "$t" 2> /dev/null && rm -f "$t"; }
+# A mounted /boot (Anaconda's, maybe read-only): a private bind of it, made writable. Only the
+# bind is remounted, so Anaconda's own mount stays as it is.
 [ -n "$boot" ] || for d in "$root/boot" /mnt/sysimage/boot; do
-  if mountpoint -q "$d" && [ -d "$d/grub2" ]; then boot="$d"; break; fi
+  mountpoint -q "$d" && [ -d "$d/grub2" ] || continue
+  if writable "$d"; then boot="$d"; break; fi
+  m="$(mktemp -d /run/halos-boot.XXXXXX)" || continue
+  if mount --bind "$d" "$m" 2> /dev/null && mount -o remount,bind,rw "$m" 2> /dev/null && writable "$m"; then
+    boot="$m" mnt="$m"; break
+  fi
+  say "$d is read-only and couldn't be made writable; trying the partition itself"
+  mountpoint -q "$m" && umount "$m"
+  rmdir "$m"
 done
-# Not mounted at this point of a bootc install: the partition of the disk installed to that
-# holds grub2/ and loader/ (the guided layout's /boot, XFS).
+# Not mounted (or not writable) at this point of a bootc install: the partition of the disk
+# installed to that holds grub2/ and loader/ (the guided layout's /boot, XFS).
 if [ -z "$boot" ] && [[ "$disk" =~ ^[a-z0-9]+$ ]]; then
   while read -r p t; do
     case "$t" in xfs|ext4) ;; *) continue ;; esac
     m="$(mktemp -d /run/halos-boot.XXXXXX)" || continue
     if mount -t "$t" -o rw,nosuid,nodev,noexec "$p" "$m" 2> /dev/null; then
-      if [ -d "$m/grub2" ] && [ ! -L "$m/grub2" ] && [ -d "$m/loader" ]; then boot="$m" mnt="$m"; break; fi
+      if [ -d "$m/grub2" ] && [ ! -L "$m/grub2" ] && [ -d "$m/loader" ] && writable "$m"; then boot="$m" mnt="$m"; break; fi
       umount "$m"
     fi
     rmdir "$m"
@@ -40,14 +52,19 @@ umask 077
 if [ -e "$g/custom.cfg" ] && ! head -c 21 "$g/custom.cfg" | grep -qx '# halOS recovery boot'; then
   say "$g/custom.cfg is someone else's; the recovery entry wasn't added"; ok=0
 fi
+# Errors are said with halOS's prefix: the VM test prints only those lines of the ks-script log.
 if [ "$ok" = 1 ] && [ ! -e "$g/grubenv" ]; then
-  { printf '# GRUB Environment Block\n'; printf '%*s' $((1024 - 25)) '' | tr ' ' '#'; } > "$g/grubenv.new" &&
-    chmod 0644 "$g/grubenv.new" && mv -f "$g/grubenv.new" "$g/grubenv" || ok=0
+  if ! err="$( { { printf '# GRUB Environment Block\n'; printf '%*s' $((1024 - 25)) '' | tr ' ' '#'; } > "$g/grubenv.new" &&
+    chmod 0644 "$g/grubenv.new" && mv -f "$g/grubenv.new" "$g/grubenv"; } 2>&1)"; then
+    say "grubenv: ${err:-failed}"; ok=0
+  fi
 fi
 if [ "$ok" = 1 ]; then
-  { install -m 0644 "$entry" "$g/custom.cfg" &&
+  if ! err="$( { install -m 0644 "$entry" "$g/custom.cfg" &&
     printf 'GRUB2_PASSWORD=%s\n' "$hash" > "$g/user.cfg.new" && chmod 0600 "$g/user.cfg.new" &&
-    mv -f "$g/user.cfg.new" "$g/user.cfg"; } || ok=0
+    mv -f "$g/user.cfg.new" "$g/user.cfg"; } 2>&1)"; then
+    say "custom.cfg/user.cfg: ${err:-failed}"; ok=0
+  fi
 fi
 sync
 if [ -n "$mnt" ]; then umount "$mnt" && rmdir "$mnt"; fi
