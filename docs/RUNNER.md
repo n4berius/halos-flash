@@ -40,25 +40,30 @@ that never runs pull request jobs.
    runner's user.
 2. Put it on a network of its own if you can: internet access only, no route to your other
    machines (freyja, TrueNAS, the tang server).
-3. Install Ubuntu 24.04 on it. The tests expect the same system as GitHub's `ubuntu-24.04`
-   runners. The machine needs KVM (hardware virtualization on, and nested virtualization if it is
+3. Install Fedora (the owner's runner, odin, runs Fedora 45 Server) or Ubuntu 24.04 on it. The
+   setup script knows both, and the VM test finds either one's UEFI firmware (`tests/ovmf.sh`).
+   The machine needs KVM (hardware virtualization on, and nested virtualization if it is
    itself a virtual machine), at least 8 GiB of free memory for the test VM, and about 150 GiB of
    free disk.
 4. Install the runner from **Settings > Actions > Runners > New self-hosted runner** and run it
    as a service (`sudo ./svc.sh install <user>`, then `sudo ./svc.sh start`). Install one runner
    per machine only: two runners on one machine would delete each other's images.
-5. From a copy of this repository, run the setup script once, with the runner's user:
+5. Run the setup script once, with the runner's user (the owner of the runner's folder). The
+   machine needs no copy of this repository for it:
 
    ```
-   sudo scripts/runner-setup.sh <runner-user>
+   curl -fsSLO https://raw.githubusercontent.com/n4berius/halos-flash/main/scripts/runner-setup.sh
+   sudo bash runner-setup.sh "$(stat -c %U /srv/runner/run.sh)"
    ```
+
+   Change `/srv/runner` if the runner is installed somewhere else.
 
    It installs the packages (`gh` too), adds the user to the `kvm` group, gives the user `sudo`
-   without a password, gives it sub-IDs for rootless Podman, and turns off Ubuntu's AppArmor
+   without a password, gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
    profile for `swtpm`.
 6. Restart the runner service, so that the user's new group applies.
 
-If a package is missing, the install test stops at its first step and names the package.
+If a tool is missing, the install test stops at its first step and names it.
 
 ## What each job does on the runner
 

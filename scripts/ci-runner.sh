@@ -31,13 +31,17 @@ case "${1:-}" in
       sudo chmod 666 /dev/kvm
       exit 0
     fi
+    # Packages are named differently per system (scripts/runner-setup.sh), so check the programs.
     missing=()
-    for p in "${VM_PACKAGES[@]}"; do
-      dpkg-query -W -f='${Status}' "$p" 2> /dev/null | grep -q 'install ok installed' || missing+=("$p")
+    for c in qemu-system-x86_64 qemu-img tesseract genisoimage swtpm swtpm_setup mksquashfs jose script skopeo podman; do
+      command -v "$c" > /dev/null || missing+=("$c")
     done
+    [ -x /usr/libexec/tangd ] || [ -x /usr/lib/x86_64-linux-gnu/tangd ] || command -v tangd > /dev/null || missing+=(tangd)
+    # shellcheck source=tests/ovmf.sh
+    ( . "$(dirname "$0")/../tests/ovmf.sh"; ovmf_setup /dev/null ) > /dev/null 2>&1 || missing+=("UEFI firmware (ovmf or edk2-ovmf)")
     bad=0
     if [ "${#missing[@]}" -gt 0 ]; then
-      echo "::error::the runner lacks these packages: ${missing[*]}"; bad=1
+      echo "::error::the runner lacks: ${missing[*]}"; bad=1
     fi
     if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
       echo "::error::the runner's user ($(id -un)) can't use /dev/kvm (add it to the kvm group, then restart the runner)"; bad=1
