@@ -455,8 +455,15 @@ if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
   || grep -qE '^(SocketMode|SocketUser|SocketGroup)=' <(grep -v -e '^SocketMode=0600$' -e '^SocketUser=root$' -e '^SocketGroup=root$' files/usr/lib/systemd/system/halosd.socket); then
   echo "halosd lost its UMask, LimitCORE or its root-only socket" >&2; exit 1
 fi
+# And the console on the display (halos-kiosk): it runs the selftest, whose podman as halogen
+# needs newuidmap (setuid), and bootc; changes still need a sign-in and halosd.
+k=files/usr/lib/systemd/system/halos-kiosk.service
+if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx 'ExecStart=/usr/bin/halos console --kiosk' "$k" \
+  || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service' Containerfile; then
+  echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
+fi
 for unit in files/usr/lib/systemd/system/*.service; do
-  [ "$unit" != "$u" ] || continue
+  [ "$unit" != "$u" ] && [ "$unit" != "$k" ] || continue
   # systemd takes the last line of a setting, so each appears exactly once.
   if ! grep -qx 'ProtectSystem=strict' "$unit" || ! grep -qx 'NoNewPrivileges=yes' "$unit" \
     || [ "$(grep -cE '^(ProtectSystem|NoNewPrivileges)=' "$unit")" != 2 ]; then

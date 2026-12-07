@@ -459,8 +459,20 @@ name, but allows saying halOS runs Halogen.
   answer's last lines become the notice, then the settings are read again; `R` restarts Halogen
   after asking. Selftest `halosd` (socket active, root's, 0600; `HALOS_API_SOCK` hook). The Go
   tests' `TestMain` makes the test binary stand in for `halos _read`/`_write`. `halosctl switch
-  linux-next` is a channel (images from the linux-next branch, CI thread's work). Next: a single
-  install ISO, the laptop client over SSH (phase 4), opt-in lockdown (phase 5).
+  linux-next` is a channel (images from the linux-next branch, CI thread's work).
+  Display (owner's end goal: no login shell; `halos console --kiosk`, `kiosk.go`):
+  `halos-kiosk.service` (root, tty1, `Restart=always`, exempt from the sandbox rule like halosd,
+  since the selftest's podman as halogen needs newuidmap) with `getty@tty1`/`autovt@tty1`
+  masked; tty2-6 keep agetty as the way back in for now, and the VM test (OCR) presses
+  Ctrl-Alt-F2 when it sees the console. q/Ctrl-C do nothing; the journal (Logs, Overview's log)
+  shows only after a sign-in; `apply` opens the sign-in first and sends `for:<name>`, which halosd
+  logs and uses as `SUDO_USER` when the caller has no login uid. `L` signs in or out, 5 minutes
+  without a key sign out. The check is `/usr/libexec/halos/halos-auth` (C, `src/console/auth`,
+  built with gcc and pam-devel in the console stage, 0700): stdin `<user>\0<password>\0`, PAM
+  service `halos-console` (`/etc/pam.d`, system-auth), then wheel membership; exit 0 ok, 1 wrong,
+  2 not wheel, 3 error. Selftest `kiosk`. Next: a single install ISO, phase 4 (owner's end goal
+  says no SSH: read-only API, MCP server, laptop client over mTLS; transport is an owner
+  decision), phase 5 (lockdown by default with a recovery path).
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

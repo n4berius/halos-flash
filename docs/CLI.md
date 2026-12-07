@@ -217,6 +217,20 @@ average of each minute for 30 days (less than 10 MB in total). The service has n
 can write only in that folder. You can use the console
 over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 
+### On the machine's display
+
+When you connect a display to the machine, it shows the console. There is no login prompt
+on the first screen (tty1), and `q` does nothing: there is nothing behind the console. All
+screens show, except the journal: it can hold the names and addresses of your clients. To
+change a setting, or to see the journal, sign in: press `L`, then type the name and password
+of an admin (an account in the `wheel` group, as for `sudo`). The system's password rules
+apply, with the same delay and lockout after wrong passwords. The sign-in stops when you press
+`L` again, or after 5 minutes with no key. Changes go through `halosd`, and its journal records
+the name that signed in.
+
+For now, Ctrl-Alt-F2 (to F6) still gives a normal login prompt, as a way back in while the
+console is new. `halos-kiosk.service` runs the console on tty1.
+
 ### halosd: how the console makes changes
 
 The console sends each change to `halosd`, a root service. systemd starts it when the console
@@ -255,6 +269,7 @@ ask for it: `sudo journalctl -u halosd`.
 | `/srv/configs/searxng/settings.yml` | SearXNG's settings, when web search uses SearXNG on this machine |
 | `/etc/halos/web-search.env` | Which web search is on, and the address of your own SearXNG (root's, written by `halogenctl web-search`) |
 | `/srv/models/` | The models, and your own checkpoints |
+| `/etc/pam.d/halos-console` | The password rules for the sign-in on the display (the system's own, through `system-auth`) |
 | `/run/halosd/api.sock` | halosd's socket, for the console's changes (only root) |
 | `/var/lib/private/halos-history/` | The history that the console shows: CPU, memory, disk, network and GPU numbers (`halos-history.service`) |
 | `/etc/halos/https.env` | The HTTPS setting (only root can change it) |

@@ -121,6 +121,11 @@ func (m *model) apply(name string, req Request) tea.Cmd {
 		m.notice = "Still applying " + m.applying + "; wait for it to end."
 		return nil
 	}
+	if !m.unlocked() {
+		m.openLogin(&req, name)
+		return nil
+	}
+	req.For = m.signedIn
 	m.applying = describe(req)
 	m.notice = "Applying " + m.applying + "… (switch and npu take a few minutes)"
 	ctx, sock := m.ctx, m.cfg.Socket

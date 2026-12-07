@@ -23,7 +23,7 @@ bf16-to-hgn/licenses/native/LICENSE bf16-to-hgn/licenses/native/NOTICE dashboard
 dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt
 caddy/licenses/go-LICENSE bf16-to-hgn/toolchain.txt dashboard/toolchain.txt caddy/toolchain.txt
 tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py
-tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/licenses/modules.txt
+tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt
 console/licenses/go-LICENSE console/toolchain.txt"
 
 inputs() { # $1: the base image by digest, $2: its version label

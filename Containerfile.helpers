@@ -134,14 +134,14 @@ RUN --mount=type=cache,id=halos-caddy-go-build,target=/go-build set -eu; \
     done; \
     { echo "caddy stage:"; rpm -q golang | sed 's/^/  /'; echo "  $(go env GOVERSION)"; } > /toolchain.txt
 
-# halos, halOS's console (`sudo halos console`): a full-screen, read-only view of the machine,
-# built from src/console with Bubble Tea and Lip Gloss (Charm, MIT). The same three layers as Caddy:
+# halos, halOS's console (`sudo halos console`): a full-screen view of the machine, and halosd,
+# which applies its changes; halos-auth (C, PAM) checks the display's sign-in. Built from src/console with Bubble Tea and Lip Gloss (Charm, MIT). The same three layers as Caddy:
 # Go, then the modules go.mod and go.sum pin (checked against go.sum), then the source, built with
 # the network to Go's proxy off. Its tests are compiled and run as nobody, as Caddy's are.
 FROM ${FEDORA_BOOTC_IMAGE} AS console
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 GOSUMDB=sum.golang.org
 RUN set -eu; \
-    dnf -y --setopt=install_weak_deps=False install golang; \
+    dnf -y --setopt=install_weak_deps=False install golang gcc pam-devel; \
     mkdir -p "$(realpath /root)"
 COPY src/console/go.mod src/console/go.sum /src/console/
 RUN set -eu; \
@@ -158,6 +158,9 @@ RUN --mount=type=cache,id=halos-console-go-build,target=/go-build set -eu; \
     chmod 0755 "$t"; (cd "$t" && nobody "$t/console.test"); \
     go build -trimpath -ldflags='-s -w' -o /out/halos .; \
     nobody /out/halos --help > /dev/null; \
+    gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fPIE -pie \
+      -Wl,-z,relro,-z,now -o /out/halos-auth auth/halos-auth.c -lpam; \
+    if printf 'x\0' | /out/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
     lic=/out/licenses; mkdir -p "$lic/modules"; \
     { echo "Go modules linked into halos, halOS's console (path, version), from src/console/go.sum."; \
       echo "Each module's licence file, where it has one, is under modules/<path>/."; echo; } > "$lic/modules.txt"; \
@@ -173,7 +176,7 @@ RUN --mount=type=cache,id=halos-console-go-build,target=/go-build set -eu; \
     for m in charm.land/bubbletea/v2 charm.land/lipgloss/v2; do \
       ls "$lic/modules/$m/"* > /dev/null || { echo "no licence file for $m" >&2; exit 1; }; \
     done; \
-    { echo "console stage:"; rpm -q golang | sed 's/^/  /'; echo "  $(go env GOVERSION)"; } > /toolchain.txt
+    { echo "console stage:"; rpm -q golang gcc pam-devel | sed 's/^/  /'; echo "  $(go env GOVERSION)"; } > /toolchain.txt
 
 # tool-eval-bench (SeraphimSerapis, MIT): the tool-calling benchmark behind `halogenctl bench tools`.
 # Pure Python, so nothing is compiled: this stage only takes the package from its pinned release
@@ -211,6 +214,7 @@ COPY --from=caddy /out/licenses/ /caddy/licenses/
 COPY --from=tool-eval-bench /out/tool_eval_bench/ /tool-eval-bench/tool_eval_bench/
 COPY --from=tool-eval-bench /out/licenses/ /tool-eval-bench/licenses/
 COPY --from=console /out/halos /console/halos
+COPY --from=console /out/halos-auth /console/halos-auth
 COPY --from=console /out/licenses/ /console/licenses/
 # The compilers each stage used, for the build record (scripts/build-info.sh, #121).
 COPY --from=bf16-to-hgn /toolchain.txt /bf16-to-hgn/toolchain.txt

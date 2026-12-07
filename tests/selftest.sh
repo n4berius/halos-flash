@@ -70,6 +70,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
   *"is-active halos-history"*) echo "${FAKE_HIST:-active}" ;;
   *"is-active halosd.socket"*) echo "${FAKE_HALOSD:-active}" ;;
+  *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -402,6 +403,10 @@ HALOS_API_SOCK=/nonexistent "$selftest" > "$work/out" 2>&1 || true; expect "^WAR
 HALOS_API_SOCK="$work/api-open.sock" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: .*isn't a socket only root"
 FAKE_HALOSD=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN halosd: halosd.socket is inactive'
 ok "the selftest says whether halosd's socket is there for root only"
+
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS kiosk: the display shows the console'
+FAKE_KIOSK=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN kiosk: halos-kiosk.service is failed'
+ok "the selftest says whether the display shows the console"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'

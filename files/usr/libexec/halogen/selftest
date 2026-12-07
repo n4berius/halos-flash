@@ -519,6 +519,12 @@ if have systemctl; then
     say WARN history "halos-history.service runs but has saved nothing today: sudo journalctl -u halos-history"
   else say WARN history "halos-history.service is ${hstate:-unknown}, so sudo halos console shows no history: sudo systemctl enable --now halos-history"; fi
 fi
+# The console on the display's tty1 (halos-kiosk.service): no login prompt there.
+if have systemctl; then
+  kstate="$(run systemctl is-active halos-kiosk.service)"
+  if [ "$kstate" = active ]; then say PASS kiosk "the display shows the console (tty1); changes need an admin's sign-in, Ctrl-Alt-F2 gives a login prompt"
+  else say WARN kiosk "halos-kiosk.service is ${kstate:-unknown}, so the display's tty1 shows nothing: sudo systemctl restart halos-kiosk"; fi
+fi
 # halosd (the console's changes): its socket waits for root; the service starts on demand.
 if have systemctl; then
   dstate="$(run systemctl is-active halosd.socket)"

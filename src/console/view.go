@@ -73,9 +73,19 @@ func (m *model) footer() string {
 		}
 		return sDim.Render(cut(" Trying a value: Esc cancels. Nothing is saved until you apply it.", m.w))
 	}
-	s := " 1-5/Tab screens  " + keys + "  q quit"
+	end := "  q quit"
+	if m.kiosk {
+		end = "  L sign in"
+		if m.signedIn != "" {
+			end = "  L sign out (" + m.signedIn + ")"
+		}
+	}
+	if m.login != nil {
+		return sDim.Render(cut(" Signing in: Enter goes on, Tab changes field, Esc cancels.", m.w))
+	}
+	s := " 1-5/Tab screens  " + keys + end
 	if m.applying != "" {
-		s = " applying " + m.applying + "…  " + keys + "  q quit"
+		s = " applying " + m.applying + "…  " + keys + end
 	}
 	return sDim.Render(cut(s, m.w))
 }
@@ -446,6 +456,9 @@ func (m *model) logRows() int { return max(1, m.h-4-3) }
 
 // logLines renders the n lines ending off lines above the newest, each cut to w cells.
 func (m *model) logLines(n, w, off int) string {
+	if !m.unlocked() {
+		return sDim.Render("Locked on the display: L and an admin's sign-in show the journal.")
+	}
 	end := len(m.logs) - off
 	start := max(0, end-n)
 	var out []string

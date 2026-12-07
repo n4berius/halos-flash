@@ -39,6 +39,7 @@ type Request struct {
 	ID     int      `json:"id"`
 	Action string   `json:"action"`
 	Args   []string `json:"args"`
+	For    string   `json:"for,omitempty"` // the admin signed in on the display (the console's kiosk)
 }
 
 type Response struct {
@@ -439,6 +440,12 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	shown := req.Action + " " + strings.Join(req.Args, " ")
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
+	}
+	if req.For != "" && userRe.MatchString(req.For) {
+		who.text += ", signed in on the display as " + req.For
+		if who.user == "" {
+			who.user = req.For
+		}
 	}
 	d.logf("%s asked: %s", who.text, shown)
 	if a.check != nil {

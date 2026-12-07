@@ -103,6 +103,11 @@ type model struct {
 	notice     string
 	applying   string // the request halosd is carrying out, if any
 	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
+
+	kiosk    bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	signedIn string    // the admin signed in on the display
+	lastKey  time.Time // the last key while signed in
+	login    *login
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -381,6 +386,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && m.summary == nil {
 			m.stErr = cut(clean(msg.err.Error()), 200)
 		}
+	case loginMsg:
+		return m, m.loggedIn(msg)
 	case tea.KeyPressMsg:
 		return m, m.key(msg.String())
 	}
@@ -388,6 +395,33 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) key(k string) tea.Cmd {
+	if m.kiosk {
+		if m.login != nil {
+			return m.loginKey(k)
+		}
+		if m.signedIn != "" && !m.unlocked() {
+			m.signedIn, m.notice = "", "Signed out after 5 minutes without a key."
+		}
+		if m.signedIn != "" {
+			m.lastKey = m.now()
+		}
+		switch k {
+		case "q", "ctrl+c":
+			if m.edit == nil {
+				m.notice = "This is the machine's own display: there is nothing to quit to."
+				return nil
+			}
+		case "L":
+			if m.edit == nil {
+				if m.signedIn != "" {
+					m.signedIn, m.notice = "", "Signed out."
+				} else {
+					m.openLogin(nil, "")
+				}
+				return nil
+			}
+		}
+	}
 	if m.screen == screenSettings && m.edit != nil {
 		return m.editKey(k) // typing: every key goes to the editor
 	}
@@ -566,18 +600,25 @@ func (m *model) render() string {
 	foot := m.footer()
 	bodyH := m.h - lipgloss.Height(top) - lipgloss.Height(foot)
 	var body string
-	switch m.screen {
-	case screenEngine:
+	switch {
+	case m.login != nil:
+		body = m.viewLogin(bodyH)
+	case m.screen == screenLogs && !m.unlocked():
+		body = m.viewLocked(bodyH, "The journal can hold names and addresses of the machine's clients.")
+	}
+	switch {
+	case body != "":
+	case m.screen == screenEngine:
 		body = m.viewEngine(bodyH)
-	case screenLogs:
+	case m.screen == screenLogs:
 		body = m.viewLogs(bodyH)
-	case screenHealth:
+	case m.screen == screenHealth:
 		if m.stView {
 			body = m.viewHealth(bodyH)
 		} else {
 			body = m.viewHistory(bodyH)
 		}
-	case screenSettings:
+	case m.screen == screenSettings:
 		body = m.viewSettings(bodyH)
 	default:
 		body = m.viewOverview(bodyH)

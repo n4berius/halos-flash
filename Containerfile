@@ -156,6 +156,7 @@ COPY --from=helpers caddy/licenses/ /usr/share/licenses/halos-caddy/
 COPY --from=helpers tool-eval-bench/tool_eval_bench/ /usr/lib/halos/tool-eval-bench/tool_eval_bench/
 COPY --from=helpers tool-eval-bench/licenses/ /usr/share/licenses/tool-eval-bench/
 COPY --from=helpers console/halos /usr/bin/halos
+COPY --from=helpers console/halos-auth /usr/libexec/halos/halos-auth
 COPY --from=helpers console/licenses/ /usr/share/licenses/halos-console/
 # The compilers each helper stage used, for the build record (scripts/build-info.sh, #121).
 COPY --from=helpers bf16-to-hgn/toolchain.txt /tmp/toolchain-1.txt
@@ -218,6 +219,12 @@ RUN set -eu; \
     if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
     # Its history service (halos collect) refuses to start outside its unit and as root.
     if STATE_DIRECTORY=/tmp /usr/bin/halos collect < /dev/null > /dev/null 2>&1; then echo "halos collect ran as root" >&2; exit 1; fi; \
+    # The display's sign-in check (halos console --kiosk): root's alone, linked to PAM, with its
+    # PAM service; it refuses a name without a password before asking PAM.
+    chmod 0700 /usr/libexec/halos/halos-auth; \
+    ldd /usr/libexec/halos/halos-auth | grep -q 'libpam\.so'; \
+    grep -q '^auth .*include .*system-auth' /etc/pam.d/halos-console; \
+    if printf 'x\0' | /usr/libexec/halos/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every
     # file's time to 0, which would make time-checked caches look stale at every run).
@@ -325,7 +332,9 @@ RUN set -eu; \
     grep -qx 'StrictForwardPorts=yes' /etc/firewalld/firewalld.conf; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
     systemctl enable halos-dashboard.service; \
-    systemctl enable halos-history.service halosd.socket; \
+    systemctl enable halos-history.service halosd.socket halos-kiosk.service; \
+    # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts.
+    systemctl mask getty@tty1.service autovt@tty1.service; \
     systemctl enable halos-proxy.service; \
     systemctl enable halos-https-refresh.timer; \
     systemctl enable auditd.service audit-rules.service; \

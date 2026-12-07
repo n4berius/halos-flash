@@ -23,6 +23,8 @@ const usage = `usage: sudo halos console
             NPU), the system, halOS's release, storage, the journal, the selftest, history
             and settings (a change asks first, then halosd makes it). Keys: 1-5 or Tab for
             the screens, q to quit.
+            --kiosk: what halos-kiosk.service runs on the machine's display (tty1): no
+            quitting, the journal hidden, and changes only after an admin signs in (L).
   collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
             for the console's Health screen. Not for running by hand.
   daemon    what halosd.service runs: carries out the console's changes, one at a time, for
@@ -44,7 +46,8 @@ func main() {
 	if len(os.Args) == 4 && os.Args[1] == "_write" { // run as halogen by halosd (daemon.go)
 		os.Exit(writeStep(os.Args[2], os.Args[3], os.Stdin))
 	}
-	if len(os.Args) != 2 {
+	kiosk := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--kiosk"
+	if len(os.Args) != 2 && !kiosk {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
@@ -67,7 +70,9 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	p := tea.NewProgram(newModel(ctx, defaultConfig()), tea.WithContext(ctx))
+	m := newModel(ctx, defaultConfig())
+	m.kiosk = kiosk
+	p := tea.NewProgram(m, tea.WithContext(ctx))
 	if _, err := p.Run(); err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, "halos:", err)
 		os.Exit(1)

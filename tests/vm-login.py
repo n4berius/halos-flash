@@ -179,6 +179,9 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     # ttyS0). QEMU's other ports don't fail like freyja's dead ttyS0, so the skip is checked there.
     "echo SERIALGETTY $(systemctl is-active serial-getty@ttyS0.service) "
     "$(systemctl show serial-getty@ttyS0.service -p ExecCondition --value | grep -c stty); "
+    # The console owns the display's tty1 (halos-kiosk.service); getty@tty1 is masked.
+    "echo KIOSK $(systemctl is-active halos-kiosk.service) $(systemctl is-enabled getty@tty1.service 2>&1 | head -1) "
+    "$(ps -o args= -C halos | grep -c -- '--kiosk'); "
     # Unlock over SSH (#13): no early-boot network settings may stay in the running system.
     "for f in /run/NetworkManager/system-connections/*; do [ -e \"$f\" ] && echo NMRUN $f; done; "
     # Written to a file first and printed at once: the report runs for minutes, and a getty
@@ -388,6 +391,10 @@ while time.time() < deadline:
         typed("halogentest\n")
         luks = False
         asked = True
+        continue
+    # tty1 shows the console (halos-kiosk.service), with no login prompt: log in on tty2.
+    if "sign in" in text.lower() and "login:" not in text:
+        cmd("sendkey ctrl-alt-f2")
         continue
     if "login:" in text:
         break

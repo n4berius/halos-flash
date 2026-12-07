@@ -25,6 +25,9 @@ it promotes.
   Settings screen it can also apply a change, after it asks: the new root service `halosd`
   (started on demand, root only) makes it with a fixed list of changes (#205).
 - `sudo halosctl switch linux-next` follows the console's development line (#205).
+- A display connected to the machine shows the console instead of a login prompt. Changes
+  there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
+  for now (#205).
 - `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
   the same facts as JSON, for scripts (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
