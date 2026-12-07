@@ -56,6 +56,20 @@ hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; 
 has '^halOS 0\.19\.0, npu edition' "$work/out"; has '^Channel: +none, pinned' "$work/out"
 has '^Rollback: +ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 \(0.18.23\)' "$work/out"
 has '^Next boot: +no change staged' "$work/out"
+# --json: the same facts for the console; a control character in a label doesn't reach it.
+host "$(dep 'ghcr.io/n4berius/halos-flash:0.19.0-alpha.1' '0.19.0\u001b]52;c;x\u0007' sha256:aaa)" null \
+  "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
+"$ctl" version --json > "$work/out"
+jq -e '.release == "0.19.0]52;c;x" and .edition == "npu" and .channel == null and .halogen.version == "0.19.0"
+  and .booted.ref == "ghcr.io/n4berius/halos-flash:0.19.0-alpha.1" and .booted.digest == "sha256:aaa"
+  and .staged == null and .rollback.version == "0.18.23" and .signatures_checked == true
+  and .rollback_queued == false and .kernel == "fedora"' "$work/out" > /dev/null \
+  || { cat "$work/out" >&2; echo "version --json is wrong" >&2; exit 1; }
+if "$ctl" upgrade --json > "$work/out" 2>&1; then echo "--json went with upgrade" >&2; exit 1; fi
+has 'json goes with version' "$work/out"
+host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null \
+  "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
+ok "version --json gives the release, channel and images as JSON, printable only"
 echo HALOS_RELEASE=0.19.0-alpha.1 >> "$work/release.env"
 "$ctl" > "$work/out"; has '^halOS 0\.19\.0-alpha\.1,' "$work/out"
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 '0.19.0\u001b[2J' sha256:aaa)" > "$work/s.json"

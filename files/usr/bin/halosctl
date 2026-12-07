@@ -17,7 +17,7 @@ suffix=""; [ "${HALOGEN_VARIANT:-npu}" = npu ] || suffix="-no-npu"
 
 usage() {
   cat <<'U'
-usage: halosctl version
+usage: halosctl version [--json]
        halosctl upgrade [--check] [--reboot] [--yes]
        halosctl switch alpha|rc|release|edge|kernel-next [--reboot] [--yes]
        halosctl rollback [--to <release>] [--reboot] [--yes]
@@ -181,7 +181,7 @@ record() {
     "${SUDO_USER:-root}" >> "$history"
 }
 
-yes=0; sfx=""; reboot=0; check=0; skip=0; to=""; question=""; email=""; staging=0
+yes=0; sfx=""; reboot=0; check=0; skip=0; to=""; question=""; email=""; staging=0; json=0
 confirm() {
   [ "$yes" = 1 ] && return 0
   [ -t 0 ] || die "nothing changed: add --yes to confirm without a terminal"
@@ -430,6 +430,7 @@ while [ $# -gt 0 ]; do
     --to) [ $# -ge 2 ] || die "--to needs a release, such as 0.20.7-1-stable"; to="$2"; shift ;;
     --email) [ $# -ge 2 ] || die "--email needs an address"; email="$2"; shift ;;
     --staging) staging=1 ;;
+    --json) json=1 ;;
     --thp) [ $# -ge 2 ] || die "--thp needs a key thumbprint"; thps+=("$2"); shift ;;
     --tpm) [ $# -ge 2 ] || die "--tpm needs and, or or off"; tpm_mode="$2"; shift ;;
     --user) [ $# -ge 2 ] || die "--user needs the NUT server's monitor user name"; ups_user="$2"; shift ;;
@@ -449,11 +450,29 @@ if [ -n "$email" ] || [ "$staging" = 1 ]; then
   if [ "$cmd" != https ] || [ "${args[0]:-}" != letsencrypt ]; then die "--email and --staging go with https letsencrypt"; fi
 fi
 [ -z "$ups_user" ] || { [ "$cmd" = ups ] && [ "${args[0]:-}" = on ]; } || die "--user goes with ups on"
+[ "$json" = 0 ] || [ "$cmd" = version ] || die "--json goes with version"
 case "$cmd" in switch|npu|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]} (for an older release: halosctl rollback --to <version>)"
 
 case "$cmd" in
   version)
     ch="$(channel)"
+    # --json: the same facts for halOS's console and scripts. Text from the images' labels is cut
+    # to printable characters, as field does.
+    if [ "$json" = 1 ]; then
+      status | jq --arg release "${HALOS_RELEASE:-$(field booted version)}" --arg edition "${HALOGEN_VARIANT:-unknown}" \
+        --arg channel "$ch" --arg hv "${HALOGEN_VERSION:-unknown}" --arg hi "${HALOGEN_IMAGE:-unknown}" \
+        --arg kernel "${HALOS_KERNEL:-fedora}" '
+        def p: if type == "string" then gsub("[\u0000-\u001f\u007f-\u009f]"; "") else . end;
+        def dep(d): (d // {}) | .image // null | if . == null then null else
+          {ref: (.image.image | p), version: (.version | p), digest: (.imageDigest | p), built: (.timestamp | p)} end;
+        {release: $release, edition: $edition, kernel: $kernel,
+         channel: (if $channel == "" then null else $channel end),
+         halogen: {version: $hv, image: $hi},
+         signatures_checked: ((.spec.image.signature // "") == "containerPolicy"),
+         rollback_queued: (.status.rollbackQueued // false),
+         booted: dep(.status.booted), staged: dep(.status.staged), rollback: dep(.status.rollback)}'
+      exit 0
+    fi
     echo "halOS ${HALOS_RELEASE:-$(field booted version)}, ${HALOGEN_VARIANT:-unknown} edition"
     if [ -n "$ch" ]; then echo "Channel:   $ch"
     else echo "Channel:   none, pinned to this release (follow one with: sudo halosctl switch rc)"; fi

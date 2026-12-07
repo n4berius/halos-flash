@@ -135,6 +135,13 @@ expect() { grep -qE "$1" "$work/out" || { echo "expected '$1' in:" >&2; cat "$wo
 refuse() { if grep -qE "$1" "$work/out"; then echo "did not expect '$1' in:" >&2; cat "$work/out" >&2; exit 1; fi; }
 
 "$selftest" > "$work/out" 2>&1 || { cat "$work/out" >&2; echo "a healthy machine failed" >&2; exit 1; }
+# --json: a header, one object per check and a summary that agrees with the text; nothing else.
+"$selftest" --json > "$work/json" 2> /dev/null || { cat "$work/json" >&2; echo "the JSON run failed" >&2; exit 1; }
+jq -se --argjson n "$(grep -cE '^(PASS|WARN|FAIL|SKIP|INFO) ' "$work/out")" \
+  '(.[0].type == "header") and (.[0].edition | type == "string") and (.[-1].type == "summary") and (.[-1].failed == 0)
+   and ([.[] | select(.type == "check")] | length == $n) and all(.[1:-1][]; .type == "check" and (.status | test("^(PASS|WARN|FAIL|SKIP|INFO)$")))' \
+  "$work/json" > /dev/null || { head -n 5 "$work/json" >&2; echo "selftest --json is wrong" >&2; exit 1; }
+if "$selftest" --bogus > /dev/null 2>&1; then echo "the selftest took an unknown option" >&2; exit 1; fi
 grep -q "runuser -u halogen -- test -f $work/hstate/fetch-stamp" "$work/runuser.log" || { echo "the stamp wasn't checked as halogen, in halogen's own folder" >&2; exit 1; }
 for id in secure-boot image-signatures signature-files ssh-unlock kernel-iommu memory selinux-denials firewall luks-tpm gpu-kfd npu-device npu-label \
   fabric-clock server preflight container-start api-ipv4 api-ipv6 proxy api-models api-key dashboard dashboard-filter dashboard-nodump npu-folder folder-LFM folder-flash folder-logs; do

@@ -81,13 +81,41 @@ served_flash() {
   why="$(grep '^halogen-config: .*official one' <<< "$out" | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]' || true)"
   echo "${why:-see sudo halogenctl config and sudo halogenctl logs}"
 }
+# A unit's state in halogen's service manager, one word (active, inactive, failed, activating...).
+unit_state() {
+  local s; s="$(unit is-active "$1" 2>/dev/null | head -n 1 | tr -cd 'a-z-')" || true
+  echo "${s:-unknown}"
+}
+# status --json: the same facts as status, for halOS's console and scripts. Every string is
+# printable text (jq escapes the rest), and nothing secret is in it.
+status_json() {
+  local raw c s served why m short=false
+  raw="$(flash_raw)"; c="$(chosen_flash)"; m="$(mem_gib)"
+  s="$(served_flash)"; served="$(head -n 1 <<< "$s")"; why=""
+  [ "$served" = "$c" ] || why="$(sed -n 2p <<< "$s")"
+  if [ "$raw" = auto ] && [ "$c" = official ] && [ "${m:-0}" -gt 0 ] && [ "$m" -lt "$flash_min_gib" ]; then short=true; fi
+  jq -n --arg hs "$(unit_state halogen.service)" --arg fs "$(unit_state halogen-fetch.service)" \
+    --arg raw "$raw" --arg c "$c" --arg served "$served" --arg why "$why" --argjson short "$short" \
+    --arg m "${m:-}" --arg id "$(model_id_now)" --argjson idset "$(if model_id_set; then echo true; else echo false; fi)" \
+    --arg key "$(if [ -f "${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}" ]; then echo off; else echo on; fi)" \
+    --arg dup "$(duplicate_names)" \
+    '{halogen: {state: $hs, fetch: $fs},
+      flash: {saved: $raw, chosen: $c, served: $served, by_memory: ($raw == "auto"),
+              fallback_reason: (if $why == "" then null else $why end), needs_27b_download: $short},
+      memory_gib: (if $m == "" then null else ($m | tonumber) end),
+      model_id: $id, model_id_set: $idset, api_key: $key,
+      duplicate_settings: ($dup | split(" ") | map(select(. != "")))}'
+}
+# Allowed settings halogen.env sets on more than one line, space-separated (the last line is used).
+duplicate_names() {
+  { as_owner grep -oE '^[[:space:]]*HALOGEN_[A-Z0-9_]+=' "$configs/halogen.env" 2>/dev/null || true; } \
+    | tr -d '= \t' | sort | uniq -d \
+    | { grep -xF -f "${HALOGEN_ALLOWED_FILE:-/usr/share/halogen/options.allowed}" || true; } | tr '\n' ' '
+}
 # Allowed settings halogen.env sets on more than one line (the last one is used). Prints a note,
 # or nothing. Settings this system ignores anyway are left to render-config's messages.
 duplicate_settings() {
-  local d
-  d="$( { as_owner grep -oE '^[[:space:]]*HALOGEN_[A-Z0-9_]+=' "$configs/halogen.env" 2>/dev/null || true; } \
-    | tr -d '= \t' | sort | uniq -d \
-    | { grep -xF -f "${HALOGEN_ALLOWED_FILE:-/usr/share/halogen/options.allowed}" || true; } | tr '\n' ' ')"
+  local d; d="$(duplicate_names)"
   [ -z "$d" ] || printf '\nSet more than once in halogen.env (only the last line counts): %s\nDelete the older lines (sudo nano %s/halogen.env), then: sudo halogenctl restart\n' "${d% }" "$configs"
 }
 # Tab completion reads your model names from /run/halos/model-names (sudo runs it as you, and
@@ -190,6 +218,11 @@ listed_there() {
 
 case "${1:-status}" in
   status)
+    case "${2:-}" in
+      '') ;;
+      --json) status_json; exit 0 ;;
+      *) echo "usage: halogenctl status [--json]" >&2; exit 2 ;;
+    esac
     # The service descriptions and status lines come from halogen's own service manager.
     { unit --no-pager status halogen-fetch.service halogen.service 2>&1 || true; } | clean
     c="$(chosen_flash)"; m="$(mem_gib)"
@@ -435,7 +468,9 @@ case "${1:-status}" in
     # for its own tests, and one set for root (in /etc/environment, say) would point its checks at
     # other files and make them pass (security audit). This script itself runs as bash -p, so a
     # BASH_ENV file or an exported function can't run before this line either.
-    exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin LANG=C.UTF-8 /usr/libexec/halogen/selftest
+    # --json: one JSON object per line, for halOS's console.
+    case "${2:-}" in ''|--json) ;; *) echo "usage: halogenctl selftest [--json]" >&2; exit 2 ;; esac
+    exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin LANG=C.UTF-8 /usr/libexec/halogen/selftest ${2:+"$2"}
     ;;
   api-key)
     # The key apps send (bare: print it), and whether Halogen requires it (on by default). Off is

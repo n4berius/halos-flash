@@ -24,6 +24,14 @@ api_key_off="${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}"
 . "$release"
 npu=0; [ "${HALOGEN_VARIANT:-}" = npu ] && npu=1
 fails=0; warns=0; passes=0; skips=0
+# --json: one JSON object per line (a header, each check as it runs, a summary) on standard
+# output, for halOS's console; everything else the checks would print goes nowhere.
+json=0
+case "${1:-}" in
+  '') ;;
+  --json) json=1 ;;
+  *) echo "usage: selftest [--json]" >&2; exit 2 ;;
+esac
 
 say() {
   case "$1" in
@@ -32,31 +40,45 @@ say() {
   esac
   # Some of what is reported comes from scripts run as halogen: no control characters (but tab
   # and line breaks) reach root's terminal.
-  printf '%-4s %s: %s\n' "$1" "$2" "$(printf '%s' "$3" | tr -d '\000-\010\013-\037\177')"
+  local m; m="$(printf '%s' "$3" | tr -d '\000-\010\013-\037\177')"
+  if [ "$json" = 1 ]; then
+    jq -nc --arg s "$1" --arg n "$2" --arg m "$m" '{type: "check", status: $s, name: $n, message: $m}' >&3
+  else printf '%-4s %s: %s\n' "$1" "$2" "$m"; fi
 }
 have() { command -v "$1" > /dev/null 2>&1; }
 # Every outside command gets a time limit, so one stuck tool can't stop the report.
 # Files the halogen user owns are read as halogen, never as root (see prepare).
-as_owner() { runuser -u halogen -- "$@" 2>/dev/null; }
+# 3>&-: with --json, fd 3 carries the report; nothing run as halogen may write to it or hold it open.
+as_owner() { runuser -u halogen -- "$@" 2>/dev/null 3>&-; }
 # No input: some of these run as halogen, and must not get root's terminal.
-run() { timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1; }
+run() { timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1 3>&-; }
 # For what runs as halogen: in a session of its own, so nothing it starts can reach the terminal
 # root runs the selftest on (halogen's podman and systemd settings decide what those programs
 # run). setsid goes before timeout, so the time limit still reaches everything started inside.
-run_alone() { setsid -w timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1; }
+run_alone() { setsid -w timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1 3>&-; }
 
-echo "halOS self-check, $(date -u '+%Y-%m-%d %H:%M UTC')"
-echo "Edition: ${HALOGEN_VARIANT:-unknown}, Halogen ${HALOGEN_VERSION:-unknown}"
-echo "Board: $(cat "$sys/class/dmi/id/board_vendor" "$sys/class/dmi/id/board_name" 2>/dev/null | paste -sd' ' -), BIOS $(cat "$sys/class/dmi/id/bios_version" 2>/dev/null)"
-echo "Kernel: $(uname -r)"
-[ -z "${HALOS_BASE_IMAGE:-}" ] || echo "Fedora base: ${HALOS_BASE_VERSION:-unknown} (${HALOS_BASE_IMAGE})"
-[ "${HALOS_KERNEL:-fedora}" != next ] || echo "Kernel track: kernel-next, a test kernel (not Fedora 45's own)"
+board="$(cat "$sys/class/dmi/id/board_vendor" "$sys/class/dmi/id/board_name" 2>/dev/null | paste -sd' ' - | tr -cd '[:print:]')"
+bios="$(cat "$sys/class/dmi/id/bios_version" 2>/dev/null | tr -cd '[:print:]')"
 images=""
-if have bootc; then
-  images="$(run bootc status --format=humanreadable)"
-  echo "Images:"; printf '%s\n' "$images" | grep -iE 'booted|rollback|staged|image|version' | sed 's/^/  /' | head -n 8
+if [ "$json" = 1 ]; then
+  exec 3>&1 > /dev/null
+  jq -nc --arg t "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" --arg e "${HALOGEN_VARIANT:-unknown}" --arg h "${HALOGEN_VERSION:-unknown}" \
+    --arg b "$board" --arg bios "$bios" --arg k "$(uname -r)" --arg base "${HALOS_BASE_VERSION:-}" --arg kt "${HALOS_KERNEL:-fedora}" \
+    '{type: "header", time: $t, edition: $e, halogen: $h, board: $b, bios: $bios, kernel: $k, fedora_base: $base, kernel_track: $kt}' >&3
+  have bootc && images="$(run bootc status --format=humanreadable)"
+else
+  echo "halOS self-check, $(date -u '+%Y-%m-%d %H:%M UTC')"
+  echo "Edition: ${HALOGEN_VARIANT:-unknown}, Halogen ${HALOGEN_VERSION:-unknown}"
+  echo "Board: $board, BIOS $bios"
+  echo "Kernel: $(uname -r)"
+  [ -z "${HALOS_BASE_IMAGE:-}" ] || echo "Fedora base: ${HALOS_BASE_VERSION:-unknown} (${HALOS_BASE_IMAGE})"
+  [ "${HALOS_KERNEL:-fedora}" != next ] || echo "Kernel track: kernel-next, a test kernel (not Fedora 45's own)"
+  if have bootc; then
+    images="$(run bootc status --format=humanreadable)"
+    echo "Images:"; printf '%s\n' "$images" | grep -iE 'booted|rollback|staged|image|version' | sed 's/^/  /' | head -n 8
+  fi
+  echo
 fi
-echo
 
 # --- Boot and kernel
 # kernel-next's test kernel (a Fedora Rawhide release candidate) gets no security fixes until
@@ -951,6 +973,10 @@ for n in "$sys"/class/net/*; do
   else say INFO "net-$name" "$state, driver $driver"; fi
 done
 
+if [ "$json" = 1 ]; then
+  jq -nc --argjson p "$passes" --argjson w "$warns" --argjson f "$fails" --argjson s "$skips" \
+    '{type: "summary", passed: $p, warnings: $w, failed: $f, skipped: $s}' >&3
+fi
 echo
 echo "Summary: $passes passed, $warns warnings, $fails failed, $skips skipped"
 echo "Still to do by hand: a soak test (several hours of real load), and bootc switch, upgrade"
