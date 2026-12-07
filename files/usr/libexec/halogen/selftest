@@ -512,7 +512,7 @@ fi
 # numbers to a file a day, every 10 s. Only the file's name and type are looked at here.
 if have systemctl; then
   hstate="$(run systemctl is-active halos-history.service)"
-  hfile="/var/lib/private/halos-history/raw-$(date -u +%F).csv"
+  hfile="${HALOS_HISTORY_DIR:-/var/lib/private/halos-history}/raw-$(date -u +%F).csv"
   if [ "$hstate" = active ] && [ -f "$hfile" ] && [ ! -L "$hfile" ]; then
     say PASS history "halos-history.service saves the machine's numbers for sudo halos console (30 days)"
   elif [ "$hstate" = active ]; then

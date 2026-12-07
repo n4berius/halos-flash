@@ -98,6 +98,7 @@ printf '%s\n' '-w /etc/passwd -p wa -k accounts' '-w /nonexistent/preload -p wa 
 # A container set up like Halogen's starts, unless FAKE_CC says it doesn't (1) or can't be checked (2).
 f container-check '[ "$PWD" = / ] || exit 9; case "${FAKE_CC:-0}" in 0) echo "container-check: starts" ;; 1) echo "Error: crun: open /run/secrets/x: No such file or directory" >&2; exit 1 ;; 3) echo "container-check: the port published from an internal network does not answer" >&2; exit 3 ;; *) exit 2 ;; esac'
 export HALOS_CONTAINER_CHECK="$fake/container-check"
+export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR"; : > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_SYSFS="$work/sys" \
   HALOGEN_DEV="$work/dev" HALOGEN_CMDLINE="$work/cmdline" HALOGEN_MEMINFO="$work/meminfo" \
   HALOGEN_MODELS_DIR="$work/models" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_CLOCK="$fake/fabric-clock" \
