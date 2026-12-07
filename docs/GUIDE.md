@@ -174,7 +174,7 @@ reboot, or immediately with `--reboot`. Each command asks before it changes some
 
 ```bash
 sudo halosctl version            # release, edition, channel, Halogen version, staged update, rollback image
-sudo halosctl switch rc          # follow a channel: alpha, rc, release (stable), edge or kernel-next
+sudo halosctl switch release     # follow a channel: alpha, release (stable), edge, kernel-next or linux-next
 sudo halosctl upgrade            # stage the newest release on your channel (--check only looks)
 sudo halosctl rollback           # back to the previous image (--to 0.20.5 for an older one)
 sudo halosctl history            # every change made with halosctl
@@ -185,9 +185,10 @@ A machine that you install from a release stays on that exact build, so an upgra
 new. To get new releases, select a channel one time (`sudo halosctl switch alpha`, for example)
 and reboot. Then `sudo halosctl upgrade` stages the newest release on that channel.
 
-- Each channel also gets newer releases of the more stable channels. For example, `alpha` gets an
-  RC or stable release when it is newer than the newest alpha.
-- There are no more beta releases. A machine that follows `beta` gets the same releases as `rc`.
+- Each channel also gets newer releases of the more stable channels. For example, `alpha` gets a
+  stable release when it is newer than the newest alpha.
+- There are no more beta or RC releases. A machine that follows `beta` or `rc` gets the stable
+  releases.
 - `halosctl` keeps your edition, and adds `-no-npu` for you.
 - `sudo bootc status` shows the same data from bootc itself.
 - If the GHCR package is private, the machine needs a read-only token in `/etc/ostree/auth.json`.
@@ -199,7 +200,7 @@ get the newest build of the current name, use `sudo bootc upgrade` (or `sudo hal
 
 Machines from before `halosctl` (`v0.19.0-alpha.1` and older, also those on the old image name
 `ghcr.io/n4berius/halogen-flash-bootc`, which gets no new builds) must switch one time by hand.
-Run `sudo bootc switch ghcr.io/n4berius/halos-flash:alpha` (or `rc`, `stable`; on the no-NPU
+Run `sudo bootc switch ghcr.io/n4berius/halos-flash:alpha` (or `stable`; on the no-NPU
 edition, add `-no-npu`). Files, settings and models do not change. Then use `halosctl`.
 
 halOS keeps the NPU models in one folder, `/srv/models/npu/<model>`. It checks each file against
