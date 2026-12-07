@@ -587,7 +587,7 @@ name, but allows saying halOS runs Halogen.
   `src/console` passes `sigFlag`. halosd's actions and login-status still call halosctl (which hands
   over), so the halosctl audit key still records them; direct `sudo halos upgrade` is recorded
   under bootc's `os-update` key only.
-  Group 2 (#NNN): `halos fail2ban|ups` (`src/console/netcmd.go`, same pattern; `--user` only with
+  Group 2 (#220): `halos fail2ban|ups` (`src/console/netcmd.go`, same pattern; `--user` only with
   `ups on`). Under sudo, halos also drops every `HALOS_*`/`HALOGEN_*` variable from its own
   environment (`scrubHooks`), so the helpers it runs (`ups`, `platform-profile`) take none.
   `ups on` restores the old settings on INT/TERM/HUP from a goroutine (`putBack`, once). The

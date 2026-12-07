@@ -14,7 +14,7 @@ it promotes.
   `rollback`, `npu`, `power` and `history` (#218). They work as before. The old names
   (`sudo halosctl upgrade` and so on) still work and give the command to `halos`.
 - `fail2ban` and the UPS watch are part of `halos` now too: `sudo halos fail2ban` and
-  `sudo halos ups` (#NNN). They work as before, and `sudo halosctl fail2ban` and `sudo halosctl ups`
+  `sudo halos ups` (#220). They work as before, and `sudo halosctl fail2ban` and `sudo halosctl ups`
   still work.
 - The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.
   halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
