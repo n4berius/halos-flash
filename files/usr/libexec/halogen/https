@@ -1,5 +1,5 @@
 #!/bin/bash
-# HTTPS for halOS's front door (halos-proxy.service, Caddy on 8731, 8732 and 8730). Root only.
+# HTTPS for halOS's front door (halos-proxy.service, Caddy on 8731 and 8730). Root only.
 #
 #   https mode                 off, self-signed, custom or letsencrypt (from /etc/halos/https.env)
 #   https names                the names and addresses halOS's own authority covers (self-signed,
@@ -215,10 +215,8 @@ case "${1:-}" in
         ca=$acme_prod; [ "$(value HALOS_ACME_STAGING)" = 1 ] && ca=$acme_staging
         { echo "HALOS_PROXY_CONFIG=$share/Caddyfile.letsencrypt"
           echo "HALOS_API_SITES=\"$(sites 8731)\""
-          echo "HALOS_DASH_SITES=\"$(sites 8732 v4)\""
           echo "HALOS_SEARCH_SITES=\"$(sites 8730 v4)\""
           echo "HALOS_ACME_API_SITES=\"$api\""
-          echo "HALOS_ACME_DASH_SITES=\"$(acme_sites 8732)\""
           echo "HALOS_ACME_SEARCH_SITES=\"$(acme_sites 8730)\""
           echo "HALOS_ACME_DNS=$p"
           echo "HALOS_ACME_CA=$ca"
@@ -230,7 +228,6 @@ case "${1:-}" in
         { echo "HALOS_PROXY_CONFIG=$share/Caddyfile.https"
           echo "HALOS_TLS=internal"
           echo "HALOS_API_SITES=\"$(sites 8731)\""
-          echo "HALOS_DASH_SITES=\"$(sites 8732 v4)\""
           echo "HALOS_SEARCH_SITES=\"$(sites 8730 v4)\""; } > "$tmp" ;;
       custom)
         # Fail closed: without its certificate, Caddy doesn't start, rather than serve the key in clear.
@@ -246,7 +243,6 @@ case "${1:-}" in
         { echo "HALOS_PROXY_CONFIG=$share/Caddyfile.https"
           echo "HALOS_TLS=custom"
           echo "HALOS_API_SITES=https://:8731"
-          echo "HALOS_DASH_SITES=https://:8732"
           echo "HALOS_SEARCH_SITES=https://:8730"; } > "$tmp" ;;
     esac
     chmod 0644 "$tmp"
@@ -291,7 +287,7 @@ case "${1:-}" in
     fi
     mkdir -p "$etc"; umask 022
     tmp="$(mktemp "$etc/.https.env.XXXXXX")"
-    { echo "# halOS HTTPS for 8731 and 8732: off, self-signed, custom or letsencrypt. Change with sudo halosctl https."
+    { echo "# halOS HTTPS for 8731 and 8730: off, self-signed, custom or letsencrypt. Change with sudo halosctl https."
       echo "HALOS_HTTPS=$m"
       echo "HALOS_HTTPS_NAMES=$*"
       if [ "$m" = letsencrypt ]; then

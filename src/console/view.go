@@ -275,8 +275,8 @@ func (m *model) engineBody(w int) string {
 			sDim.Render("  drafts ")+num(pct(s.DraftAcceptance), "%.0f%%")))
 	case m.snapErr != "":
 		if m.healthOK {
-			b = append(b, row("Engine", lw, badge("up")), sDim.Render("  live numbers come from the dashboard, which isn't answering"),
-				sDim.Render("  (sudo halosctl dashboard on)"))
+			b = append(b, row("Engine", lw, badge("up")), sDim.Render("  no live numbers: "+cut(m.snapErr, 60)),
+				sDim.Render("  (sudo systemctl status halos-engine)"))
 		} else {
 			b = append(b, row("Engine", lw, badge("down")), sDim.Render("  no answer on /health: sudo halogenctl logs"))
 		}

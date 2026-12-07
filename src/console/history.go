@@ -2,8 +2,8 @@ package main
 
 // History: `halos collect` (halos-history.service, a user of its own with nothing but its
 // state folder) writes the machine's numbers every 10 s, and the console's Health screen draws
-// them over 1 hour to 30 days. Halogen's own history comes from the dashboard, which already
-// keeps 30 days (never from /metrics: the dashboard is its only reader).
+// them over 1 hour to 30 days. Halogen's own history comes from halos-engine.service
+// (engine_collect.go), the only reader of its /metrics, in files of the same form.
 //
 // Files, one per UTC day, plain CSV with a header naming the columns:
 //   raw-YYYY-MM-DD.csv  a row every 10 s, kept 2 days
@@ -163,6 +163,11 @@ func csvRow(t int64, v []float64) string {
 // appendRow adds a row to a day's file, with the header first in a new file. The folder is the
 // service's own; a link or anything but a plain file at the name is refused.
 func appendRow(dir, kind string, t time.Time, row string) error {
+	return appendRowCols(dir, kind, histCols, t, row)
+}
+
+// appendRowCols is appendRow for a file with these columns (the engine's, engine_collect.go).
+func appendRowCols(dir, kind string, cols []string, t time.Time, row string) error {
 	p := filepath.Join(dir, kind+"-"+t.UTC().Format("2006-01-02")+".csv")
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
@@ -174,7 +179,7 @@ func appendRow(dir, kind string, t time.Time, row string) error {
 		return fmt.Errorf("%s is not a plain file", p)
 	}
 	if st.Size() == 0 {
-		if _, err := f.WriteString("t," + strings.Join(histCols, ",") + "\n"); err != nil {
+		if _, err := f.WriteString("t," + strings.Join(cols, ",") + "\n"); err != nil {
 			return err
 		}
 	}
@@ -309,6 +314,11 @@ func collectMain(c Config) int {
 // the service's own user, so each is opened without following a link, refused unless plain, and
 // read only up to 16 MiB; only numbers come out of it.
 func readHistory(dir string, from, to time.Time, n int) map[string][]float64 {
+	return readHistoryCols(dir, histCols, from, to, n)
+}
+
+// readHistoryCols is readHistory for files with these columns (the engine's: engCols).
+func readHistoryCols(dir string, histCols []string, from, to time.Time, n int) map[string][]float64 {
 	out := map[string][]float64{}
 	sums := map[string][]float64{}
 	cnts := map[string][]int{}

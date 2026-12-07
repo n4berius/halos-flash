@@ -77,7 +77,7 @@ var (
 	selftestMu sync.Mutex
 )
 
-// halosctl takes the command first and its options after it; power, dashboard and fail2ban
+// halosctl takes the command first and its options after it; power and fail2ban
 // ask nothing and refuse --yes, so only the commands that ask get it.
 func halosctl(c Config, a ...string) []string {
 	argv := append([]string{c.Halosctl}, a...)
@@ -115,8 +115,6 @@ func actions() map[string]action {
 	m := map[string]action{
 		"power": simple("Set the firmware's power profile (sudo halosctl power)", []string{"low-power", "balanced", "performance"},
 			func(c Config, v string) []string { return halosctl(c, "power", v) }),
-		"dashboard": simple("Turn the dashboard on or off (sudo halosctl dashboard)", onOffArgs,
-			func(c Config, v string) []string { return halosctl(c, "dashboard", v) }),
 		"fail2ban": simple("Turn fail2ban on or off (sudo halosctl fail2ban)", onOffArgs,
 			func(c Config, v string) []string { return halosctl(c, "fail2ban", v) }),
 		"https": simple("HTTPS off or with a self-signed authority (sudo halosctl https); your own certificate and Let's Encrypt need halosctl", []string{"off", "self-signed"},
@@ -150,7 +148,7 @@ func actions() map[string]action {
 		// Read actions: what halos api prints, for laptops (any role) and the machine.
 		"status": {about: "Halogen, the system and halOS's release at a glance (halos api status)",
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiStatus(ctx, c), nil }},
-		"engine": {about: "The engine's live numbers from the dashboard (halos api engine)",
+		"engine": {about: "The engine's live numbers from halos-engine.service (halos api engine)",
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiEngine(ctx, c) }},
 		"settings": {about: "Every setting, its value now and what it takes (halos api settings)",
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiSettings(ctx, c, "") }},

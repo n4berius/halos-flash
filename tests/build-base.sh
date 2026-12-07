@@ -7,7 +7,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/src/scripts"
 cp "$repo/scripts/build.sh" "$repo/scripts/build-helpers.sh" "$repo/scripts/image-ref.sh" "$work/src/scripts/"
 cp "$repo/versions.env" "$repo/Containerfile.helpers" "$work/src/"
-mkdir -p "$work/src/src"; cp -r "$repo/src/caddy" "$repo/src/console" "$repo/src/dashboard-nodump.c" "$work/src/src/"
+mkdir -p "$work/src/src"; cp -r "$repo/src/caddy" "$repo/src/console" "$work/src/src/"
 printf '#!/bin/bash\necho record\n' > "$work/src/scripts/build-info.sh"
 a="sha256:$(printf 'a%.0s' {1..64})"; b="sha256:$(printf 'b%.0s' {1..64})"
 cat > "$work/bin/skopeo" <<FAKE
@@ -22,12 +22,11 @@ cat > "$work/bin/podman" <<FAKE
 for a in "\$@"; do case "\$a" in type=local,dest=*) dest="\${a#type=local,dest=}" ;; esac; done
 if [ -n "\${dest:-}" ]; then
   printf '%s\n' "\$@" > "$work/podman-helpers"
-  for f in dashboard/halogen-dashboard \
-    dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt \
-    caddy/licenses/go-LICENSE dashboard/toolchain.txt caddy/toolchain.txt \
+  for f in caddy/caddy caddy/licenses/modules.txt \
+    caddy/licenses/go-LICENSE caddy/toolchain.txt \
     tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py \
     tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt \
-    console/licenses/go-LICENSE console/toolchain.txt; do
+    console/licenses/go-LICENSE console/licenses/halogen-dashboard-LICENSE-MIT console/toolchain.txt; do
     mkdir -p "\$dest/\$(dirname "\$f")"; echo x > "\$dest/\$f"
   done
 else

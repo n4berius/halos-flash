@@ -36,7 +36,6 @@ tests/endpoint.sh
 tests/login-status.sh
 tests/halosctl.sh
 tests/ups.sh
-tests/dashboard.sh
 tests/https.sh
 tests/ssh-unlock.sh
 tests/tang-unlock.sh

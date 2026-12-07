@@ -1,7 +1,7 @@
 # halOS's front door (halos-proxy.service), Let's Encrypt mode (sudo halosctl https letsencrypt):
-# the public names (HALOS_ACME_API_SITES, HALOS_ACME_DASH_SITES) get Let's Encrypt certificates
+# the public names (HALOS_ACME_API_SITES, HALOS_ACME_SEARCH_SITES) get Let's Encrypt certificates
 # through the DNS provider's API (HALOS_ACME_DNS); this machine's local names and addresses
-# (HALOS_API_SITES, HALOS_DASH_SITES) keep halOS's own authority, so apps on the network that use an
+# (HALOS_API_SITES, HALOS_SEARCH_SITES) keep halOS's own authority, so apps on the network that use an
 # address, and halOS's own checks, still connect. The https helper writes all of these before Caddy
 # starts. Adapted for every provider when the image is built.
 {
@@ -46,10 +46,6 @@ import /usr/share/halos/proxy/sites.caddy
 	import api
 }
 
-{$HALOS_ACME_DASH_SITES} {
-	import dashboard
-}
-
 {$HALOS_ACME_SEARCH_SITES} {
 	import search
 }
@@ -57,11 +53,6 @@ import /usr/share/halos/proxy/sites.caddy
 {$HALOS_API_SITES} {
 	import tls_internal
 	import api
-}
-
-{$HALOS_DASH_SITES} {
-	import tls_internal
-	import dashboard
 }
 
 {$HALOS_SEARCH_SITES} {

@@ -363,7 +363,7 @@ func TestApply(t *testing.T) {
 
 	// halosd off: said plainly.
 	m.cfg.Socket = filepath.Join(t.TempDir(), "none.sock")
-	m.setSel = find("Dashboard")
+	m.setSel = find("fail2ban")
 	m.key("enter")
 	m.key("home")
 	m.key("enter")
@@ -374,7 +374,7 @@ func TestApply(t *testing.T) {
 }
 
 // Each action's command line as halosctl and halogenctl take it: the command first, --yes last,
-// and only for commands that ask (power, dashboard and fail2ban refuse it).
+// and only for commands that ask (power and fail2ban refuse it).
 func TestActionArgv(t *testing.T) {
 	c := defaultConfig()
 	acts := actions()
@@ -384,7 +384,6 @@ func TestActionArgv(t *testing.T) {
 		want string
 	}{
 		{"power", []string{"balanced"}, "/usr/bin/halosctl power balanced"},
-		{"dashboard", []string{"off"}, "/usr/bin/halosctl dashboard off"},
 		{"fail2ban", []string{"on"}, "/usr/bin/halosctl fail2ban on"},
 		{"https", []string{"self-signed"}, "/usr/bin/halosctl https self-signed --yes"},
 		{"switch", []string{"edge"}, "/usr/bin/halosctl switch edge --yes"},

@@ -28,7 +28,6 @@ usage: halosctl version [--json]
        halosctl ssh-unlock [on [--github|--gitlab|--codeberg <user>]... [--key '<public key>'] | off | record] [--yes]
        halosctl tang-unlock [on <server>... [--tpm and|or|off] [--thp <thumbprint>]... | renew [--thp <thumbprint>]... | off] [--yes]
        halosctl ssh-passwords [on|off] [--yes]
-       halosctl dashboard [on|off]
        halosctl fail2ban [on | off | unban <address>]
        halosctl https [self-signed [<name>...] | custom <certificate> <key> | off | ca] [--yes]
        halosctl https letsencrypt <cloudflare|duckdns|porkbun|namecheap> <name>... [--email <address>] [--staging] [--yes]
@@ -56,9 +55,7 @@ renew binds again to the same servers (after a BIOS or Secure Boot change with -
 removes it. The passphrase always works too.
 ssh-passwords off allows SSH logins only with keys (your account needs one first); on allows
 passwords again. The console login always takes the password.
-dashboard is a live web page of Halogen's load and health on port 8732 (Quaternion's
-halogen-dashboard), open to your network and without a login; off stops it.
-https turns on HTTPS for all three (8731, 8732, 8730): self-signed uses halOS's own authority, which your
+https turns on HTTPS for the API (8731) and web search (8730): self-signed uses halOS's own authority, which your
 apps must trust once (ca prints it); custom takes your certificate and key (PEM). Plain http://
 then redirects to https://. letsencrypt gets certificates apps already trust for public names
 (such as halos.example.com) through your DNS provider's API; it asks for the provider's
@@ -417,7 +414,7 @@ set_passwords() { # on|off; fails (without stopping setup) when sshd won't take 
 }
 
 cmd="${1:-version}"; [ $# = 0 ] || shift
-case "$cmd" in history|setup|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https|ups) ;; *) load ;; esac
+case "$cmd" in history|setup|power|ssh-unlock|tang-unlock|ssh-passwords|fail2ban|https|ups) ;; *) load ;; esac
 args=(); src=(); thps=(); tpm_mode=""; ups_user=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -452,7 +449,7 @@ if [ -n "$email" ] || [ "$staging" = 1 ]; then
 fi
 [ -z "$ups_user" ] || { [ "$cmd" = ups ] && [ "${args[0]:-}" = on ]; } || die "--user goes with ups on"
 [ "$json" = 0 ] || [ "$cmd" = version ] || die "--json goes with version"
-case "$cmd" in switch|npu|power|ssh-unlock|tang-unlock|ssh-passwords|dashboard|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]} (for an older release: halosctl rollback --to <version>)"
+case "$cmd" in switch|npu|power|ssh-unlock|tang-unlock|ssh-passwords|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]} (for an older release: halosctl rollback --to <version>)"
 
 case "$cmd" in
   version)
@@ -824,30 +821,6 @@ case "$cmd" in
       *) die "fail2ban on, off, unban <address>, or nothing for its state" ;;
     esac
     ;;
-  dashboard)
-    [ "${#args[@]}" -le 1 ] || die "dashboard on, off, or nothing for its state"
-    if [ "$reboot$yes$check$skip" != 0000 ] || [ -n "$to" ]; then die "dashboard takes no options"; fi
-    unit=halos-dashboard.service
-    dash_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ]; }
-    dash_url() { echo "$(scheme)://$(addr):8732"; }
-    case "${args[0]:-}" in
-      '')
-        if dash_on; then echo "Dashboard: on ($(systemctl is-active "$unit" 2> /dev/null)), at $(dash_url). Off: sudo halosctl dashboard off"
-        else echo "Dashboard: off. On: sudo halosctl dashboard on"; fi ;;
-      on)
-        dash_on && [ "$(systemctl is-active "$unit" 2> /dev/null)" = active ] && { echo "The dashboard is already on, at $(dash_url)."; exit 0; }
-        systemctl enable --now "$unit" || die "the dashboard didn't start: sudo journalctl -u $unit"
-        record dashboard off on
-        echo "Dashboard on: $(dash_url) (no login: anyone on your network can view it, nobody can change anything)." ;;
-      off)
-        dash_on || [ "$(systemctl is-active "$unit" 2> /dev/null)" = active ] || { echo "The dashboard is already off."; exit 0; }
-        systemctl disable --now "$unit" || die "the dashboard didn't stop: sudo systemctl status $unit"
-        record dashboard on off
-        echo "Dashboard off: port 8732 now says so, and it stays off after reboots."
-        echo "Its history stays in /var/lib/halos-dashboard for when it's on again." ;;
-      *) die "dashboard on, off, or nothing for its state" ;;
-    esac
-    ;;
   https)
     if [ "$reboot$check$skip" != 000 ] || [ -n "$to" ]; then die "https takes --yes only"; fi
     unit=halos-proxy.service
@@ -859,11 +832,10 @@ case "$cmd" in
           echo "HTTPS: the setting in $https_conf isn't off, self-signed, custom or letsencrypt, so Caddy doesn't start."
           echo "Fix: sudo halosctl https off, or sudo halosctl https self-signed" ;;
         off)
-          echo "HTTPS: off. Apps use http://$(addr):8731/v1, and the dashboard is http://$(addr):8732."
+          echo "HTTPS: off. Apps use http://$(addr):8731/v1."
           echo "On: sudo halosctl https self-signed, or sudo halosctl https custom <certificate> <key>" ;;
         self-signed)
-          echo "HTTPS: on, with halOS's own authority (self-signed). Apps use https://$(addr):8731/v1,"
-          echo "and the dashboard is https://$(addr):8732."
+          echo "HTTPS: on, with halOS's own authority (self-signed). Apps use https://$(addr):8731/v1."
           if [ "$(fact ca)" = none ]; then echo "  The authority isn't made yet: sudo systemctl status $unit"
           else
             echo "  Authority's fingerprint (SHA-256): $(fact ca)"
@@ -897,7 +869,7 @@ case "$cmd" in
               ended) echo "  It has ended, so apps refuse it: sudo journalctl -u $unit" ;;
             esac
           fi
-          echo "  Apps use https://$first:8731/v1, and the dashboard is https://$first:8732."
+          echo "  Apps use https://$first:8731/v1."
           echo "  This machine's own names and addresses keep halOS's authority (sudo halosctl https ca):"
           echo "  $(fact names)" ;;
       esac
@@ -974,8 +946,6 @@ case "$cmd" in
         die "Caddy didn't come up with it, nor with the previous setting: sudo journalctl -u $unit, then sudo halosctl https off"
       fi
       trap - INT TERM HUP
-      # The dashboard's page shows Halogen's address with its scheme, read when it starts.
-      systemctl try-restart halos-dashboard.service 2> /dev/null || true
     }
     case "${args[0]:-}" in
       '') show ;;
@@ -991,7 +961,7 @@ case "$cmd" in
         echo "Deleted." ;;
       off)
         [ "$("$https" mode)" != off ] || { echo "HTTPS is already off."; exit 0; }
-        confirm "Go back to plain HTTP on 8731, 8732 and 8730? Apps set to https:// stop working until changed back."
+        confirm "Go back to plain HTTP on 8731 and 8730? Apps set to https:// stop working until changed back."
         old="$("$https" mode)"; apply off
         record https "$old" off
         show ;;
@@ -1298,7 +1268,7 @@ case "$cmd" in
       halogenctl settings --no-restart || echo "   Something there didn't work (above). Later: sudo halogenctl settings, or --editor for the file"
     else echo "   Kept the defaults."; fi
 
-    echo; echo "4. HTTPS for the API and the dashboard"
+    echo; echo "4. HTTPS for the API"
     # A new install is offered halOS's own authority (#102) with Enter for yes, until this step has
     # been answered once; an upgrade stays on plain HTTP until its owner says yes here or runs sudo
     # halosctl https. "New" is root's own marker, which prepare leaves beside the first-boot one

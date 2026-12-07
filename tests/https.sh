@@ -59,14 +59,13 @@ grep -qx 'HALOS_TLS=internal' "$work/run/proxy.env" || fail "self-signed doesn't
 grep -q '^HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731, https://\[::1\]:8731, ' "$work/run/proxy.env" \
   || fail "the API sites are wrong: $(env_of)"
 grep -q 'https://\[2001:db8::20\]:8731' "$work/run/proxy.env" || fail "an IPv6 address isn't bracketed"
-grep '^HALOS_DASH_SITES=' "$work/run/proxy.env" > "$work/dash"
-grep -q 'https://192.168.1.20:8732' "$work/dash" || fail "the dashboard has no site for the LAN address"
-if grep -q '\[' "$work/dash"; then fail "the dashboard (IPv4 only) got IPv6 sites"; fi
-# Web search's page (8730) has the dashboard's IPv4 sites: an empty value would stop all of Caddy.
-[ "$(sed -n 's/^HALOS_SEARCH_SITES=//p' "$work/run/proxy.env" | sed 's/:8730/:8732/g')" = "$(sed 's/^HALOS_DASH_SITES=//' "$work/dash")" ] \
-  || fail "web search's sites aren't the dashboard's on 8730: $(env_of)"
+# Web search's page (8730): IPv4 sites only, never empty (an empty value would stop all of Caddy).
+grep '^HALOS_SEARCH_SITES=' "$work/run/proxy.env" > "$work/search"
+grep -q 'https://192.168.1.20:8730' "$work/search" || fail "web search has no site for the LAN address: $(env_of)"
+if grep -q '\[' "$work/search"; then fail "web search (IPv4 only) got IPv6 sites"; fi
+if grep -q 'DASH' "$work/run/proxy.env"; then fail "the dashboard's port 8732 still has sites: $(env_of)"; fi
 [ "$(stat -c %a "$work/run/proxy.env")" = 644 ] || fail "proxy.env isn't 644"
-ok "self-signed covers this machine's names and addresses and the extra names, the dashboard on IPv4"
+ok "self-signed covers this machine's names and addresses and the extra names, web search on IPv4"
 
 # self-signed alone keeps the extra names; names given replace them.
 "$h" set self-signed; grep -qx 'HALOS_HTTPS_NAMES=tailscale-box freyja.example 192.168.1.20' "$work/etc/https.env" || fail "set without names dropped them"
@@ -203,7 +202,7 @@ if "$h" set letsencrypt cloudflare halos.example.com --email not-an-address 2> /
 "$h" set letsencrypt cloudflare Halos.Example.com --email admin@example.com
 if ! { grep -qx 'HALOS_HTTPS_NAMES=halos.example.com' "$work/etc/https.env" && grep -qx 'HALOS_ACME_DNS=cloudflare' "$work/etc/https.env" && grep -qx 'HALOS_ACME_STAGING=0' "$work/etc/https.env"; }; then fail "set letsencrypt wrote: $(cat "$work/etc/https.env")"; fi
 "$h" env
-if ! { grep -qx 'HALOS_PROXY_CONFIG=/usr/share/halos/proxy/Caddyfile.letsencrypt' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_API_SITES="https://halos.example.com:8731"' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_DASH_SITES="https://halos.example.com:8732"' "$work/run/proxy.env" && grep -qx 'HALOS_ACME_SEARCH_SITES="https://halos.example.com:8730"' "$work/run/proxy.env" && grep -q '^HALOS_SEARCH_SITES="https://' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_DNS=cloudflare' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_CA=https://acme-v02.api.letsencrypt.org/directory' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_EMAIL_SET=yes' "$work/run/proxy.env" && grep -qx 'HALOS_ACME_EMAIL=admin@example.com' "$work/run/proxy.env"; }; then fail "letsencrypt's proxy.env: $(env_of)"; fi
+if ! { grep -qx 'HALOS_PROXY_CONFIG=/usr/share/halos/proxy/Caddyfile.letsencrypt' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_API_SITES="https://halos.example.com:8731"' "$work/run/proxy.env" && grep -qx 'HALOS_ACME_SEARCH_SITES="https://halos.example.com:8730"' "$work/run/proxy.env" && grep -q '^HALOS_SEARCH_SITES="https://' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_DNS=cloudflare' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_CA=https://acme-v02.api.letsencrypt.org/directory' "$work/run/proxy.env"   && grep -qx 'HALOS_ACME_EMAIL_SET=yes' "$work/run/proxy.env" && grep -qx 'HALOS_ACME_EMAIL=admin@example.com' "$work/run/proxy.env"; }; then fail "letsencrypt's proxy.env: $(env_of)"; fi
 grep -q '^HALOS_API_SITES="https://localhost:8731, .*https://192.168.1.20:8731' "$work/run/proxy.env" || fail "the local names lost halOS's authority: $(env_of)"
 if grep '^HALOS_API_SITES=' "$work/run/proxy.env" | grep -q halos.example.com; then fail "a public name is also a local site"; fi
 if grep -q cf-token-1- "$work/run/proxy.env"; then fail "the token is in proxy.env"; fi

@@ -14,7 +14,7 @@ documentation for your version.
 - [Power profile](#power-profile)
 - [Tools on the machine](#tools-on-the-machine)
 - Network: [the front door](#the-front-door), [the API key](#the-api-key), [HTTPS](#https),
-  [the dashboard](#the-dashboard), [fail2ban](#fail2ban), [SSH logins with keys only](#ssh-logins-with-keys-only)
+  [Halogen's numbers](#halogens-numbers), [fail2ban](#fail2ban), [SSH logins with keys only](#ssh-logins-with-keys-only)
 - Halogen: [measuring speed](#measuring-speed), [measuring tool calls](#measuring-tool-calls),
   [prompt cache on disk](#prompt-cache-on-disk), [request records](#request-records), [logs and the audit trail](#logs-and-the-audit-trail)
 - Models: [your own NPU checkpoints](#your-own-npu-checkpoints),
@@ -357,10 +357,9 @@ that the machine unlocks automatically again. Without TPM unlock, nothing change
 
 ## The front door
 
-[Caddy](https://caddyserver.com) (`halos-proxy.service`) answers the network on three ports:
-**8731** for the API of Halogen, **8732** for the dashboard and **8730** for the page of
-[web search](#web-search). Halogen and the dashboard listen only on this machine
-(`127.0.0.1:18731` and `127.0.0.1:18732`), and so does web search (`127.0.0.1:18730`). So every connection from another
+[Caddy](https://caddyserver.com) (`halos-proxy.service`) answers the network on two ports:
+**8731** for the API of Halogen and **8730** for the page of [web search](#web-search). Halogen
+listens only on this machine (`127.0.0.1:18731`), and so does web search (`127.0.0.1:18730`). So every connection from another
 computer goes through Caddy, over plain HTTP or [HTTPS](#https).
 
 - Caddy sends replies on as Halogen sends them. It adds no buffer.
@@ -402,11 +401,11 @@ and port forwards on your router. A home network with IPv6 can be reachable from
 - The key stays in `/srv/configs/api-key`. When you turn it on again, apps use the same key.
 - Apps that send the key are expected to work while it is off: Halogen's documentation says
   that without a key it checks no key. This is not confirmed on the test machine yet.
-- The dashboard, `sudo halogenctl bench` and the selftest work in both states.
+- The engine collector, `sudo halogenctl bench` and the selftest work in both states.
 - fail2ban gives no protection to the API while the key is off. It counts wrong keys, and no
   request has a wrong key.
 - While the key is off, anybody can read Halogen's `/metrics`. Each read resets two values that
-  the dashboard shows (see [The dashboard](#the-dashboard)).
+  the console shows (see [Halogen's numbers](#halogens-numbers)).
 - You can't turn the key off while [web search](#web-search) is on, and you can't turn web search on
   while the key is off. The search container can reach Halogen's API directly, without the front
   door, so the key must stop it. If the file `/etc/halos/api-key-off` is there while web search is
@@ -434,8 +433,7 @@ sudo halosctl https letsencrypt cloudflare halos.example.com   # on, with Let's 
 sudo halosctl https off                    # back to plain HTTP
 ```
 
-With HTTPS on, all three ports use it. Apps use `https://<address>:8731/v1`, and the dashboard is at
-`https://<address>:8732`. On each port, Caddy redirects a plain `http://` request to `https://`.
+With HTTPS on, both ports use it. Apps use `https://<address>:8731/v1`. On each port, Caddy redirects a plain `http://` request to `https://`.
 Apps that send the key over `http://` still send it one time before they follow the redirect.
 So change their address to `https://`.
 
@@ -449,7 +447,7 @@ to one of them, the API uses plain HTTP again.
 
 `self-signed` makes the halOS certificate authority (Caddy's, which the machine keeps). It also
 makes a certificate for each name and address of this machine: `localhost`, its host name, the
-`.local` name, the host name with the domain from DHCP (see [The dashboard](#the-dashboard)) and
+`.local` name, the host name with the domain from DHCP (see [The address that halOS shows](#the-address-that-halos-shows)) and
 every address that it has, including Tailscale's. Apps and browsers must trust
 the authority one time:
 
@@ -462,8 +460,8 @@ shows the CA setting of each coding agent. Do not add the file to the trusted ce
 your whole computer. An authority that the full system trusts can vouch for any website. So
 anyone who stole it from this machine could act as any site on that computer.
 
-- For a browser and the dashboard, it is sufficient to accept the warning one time for
-  `https://<address>:8732`.
+- For a browser (the web search page), it is sufficient to accept the warning one time for
+  `https://<address>:8730`.
 - `sudo halosctl https` shows the fingerprint of the authority. Compare it with the file that you
   copied.
 - For other names (for example, a DNS name that you gave the machine), add them to the command:
@@ -526,8 +524,7 @@ protection"). If the name doesn't resolve on your network, allow the name in the
 
    `--email` is optional. Let's Encrypt uses it only for important notices about your account.
 
-Apps then use `https://halos.example.com:8731/v1`, and the dashboard is at
-`https://halos.example.com:8732`. The names and addresses of this machine keep the halOS authority
+Apps then use `https://halos.example.com:8731/v1`. The names and addresses of this machine keep the halOS authority
 (as with self-signed). So apps that connect by address continue to work after they trust it.
 Certificates are public: every name that you certify shows in the
 [Certificate Transparency](https://certificate.transparency.dev/) logs, which anyone can search.
@@ -557,70 +554,49 @@ history keeps the command. Delete the file after use:
 sudo halosctl https letsencrypt cloudflare halos.example.com --yes < cloudflare.txt   # api_token=...
 ```
 
-## The dashboard
+## Halogen's numbers
 
-For a live view of Halogen, open `https://<this machine's address>:8732` in a browser on your
-network (`http://` with [HTTPS](#https) off). The dashboard shows:
+`sudo halos console` shows Halogen's live numbers (the Engine screen) and their history over
+30 days (the Health screen). `sudo halos api engine` prints the same numbers as JSON. The numbers
+are:
 
-- If Halogen is up
+- If Halogen is up, and why it is slow when it is
 - Generation and prefill speed
 - Busy slots and queued requests
 - The KV pool, the prompt cache and the NPU
-- Charts from the last 5 minutes to the last 30 days
+- Restarts, outages and status changes
 
-`sudo halosctl dashboard` shows its state and address. It is
-[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by Quaternion. halOS
-makes one change: "Halogen URL" shows the address that apps use (port 8731), not the internal
-address that the dashboard reads (licences and the change in
-`/usr/share/licenses/halogen-dashboard/`).
+They come from `halos-engine.service`, halOS's engine collector. Before December 2026 they came
+from a web page on port 8732 ([halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard)
+by Quaternion). That page is gone, and port 8732 is closed. The collector uses the same rules as
+that dashboard's collector (a port to Go). On a machine that had the dashboard, its old history
+(up to about 430 MB) stays until you delete it:
+`sudo rm -rf /var/lib/private/halos-dashboard /var/lib/halos-dashboard`.
 
-The address that halOS shows (on the dashboard, in the SSH login message and in `halosctl`) is
-the first of these:
+- **No port.** The collector reads Halogen on this machine and opens no port. It can't reach other
+  computers. `sudo halogenctl selftest` checks that this address filter is really active.
+- **Its own user.** It runs as its own user, with no access to Halogen's files, models or tokens.
+  It gets only the API key, which it reads at its start.
+- **The API key stays out of crash reports.** The collector blocks memory dumps. So if it
+  crashes, the key doesn't go to the disk or into the system log. The selftest checks this too.
+- **Small.** It reads Halogen one time each second and uses at most 64 MB of memory. It saves a
+  row every 10 seconds in `/var/lib/private/halos-engine/` (kept 2 days), the average of each
+  minute and the events for 30 days.
+- **Only one reader of `/metrics`.** Each time something reads `/metrics`, Halogen resets two of
+  its speed values. So the collector must be the only reader. Don't point Prometheus or a script
+  at the `/metrics` of Halogen. A way to send these numbers to Grafana is planned.
+- If you change the API key in `/srv/configs/api-key`, restart the collector:
+  `sudo systemctl restart halos-engine`.
+
+### The address that halOS shows
+
+The address that halOS shows (in the SSH login message and in `halosctl`) is the first of these:
 
 1. The Let's Encrypt name, when you use [Let's Encrypt](#lets-encrypt).
 2. The host name, when it has a domain (`freyja.example.com`).
 3. The host name and the domain that your DHCP server gives (`freyja.lan`). halOS uses this name
    only when your DNS gives the address of this machine for it.
 4. The first IPv4 address of this machine.
-
-The dashboard reads Halogen one time each second with your API key. It keeps its history in
-`/var/lib/halos-dashboard`: 48 hours in full, then one-minute summaries for 30 days. When full,
-this history is about 430 MB. The dashboard uses about 12 MB of memory and almost no CPU. It runs
-as its own user, with no access to Halogen's files, models or tokens.
-
-- **No login.** Anyone who can get to port 8732 on your network can see the dashboard. But nobody
-  can change anything through it. It never shows your API key or anything sent to Halogen. It
-  does show when and how much people use the server. If you don't want that, turn it off:
-  `sudo halosctl dashboard off` stops it (port 8732 then only says that it's off). `on` turns it
-  on again.
-- **On by default**, also on machines that upgrade to a release that has it.
-- **Private networks only.** The dashboard answers only this machine and private addresses: 10.x,
-  172.16-31.x, 192.168.x, link-local, and 100.64.0.0 to 100.127.255.255. (This last range is
-  Tailscale, and also the shared addresses of some internet providers.) A computer with a public
-  address (for example, through a port forward) gets no answer. The exception is when something
-  on your network sends the request on (a reverse proxy, a tunnel or `tailscale serve`). Caddy
-  applies this rule, on IPv4.
-
-  If your network uses other addresses, browsers get no answer. Then do these steps:
-
-  1. Add your ranges to `/etc/halos/proxy.env` as `HALOS_DASHBOARD_ALLOW=<range> <range>`.
-  2. Run `sudo systemctl restart halos-proxy`.
-  3. Check the result with `sudo systemctl status halos-proxy`. A mistyped range stops Caddy,
-     and with it the API, until you correct it.
-- **The API key stays out of crash reports.** The dashboard blocks memory dumps. So if it
-  crashes, nothing that it holds (including the key) goes to the disk or into the system log. It
-  listens only on its own local port, and accepts connections only from this machine (Caddy).
-  `sudo halogenctl selftest` checks the crash-report protection, and that this address filter is
-  really active.
-- **Memory is capped at 256 MB**, so the dashboard can never take memory from Halogen. Its own
-  30-day view needs about 100 MB. A special request that reads much more makes it restart after
-  30 seconds. This has no effect on Halogen.
-- **Only one reader of `/metrics`.** Each time something reads `/metrics`, Halogen resets two of
-  its speed values. So the dashboard must be the only reader. Don't point Prometheus or a script
-  at the `/metrics` of Halogen. The dashboard serves its own copy at
-  `http://<address>:8732/metrics`.
-- If you change the API key in `/srv/configs/api-key`, restart the dashboard:
-  `sudo systemctl restart halos-dashboard`.
 
 ## Web search
 
@@ -696,9 +672,14 @@ a DNS name. The relay uses IPv4 only, so give an IPv4 address or a name with an 
 
 **SearXNG's page.** With SearXNG on this machine, its page is on port 8730:
 `https://<this machine's address>:8730` (`http://` with [HTTPS](#https) off). Use it to try a
-search and to set your own preferences, which your browser keeps. The page has the same rules as
-[the dashboard](#the-dashboard): no login, and only this machine and private networks get an
-answer. When web search is off, port 8730 only says that it's off. With your own SearXNG, port 8730
+search and to set your own preferences, which your browser keeps. The page has no login, and
+only this machine and private networks get an answer: 10.x, 172.16-31.x, 192.168.x, link-local,
+and 100.64.0.0 to 100.127.255.255 (Tailscale, and also the shared addresses of some internet
+providers), on IPv4. If your network uses other addresses, add your ranges to
+`/etc/halos/proxy.env` as `HALOS_DASHBOARD_ALLOW=<range> <range>` (the name is from the old
+dashboard), run `sudo systemctl restart halos-proxy` and check it with
+`sudo systemctl status halos-proxy`. A mistyped range stops Caddy, and with it the API, until you
+correct it. When web search is off, port 8730 only says that it's off. With your own SearXNG, port 8730
 passes only searches to it: open that server's page on the server itself. The front door keeps no log of
 what you search on that port. SearXNG's own messages in halogen's journal can still show a query,
 for example when a search engine fails.

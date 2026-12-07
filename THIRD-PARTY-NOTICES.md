@@ -66,23 +66,20 @@ rich, python-dotenv) are Fedora packages.
 | [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) (`/usr/lib/halos/tool-eval-bench/`) | MIT. Text in `/usr/share/licenses/tool-eval-bench/` |
 | The Typed Decisions test data it carries (`tool_eval_bench/plugins/decision/vendor/typed_decisions/`, unused by `bench tools`) | Apache-2.0. Licence and notice in that folder |
 
-## Dashboard in the OS image
+## Engine collector in the OS image
 
-The halOS dashboard (`halos-dashboard.service`, port 8732) is
-[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by Quaternion. halOS builds it
-unmodified from the commit in `versions.env`. Thank you to its author. The program contains its web
-page, so the program also contains the parts below.
-
-| Component | License |
-|---|---|
-| [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) (`/usr/libexec/halogen/halogen-dashboard`) | MIT or Apache-2.0. Texts in `/usr/share/licenses/halogen-dashboard/` |
-| [IBM Plex Sans](https://github.com/IBM/plex) (variable font, through [Fontsource](https://fontsource.org/)), in the web page | SIL Open Font License 1.1. Text in `/usr/share/licenses/halogen-dashboard/web/` |
-| [uPlot](https://github.com/leeoniya/uPlot) (charts) and [Svelte](https://svelte.dev/) with the two small parts its runtime uses ([clsx](https://github.com/lukeed/clsx), [esm-env](https://github.com/benmccann/esm-env)), in the web page | MIT. Texts in `/usr/share/licenses/halogen-dashboard/web/` |
-| The Rust crates it is built from (axum, tokio, rusqlite with SQLite, reqwest, rustls and others) | Each crate's own license, mostly MIT or Apache-2.0 (SQLite is public domain). The list with versions and licenses is `/usr/share/licenses/halogen-dashboard/crates.txt` |
+`halos collect-engine` (`halos-engine.service`, part of `/usr/bin/halos`) reads Halogen's metrics.
+Its rules (the counters it follows, how it finds a restart of Halogen, and how it computes speeds
+over 30 seconds) are a Go port of the collector of
+[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by Quaternion
+(`crates/collector`), MIT or Apache-2.0, used here under MIT. Its licence text is in
+`/usr/share/licenses/halos-console/halogen-dashboard-LICENSE-MIT` and
+`src/console/licenses/`. Thank you to its author. halOS no longer ships the
+dashboard itself or its web page.
 
 ## Web server in the OS image
 
-The halOS front door (`halos-proxy.service`, ports 8731 and 8732) is
+The halOS front door (`halos-proxy.service`, ports 8731 and 8730) is
 [Caddy](https://caddyserver.com). halOS builds it unmodified, with its standard modules and four
 DNS providers, from the versions that `src/caddy/go.mod` and `src/caddy/go.sum` pin. Thank you to
 its authors.

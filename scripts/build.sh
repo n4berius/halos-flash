@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build an OS image, tagged with its Halogen version.
 # Usage: [HALOGEN_VARIANT=npu|no-npu] [KERNEL_TRACK=fedora|next] [HALOS_HELPERS=<dir>] scripts/build.sh
-# HALOS_HELPERS: a folder scripts/build-helpers.sh made (the dashboard, Caddy, the console), which
+# HALOS_HELPERS: a folder scripts/build-helpers.sh made (Caddy, tool-eval-bench, the console), which
 # CI builds once for its four image jobs. Without it they are built here first.
 # KERNEL_TRACK=next puts the test kernel versions.env names in place of Fedora 45's (the
 # kernel-next images); only main's build workflow and its VM test use it.
@@ -78,7 +78,6 @@ podman build --pull=newer -t "$TAG" \
   --build-arg "HALOGEN_27B_SHA256=$HALOGEN_27B_SHA256" \
   --build-arg "HALOGEN_35B_REPO=$HALOGEN_35B_REPO" --build-arg "HALOGEN_35B_REVISION=$HALOGEN_35B_REVISION" \
   --build-arg "HALOGEN_35B_SHA256=$HALOGEN_35B_SHA256" \
-  --build-arg "HALOGEN_DASHBOARD_COMMIT=$HALOGEN_DASHBOARD_COMMIT" \
   --build-arg "TOOL_EVAL_BENCH_COMMIT=$TOOL_EVAL_BENCH_COMMIT" --build-arg "TOOL_EVAL_BENCH_VERSION=$TOOL_EVAL_BENCH_VERSION" \
   --build-arg "SEARXNG_IMAGE=$SEARXNG_IMAGE" --build-arg "SEARXNG_VERSION=$SEARXNG_VERSION" \
   --build-arg "CRUN_PIN_URL=$CRUN_PIN_URL" --build-arg "CRUN_PIN_SHA256=$CRUN_PIN_SHA256" \

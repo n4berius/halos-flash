@@ -11,7 +11,7 @@ import (
 )
 
 // The Health screen's history: the machine's numbers from halos-history.service, Halogen's from
-// the dashboard, over one of these spans. t switches to the selftest.
+// halos-engine.service, over one of these spans. t switches to the selftest.
 var histRanges = []struct {
 	Name string
 	Span time.Duration
@@ -40,9 +40,8 @@ func (m *model) readHist() tea.Cmd {
 	return func() tea.Msg {
 		span := histRanges[rng].Span
 		msg := histMsg{rng: rng, os: readHistory(cfg.History, now.Add(-span), now, n)}
-		// The dashboard leaves out its newest bucket (live numbers cover it), so ask one more.
 		step := span / time.Duration(n)
-		h, err := readSeries(ctx, cfg, now.Add(step), n, step)
+		h, err := readSeries(ctx, cfg, now, n, step)
 		if err != nil {
 			msg.halErr = cut(clean(err.Error()), 120)
 		}
@@ -193,7 +192,7 @@ func (m *model) viewHistory(h int) string {
 		head = append(head, sWarn.Render(cut(" No history of this machine yet: halos-history.service saves it every 10 s (sudo systemctl status halos-history).", m.w)))
 	}
 	if m.histHalErr != "" {
-		head = append(head, sWarn.Render(cut(" Halogen's history comes from the dashboard, which didn't answer ("+m.histHalErr+"): sudo halosctl dashboard on", m.w)))
+		head = append(head, sWarn.Render(cut(" Halogen's history comes from halos-engine.service ("+m.histHalErr+"): sudo systemctl status halos-engine", m.w)))
 	}
 	ch := 2
 	if m.h >= 50 {

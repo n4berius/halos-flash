@@ -144,11 +144,8 @@ RUN --mount=type=bind,source=src/authenticode-check.py,target=/tmp/authenticode-
 COPY files/ /
 COPY variants/${HALOGEN_VARIANT}/ /
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/halos-flash/
-# halogen-dashboard, Caddy, tool-eval-bench and the console, built by Containerfile.helpers on this same base:
+# Caddy, tool-eval-bench and the console, built by Containerfile.helpers on this same base:
 # "helpers" is the build context scripts/build.sh passes (--build-context helpers=<tree>).
-COPY --from=helpers dashboard/halogen-dashboard /usr/libexec/halogen/halogen-dashboard
-COPY --from=helpers dashboard/licenses/ /usr/share/licenses/halogen-dashboard/
-COPY --from=helpers dashboard/dashboard-nodump.so /usr/lib64/halos/dashboard-nodump.so
 COPY --from=helpers caddy/caddy /usr/libexec/halogen/caddy
 COPY --from=helpers caddy/licenses/ /usr/share/licenses/halos-caddy/
 COPY --from=helpers tool-eval-bench/tool_eval_bench/ /usr/lib/halos/tool-eval-bench/tool_eval_bench/
@@ -157,10 +154,9 @@ COPY --from=helpers console/halos /usr/bin/halos
 COPY --from=helpers console/halos-auth /usr/libexec/halos/halos-auth
 COPY --from=helpers console/licenses/ /usr/share/licenses/halos-console/
 # The compilers each helper stage used, for the build record (scripts/build-info.sh, #121).
-COPY --from=helpers dashboard/toolchain.txt /tmp/toolchain-1.txt
-COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-2.txt
-COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-3.txt
-COPY --from=helpers console/toolchain.txt /tmp/toolchain-4.txt
+COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-1.txt
+COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-2.txt
+COPY --from=helpers console/toolchain.txt /tmp/toolchain-3.txt
 
 # Upstream's clock script and terms, unmodified and checked by hash.
 RUN set -eu; \
@@ -175,7 +171,6 @@ RUN set -eu; \
 
 # The halOS release (0.19.0-alpha.2, or 0.19.0-dev.<commit> for builds of main), for halosctl.
 ARG HALOS_RELEASE
-ARG HALOGEN_DASHBOARD_COMMIT
 ARG TOOL_EVAL_BENCH_COMMIT
 ARG TOOL_EVAL_BENCH_VERSION
 ARG SEARXNG_IMAGE
@@ -186,21 +181,19 @@ ARG FEDORA_BOOTC_IMAGE
 ARG HALOS_BASE_VERSION=unknown
 ARG HALOS_SOURCE_COMMIT=unknown
 RUN set -eu; \
-    /usr/libexec/halogen/halogen-dashboard --version; \
-    [ -z "$(LD_PRELOAD=/usr/lib64/halos/dashboard-nodump.so /usr/bin/true 2>&1)" ]; \
     HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp /usr/libexec/halogen/caddy validate --config /usr/share/halos/proxy/Caddyfile --adapter caddyfile; \
     for tls in internal custom; do \
       HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp HALOS_TLS=$tls RUNTIME_DIRECTORY=/tmp/halos-tls \
-        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" HALOS_DASH_SITES="https://localhost:8732" \
+        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" \
         HALOS_SEARCH_SITES="https://localhost:8730" \
         /usr/libexec/halogen/caddy adapt --config /usr/share/halos/proxy/Caddyfile.https --adapter caddyfile > /dev/null; \
     done; \
     for dns in cloudflare duckdns porkbun namecheap; do for mail in yes no; do \
       HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp CREDENTIALS_DIRECTORY=/tmp/halos-creds HALOS_ACME_DNS=$dns \
         HALOS_ACME_EMAIL_SET=$mail HALOS_ACME_EMAIL=admin@example.com HALOS_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory \
-        HALOS_ACME_API_SITES="https://halos.example.com:8731" HALOS_ACME_DASH_SITES="https://halos.example.com:8732" \
+        HALOS_ACME_API_SITES="https://halos.example.com:8731" \
         HALOS_ACME_SEARCH_SITES="https://halos.example.com:8730" \
-        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" HALOS_DASH_SITES="https://localhost:8732" \
+        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" \
         HALOS_SEARCH_SITES="https://localhost:8730" \
         /usr/libexec/halogen/caddy adapt --config /usr/share/halos/proxy/Caddyfile.letsencrypt --adapter caddyfile > /dev/null; \
     done; done; \
@@ -292,7 +285,6 @@ RUN set -eu; \
       echo "HALOGEN_35B_REPO=${HALOGEN_35B_REPO}"; \
       echo "HALOGEN_35B_REVISION=${HALOGEN_35B_REVISION}"; \
       echo "HALOGEN_35B_SHA256=\"${HALOGEN_35B_SHA256}\""; \
-      echo "HALOGEN_DASHBOARD_COMMIT=${HALOGEN_DASHBOARD_COMMIT}"; \
       echo "TOOL_EVAL_BENCH_COMMIT=${TOOL_EVAL_BENCH_COMMIT}"; \
       echo "TOOL_EVAL_BENCH_VERSION=${TOOL_EVAL_BENCH_VERSION}"; \
       echo "SEARXNG_IMAGE=${SEARXNG_IMAGE}"; \
@@ -307,18 +299,17 @@ RUN set -eu; \
       || { echo "versions.env must pin the 27B download to a commit with its hashes (scripts/pin-model.sh 27B)" >&2; exit 1; }; \
     printf '%s\n' "$HALOGEN_35B_REVISION" | grep -qxE '[0-9a-f]{40}' && [ -n "$HALOGEN_35B_REPO" ] && [ -n "$HALOGEN_35B_SHA256" ] \
       || { echo "versions.env must pin the 35B-A3B download to a commit with its hashes (scripts/pin-model.sh 35B)" >&2; exit 1; }; \
-    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt > /usr/share/halogen/toolchains.txt; \
+    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt > /usr/share/halogen/toolchains.txt; \
     rm -f /tmp/toolchain-*.txt; \
     rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/share/halogen/packages.txt; \
     grep -q '^kernel-core-' /usr/share/halogen/packages.txt; \
     echo 'halogen:524288:65536' >> /etc/subuid; \
     echo 'halogen:524288:65536' >> /etc/subgid; \
     firewall-offline-cmd --add-service=halogen; \
-    firewall-offline-cmd --add-service=halos-dashboard; \
-    # Web search's page (8730): open as the dashboard's is; Caddy answers it only from private networks,
+    # Web search's page (8730): open; Caddy answers it only from private networks,
     # and says "off" until sudo halogenctl web-search bundled.
     firewall-offline-cmd --add-service=halos-search; \
-    # Remote access for laptops (8733, phase 4): open as the dashboard's is; halosd closes every
+    # Remote access for laptops (8733, phase 4): open; halosd closes every
     # connection until the first laptop is invited, then answers only private networks and
     # enrolled certificates.
     firewall-offline-cmd --add-service=halos-api; \
@@ -330,7 +321,7 @@ RUN set -eu; \
     sed -i 's/^StrictForwardPorts=no$/StrictForwardPorts=yes/' /etc/firewalld/firewalld.conf; \
     grep -qx 'StrictForwardPorts=yes' /etc/firewalld/firewalld.conf; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
-    systemctl enable halos-dashboard.service; \
+    systemctl enable halos-engine.service; \
     systemctl enable halos-history.service halosd.socket halosd-remote.socket halos-kiosk.service; \
     # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts
     # unless lockdown is on. A recovery boot gives tty1 to halos-recovery.service (a root shell).

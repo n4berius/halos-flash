@@ -1,6 +1,6 @@
 #!/bin/bash
 # Where other machines reach Halogen: the name or address apps should use, as login-status, halosctl
-# and the dashboard show it (port 8731, through Caddy), never Halogen's own 127.0.0.1:18731.
+# and the console show it (port 8731, through Caddy), never Halogen's own 127.0.0.1:18731.
 #
 #   endpoint            the host: Let's Encrypt's public name, else this machine's full name (its
 #                       host name when that has a domain, else the host name plus the domain DHCP
@@ -9,10 +9,8 @@
 #   endpoint url        the same as http(s)://<host>:8731
 #   endpoint fqdn       only the full name from the host name and DHCP (nothing without a domain),
 #                       for the https helper's self-signed names
-#   endpoint dashboard  halos-dashboard.service's ExecStartPre (root, "+"): writes the url to the
-#                       dashboard's runtime folder, for the page's "Halogen URL"
 #
-# Everything printed is cut to host-name characters: it goes to terminals (wall) and web pages.
+# Everything printed is cut to host-name characters: it goes to terminals (wall).
 set -euo pipefail
 set -f
 LC_ALL=C
@@ -92,15 +90,5 @@ case "${1:-}" in
   '') host ;;
   url) url ;;
   fqdn) fqdn ;;
-  dashboard)
-    dir="${RUNTIME_DIRECTORY:?run by halos-dashboard.service}"
-    u="$(url)"
-    [[ "$u" =~ ^https?://[A-Za-z0-9.-]+:[0-9]+$ ]] || u=""
-    # The folder is the dashboard's: a new file of our own, never a name it could have planted.
-    umask 077
-    tmp="$(mktemp "$dir/.halogen-url.XXXXXX")"
-    printf '%s' "$u" > "$tmp"
-    chown -h --reference="$dir" "$tmp"
-    mv -fT "$tmp" "$dir/halogen-url" ;;
-  *) echo "endpoint: url, fqdn or dashboard" >&2; exit 2 ;;
+  *) echo "endpoint: url or fqdn" >&2; exit 2 ;;
 esac

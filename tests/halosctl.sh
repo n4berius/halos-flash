@@ -462,33 +462,11 @@ has 'ssh-passwords +on -> off +\(by owner\)' "$work/history"
 "$ctl" ssh-passwords on --yes > "$work/out"; [ ! -e "$HALOS_SSHD_DROPIN" ]; has 'ssh-passwords +off -> on' "$work/history"
 ok "ssh-passwords off needs the admin's key and a config sshd accepts; on undoes it; both are recorded"
 
-# dashboard: the service only. Its port stays as the image sets it (open), so halosctl never makes
-# the firewall's zone file a local change that later images couldn't update.
-f systemctl 'echo "systemctl $*" >> "$FAKE/log"; d="$FAKE/dash-on"
-  case "$*" in *"is-enabled halos-dashboard"*) [ -e "$d" ] && echo enabled || echo disabled ;;
-    *"is-active halos-dashboard"*) [ -e "$d" ] && echo active || echo inactive ;;
-    *"enable --now halos-dashboard"*) [ -z "${FAKE_DASH_FAIL:-}" ] || exit 1; touch "$d" ;;
-    *"disable --now halos-dashboard"*) rm -f "$d" ;; *is-active*) echo "${FAKE_FETCH:-inactive}" ;; esac'
+# dashboard: gone (halOS's own collector replaced it).
 f firewall-cmd 'echo "firewall-cmd $*" >> "$FAKE/log"; exit 252'
 f hostname 'echo "192.0.2.7 fd00::7"'
-: > "$work/log"; "$ctl" dashboard > "$work/out"; has '^Dashboard: off' "$work/out"
-"$ctl" dashboard on > "$work/out"; has 'http://192.0.2.7:8732' "$work/out"; has 'no login' "$work/out"
-has 'enable --now halos-dashboard.service' "$work/log"; has 'dashboard +off -> on +\(by owner\)' "$work/history"
-"$ctl" dashboard > "$work/out"; has '^Dashboard: on \(active\), at http://192.0.2.7:8732' "$work/out"
-"$ctl" dashboard on > "$work/out"; has 'already on' "$work/out"
-[ "$(grep -cE 'dashboard +off -> on' "$work/history")" = 1 ] || { echo "a second on was recorded" >&2; exit 1; }
-"$ctl" dashboard off > "$work/out"; has 'port 8732 now says so' "$work/out"; [ ! -e "$work/dash-on" ]
-has 'dashboard +on -> off' "$work/history"
-"$ctl" dashboard off > "$work/out"; has 'already off' "$work/out"
-hasnt 'firewall-cmd' "$work/log"
-if FAKE_DASH_FAIL=1 "$ctl" dashboard on > "$work/out" 2>&1; then echo "a failed start passed" >&2; exit 1; fi
-has "didn't start" "$work/out"
-for bad in "on off" "maybe" "on --reboot" "on --yes"; do
-  # shellcheck disable=SC2086 # the words are the arguments
-  if "$ctl" dashboard $bad > /dev/null 2>&1; then echo "took dashboard $bad" >&2; exit 1; fi
-done
-if FAKE_UID=1000 "$ctl" dashboard on > /dev/null 2>&1; then echo "ran without root" >&2; exit 1; fi
-ok "dashboard on/off starts or stops it without touching the firewall, records changes, and shows the address"
+if "$ctl" dashboard on > "$work/out" 2>&1; then echo "dashboard on passed" >&2; exit 1; fi
+ok "dashboard is no longer a command"
 # fail2ban: the service only, a state that names both jails, and unban takes nothing but an address.
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; d="$FAKE/f2b-on"
   case "$*" in *"is-enabled fail2ban"*) [ -e "$d" ] && echo enabled || echo disabled ;;
@@ -552,11 +530,10 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$w
 : > "$work/log"; "$ctl" https > "$work/out"; has '^HTTPS: off. Apps use http://192.0.2.7:8731/v1' "$work/out"
 if "$ctl" https self-signed < /dev/null > "$work/out" 2>&1; then echo "switched without --yes or a terminal" >&2; exit 1; fi
 "$ctl" https self-signed laptop.example --yes > "$work/out"
-has 'restart halos-proxy.service' "$work/log"; has 'https +off -> self-signed' "$work/history" && has 'try-restart halos-dashboard.service' "$work/log"
+has 'restart halos-proxy.service' "$work/log"; has 'https +off -> self-signed' "$work/history"; hasnt 'halos-dashboard' "$work/log"
 has '^HTTPS: on, with halOS.s own authority' "$work/out"; has 'Authority.s fingerprint \(SHA-256\): ([0-9A-F]{2}:){31}[0-9A-F]{2}' "$work/out"
 has 'Names and addresses covered: .*192\.0\.2\.7.*laptop\.example' "$work/out"
 "$ctl" https ca > "$work/out"; has 'BEGIN CERTIFICATE' "$work/out"
-"$ctl" dashboard on > "$work/out"; has 'https://192.0.2.7:8732' "$work/out"
 ok "https self-signed switches, records, and shows the authority's fingerprint and the names it covers"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$work/my.key" -out "$work/my.crt" -subj /CN=box.example -days 60 2> /dev/null
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$work/wrong.key" -out "$work/wrong.crt" -subj /CN=x -days 60 2> /dev/null

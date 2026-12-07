@@ -357,7 +357,7 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 		h.ModelID, h.ModelIDSet = id, true
 	} else if h.Flash.Served != "official" {
 		// render-config's default for an own checkpoint: Halogen's family name for Peonist's
-		// own downloads, else the folder's name (the dashboard's /health answer wins when it runs).
+		// own downloads, else the folder's name (halos-engine's /health answer wins when it runs).
 		h.ModelID = map[string]string{"qwen3.8-27b": "halogen-qwen3.8-27b", "qwen4-35b-a3b": "halogen-qwen4-35b-a3b"}[h.Flash.Served]
 		if h.ModelID == "" {
 			h.ModelID = h.Flash.Served
