@@ -18,8 +18,10 @@ SOURCE=ghcr.io/peonist-ai/halogen-flash-server
 # The halOS release this image is: HALOS_RELEASE (the release's tag, such as 0.19.0-r2), else
 # the image tag, else <version>-dev.<commit> for other builds.
 if [ -n "${HALOS_RELEASE:-}" ]; then RELEASE="${HALOS_RELEASE#v}"
-elif [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != edge ] && [ "$IMAGE_TAG" != kernel-next ]; then RELEASE="$IMAGE_TAG"
+elif [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != edge ] && [ "$IMAGE_TAG" != kernel-next ] && [ "$IMAGE_TAG" != linux-next ]; then RELEASE="$IMAGE_TAG"
 else RELEASE="$HALOGEN_VERSION-dev.$(git rev-parse --short=7 HEAD 2>/dev/null || echo local)"; fi
+# The linux-next branch's builds say so in their name (build.yml tags them linux-next).
+if [ "${IMAGE_TAG:-}" = linux-next ]; then RELEASE="$RELEASE-linux-next"; fi
 # A test-kernel build says so in its name, so halosctl version and the selftest show it.
 if [ "$KERNEL_TRACK" = next ]; then RELEASE="$RELEASE-kernel-next"; fi
 

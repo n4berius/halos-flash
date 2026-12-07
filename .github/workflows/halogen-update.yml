@@ -107,7 +107,6 @@ jobs:
           # A pull request opened with this workflow's token starts no workflows by itself,
           # so start the image build and the install test on its branch.
           gh workflow run build.yml --ref "$BRANCH"
-          gh workflow run iso.yml --ref "$BRANCH"
       - name: Fail when the tests failed
         # Only the run that opened the draft: later daily runs find its branch and stay green.
         if: steps.open.outputs.opened == '1' && steps.check.outputs.rc != '' && steps.check.outputs.rc != '0'

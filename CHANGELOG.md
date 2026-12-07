@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- The `edge` and `kernel-next` images now move only after the new image has installed and booted
+  in the VM test (when the change can affect it) and after its signatures are checked, as releases
+  already do. The build pipeline is now one staged workflow: each helper program builds in its own
+  job, and the install test uses the image the build made instead of building it again (#206).
+- New channel `linux-next` (`sudo halosctl switch linux-next`): every change to the `linux-next`
+  branch, where larger work such as the console lands before `main`. `kernel-next` now comes from
+  its own `kernel-next` branch instead of every change to `main` (#206).
 - New: `sudo halos console`, a full-screen view of the machine in the style of Talos's
   dashboard. It shows Halogen (service, checkpoint, model id and live speed), the system (CPU,
   memory, GPU, temperatures, power), the release and the next boot, every mounted disk, the

@@ -224,7 +224,7 @@ echo "installed system verified"
 cat "$out/selftest.txt"
 selftest_has() { grep -qE "^$1" "$out/selftest.txt" || { echo "selftest: expected '$1'" >&2; exit 1; }; }
 selftest_has 'Summary: '
-# kernel-next's run (iso.yml): the installed system runs the test kernel.
+# kernel-next's run (build.yml's install test): the installed system runs the test kernel.
 if [ -n "${HALOS_EXPECT_KERNEL:-}" ]; then
   grep -qxF "Kernel: $HALOS_EXPECT_KERNEL" "$out/selftest.txt" || { echo "the installed system doesn't run the test kernel $HALOS_EXPECT_KERNEL" >&2; exit 1; }
   grep -q '^Kernel track: kernel-next' "$out/selftest.txt" || { echo "the selftest doesn't say this is the test kernel" >&2; exit 1; }
