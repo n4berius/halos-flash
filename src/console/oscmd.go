@@ -2,7 +2,7 @@ package main
 
 // The OS commands that were halosctl's (the owner's plan: one halos command, halosctl and
 // halogenctl rewritten in Go and then removed): version, upgrade, switch, rollback, npu, power
-// and history. halosctl hands these to halos until it goes.
+// and history here, fail2ban and ups in netcmd.go. halosctl hands these to halos until it goes.
 //
 // bootc does the work; this decides what to ask it for. Every switch passes
 // --enforce-container-sigpolicy (#46), an image's edition and kernel labels must agree with the
@@ -33,6 +33,8 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos npu on|off [--reboot] [--yes]
        sudo halos power [low-power|balanced|performance]
        sudo halos history
+       sudo halos fail2ban [on | off | unban <address>]
+       sudo halos ups [on <ups>@<server>[:<port>] [--user <name>] | off] [--yes]
 
 Channels: alpha and rc are test releases; release (stable) is for production; edge is every
 change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
@@ -45,11 +47,17 @@ Changes apply at the next reboot, which stops Halogen. --reboot does it at once.
 power is the firmware's power profile, and applies at once and at every boot: performance (the
 default) lets the chip draw the most power, so Halogen runs fastest; balanced and low-power draw
 less, run cooler and quieter, and serve slower. Without a name it shows the profile.
+fail2ban shuts out, for 10 minutes, addresses that keep failing SSH logins or API keys (never this
+machine or private networks); unban lets one back in; alone it shows both jails.
+ups on watches a UPS that a NUT server on your network shares (such as TrueNAS's UPS service,
+with Remote Monitor on), and powers this machine off cleanly when the server says the battery is
+about to run out. It asks for the server's monitor password (--user: its user name, upsmon if
+not given) and checks it before saving; off stops watching; alone it shows the UPS's state.
 `
 
 // osCommands are the commands osMain takes (main.go hands them over).
 var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true,
-	"npu": true, "power": true, "history": true}
+	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true}
 
 const (
 	repoDefault   = "ghcr.io/n4berius/halos-flash"
@@ -73,10 +81,27 @@ var (
 // in the environment), which are ignored under sudo, as halosctl did.
 type osEnv struct {
 	release, history, policy, key, imageKey, sys, profile, platformProfile string
+	upsHelper, upsConf                                                     string
+	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
 	in                                                                     *bufio.Reader
 	inFile                                                                 io.Reader
 	out, err                                                               io.Writer
+}
+
+// scrubHooks drops every HALOS_*/HALOGEN_* variable under sudo, so the helpers these commands run
+// (ups, platform-profile) never take a test hook either (sudo's env_reset already drops them;
+// this covers a sudoers env_keep), as halosctl's loop did.
+func scrubHooks() {
+	if os.Getenv("SUDO_COMMAND") == "" {
+		return
+	}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "HALOS_") || strings.HasPrefix(k, "HALOGEN_") {
+			os.Unsetenv(k)
+		}
+	}
 }
 
 func osHooks() osEnv {
@@ -96,7 +121,15 @@ func osHooks() osEnv {
 		sys:             hook("HALOGEN_SYS", "/sys"),
 		profile:         hook("HALOS_PROFILE_FILE", "/etc/halos/platform-profile"),
 		platformProfile: hook("HALOS_PLATFORM_PROFILE", "/usr/libexec/halogen/platform-profile"),
+		upsHelper:       hook("HALOS_UPS_HELPER", "/usr/libexec/halogen/ups"),
+		upsConf:         hook("HALOS_UPS_CONF", "/etc/ups/upsmon.conf"),
 		uid:             os.Geteuid(),
+	}
+	e.nap = time.Second
+	if v := hook("HALOS_UPS_NAP_MS", ""); v != "" { // the tests don't wait
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			e.nap = time.Duration(n) * time.Millisecond
+		}
 	}
 	if v := hook("HALOS_FAKE_UID", ""); v != "" { // the tests run as anyone
 		if n, err := strconv.Atoi(v); err == nil {
@@ -111,7 +144,7 @@ type osRun struct {
 	osEnv
 	rel                            map[string]string
 	yes, reboot, check, skip, json bool
-	to, question                   string
+	to, question, upsUser          string
 	st                             map[string]any
 	suffix                         string // the running edition's tag suffix
 }
@@ -157,6 +190,12 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			}
 			r.to = args[i+1]
 			i++
+		case "--user":
+			if i+1 >= len(args) {
+				r.die("--user needs the NUT server's monitor user name")
+			}
+			r.upsUser = args[i+1]
+			i++
 		case "-h", "--help":
 			fmt.Fprint(stdout, osUsage)
 			return 0
@@ -174,8 +213,11 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 	if r.json && cmd != "version" {
 		r.die("--json goes with version")
 	}
+	if r.upsUser != "" && (cmd != "ups" || len(words) == 0 || words[0] != "on") {
+		r.die("--user goes with ups on")
+	}
 	switch cmd {
-	case "switch", "npu", "power":
+	case "switch", "npu", "power", "fail2ban", "ups":
 	default:
 		if len(words) > 0 {
 			r.die("unexpected %s (for an older release: halos rollback --to <version>)", words[0])
@@ -192,6 +234,12 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		return 0
 	case "power":
 		r.powerCmd(words)
+		return 0
+	case "fail2ban":
+		r.fail2banCmd(words)
+		return 0
+	case "ups":
+		r.upsCmd(words)
 		return 0
 	}
 	r.load()

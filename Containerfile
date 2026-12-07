@@ -31,7 +31,7 @@ ARG HALOGEN_35B_SHA256
 # clevis (#44): unlocks the disk from a tang server on the network; its dracut and systemd parts put
 # the password agent into the initramfs, which halOS's own module starts only where it's set up.
 # nut-client: upsmon and NUT's small client tools (no UPS hardware drivers, no NUT server), off until
-# halosctl ups on: it watches a UPS that a NUT server on the network shares, and powers this
+# halos ups on: it watches a UPS that a NUT server on the network shares, and powers this
 # machine off when the server says so.
 # httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halogenctl bench tools).
 # btop: a live view of CPU, memory, disks, network and processes. It shows the GPU only through

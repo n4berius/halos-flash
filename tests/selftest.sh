@@ -81,7 +81,7 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *ExecMainStartTimestamp*) echo "${FAKE_SINCE-@1700000000}" ;;
   *halogen-fetch*) echo "${FAKE_FETCH:-inactive}" ;; *) echo "${FAKE_STATE:-active}" ;; esac'
 f fabric-clock 'exit 0'
-# UPS (halosctl ups): upsmon is there; the helper's target and status come from FAKE_UPS_*.
+# UPS (halos ups): upsmon is there; the helper's target and status come from FAKE_UPS_*.
 f upsmon 'exit 0'
 f ups 'case "$1" in target) echo "${FAKE_UPS_T-}" ;; login) echo "${FAKE_UPS_L-in}" ;; status) printf "%b" "${FAKE_UPS_F-status OL CHRG\nwords on mains, charging\ncharge 97\nruntime 41\n}" ;; esac'
 f ssh-unlock 'case "$1" in verify) exit "${FAKE_VERIFY:-0}" ;; *) echo "${FAKE_SSHU:-on 2}" ;; esac'

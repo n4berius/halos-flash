@@ -71,7 +71,9 @@ func main() {
 		os.Exit(bootMain(os.Args[2], os.Stdin, os.Stderr))
 	}
 	if len(os.Args) >= 2 && osCommands[os.Args[1]] { // root: the OS commands that were halosctl's (oscmd.go)
-		os.Exit(osMain(osHooks(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+		e := osHooks()
+		scrubHooks()
+		os.Exit(osMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "recovery" { // root (recovery.go)
 		os.Exit(recoveryMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

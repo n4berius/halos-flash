@@ -1,6 +1,6 @@
 #!/bin/bash -p
 # halOS: watching a UPS through a NUT server on the network (Network UPS Tools, upsmon as a
-# secondary). halosctl ups drives it; it runs as root.
+# secondary). halos ups drives it; it runs as root.
 #
 #   ups check <ups>@<host>[:<port>] <user>    the shapes only (no secret needed)
 #   ups probe <ups>@<host>[:<port>] <user>    password on stdin: asks the server, as nobody,
@@ -27,7 +27,7 @@ usr_etc="${HALOS_UPS_USR_ETC:-/usr/etc/ups}"
 group="${HALOS_UPS_GROUP:-nut}"
 owner="${HALOS_UPS_OWNER:-root}"
 conf="$etc/upsmon.conf"
-marker="# halOS: written by sudo halosctl ups on"
+marker="# halOS: written by sudo halosctl ups on" # kept: target, the selftest and the console find halOS's file by it
 
 die() { echo "ups: $*" >&2; exit 1; }
 
@@ -186,7 +186,7 @@ case "${1:-}" in
     chmod 0640 "$tmp"; chown "$owner:$group" "$tmp"
     cat > "$tmp" <<EOF
 $marker (halOS).
-# sudo halosctl ups off puts the package's file back. upsmon.conf(5) explains each line.
+# sudo halos ups off puts the package's file back. upsmon.conf(5) explains each line.
 # This machine is a secondary: it powers off when the NUT server says the UPS is about to run
 # out (low battery, or the server's own shutdown timer). It never turns the UPS off itself.
 MONITOR $system 1 "$3" "$pass" secondary
