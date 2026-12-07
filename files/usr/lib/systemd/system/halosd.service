@@ -13,6 +13,15 @@ ExecStart=/usr/bin/halos daemon
 UMask=0077
 LimitCORE=0
 PrivateTmp=yes
+# What it can do without: kernel logs, realtime scheduling, other architectures' system calls,
+# socket kinds other than local, IP and netlink. Not here, since an action needs it: ProtectSystem (bootc,
+# /etc), NoNewPrivileges (SELinux domain changes), ProtectClock (its device list would stop
+# block devices), PrivateDevices, ProtectKernelModules, RestrictSUIDSGID (bootc deploys
+# images that carry setuid programs), ProtectHome (/root: bootc and skopeo keep state there).
+ProtectKernelLogs=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # switch and upgrade download a whole image; halosd stops an action after 45 minutes.
 TimeoutStopSec=60
 KillMode=control-group

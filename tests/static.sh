@@ -481,6 +481,10 @@ if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
   || grep -qE '^(SocketMode|SocketUser|SocketGroup)=' <(grep -v -e '^SocketMode=0600$' -e '^SocketUser=root$' -e '^SocketGroup=root$' files/usr/lib/systemd/system/halosd.socket); then
   echo "halosd lost its UMask, LimitCORE or its root-only socket" >&2; exit 1
 fi
+for l in ProtectKernelLogs=yes RestrictRealtime=yes SystemCallArchitectures=native \
+  'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK'; do
+  grep -qxF "$l" "$u" || { echo "halosd lost $l" >&2; exit 1; }
+done
 # And the console on the display (halos-kiosk): it runs the selftest, whose podman as halogen
 # needs newuidmap (setuid), and bootc; changes still need a sign-in and halosd.
 k=files/usr/lib/systemd/system/halos-kiosk.service
