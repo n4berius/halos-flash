@@ -50,7 +50,7 @@ it promotes.
   on the screen. A normal boot never asks. Lockdown (`sudo halos do lockdown on` or the console's
   Settings) turns SSH and the other screens' login prompts off and needs the
   recovery boot; it is off by default for now (#209).
-- Security hardening of the console (#HARDEN): `halosd` makes changes only for a person who
+- Security hardening of the console (#211): `halosd` makes changes only for a person who
   logged in (for the record, not a wall against root), and the audit log names that admin or
   laptop. `halosd` runs in a tighter sandbox.
   A setting whose value opens a quote is refused. Only the machine itself can turn lockdown on
