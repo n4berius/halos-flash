@@ -134,7 +134,7 @@ expect "off official official-r2" _halogenctl halogenctl flash drafter other ''
 if [ -e "$work/pwned4" ] || [ -e "$work/pwned5" ]; then fail "a listed name ran as a command during completion"; fi
 echo "ok: under sudo the names come from root's list, which keeps only plain names"
 
-expect "alpha edge kernel-next linux-next rc release" _halosctl halosctl switch ''
+expect "alpha edge kernel-next linux-next release" _halosctl halosctl switch ''
 expect "--reboot --to --yes" _halosctl halosctl rollback ''
 expect "" _halosctl halosctl rollback --to ''
 expect "--check --reboot --yes" _halosctl halosctl upgrade ''
