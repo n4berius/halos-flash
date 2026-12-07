@@ -21,12 +21,12 @@ ARG HALOGEN_35B_SHA256
 # rtl_nic, in linux-firmware) and a few admin tools. User space has no Wi-Fi stack (no NetworkManager
 # Wi-Fi plugin, wpa_supplicant or bluez), but the kernel's drivers still probe a card at boot, and
 # freyja's MT7925 (#39) then asks for its firmware and the channel rules: mt7xxx-firmware and
-# wireless-regdb stay so the selftest's firmware check stays quiet. Qualcomm/Atheros and Realtek
+# wireless-regdb (which needs iw) stay so the selftest's firmware check stays quiet. Qualcomm/Atheros and Realtek
 # Wi-Fi/Bluetooth firmware goes. Packages nothing in halOS uses go too (image-slimming report,
 # Dec 2026): libicu (nothing links to it), rpm-ostree and dnf's Python bindings (bootc does updates),
 # cloud, NFS, crash-dump, RAID-check and desktop extras, and passim (fwupd's cache that announces
 # itself on the LAN). console-login-helper-messages stays (SSH host keys on the login screen, failed
-# units at login). # nvme-cli stays for disk health. fwupd stays for firmware updates,
+# units at login). nvme-cli stays for disk health. fwupd stays for firmware updates,
 # with udisks2: fwupd finds the EFI partition only through it (EspLocation only picks among what it
 # lists), so without it the Secure Boot revocation list (dbx) can't be updated. It starts on demand.
 # auditd (#107): Fedora's default rules file turns syscall auditing, and file watches with it, off,
@@ -56,7 +56,7 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       'sssd*' adcli libsmbclient 'samba-*' nfs-utils \
       btrfs-progs nilfs-utils f2fs-tools ntfsprogs ntfs-3g exfatprogs udftools \
       fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim \
-      atheros-firmware realtek-firmware iw \
+      atheros-firmware realtek-firmware \
       libicu icu-tzdata glibc-gconv-extra fwupd-plugin-uefi-capsule-data \
       rpm-ostree python3-libdnf5 chunkah 7zip criu socat net-tools bind-utils lsof sg3_utils \
       kexec-tools kdump-utils makedumpfile stalld WALinuxAgent-udev NetworkManager-cloud-setup \
