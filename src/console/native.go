@@ -76,23 +76,6 @@ func (d *bootcDeploy) dep() *Deployment {
 		Digest: cut(clean(i.ImageDigest), 80), Built: cut(clean(i.Timestamp), 40)}
 }
 
-// channelOf names the channel a ref follows (ghcr.io/…/halos-flash:rc-no-npu is rc), or "".
-func channelOf(ref string) string {
-	t := ref[strings.LastIndex(ref, "/")+1:]
-	i := strings.LastIndex(t, ":")
-	if i < 0 || strings.Contains(t, "@") {
-		return ""
-	}
-	t = strings.TrimSuffix(t[i+1:], "-no-npu")
-	switch t {
-	case "alpha", "beta", "rc", "stable", "edge", "kernel-next":
-		return t
-	case "latest":
-		return "stable"
-	}
-	return ""
-}
-
 func readOS(ctx context.Context, c Config) (OSInfo, error) {
 	var o OSInfo
 	rel := releaseEnv(c.Release)
@@ -115,7 +98,7 @@ func readOS(ctx context.Context, c Config) (OSInfo, error) {
 		o.SignaturesChecked = s == "containerPolicy"
 	}
 	if o.Booted != nil {
-		if ch := channelOf(o.Booted.Ref); ch != "" {
+		if ch := channelName(o.Booted.Ref); ch != "" {
 			o.Channel = &ch
 		}
 		if o.Release == "" {

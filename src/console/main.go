@@ -17,7 +17,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-const usage = `usage: sudo halos console
+const usage = `usage: sudo halos console | version | upgrade | switch | rollback | npu | power | history | ...
+
+  version   which halOS release runs, its channel, what boots next and the rollback image
+            (--json for scripts). upgrade, switch <channel>, rollback [--to <release>] and
+            npu on|off stage another image for the next boot; power sets the firmware's power
+            profile; history lists every change. sudo halos version --help says more.
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal, the selftest, history
@@ -64,6 +69,9 @@ func main() {
 	}
 	if len(os.Args) == 3 && os.Args[1] == "_boot" { // root, under unshare (recovery.go)
 		os.Exit(bootMain(os.Args[2], os.Stdin, os.Stderr))
+	}
+	if len(os.Args) >= 2 && osCommands[os.Args[1]] { // root: the OS commands that were halosctl's (oscmd.go)
+		os.Exit(osMain(osHooks(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "recovery" { // root (recovery.go)
 		os.Exit(recoveryMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

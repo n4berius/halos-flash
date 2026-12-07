@@ -1,6 +1,6 @@
 #!/bin/bash
 # The firmware's power profile (ACPI platform profile): low-power, balanced or performance.
-# halosctl power saves the choice in /etc/halos/platform-profile; with no choice saved it is
+# halos power saves the choice in /etc/halos/platform-profile; with no choice saved it is
 # performance. Halogen's docs/troubleshooting.md: its own numbers were measured at about 85 W of
 # package power, and one owner's machine held about 70 W at balanced against about 127 W at
 # performance. On freyja, performance read prompts about 22% faster than its default, balanced.

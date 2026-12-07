@@ -93,7 +93,7 @@ free="$(df --output=avail --block-size=1G "$models" 2>/dev/null | tail -n 1 | tr
 motd="$remote
 $(sed 's/^/  /' "$version")${free:+
   Models:    ${free} GiB free in /srv/models}
-  More:      sudo halosctl version, sudo halogenctl status"
+  More:      sudo halos version, sudo halogenctl status"
 put "$run/motd.d/50-halos" "$motd" || true
 
 # The names of your models for halogenctl's tab completion, which runs as you under sudo and

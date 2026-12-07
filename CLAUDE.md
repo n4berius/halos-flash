@@ -567,6 +567,18 @@ name, but allows saying halOS runs Halogen.
   `sameAsOther` (cryptsetup `--test-passphrase` per crypttab volume, halos-auth for SUDO_USER).
   Selftest `recovery-switch` (grubenv's `halos_recovery`: none PASS, halOS's value WARN, else
   FAIL) and `debug-shell`.
+- Go rewrite of halosctl/halogenctl (owner's choice, December 2026, linux-next: one `halos`, then
+  both scripts and every reference go; one group per PR): group 1 (#218) is the release commands,
+  `halos version|upgrade|switch|rollback|npu|power|history` (`src/console/oscmd.go`, a line-by-line
+  port; the paragraph below describes their behaviour). halosctl `exec`s `${HALOS_BIN:-/usr/bin/halos}`
+  for them (its test-hook loop drops `HALOS_BIN` under sudo); halos takes the same `HALOS_*`/
+  `HALOGEN_*` path hooks, ignored when `SUDO_COMMAND` is set, plus `HALOS_FAKE_UID`.
+  `tests/os-commands.sh` (halosctl's old tests for them) needs a halos binary: `HALOS_BIN`, else
+  `go build`, else it skips; the Go test `TestOSCommandsScript` runs it with the test binary as halos
+  (`HALOS_TEST_AS_HALOS=1` in `TestMain`). `tests/static.sh` checks every `"bootc", "switch"` in
+  `src/console` passes `sigFlag`. halosd's actions and login-status still call halosctl (which hands
+  over), so the halosctl audit key still records them; direct `sudo halos upgrade` is recorded
+  under bootc's `os-update` key only.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

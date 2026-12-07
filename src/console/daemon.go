@@ -113,17 +113,17 @@ func actions() map[string]action {
 		return action{about: about, args: [][]string{choices}, argv: func(c Config, a []string) []string { return run(c, a[0]) }}
 	}
 	m := map[string]action{
-		"power": simple("Set the firmware's power profile (sudo halosctl power)", []string{"low-power", "balanced", "performance"},
+		"power": simple("Set the firmware's power profile (sudo halos power)", []string{"low-power", "balanced", "performance"},
 			func(c Config, v string) []string { return halosctl(c, "power", v) }),
 		"fail2ban": simple("Turn fail2ban on or off (sudo halosctl fail2ban)", onOffArgs,
 			func(c Config, v string) []string { return halosctl(c, "fail2ban", v) }),
 		"https": simple("HTTPS off or with a self-signed authority (sudo halosctl https); your own certificate and Let's Encrypt need halosctl", []string{"off", "self-signed"},
 			func(c Config, v string) []string { return halosctl(c, "https", v) }),
-		"switch": simple("Follow another release channel and stage its newest release (sudo halosctl switch); it boots at the next restart", []string{"alpha", "rc", "stable", "edge", "kernel-next", "linux-next"},
+		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "rc", "stable", "edge", "kernel-next", "linux-next"},
 			func(c Config, v string) []string { return halosctl(c, "switch", v) }),
-		"npu": simple("Stage the NPU or no-NPU edition (sudo halosctl npu); it boots at the next restart", onOffArgs,
+		"npu": simple("Stage the NPU or no-NPU edition (sudo halos npu); it boots at the next restart", onOffArgs,
 			func(c Config, v string) []string { return halosctl(c, "npu", v) }),
-		"upgrade": {about: "Download and stage the newest release of this channel (sudo halosctl upgrade); it boots at the next restart",
+		"upgrade": {about: "Download and stage the newest release of this channel (sudo halos upgrade); it boots at the next restart",
 			argv: func(c Config, a []string) []string { return halosctl(c, "upgrade") }},
 		"api-key": {about: "Turn the API key check on or off (sudo halogenctl api-key); restarts a running Halogen", args: [][]string{onOffArgs}, restart: true,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "api-key", a[0], "--yes") }},
