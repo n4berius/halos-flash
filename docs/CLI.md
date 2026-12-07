@@ -279,6 +279,14 @@ SSH, the disk unlock and the UPS are not in the list: they need a key, a passphr
 password, so use `halosctl` for them. The journal records each change and who logged in to
 ask for it: `sudo journalctl -u halosd`.
 
+`halosd` makes a change only for a person who logged in: over SSH, at a login prompt, in the
+recovery shell, or with the display's sign-in (`L`). This rule is for the record and against
+mistakes. It does not stop a program that already runs as root: such a program can do the
+change itself. The read actions do not need a login. The audit log also records each change, with
+the name of the admin or the laptop: `sudo ausearch -m USER_CMD -i`. The commands that `halosd`
+runs for an admin have that admin's audit login id, so `sudo ausearch -k halosctl -i` also
+shows them under the admin's name.
+
 `sudo halos do list` shows the list, and `sudo halos do <change> [<value>...]` sends one change
 from a shell on the machine. It asks first, as the console does (`--yes` skips the question).
 The read actions (`status`, `engine`, `settings`, `history <span>`, `logs <source>`,
@@ -343,7 +351,10 @@ sudo halos recovery off          # remove both (not while lockdown is on)
 ```
 
 The guided installer asks for the boot menu password. Use 8 to 64 letters, digits and the
-symbols of a US keyboard, with no spaces: GRUB reads the keyboard as US English.
+symbols of a US keyboard, with no spaces: GRUB reads the keyboard as US English. The boot menu
+password must be different from your other passwords: the installer and `halos recovery
+password` refuse the disk passphrase and the admin password (the installer also refuses the
+root password).
 
 To use it:
 
@@ -351,7 +362,9 @@ To use it:
    countdown.
 2. Select **halOS recovery: restart into a root shell on this screen**.
 3. GRUB asks for a user name and a password. Type `root` and the boot menu password.
-4. The machine restarts. The screen then shows a root shell, not the console.
+4. The machine restarts. The screen then shows a root shell, not the console. The shell stops
+   after 15 minutes without a command, and the screen shows a new one (this clears the screen;
+   it is not a lock). The audit log records what you do in it under the login id of root.
 5. Repair what is necessary. For example, `halos do lockdown off`, `passwd <admin>` or
    `halosctl rollback`. Then `systemctl reboot`. The next boot is a normal boot.
 
@@ -369,7 +382,8 @@ with `halos recovery next-boot`, which writes the same switch.
 ### Lockdown
 
 Lockdown turns off SSH and the login prompts on the other screens (Ctrl-Alt-F2 to F6, and the
-serial port). Then the ways in are the console on the display (sign in with `L`), the enrolled
+serial port). It also turns off the SSH sockets that systemd makes itself (a local socket and,
+in a virtual machine, a VSOCK socket). Then the ways in are the console on the display (sign in with `L`), the enrolled
 laptops and the recovery boot.
 
 ```bash
@@ -377,8 +391,8 @@ sudo halos do lockdown on
 sudo halos do lockdown off
 ```
 
-You can also use the console's Settings screen (group "Lockdown and recovery") or an admin
-laptop (`halos remote <machine> lockdown on`).
+You can also use the console's Settings screen (group "Lockdown and recovery"). A laptop cannot
+change lockdown: a stolen laptop certificate must not open SSH again.
 
 - Lockdown needs the recovery boot. Without it, `lockdown on` stops with a message.
 - Sessions that are open, over SSH or at a screen, stay open until they end. New logins are

@@ -54,6 +54,19 @@ grep -q 'ignored HALOGEN_CK_OVERLAY: the only value halOS accepts is none' "$wor
 printf 'HALOGEN_CK_OVERLAY=none\n' > "$work/config"
 "$render" --show 2>/dev/null | grep -qx 'HALOGEN_CK_OVERLAY=none' || { echo "HALOGEN_CK_OVERLAY=none was dropped" >&2; exit 1; }
 echo "ok: HALOGEN_CK_OVERLAY passes only as none"
+# A value that is left starting with a quote never reaches the env file the container reads:
+# there it would open a quote that runs on into the next lines.
+for bad in '"1.0' "'1.0" '""1.0"' "\"'1.0\""; do
+  printf 'HALOGEN_TEMPERATURE=%s\nHALOGEN_KV_SLOTS=3\n' "$bad" > "$work/config"
+  out="$("$render" --show 2>"$work/log")"
+  if [ "$out" != "$(printf '%s\nHALOGEN_KV_SLOTS=3' "$official")" ] \
+    || ! grep -q "ignored HALOGEN_TEMPERATURE: its value starts with a quote" "$work/log"; then
+    echo "an unmatched quote passed: $bad -> $out" >&2; exit 1
+  fi
+done
+printf 'HALOGEN_TEMPERATURE=1.0"\n' > "$work/config"
+"$render" --show 2>/dev/null | grep -qx 'HALOGEN_TEMPERATURE=1.0"' || { echo "a quote at the end only was dropped" >&2; exit 1; }
+echo "ok: a value that opens a quote is ignored"
 
 export HALOGEN_ALLOWED_FILE="$repo/variants/no-npu/usr/share/halogen/options.allowed"
 echo 'HALOGEN_NPU_MODELS=decider-0.8b' > "$work/config"

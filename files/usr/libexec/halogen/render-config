@@ -72,6 +72,12 @@ if [ -r "$config" ]; then
       continue
     fi
     case "$value" in \"*\"|\'*\') value="${value:1:${#value}-2}" ;; esac
+    # What is left must not start with a quote: the env file Halogen's container reads would then
+    # hold a line that opens a quote (an unmatched one, or one pair inside another).
+    case "$value" in \"*|\'*)
+      ignore "$key" "its value starts with a quote that isn't closed"
+      continue ;;
+    esac
     if [ "$key" = HALOGEN_VISION_TOWER ] && [ -n "$value" ] && [ "$value" != 1 ]; then
       ignore "$key" "the only supported value is 1"
       continue

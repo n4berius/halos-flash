@@ -97,6 +97,16 @@ func parseKinds(text string) map[string]*Kind {
 	return out
 }
 
+// unmatchedQuote is render-config's rule: one pair of matching quotes around a value is
+// taken off, and what is left must not start with a quote, so the env file Halogen's
+// container reads never holds a line that begins an open quote.
+func unmatchedQuote(v string) bool {
+	if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
+		v = v[1 : len(v)-1]
+	}
+	return strings.HasPrefix(v, `"`) || strings.HasPrefix(v, "'")
+}
+
 // check says why a value isn't accepted, or "" when it is (the settings screen's Kind.check).
 func (k *Kind) check(v string) string {
 	// settings-tui's value_ok first: one printable line, no space at either end.
@@ -108,6 +118,9 @@ func (k *Kind) check(v string) string {
 	}
 	if utf8.RuneCountInString(v) > maxValue {
 		return fmt.Sprintf("is longer than %d characters", maxValue)
+	}
+	if unmatchedQuote(v) {
+		return "starts with a quote that isn't closed (render-config would ignore it)"
 	}
 	if k == nil {
 		return ""
