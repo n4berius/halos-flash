@@ -155,11 +155,15 @@ COPY --from=helpers caddy/caddy /usr/libexec/halogen/caddy
 COPY --from=helpers caddy/licenses/ /usr/share/licenses/halos-caddy/
 COPY --from=helpers tool-eval-bench/tool_eval_bench/ /usr/lib/halos/tool-eval-bench/tool_eval_bench/
 COPY --from=helpers tool-eval-bench/licenses/ /usr/share/licenses/tool-eval-bench/
+COPY --from=helpers console/halos /usr/bin/halos
+COPY --from=helpers console/halos-auth /usr/libexec/halos/halos-auth
+COPY --from=helpers console/licenses/ /usr/share/licenses/halos-console/
 # The compilers each helper stage used, for the build record (scripts/build-info.sh, #121).
 COPY --from=helpers bf16-to-hgn/toolchain.txt /tmp/toolchain-1.txt
 COPY --from=helpers dashboard/toolchain.txt /tmp/toolchain-2.txt
 COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-3.txt
 COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-4.txt
+COPY --from=helpers console/toolchain.txt /tmp/toolchain-5.txt
 
 # Upstream's clock script and terms, unmodified and checked by hash.
 RUN set -eu; \
@@ -210,6 +214,17 @@ RUN set -eu; \
       /usr/libexec/halogen/caddy adapt --config /usr/share/halos/search/relay.caddy --adapter caddyfile > /dev/null; \
     grep -q '@SECRET@' /usr/share/halos/search/settings.yml; \
     chmod 0755 /usr/bin/halosctl /usr/bin/halogenctl /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
+    # The console (built and tested in Containerfile.helpers) runs here too, and wants root.
+    /usr/bin/halos --help | grep -q 'sudo halos console'; \
+    if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
+    # Its history service (halos collect) refuses to start outside its unit and as root.
+    if STATE_DIRECTORY=/tmp /usr/bin/halos collect < /dev/null > /dev/null 2>&1; then echo "halos collect ran as root" >&2; exit 1; fi; \
+    # The display's sign-in check (halos console --kiosk): root's alone, linked to PAM, with its
+    # PAM service; it refuses a name without a password before asking PAM.
+    chmod 0700 /usr/libexec/halos/halos-auth; \
+    ldd /usr/libexec/halos/halos-auth | grep -q 'libpam\.so'; \
+    grep -q '^auth .*include .*system-auth' /etc/pam.d/halos-console; \
+    if printf 'x\0' | /usr/libexec/halos/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every
     # file's time to 0, which would make time-checked caches look stale at every run).
@@ -297,7 +312,7 @@ RUN set -eu; \
       || { echo "versions.env must pin the 27B download to a commit with its hashes (scripts/pin-model.sh 27B)" >&2; exit 1; }; \
     printf '%s\n' "$HALOGEN_35B_REVISION" | grep -qxE '[0-9a-f]{40}' && [ -n "$HALOGEN_35B_REPO" ] && [ -n "$HALOGEN_35B_SHA256" ] \
       || { echo "versions.env must pin the 35B-A3B download to a commit with its hashes (scripts/pin-model.sh 35B)" >&2; exit 1; }; \
-    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt > /usr/share/halogen/toolchains.txt; \
+    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt /tmp/toolchain-5.txt > /usr/share/halogen/toolchains.txt; \
     rm -f /tmp/toolchain-*.txt; \
     rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/share/halogen/packages.txt; \
     grep -q '^kernel-core-' /usr/share/halogen/packages.txt; \
@@ -308,6 +323,10 @@ RUN set -eu; \
     # Web search's page (8730): open as the dashboard's is; Caddy answers it only from private networks,
     # and says "off" until sudo halogenctl web-search bundled.
     firewall-offline-cmd --add-service=halos-search; \
+    # Remote access for laptops (8733, phase 4): open as the dashboard's is; halosd closes every
+    # connection until the first laptop is invited, then answers only private networks and
+    # enrolled certificates.
+    firewall-offline-cmd --add-service=halos-api; \
     # Only ports firewalld itself opens are reachable: by default it also lets through any port a
     # rootful container publishes (traffic DNAT'd by others), which something with CAP_NET_ADMIN
     # could use to open one with a NAT rule of its own. halOS publishes none that way (Halogen is
@@ -317,6 +336,9 @@ RUN set -eu; \
     grep -qx 'StrictForwardPorts=yes' /etc/firewalld/firewalld.conf; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
     systemctl enable halos-dashboard.service; \
+    systemctl enable halos-history.service halosd.socket halosd-remote.socket halos-kiosk.service; \
+    # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts.
+    systemctl mask getty@tty1.service autovt@tty1.service; \
     systemctl enable halos-proxy.service; \
     systemctl enable halos-https-refresh.timer; \
     systemctl enable auditd.service audit-rules.service; \

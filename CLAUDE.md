@@ -60,11 +60,11 @@ name, but allows saying halOS runs Halogen.
 | `files/usr/libexec/halogen/settings-tui`, `files/usr/share/halogen/npu-models.list`, `files/usr/share/halogen/option-kinds` | The settings screen behind `halogenctl settings` (Python curses), its list of Halogen's NPU models, and what each option takes (from FLAGS.md; check it with every Halogen pin) |
 | `docs/` | `GUIDE.md` (using the machine: settings, updates, each feature and its reasons; INSTALL.md holds only the installation, first boot and disk unlock), `CLI.md` (every command; update it with a command or option), `CLIENTS.md` (connecting apps and coding agents, and trusting the certificate per agent, from each project's docs and source) |
 | `CHANGELOG.md`, `ROADMAP.md` | What each release changed (PRs add to Unreleased), and the order of the work ahead |
-| `src/` | halOS's own source: `dashboard-nodump.c` (built in `Containerfile.helpers`' dashboard stage), `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`) |
+| `src/` | halOS's own source: `dashboard-nodump.c` (built in `Containerfile.helpers`' dashboard stage), `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
 | `tests/` | `run.sh` (fast checks, no GPU or network), `iso-install.sh` + `vm-login.py` (QEMU install test) |
 | `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md or `.claude/agents` |
 | `.claude/agents/` | Subagents: `code-reviewer` (QA review before merge) and `security-auditor` (audit, zero-cost hardening ideas). Both only read and report |
-| `.github/workflows/` | `build.yml`, one staged pipeline (also weekly, Thursday 05:37 UTC; runs on main, the long-lived branches `linux-next` and `kernel-next` (owner's choice, #206: each merges main regularly) and pull requests): `prepare` (the line, from the branch or a pull request's target: `edge` (main, other branches), `linux-next` (Fedora's kernel, images tagged `linux-next`, `build.sh` names them `…-linux-next`), `kernel-next` (also `kernel-next-update/*`: only the test kernel; the NPU edition install-tested); output `kernels`/`iso_legs` as JSON for the matrices; what changed: `needs-build.sh`, and `--iso` for the install test, which builds too; publish only on main, not pull requests, and then always with the install test; `whole` weekly or when the helpers' build changes; the Fedora base resolved once, `base`), beside it `check`, `helper` ×4 (`--part`), `helpers (whole)` (the whole `helpers` stage, as release/refresh/local builds take it, compared with the merged parts: same files and modes, same contents except ELF programs, since two builds of halogen-dashboard differ byte for byte), `build` ×4 (edition × kernel; `scripts/ci-unpack-helpers.sh` (each tar into its own folder, members only under `<name>/`) then `--merge`, `build.sh`; saves the image as a gzip `oci-archive` artifact `image-<edition>-<kernel>` when an install test or publish takes it, and its digest (`scripts/archive-digest.sh`) as the job output `digest-<edition>-<kernel>`, which no other job can change; names `build (npu)`/`build (no-npu)` are main's required checks), `iso` ×3 (`install test (…)`: compares the archive with that output, builds the USB installer, VM install, then uploads `tested-<edition>-<kernel>`), and on main `push` (packages: `skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`, which no machine follows), `sign` (needs `check` and the install tests; per leg: the `tested-` digest and the pending tag must equal the build output; the only job with the signing environment and `id-token`), `publish` (refuses unless main's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to the line's channel, `edge`, `linux-next` or `kernel-next` `[-no-npu]`; `sign-image.sh`'s keyless identity names those three branches, and the `signing` environment must allow them). Every leg gates on its own digest, never on a matrix's combined result, so a failed leg stops only its own channel. Every job that builds is read-only; the install test installs the same image (config and layers) whose archive digest is pushed. iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
+| `.github/workflows/` | `build.yml`, one staged pipeline (also weekly, Thursday 05:37 UTC; runs on main, the long-lived branches `linux-next` and `kernel-next` (owner's choice, #206: each merges main regularly) and pull requests): `prepare` (the line, from the branch or a pull request's target: `edge` (main, other branches), `linux-next` (Fedora's kernel, images tagged `linux-next`, `build.sh` names them `…-linux-next`), `kernel-next` (also `kernel-next-update/*`: only the test kernel; the NPU edition install-tested); output `kernels`/`iso_legs` as JSON for the matrices; what changed: `needs-build.sh`, and `--iso` for the install test, which builds too; publish only on main, not pull requests, and then always with the install test; `whole` weekly or when the helpers' build changes; the Fedora base resolved once, `base`), beside it `check`, `helper` ×5 (`--part`), `helpers (whole)` (the whole `helpers` stage, as release/refresh/local builds take it, compared with the merged parts: same files and modes, same contents except ELF programs, since two builds of halogen-dashboard differ byte for byte), `build` ×4 (edition × kernel; `scripts/ci-unpack-helpers.sh` (each tar into its own folder, members only under `<name>/`) then `--merge`, `build.sh`; saves the image as a gzip `oci-archive` artifact `image-<edition>-<kernel>` when an install test or publish takes it, and its digest (`scripts/archive-digest.sh`) as the job output `digest-<edition>-<kernel>`, which no other job can change; names `build (npu)`/`build (no-npu)` are main's required checks), `iso` ×3 (`install test (…)`: compares the archive with that output, builds the USB installer, VM install, then uploads `tested-<edition>-<kernel>`), and on main `push` (packages: `skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`, which no machine follows), `sign` (needs `check` and the install tests; per leg: the `tested-` digest and the pending tag must equal the build output; the only job with the signing environment and `id-token`), `publish` (refuses unless main's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to the line's channel, `edge`, `linux-next` or `kernel-next` `[-no-npu]`; `sign-image.sh`'s keyless identity names those three branches, and the `signing` environment must allow them). Every leg gates on its own digest, never on a matrix's combined result, so a failed leg stops only its own channel. Every job that builds is read-only; the install test installs the same image (config and layers) whose archive digest is pushed. iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
 
 ## How the running system works
 
@@ -388,6 +388,132 @@ name, but allows saying halOS runs Halogen.
   `/var/log/audit`, `/var/home`, `/var/srv/configs`, `/var/srv/logs` (4 GiB, #107) and `/var/srv/models`. The guided install
   names them `halos-root`, `-var`, `-log`, `-audit`, `-home`, `-configs`, `-logs`, `-models` (VG `halos`);
   older installs keep Anaconda's `<product>_<hostname>` names (freyja: `halogen_freyja`).
+- Console (phase 1 and 2 of the owner's console plan, Claude Doc "halOS console: one TUI and a remote
+  client"): `sudo halos console` (`src/console`) is read-only and root-only. The owner means to
+  retire halosctl and halogenctl, so it reads the machine itself (`native.go`): bootc's `status
+  --format=json` and `release.env` (at start and on `r` only: bootc is under the os-update audit
+  key), systemctl (`--user is-active` as halogen: uid 970, `XDG_RUNTIME_DIR`, its own session),
+  root's files under `/etc` and `/var/lib/halos`, and Halogen's files (`/srv/configs`,
+  `/srv/models/flash/*/halos.info`) only as halogen, by running itself (`halos _read <file>`:
+  `O_NOFOLLOW|O_NONBLOCK`, no link in any folder on the way, plain files only, 1 MiB or a given
+  count, 5 s), every 30 s. It mirrors render-config's checkpoint choice (auto by memory; a name
+  without `halos.info`, `verified=pass`, a `checkpoint=*.hgn` or that file = official), its API
+  key rule (the web-search drop-in keeps the key) and its quote stripping, but doesn't run it. Only
+  `halogenctl selftest --json` is still called (one JSON object per line: header, checks as
+  they run, summary; on fd 3, everything else to /dev/null; `as_owner`/`run`/`run_alone` close fd 3
+  so nothing run as halogen can write to or hold the report). The dashboard's
+  `127.0.0.1:18732/api/snapshot` (never Halogen's `/metrics`: one reader only; the Engine screen
+  draws all of it like the dashboard's page: info, `/cache`, the latest sample, NPU models loaded,
+  events; `/api/series` once at start for 4 min of sparklines at the 2 s poll step, and for the
+  Health history at span/width steps), Halogen's `/health`
+  when the dashboard is off, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Storage lists every mount from `/proc/self/mountinfo`
+  whose source is under `/dev` (no network file system, whose statfs could hang), once per
+  major:minor (the device's own top folder wins, so bootc's bind mounts of `/sysroot` don't show). Every
+  string drawn goes through `clean` (an allow-list: graphic characters and space; format characters
+  go). Commands run in their own process group, killed whole at their limit or on quit, with
+  `WaitDelay`; HTTP follows no redirect and no proxy; journal lines over 1 MiB are skipped; user
+  units show as `<uid>/<unit>`, self-given names in brackets. Settings screen (`settings.go`,
+  `settingsview.go`; owner asked for a "fake edit" to make real later): halOS's switches read
+  where halosctl/halogenctl keep them (the UPS line's target only, never its password), and
+  every option of the installed `halogen.env.default` with `halogen.env`'s value, `option-kinds`
+  (the same checks as settings-tui's `value_ok` and `Kind.check`, lengths in characters; RE2 has
+  no look-ahead, so `(?!.*(X)).{a,b}` is checked as "no X, a to b characters", and the Go test
+  fails on any other form it can't compile), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
+  typed value; an accepted value goes into `m.preview` only. History (`history.go`,
+  `healthview.go`): `halos collect` is `halos-history.service` (DynamicUser, its StateDirectory
+  `/var/lib/private/halos-history` only, no network, `ProtectProc=invisible` but not
+  `ProcSubset=pid`, which hides /proc/stat, nor `PrivateNetwork`, which would hide the host's
+  `/proc/net/dev`); every 10 s a row of CPU, memory, swap, disk B/s (whole disks with a
+  `/sys/block/*/device`), network B/s (interfaces with a device link), GPU, GTT, temperatures,
+  power, load into `raw-<UTC day>.csv` (kept 2 days) and minute averages into `min-<day>.csv`
+  (30 days); it refuses root or no `STATE_DIRECTORY`. The console reads them as root with
+  `O_NOFOLLOW|O_NONBLOCK`, plain files, 16 MiB, numbers 0..1e15 only; spans over a day read the
+  minute files. Selftest `history`.
+  Phase 3 (owner: all phases, on the `linux-next` branch): `halos daemon` (`daemon.go`) is
+  `halosd.service`, root, started by `halosd.socket` (`/run/halosd/api.sock`, 0600, enabled) and
+  gone after 10 minutes idle (exits only when no action holds its lock). JSON lines; callers must
+  be uid 0 (SO_PEERCRED); the journal names the caller's pid and login uid (it runs from systemd,
+  so the halosctl/halogenctl audit rules, which need an auid, don't record what it runs; `set`
+  logs the name only). A fixed action list (`actions()`), each argument a listed choice or a
+  checked word: `halosctl power|dashboard|fail2ban …` (no `--yes`: they refuse it),
+  `halosctl https off|self-signed|switch|npu|upgrade … --yes` (the command first: halosctl takes
+  `$1` as the command), `halogenctl api-key|records|cache|web-search off/bundled|flash use … --yes`
+  (flash use only for a checkpoint with `halos.info`: halogenctl would download a listed one first,
+  past the 45 min limit), `restart`, and
+  `set|unset` of a Halogen option (in `options.allowed`, not in `locked.env`, the kind's check)
+  done natively: `editEnv` is settings-tui's `EnvFile` (`\s`/lstrip as unicode space), read as
+  halogen (`_read`) and written as halogen by `halos _write <file> <sha256 before>` (no linked
+  folder, `O_NOFOLLOW`, plain file, 1 MiB, refuses when the hash changed, `CreateTemp`+0640+
+  rename). One action at a time (`TryLock`, else "busy"); each command in its own session,
+  plain env (plus `SUDO_USER` from the caller's login uid, for halosctl's history), 256 KiB of
+  cleaned output, 45 min limit (SIGTERM to the group so the scripts' traps put things back,
+  SIGKILL 30 s later). Clients idle a minute, or not reading an answer for a minute, are
+  dropped. The socket has its own folder (`/run/halos` is halos-status's RuntimeDirectory).
+  `tests/static.sh` exempts halosd.service from `ProtectSystem=strict`/`NoNewPrivileges=yes`
+  (it runs bootc, systemctl, firewalld; NNP would stop SELinux domain changes) but needs its
+  `UMask=0077`, `LimitCORE=0` and the root-only socket. The ask screen repeats the scripts'
+  own warnings (`api-key off`, `npu off`, `web-search bundled`), which `--yes` skips. The
+  Settings screen (`apply.go`): after `try` accepts a value, `Setting.request` maps it to an
+  action (SSH, unlock, UPS, HTTPS custom/Let's Encrypt and external search stay previews with
+  their command), the editor asks (`e.ask`, what it runs and does), Enter/y sends it, and the
+  answer's last lines become the notice, then the settings are read again; `R` restarts Halogen
+  after asking. Selftest `halosd` (socket active, root's, 0600; `HALOS_API_SOCK` hook). The Go
+  tests' `TestMain` makes the test binary stand in for `halos _read`/`_write`. `halosctl switch
+  linux-next` is a channel (images from the linux-next branch, CI thread's work).
+  Display (owner's end goal: no login shell; `halos console --kiosk`, `kiosk.go`):
+  `halos-kiosk.service` (root, tty1, `Restart=always`, exempt from the sandbox rule like halosd,
+  since the selftest's podman as halogen needs newuidmap) with `getty@tty1`/`autovt@tty1`
+  masked; tty2-6 keep agetty as the way back in for now, and the VM test (OCR) presses
+  Ctrl-Alt-F2 when it sees the console. q/Ctrl-C do nothing; the journal (Logs, Overview's log)
+  shows only after a sign-in; `apply` opens the sign-in first and sends `for:<name>`, which halosd
+  logs and uses as `SUDO_USER` when the caller has no login uid. `L` signs in or out, 5 minutes
+  without a key or 15 in all sign out. A change chosen before a sign-in is asked about again
+  after it (`m.pending`: a passer-by could queue one for the next admin), a sign-in box idle a
+  minute closes and drops it, wrong and non-admin answers read the same, and from the third wrong
+  try the console waits (2 s doubling, at most a minute; no faillock, which a passer-by could use
+  to lock the admin out of SSH). Ctrl-C in the editor acts as Esc, the selftest's `r` needs a
+  sign-in, and the unit has `StartLimitIntervalSec=0`. The check is `/usr/libexec/halos/halos-auth` (C, `src/console/auth`,
+  built with gcc and pam-devel in the console stage, 0700): stdin `<user>\0<password>\0`, PAM
+  service `halos-console` (`/etc/pam.d`, system-auth), then wheel membership; exit 0 ok, 1 wrong,
+  2 not wheel, 3 error. Selftest `kiosk`.
+  Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
+  [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`
+  (stdio JSON-RPC 2.0, protocol versions 2025-11-25 back to 2024-11-05, the client's if known;
+  tools/list, tools/call, ping; six read-only tools with `readOnlyHint`, arguments decoded with
+  `DisallowUnknownFields`, structuredContent only for objects). No halosd action is reachable
+  from either.
+  Phase 4 (owner chose an mTLS API; SSH stays, keys only, until it works on freyja):
+  `halosd-remote.socket` (TCP 8733, `FileDescriptorName=remote`, `IPAddressAllow` the private
+  ranges, enabled; firewalld service `halos-api`, open) hands halosd a second listener; remote
+  access is off until the first invitation: without root's `/etc/halos/remote-access` halosd
+  closes each connection before TLS, and checks it again at each request (systemd refuses to
+  start a socket while its service runs, `socket_test_startable` EBUSY, so an action inside
+  halosd can't open the port: code review) (`listeners()` reads `LISTEN_FDNAMES`; halosd.socket is `local`). halosd ends
+  the TLS itself (`remote.go`, TLS 1.3, `VerifyClientCertIfGiven`, keys reread at each
+  handshake), so nothing stands between a certificate and what it may do; `privateAddr` checks
+  the address again; at most 16 handshakes and 8 connections without a certificate (one
+  request, 10 s each), the 1 s pause after a wrong enrolment outside `enrollMu`, temporary
+  `Accept` errors waited out. PKI (`pki.go`) in `/var/lib/halos/api` (0700, files 0600, no links): a
+  P-256 authority (20 years, never replaced: laptops pin it), a server certificate for the
+  fixed name `halos-api` (2 years, renewed within 30 days), `clients.json`, `invites.json`.
+  Enrolment: `client-invite <name> admin|read` (local only) gives a 24-character base32 code
+  (4 = invitation id, 20 = secret, 15 minutes, once, 3 wrong tries end it); the laptop sends a
+  CSR with HMAC(secret, tag‖CSR), the answer carries HMAC(secret, tag‖CA‖cert‖name‖0‖role), and the laptop
+  also checks the server's certificate chains to that CA. Each request rereads the role
+  (`clientRole`: serial, name, date), so `client-remove` cuts at once. `may`: a laptop never
+  runs `local` actions (invite, remove, `remote on|off`); `read` runs only the `data` actions
+  (`status`, `engine`, `settings`, `history`, `logs`, `selftest`, `clients`: `Response.Data`,
+  no lock; `selftest` one at a time). The console takes an invitation code off the screen after 2
+  minutes or at the display's sign-out (`expire`, at every key and system tick; security
+  audit). Laptop: `halos remote enroll|machines|<machine> <action>`
+  (`~/.config/halos/hosts/<machine>`, written as a new folder renamed into place, refused when
+  there unless `--replace`, checked before the code is used; `termSafe` on printed JSON); `sudo halos do` is the same
+  against the local socket. Settings group "Remote access (laptops)". Selftest
+  `remote-access` (`HALOS_REMOTE_FLAG`, `HALOS_API_DIR` hooks). Left for the owner (audit):
+  the read role sees `logs everything` and every setting; the inviter isn't recorded in
+  clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Not yet: a macOS/Windows build of the client (the
+  package is Linux-only), the TUI against a remote machine, SSH off.
+  Next: phase 5 (lockdown by default with a recovery path).
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

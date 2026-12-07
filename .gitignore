@@ -2,3 +2,5 @@
 *.qcow2
 output/
 __pycache__/
+# A local go build of the console (the image builds its own).
+/src/console/console

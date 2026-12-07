@@ -305,6 +305,12 @@ printf 'MemTotal:       65536000 kB\n' > "$work/meminfo"
 mkdir -p "$fm/flash/qwen3.8-27b"; printf 'repo=peonist-ai/halogen-qwen3.8-27b-ht4\ncheckpoint=model.hgn\nmodel=qwen3.8-27b\nverified=pass\n' > "$fm/flash/qwen3.8-27b/halos.info"
 "$ctl" flash list > "$work/out"; grep -q 'Chosen by memory (the OS sees 62 GiB; Qwen3.8-27B below 100 GiB): qwen3.8-27b' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say memory chose the 27B" >&2; exit 1; }
 "$ctl" status > "$work/out" 2>/dev/null; grep -q 'chosen by memory' "$work/out" || { cat "$work/out" >&2; echo "status doesn't say memory chose" >&2; exit 1; }
+"$ctl" status --json > "$work/out" 2>/dev/null
+jq -e '.flash.saved == "auto" and .flash.chosen == "qwen3.8-27b" and .flash.by_memory and .memory_gib == 62
+  and (.halogen.state | type == "string") and (.api_key == "on") and (.model_id | type == "string")
+  and .duplicate_settings == []' "$work/out" > /dev/null \
+  || { cat "$work/out" >&2; echo "status --json is wrong" >&2; exit 1; }
+if "$ctl" status --bogus > /dev/null 2>&1; then echo "status took an unknown option" >&2; exit 1; fi
 if "$ctl" flash remove qwen3.8-27b --yes > "$work/out" 2>&1; then echo "the 27B memory chose was removed" >&2; exit 1; fi
 rm -f "$work/configs/flash-checkpoint"
 "$ctl" flash use official --yes > /dev/null

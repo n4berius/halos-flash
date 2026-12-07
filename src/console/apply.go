@@ -1,0 +1,200 @@
+package main
+
+// Applying a setting through halosd (phase 3). The Settings screen still tries a value as a
+// preview first; for the settings halosd can change it then asks once, says what will happen
+// (a Halogen restart, a reboot to take effect), and only on Enter sends the one request. The
+// rest (SSH, unlock, UPS, HTTPS with a certificate) still show their halosctl command.
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// request is what halosd is asked to do for value v of this setting, if it can do it.
+func (s Setting) request(v string) (Request, bool) {
+	r := func(action string, args ...string) (Request, bool) { return Request{Action: action, Args: args}, true }
+	if s.option() {
+		if v == "" {
+			return r("unset", s.Name)
+		}
+		return r("set", s.Name, v)
+	}
+	onoff := v == "on" || v == "off"
+	switch s.Name {
+	case "Update channel":
+		return r("switch", v)
+	case "Edition":
+		switch v {
+		case "npu":
+			return r("npu", "on")
+		case "no-npu":
+			return r("npu", "off")
+		}
+	case "Power profile":
+		return r("power", v)
+	case "Dashboard":
+		if onoff {
+			return r("dashboard", v)
+		}
+	case "fail2ban":
+		if onoff {
+			return r("fail2ban", v)
+		}
+	case "HTTPS":
+		if v == "off" || v == "self-signed" {
+			return r("https", v)
+		}
+	case "Checkpoint":
+		return r("flash-use", v)
+	case "API key":
+		if onoff {
+			return r("api-key", v)
+		}
+	case "Request records":
+		if onoff {
+			return r("records", v)
+		}
+	case "Prompt cache on disk":
+		if onoff {
+			return r("cache", v)
+		}
+	case "Web search":
+		if v == "off" || v == "bundled" {
+			return r("web-search", v)
+		}
+	case "Remote access":
+		if onoff {
+			return r("remote", v)
+		}
+	case "Invite a laptop (admin)":
+		return r("client-invite", v, "admin")
+	case "Invite a laptop (read only)":
+		return r("client-invite", v, "read")
+	case "Remove a laptop":
+		return r("client-remove", v)
+	}
+	return Request{}, false
+}
+
+// effect says, before asking, what applying does besides the change itself.
+func effect(req Request) string {
+	switch req.Action {
+	case "set", "unset":
+		return "It is saved in halogen.env and takes effect when Halogen restarts: R on this screen restarts it (it asks first)."
+	case "npu":
+		if req.Args[0] == "off" {
+			return "It downloads the no-NPU edition now (a few minutes) and boots it at the next restart. " +
+				"It turns the IOMMU off: Halogen measured 13-16% faster prefill, and no NPU models run. Without the IOMMU, " +
+				"a device plugged into a USB4/Thunderbolt port or PCIe slot can read all memory, including the disk " +
+				"encryption key while the machine runs. Use it only where nobody untrusted can touch the machine."
+		}
+		return "It downloads the NPU edition now (a few minutes) and boots it at the next restart; nothing stops before that."
+	case "switch", "upgrade":
+		return "It downloads the image now (a few minutes) and boots it at the next restart; nothing stops before that."
+	case "api-key":
+		if req.Args[0] == "off" {
+			return "Anyone who can reach port 8731 can then use Halogen: send prompts, read the replies and fill its memory. " +
+				"The firewall lets every address reach 8731, also over IPv6, Tailscale or a port forward, and fail2ban " +
+				"has no wrong keys to count. Do this only on a network you control. Halogen restarts if it runs."
+		}
+		return "It restarts Halogen if it is running: requests in progress stop."
+	case "web-search":
+		if req.Args[0] == "bundled" {
+			return "Its first start downloads SearXNG's image (about 100 MB); searches then go from this machine to public " +
+				"search engines, and their queries can hold text from your conversations. Halogen restarts if it runs."
+		}
+		return "It restarts Halogen if it is running: requests in progress stop."
+	case "https":
+		return "It restarts the front door (Caddy); apps must then use the new address scheme (http or https)."
+	case "client-invite":
+		return "It shows a one-time code here, good for 15 minutes; type it on the laptop. It turns remote access on " +
+			"(port " + remotePort + ", private networks only) if it is off."
+	case "client-remove":
+		return "That laptop's certificate stops working at once; to come back it needs a new invitation."
+	case "remote":
+		if req.Args[0] == "off" {
+			return "Enrolled laptops can't reach this machine until it is on again; they stay enrolled."
+		}
+		return "halosd listens on port " + remotePort + " for enrolled laptops, from private networks only."
+	case "records", "cache", "flash-use":
+		return "It restarts Halogen if it is running: requests in progress stop."
+	}
+	return ""
+}
+
+func describe(req Request) string {
+	return strings.TrimSpace(req.Action + " " + strings.Join(req.Args, " "))
+}
+
+type applyMsg struct {
+	name string
+	req  Request
+	r    Response
+	err  error
+}
+
+func (m *model) apply(name string, req Request) tea.Cmd {
+	if m.applying != "" {
+		m.notice = "Still applying " + m.applying + "; wait for it to end."
+		return nil
+	}
+	if !m.unlocked() {
+		m.openLogin(&req, name)
+		return nil
+	}
+	req.For = m.signedIn
+	m.applying = describe(req)
+	m.notice = "Applying " + m.applying + "… (switch and npu take a few minutes)"
+	ctx, sock := m.ctx, m.cfg.Socket
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 50*time.Minute)
+		defer cancel()
+		r, err := call(ctx, sock, req)
+		return applyMsg{name, req, r, err}
+	}
+}
+
+// applied: the notice says how it went with the last lines of the output, and the settings
+// are read again.
+func (m *model) applied(msg applyMsg) tea.Cmd {
+	m.applying = ""
+	what := describe(msg.req)
+	if msg.req.Action == "set" {
+		what = "set " + msg.req.Args[0] // the value is in the list once it is read again
+	}
+	var tail []string
+	for _, l := range strings.Split(strings.TrimSpace(msg.r.Output), "\n") {
+		if strings.TrimSpace(l) != "" {
+			tail = append(tail, l)
+		}
+	}
+	if len(tail) > 6 {
+		tail = tail[len(tail)-6:]
+	}
+	switch {
+	case msg.err != nil:
+		m.notice = "Not applied: " + cut(clean(msg.err.Error()), 200) + ". Is halosd.socket on? (sudo systemctl status halosd.socket)"
+	case !msg.r.OK:
+		why := msg.r.Error
+		if why == "" {
+			why = "it ended with an error"
+		}
+		m.notice = "Not applied (" + what + "): " + why
+		if len(tail) > 0 {
+			m.notice += "\n" + strings.Join(tail, "\n")
+		}
+	default:
+		delete(m.preview, msg.name)
+		m.notice = "Done: " + what
+		if msg.req.Action == "client-invite" {
+			m.codeUntil = m.now().Add(2 * time.Minute)
+		}
+		if len(tail) > 0 {
+			m.notice += "\n" + strings.Join(tail, "\n")
+		}
+	}
+	return m.readSettings()
+}

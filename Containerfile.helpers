@@ -134,6 +134,50 @@ RUN --mount=type=cache,id=halos-caddy-go-build,target=/go-build set -eu; \
     done; \
     { echo "caddy stage:"; rpm -q golang | sed 's/^/  /'; echo "  $(go env GOVERSION)"; } > /toolchain.txt
 
+# halos, halOS's console (`sudo halos console`): a full-screen view of the machine, and halosd,
+# which applies its changes; halos-auth (C, PAM) checks the display's sign-in. Built from src/console with Bubble Tea and Lip Gloss (Charm, MIT). The same three layers as Caddy:
+# Go, then the modules go.mod and go.sum pin (checked against go.sum), then the source, built with
+# the network to Go's proxy off. Its tests are compiled and run as nobody, as Caddy's are.
+FROM ${FEDORA_BOOTC_IMAGE} AS console
+ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 GOSUMDB=sum.golang.org
+RUN set -eu; \
+    dnf -y --setopt=install_weak_deps=False install golang gcc pam-devel; \
+    mkdir -p "$(realpath /root)"
+COPY src/console/go.mod src/console/go.sum /src/console/
+RUN set -eu; \
+    cd /src/console; \
+    GOPROXY=https://proxy.golang.org go mod download; \
+    go mod verify
+COPY src/console/ /src/console/
+RUN --mount=type=cache,id=halos-console-go-build,target=/go-build set -eu; \
+    cd /src/console; \
+    export GOPROXY=off GOCACHE=/go-build; \
+    nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; }; \
+    t="$(mktemp -d)"; \
+    go test -c -o "$t/console.test" .; \
+    chmod 0755 "$t"; (cd "$t" && HALOS_TEST_NO_REPO=1 nobody "$t/console.test"); \
+    go build -trimpath -ldflags='-s -w' -o /out/halos .; \
+    nobody /out/halos --help > /dev/null; \
+    gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fPIE -pie \
+      -Wl,-z,relro,-z,now -o /out/halos-auth auth/halos-auth.c -lpam; \
+    if printf 'x\0' | /out/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
+    lic=/out/licenses; mkdir -p "$lic/modules"; \
+    { echo "Go modules linked into halos, halOS's console (path, version), from src/console/go.sum."; \
+      echo "Each module's licence file, where it has one, is under modules/<path>/."; echo; } > "$lic/modules.txt"; \
+    go list -deps -f '{{with .Module}}{{if .Version}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . | sort -u \
+      | while read -r m v d; do \
+          echo "$m $v" >> "$lic/modules.txt"; \
+          f="$(find "$d" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' \) | sort)"; \
+          if [ -n "$f" ]; then mkdir -p "$lic/modules/$m"; echo "$f" | while read -r g; do cp "$g" "$lic/modules/$m/"; done; fi; \
+        done; \
+    echo "go $(go env GOVERSION) (the standard library): go-LICENSE" >> "$lic/modules.txt"; \
+    goli="$(go env GOROOT)/LICENSE"; [ -r "$goli" ] || goli=/usr/share/licenses/golang/LICENSE; \
+    cp "$goli" "$lic/go-LICENSE"; \
+    for m in charm.land/bubbletea/v2 charm.land/lipgloss/v2; do \
+      ls "$lic/modules/$m/"* > /dev/null || { echo "no licence file for $m" >&2; exit 1; }; \
+    done; \
+    { echo "console stage:"; rpm -q golang gcc pam-devel | sed 's/^/  /'; echo "  $(go env GOVERSION)"; } > /toolchain.txt
+
 # tool-eval-bench (SeraphimSerapis, MIT): the tool-calling benchmark behind `halogenctl bench tools`.
 # Pure Python, so nothing is compiled: this stage only takes the package from its pinned release
 # commit, without its optional web page (it needs Starlette, which the image lacks), and records the
@@ -158,7 +202,7 @@ RUN set -eu; \
 
 # Each helper's files on their own, one folder per program (the paths the OS image copies from).
 # CI builds each of these in a job of its own (scripts/build-helpers.sh --part <name>) and merges
-# them (--merge); a local build takes the "helpers" stage below, which is the same four together.
+# them (--merge); a local build takes the "helpers" stage below, which is the same five together.
 # The compilers each stage used go with it (toolchain.txt), for the build record (#121).
 FROM scratch AS out-bf16-to-hgn
 COPY --from=bf16-to-hgn /src/target/release/bf16-to-hgn /bf16-to-hgn/bf16-to-hgn
@@ -183,9 +227,16 @@ COPY --from=tool-eval-bench /out/tool_eval_bench/ /tool-eval-bench/tool_eval_ben
 COPY --from=tool-eval-bench /out/licenses/ /tool-eval-bench/licenses/
 COPY --from=tool-eval-bench /toolchain.txt /tool-eval-bench/toolchain.txt
 
+FROM scratch AS out-console
+COPY --from=console /out/halos /console/halos
+COPY --from=console /out/halos-auth /console/halos-auth
+COPY --from=console /out/licenses/ /console/licenses/
+COPY --from=console /toolchain.txt /console/toolchain.txt
+
 # What the OS image copies (Containerfile, COPY --from=helpers): every helper's folder.
 FROM scratch AS helpers
 COPY --from=out-bf16-to-hgn / /
 COPY --from=out-dashboard / /
 COPY --from=out-caddy / /
 COPY --from=out-tool-eval-bench / /
+COPY --from=out-console / /

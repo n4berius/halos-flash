@@ -68,6 +68,10 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"IPIngressBytes --value nut-monitor"*) echo "${FAKE_UPS_IPIN-512}" ;; *"IPAddressDeny --value nut-monitor"*) echo "0.0.0.0/0 ::/0" ;;
   *"IPAddressAllow --value nut-monitor"*) echo "127.0.0.0/8 10.0.0.0/8" ;; *"ActiveEnterTimestamp nut-monitor"*) echo "@1700000500" ;; *"NRestarts nut-monitor"*) echo "${FAKE_UPS_NR-0}" ;;
   *"is-enabled nut-monitor"*) echo "${FAKE_UPS_EN:-disabled}" ;; *"is-enabled nut.target"*) echo "${FAKE_UPS_TGT:-${FAKE_UPS_EN:-disabled}}" ;; *"is-active nut-monitor"*) echo "${FAKE_UPS_ST:-inactive}" ;;
+  *"is-active halos-history"*) echo "${FAKE_HIST:-active}" ;;
+  *"is-active halosd.socket"*) echo "${FAKE_HALOSD:-active}" ;;
+  *"is-active halosd-remote.socket"*) echo "${FAKE_RSOCK:-active}" ;;
+  *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;;
   *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
   *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
   *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
@@ -98,6 +102,11 @@ printf '%s\n' '-w /etc/passwd -p wa -k accounts' '-w /nonexistent/preload -p wa 
 # A container set up like Halogen's starts, unless FAKE_CC says it doesn't (1) or can't be checked (2).
 f container-check '[ "$PWD" = / ] || exit 9; case "${FAKE_CC:-0}" in 0) echo "container-check: starts" ;; 1) echo "Error: crun: open /run/secrets/x: No such file or directory" >&2; exit 1 ;; 3) echo "container-check: the port published from an internal network does not answer" >&2; exit 3 ;; *) exit 2 ;; esac'
 export HALOS_CONTAINER_CHECK="$fake/container-check"
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api.sock"; chmod 600 "$work/api.sock"
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api-open.sock"; chmod 666 "$work/api-open.sock"
+export HALOS_API_SOCK="$work/api.sock"
+export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR" "$work/history-empty" "$work/history-link"
+: > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"; ln -s "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv" "$work/history-link/raw-$(date -u +%F).csv"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_SYSFS="$work/sys" \
   HALOGEN_DEV="$work/dev" HALOGEN_CMDLINE="$work/cmdline" HALOGEN_MEMINFO="$work/meminfo" \
   HALOGEN_MODELS_DIR="$work/models" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_CLOCK="$fake/fabric-clock" \
@@ -135,6 +144,13 @@ expect() { grep -qE "$1" "$work/out" || { echo "expected '$1' in:" >&2; cat "$wo
 refuse() { if grep -qE "$1" "$work/out"; then echo "did not expect '$1' in:" >&2; cat "$work/out" >&2; exit 1; fi; }
 
 "$selftest" > "$work/out" 2>&1 || { cat "$work/out" >&2; echo "a healthy machine failed" >&2; exit 1; }
+# --json: a header, one object per check and a summary that agrees with the text; nothing else.
+"$selftest" --json > "$work/json" 2> /dev/null || { cat "$work/json" >&2; echo "the JSON run failed" >&2; exit 1; }
+jq -se --argjson n "$(grep -cE '^(PASS|WARN|FAIL|SKIP|INFO) ' "$work/out")" \
+  '(.[0].type == "header") and (.[0].edition | type == "string") and (.[-1].type == "summary") and (.[-1].failed == 0)
+   and ([.[] | select(.type == "check")] | length == $n) and all(.[1:-1][]; .type == "check" and (.status | test("^(PASS|WARN|FAIL|SKIP|INFO)$")))' \
+  "$work/json" > /dev/null || { head -n 5 "$work/json" >&2; echo "selftest --json is wrong" >&2; exit 1; }
+if "$selftest" --bogus > /dev/null 2>&1; then echo "the selftest took an unknown option" >&2; exit 1; fi
 grep -q "runuser -u halogen -- test -f $work/hstate/fetch-stamp" "$work/runuser.log" || { echo "the stamp wasn't checked as halogen, in halogen's own folder" >&2; exit 1; }
 for id in secure-boot image-signatures signature-files ssh-unlock kernel-iommu memory selinux-denials firewall luks-tpm gpu-kfd npu-device npu-label \
   fabric-clock server preflight container-start api-ipv4 api-ipv6 proxy api-models api-key dashboard dashboard-filter dashboard-nodump npu-folder folder-LFM folder-flash folder-logs; do
@@ -376,6 +392,32 @@ FAKE_DASH_DENY='' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboar
 FAKE_DASH_DUMP_UID=61234 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-nodump: .*dumpable.*restart halos-dashboard.*systemctl cat halos-dashboard'
 FAKE_DASH_PID=0 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-nodump:'
 ok "the selftest checks the dashboard's address filter is on and that it isn't dumpable"
+
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
+FAKE_HIST=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: halos-history.service is inactive'
+HALOS_HISTORY_DIR="$work/history-empty" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
+HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
+ok "the selftest says whether the console's history is saved"
+
+HALOS_API_SOCK=/nonexistent "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: halosd.socket is active but"
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS halosd: '
+HALOS_API_SOCK="$work/api-open.sock" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: .*isn't a socket only root"
+FAKE_HALOSD=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN halosd: halosd.socket is inactive'
+ok "the selftest says whether halosd's socket is there for root only"
+HALOS_REMOTE_FLAG="$work/remote-access" "$selftest" > "$work/out" 2>&1 || true; expect '^INFO remote-access: off'
+: > "$work/remote-access"; export HALOS_REMOTE_FLAG="$work/remote-access"
+FAKE_RSOCK=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN remote-access: on, but halosd-remote.socket is inactive'
+HALOS_API_DIR="$work/api-none" "$selftest" > "$work/out" 2>&1 || true; expect '^INFO remote-access: on .*first laptop'
+/usr/bin/mkdir -p "$work/api"; /usr/bin/chmod 700 "$work/api"; printf '[{"name": "mac"}, {"name": "pc"}]\n' > "$work/api/clients.json"
+HALOS_API_DIR="$work/api" "$selftest" > "$work/out" 2>&1 || true; expect '^PASS remote-access: on .*2 laptop'
+/usr/bin/chmod 755 "$work/api"
+HALOS_API_DIR="$work/api" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN remote-access: on, but .*0700"
+unset HALOS_REMOTE_FLAG
+ok "the selftest says whether remote access is on and its folder root's alone"
+
+"$selftest" > "$work/out" 2>&1 || true; expect '^PASS kiosk: the display shows the console'
+FAKE_KIOSK=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN kiosk: halos-kiosk.service is failed'
+ok "the selftest says whether the display shows the console"
 FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'

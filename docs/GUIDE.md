@@ -331,6 +331,8 @@ The OS is small, but it includes these tools for maintenance:
 
 | Command | What it's for |
 |---|---|
+| `sudo halos console` | halOS's own view of the machine: Halogen, the system, the release, the disks, the journal and the selftest in one screen ([CLI.md](CLI.md#halos-the-console)) |
+| `halos remote` (on your laptop) | Reads the machine and makes the console's changes over the network, with no SSH, after you enrol the laptop with a one-time code ([CLI.md](CLI.md#remote-access-from-your-laptop)) |
 | `amd-smi metric` | GPU temperature, power and clocks. On Strix Halo, some fields show N/A |
 | `nvtop` | Live GPU use, and which process holds GPU memory |
 | `htop` | Live CPU and memory use |

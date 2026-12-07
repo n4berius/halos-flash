@@ -24,7 +24,8 @@ for f in bf16-to-hgn/bf16-to-hgn bf16-to-hgn/licenses/LICENSE-MIT bf16-to-hgn/li
   dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt \
   caddy/licenses/go-LICENSE bf16-to-hgn/toolchain.txt dashboard/toolchain.txt caddy/toolchain.txt \
   tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py \
-  tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt; do
+  tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt \
+  console/licenses/go-LICENSE console/toolchain.txt; do
   case "$target" in helpers) ;; out-*) [ "${f%%/*}" = "${target#out-}" ] || continue ;; *) exit 9 ;; esac
   mkdir -p "$dest/$(dirname "$f")"; echo x > "$dest/$f"
 done
@@ -55,6 +56,7 @@ reset; sed -i "s/^sources=.*/sources=$(printf '%064d' 1)/" "$t/c/inputs"; refuse
 reset; sed -i "s|^base=.*|base=quay.io/evil/fedora-bootc@$digest|" "$t/c/inputs"; refused "another base repository"
 reset; sed -i "s|^base=.*|base=${FEDORA_BOOTC_IMAGE%:*}@sha256:1|" "$t/c/inputs"; refused "a short digest"
 reset; rm "$t/c/tree/caddy/caddy"; refused "no Caddy"
+reset; rm "$t/c/tree/console/halos"; refused "no console"
 reset; rm "$t/c/tree/dashboard/dashboard-nodump.so"; ln -s /bin/true "$t/c/tree/dashboard/dashboard-nodump.so"; refused "a link"
 reset; rm "$t/c/inputs"; refused "no inputs file"
 reset; sed -i "s|^base_version=.*|base_version=a b|" "$t/c/inputs"; refused "a bad base version"

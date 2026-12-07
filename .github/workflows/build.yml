@@ -147,7 +147,7 @@ jobs:
       - name: Go tests
         run: scripts/go-test.sh
       - name: go.mod and go.sum are unchanged
-        run: git diff --exit-code -- src/caddy
+        run: git diff --exit-code -- src/caddy src/console
 
   # Each helper program (Containerfile.helpers' out-<name> stages), in a job of its own on the
   # resolved base, handed to the image jobs as an artifact of this run only (#122). A new helper is
@@ -163,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        helper: [bf16-to-hgn, dashboard, caddy, tool-eval-bench]
+        helper: [bf16-to-hgn, dashboard, caddy, tool-eval-bench, console]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

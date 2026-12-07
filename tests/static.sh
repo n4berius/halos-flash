@@ -115,6 +115,12 @@ assert "COPY src/dashboard-nodump.c" in hf and "COPY --from=helpers dashboard/da
   and "PR_SET_DUMPABLE, 0" in open("src/dashboard-nodump.c").read(), "the dashboard's not-dumpable library isn't built or shipped"
 assert "/usr/share/licenses/halogen-dashboard/" in cf and "ibm-plex-sans" in hf and "crates.txt" in hf, "halogen-dashboard's licences aren't shipped"
 notices = open("THIRD-PARTY-NOTICES.md").read()
+# halOS's own sources hold no compiled program (a local go build once left one beside the console).
+import subprocess
+for f in subprocess.run(["git", "ls-files", "-z", "src"], capture_output=True, check=True).stdout.decode().split("\0"):
+    if f and os.path.isfile(f):
+        with open(f, "rb") as fh:
+            assert fh.read(4) != b"\x7fELF", f"{f} is a compiled program: only sources belong in src/"
 # Caddy (halos-proxy) is built from src/caddy's pinned modules, with its four DNS providers, and its
 # licences ship.
 gomod = open("src/caddy/go.mod").read()
@@ -466,7 +472,24 @@ for unit in files/usr/lib/systemd/system/*.service; do
     || { echo "$unit has an [Install] section but the Containerfile doesn't enable it" >&2; exit 1; }
 done
 # Every root unit halOS ships keeps its sandbox: a read-only system and no new privileges.
+# Except halosd: it runs halosctl and halogenctl for the console (bootc writes /sysroot and /etc,
+# power writes /sys, halogenctl /etc/containers/systemd), and NoNewPrivileges would stop
+# SELinux's domain changes for the programs they run. Its socket is root's alone (0600).
+u=files/usr/lib/systemd/system/halosd.service
+if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
+  || ! grep -qx 'SocketMode=0600' files/usr/lib/systemd/system/halosd.socket \
+  || grep -qE '^(SocketMode|SocketUser|SocketGroup)=' <(grep -v -e '^SocketMode=0600$' -e '^SocketUser=root$' -e '^SocketGroup=root$' files/usr/lib/systemd/system/halosd.socket); then
+  echo "halosd lost its UMask, LimitCORE or its root-only socket" >&2; exit 1
+fi
+# And the console on the display (halos-kiosk): it runs the selftest, whose podman as halogen
+# needs newuidmap (setuid), and bootc; changes still need a sign-in and halosd.
+k=files/usr/lib/systemd/system/halos-kiosk.service
+if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx 'ExecStart=/usr/bin/halos console --kiosk' "$k" \
+  || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service' Containerfile; then
+  echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
+fi
 for unit in files/usr/lib/systemd/system/*.service; do
+  if [ "$unit" = "$u" ] || [ "$unit" = "$k" ]; then continue; fi
   # systemd takes the last line of a setting, so each appears exactly once.
   if ! grep -qx 'ProtectSystem=strict' "$unit" || ! grep -qx 'NoNewPrivileges=yes' "$unit" \
     || [ "$(grep -cE '^(ProtectSystem|NoNewPrivileges)=' "$unit")" != 2 ]; then

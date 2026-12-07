@@ -198,6 +198,9 @@ grep -qE '^UDBUSADMIN [1-9]' "$out/report.txt" || { echo "the control call to ud
 # The serial login prompt has the port check and still starts where the port answers (ttyS0).
 grep -qx 'SERIALGETTY active 1' "$out/report.txt" \
   || { grep SERIALGETTY "$out/report.txt" >&2; echo "the serial getty check is wrong" >&2; exit 1; }
+# The console owns the display's tty1 (halos-kiosk.service), with getty@tty1 masked.
+grep -qx 'KIOSK active masked 1' "$out/report.txt" \
+  || { grep KIOSK "$out/report.txt" >&2; echo "the console isn't on the display's tty1" >&2; exit 1; }
 if [ -n "$luks" ]; then grep -q 'crypto_LUKS' "$out/report.txt"; fi
 grep -q 'halogen-fetch:' "$out/report.txt"
 # halosctl reads bootc's status and the image's release file on a real install.
@@ -248,6 +251,9 @@ selftest_has 'PASS prompt-cache: on'
 selftest_has 'PASS dashboard:'
 selftest_has 'PASS dashboard-filter:'
 selftest_has 'PASS dashboard-nodump:'
+selftest_has 'PASS history:'   # halos-history.service (the console's 30 days) runs sandboxed and writes
+selftest_has 'PASS kiosk:'     # the console runs on the display's tty1
+selftest_has 'PASS halosd:'   # halosd.socket (the console's changes) waits, root's, 0600
 selftest_has 'PASS prepare:'
 # HTTPS (#102): switched on with halOS's own authority, a client trusting it got an answer
 # (Caddy's 503 note, since Halogen isn't up), plain http:// was redirected, the selftest passed

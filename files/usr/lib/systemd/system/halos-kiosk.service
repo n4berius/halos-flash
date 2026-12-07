@@ -1,0 +1,32 @@
+[Unit]
+Description=halOS console on the machine's display (tty1): the dashboard, no shell
+Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
+After=systemd-user-sessions.service plymouth-quit-wait.service
+# Never give up restarting: a stopped console would leave the display blank until a reboot.
+StartLimitIntervalSec=0
+# tty1 belongs to the console: getty@tty1 and autovt@tty1 are masked in the image. tty2 to tty6
+# (Ctrl-Alt-F2 …) keep their login prompts for now, as the way back in while the console is new.
+Conflicts=getty@tty1.service autovt@tty1.service
+Before=getty@tty1.service
+
+[Service]
+# Root, like sudo halos console: it reads bootc, systemd and Halogen's files (as halogen) and
+# runs the selftest. Changes go to halosd, only after an admin signs in (halos-auth, PAM).
+ExecStart=/usr/bin/halos console --kiosk
+Environment=TERM=linux LANG=C.UTF-8
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+UtmpIdentifier=tty1
+Restart=always
+RestartSec=2
+UMask=0077
+LimitCORE=0
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

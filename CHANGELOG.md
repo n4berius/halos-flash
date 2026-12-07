@@ -17,6 +17,35 @@ it promotes.
 - New channel `linux-next` (`sudo halosctl switch linux-next`): every change to the `linux-next`
   branch, where larger work such as the console lands before `main`. `kernel-next` now comes from
   its own `kernel-next` branch instead of every change to `main` (#206).
+- New: `sudo halos console`, a full-screen view of the machine in the style of Talos's
+  dashboard. It shows Halogen (service, checkpoint, model id and live speed), the system (CPU,
+  memory, GPU, temperatures, power), the release and the next boot, every mounted disk, the
+  journal and the selftest. Its Engine screen shows what halogen-dashboard's page shows: live
+  numbers with their last minutes, a grid of the slots and the KV pool, the prompt cache, the
+  NPU models loaded now and the event log. Its Settings screen lists halOS's switches and every
+  Halogen option with its value, default and the command that changes it; Enter tries a new
+  value and checks it, as a preview only. Its Health screen draws 1 hour to 30 days of history:
+  CPU, memory, disk and network traffic, GPU, temperatures and power (from the new
+  `halos-history.service`, which saves them every 10 seconds), and Halogen's speeds, requests,
+  KV pool and cache hits (from the dashboard). It reads the machine itself, not through
+  `halosctl` or `halogenctl` (only the selftest still runs through `halogenctl`). On the
+  Settings screen it can also apply a change, after it asks: the new root service `halosd`
+  (started on demand, root only) makes it with a fixed list of changes (#205).
+- `sudo halosctl switch linux-next` follows the console's development line (#205).
+- The installer's boot menu no longer names an edition: one ISO installs halOS, and the
+  edition (NPU or no-NPU) is a setting after installation (#205).
+- `sudo halos api` prints the console's facts as JSON, and `sudo halos mcp` is a read-only MCP
+  server for coding agents: status, engine, settings, history, logs and the selftest (#205).
+- Remote access from a laptop, with no SSH: invite the laptop on the console (Settings,
+  "Remote access") to get a one-time code, then `halos remote enroll <address> <code>` on the
+  laptop. The laptop then reads the machine and makes the console's changes over mTLS on port
+  8733, from private networks only, as an admin or read-only. Remote access is off until the
+  first invitation. `sudo halos do` sends the same changes from a shell on the machine (#205).
+- A display connected to the machine shows the console instead of a login prompt. Changes
+  there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
+  for now (#205).
+- `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
+  the same facts as JSON, for scripts (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
   GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU (#203).
 - Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull

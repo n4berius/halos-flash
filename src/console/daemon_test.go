@@ -1,0 +1,421 @@
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// The test binary stands in for `halos _read` and `halos _write` (run as halogen in real use).
+func TestMain(m *testing.M) {
+	if len(os.Args) >= 3 && os.Args[1] == "_read" {
+		limit := int64(readLimit)
+		if len(os.Args) == 4 {
+			limit, _ = strconv.ParseInt(os.Args[3], 10, 64)
+		}
+		os.Exit(readStep(os.Args[2], limit, os.Stdout))
+	}
+	if len(os.Args) == 4 && os.Args[1] == "_write" {
+		os.Exit(writeStep(os.Args[2], os.Args[3], os.Stdin))
+	}
+	os.Exit(m.Run())
+}
+
+func TestEditEnv(t *testing.T) {
+	for _, tc := range []struct {
+		in, key, value string
+		remove         bool
+		want           string
+	}{
+		{"A=1\nB=2\nA=3\n", "A", "9", false, "#A=1\nB=2\nA=9\n"},
+		{"  A=1\n", "A", "9", false, "A=9\n"},
+		{"#A=1\n# A=2\nB=2", "A", "9", false, "#A=1\nA=9\nB=2\n"},
+		{"B=2\n", "A", "9", false, "B=2\n\n# Set with sudo halogenctl settings\nA=9\n"},
+		{"B=2\n\n# Set with sudo halogenctl settings\nA=9\n", "C", "1", false, "B=2\n\n# Set with sudo halogenctl settings\nA=9\nC=1\n"},
+		{"", "A", "9", false, "# Set with sudo halogenctl settings\nA=9\n"},
+		{"A=1\n\tA=2\nAB=3\n", "A", "", true, "#A=1\n#A=2\nAB=3\n"},
+		{"AB=1\n", "A", "9", false, "AB=1\n\n# Set with sudo halogenctl settings\nA=9\n"},
+	} {
+		if got := editEnv(tc.in, tc.key, tc.value, tc.remove); got != tc.want {
+			t.Errorf("editEnv(%q, %s, %q, %v) = %q, want %q", tc.in, tc.key, tc.value, tc.remove, got, tc.want)
+		}
+	}
+}
+
+func TestCheckArgs(t *testing.T) {
+	acts := actions()
+	for _, tc := range []struct {
+		name string
+		args []string
+		ok   bool
+	}{
+		{"power", []string{"balanced"}, true},
+		{"power", []string{"turbo"}, false},
+		{"power", nil, false},
+		{"power", []string{"balanced", "x"}, false},
+		{"switch", []string{"linux-next"}, true},
+		{"switch", []string{"--reboot"}, false},
+		{"upgrade", nil, true},
+		{"flash-use", []string{"qwen4-35b-a3b"}, true},
+		{"flash-use", []string{"auto"}, true},
+		{"flash-use", []string{"--all"}, false},
+		{"flash-use", []string{"../x"}, false},
+		{"set", []string{"HALOGEN_SLOTS", "4"}, true},
+		{"set", []string{"PATH", "4"}, false},
+		{"set", []string{"HALOGEN_SLOTS"}, false},
+		{"unset", []string{"HALOGEN_SLOTS"}, true},
+		{"unset", []string{"HALOGEN_X=1"}, false},
+	} {
+		err := checkArgs(tc.name, acts[tc.name], tc.args)
+		if (err == nil) != tc.ok {
+			t.Errorf("checkArgs(%s, %q) = %v, want ok=%v", tc.name, tc.args, err, tc.ok)
+		}
+	}
+}
+
+func TestWriteStep(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "halogen.env")
+	write(t, p, "A=1\n")
+	if writeStep(p, sum("A=2\n"), strings.NewReader("A=3\n")) != 1 {
+		t.Error("a changed file was written")
+	}
+	if writeStep(p, sum("A=1\n"), strings.NewReader("A=3\n")) != 0 {
+		t.Fatal("the write failed")
+	}
+	if b, _ := os.ReadFile(p); string(b) != "A=3\n" {
+		t.Errorf("file holds %q", b)
+	}
+	if st, _ := os.Stat(p); st.Mode().Perm() != 0o640 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	os.Symlink(p, d+"/link")
+	if writeStep(d+"/link", sum("A=3\n"), strings.NewReader("x")) != 1 {
+		t.Error("a link was written through")
+	}
+	os.Symlink(d, d+"/dirlink")
+	if writeStep(d+"/dirlink/halogen.env", sum("A=3\n"), strings.NewReader("x")) != 1 {
+		t.Error("a linked folder was written through")
+	}
+	if writeStep(p, sum("A=3\n"), strings.NewReader(strings.Repeat("x", readLimit+1))) != 1 {
+		t.Error("more than 1 MiB was written")
+	}
+	if ents, _ := os.ReadDir(d); len(ents) != 3 {
+		t.Errorf("left files behind: %v", ents)
+	}
+}
+
+func daemonConfig(t *testing.T) Config {
+	c := fakeConfig(t)
+	c.Self, _ = filepath.Abs(os.Args[0])
+	d := t.TempDir()
+	c.Halosctl = filepath.Join(d, "halosctl")
+	write(t, c.Halosctl, "#!/bin/sh\necho \"halosctl $*\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$2\" = performance ] && exit 4\nexit 0\n")
+	os.Chmod(c.Halosctl, 0o755)
+	return c
+}
+
+func TestSetOption(t *testing.T) {
+	c := daemonConfig(t)
+	ctx := context.Background()
+	env := c.Configs + "/halogen.env"
+	if _, err := setOption(ctx, c, []string{"HALOGEN_ACCESS_LOG", "loud"}); err == nil || !strings.Contains(err.Error(), "isn't one of") {
+		t.Errorf("a value the kind refuses: %v", err)
+	}
+	if _, err := setOption(ctx, c, []string{"HALOGEN_ACCESS_LOG", "all\nHALOGEN_X=1"}); err == nil {
+		t.Error("a second line got in")
+	}
+	if _, err := setOption(ctx, c, []string{"HALOGEN_NOT_ALLOWED", "1"}); err == nil {
+		t.Error("an option outside options.allowed was set")
+	}
+	write(t, c.Usr+"/options.allowed", "HALOGEN_SLOTS\nHALOGEN_ACCESS_LOG\nHALOGEN_API_PORT\n")
+	if _, err := setOption(ctx, c, []string{"HALOGEN_API_PORT", "1"}); err == nil || !strings.Contains(err.Error(), "fixed by halOS") {
+		t.Errorf("a locked option: %v", err)
+	}
+	out, err := setOption(ctx, c, []string{"HALOGEN_ACCESS_LOG", "quiet"})
+	if err != nil || !strings.HasPrefix(out, "Saved HALOGEN_ACCESS_LOG=quiet") {
+		t.Fatalf("set: %q %v", out, err)
+	}
+	b, _ := os.ReadFile(env)
+	if !strings.Contains(string(b), "\nHALOGEN_ACCESS_LOG=quiet\n") || strings.Contains(string(b), "=all") {
+		t.Errorf("halogen.env: %q", b)
+	}
+	if out, _ := setOption(ctx, c, []string{"HALOGEN_ACCESS_LOG", "quiet"}); !strings.HasPrefix(out, "Nothing to change") {
+		t.Errorf("same value: %q", out)
+	}
+	if _, err := setOption(ctx, c, []string{"HALOGEN_SLOTS"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(env)
+	if strings.Contains(string(b), "\nHALOGEN_SLOTS=") || !strings.HasPrefix(string(b), "#HALOGEN_SLOTS=8\n") {
+		t.Errorf("unset: %q", b)
+	}
+	os.Remove(env)
+	os.Symlink(c.Usr+"/option-kinds", env)
+	if _, err := setOption(ctx, c, []string{"HALOGEN_ACCESS_LOG", "all"}); err == nil {
+		t.Error("halogen.env as a link was read")
+	}
+}
+
+func TestDaemon(t *testing.T) {
+	c := daemonConfig(t)
+	sock := filepath.Join(t.TempDir(), "api.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	me := uint32(os.Getuid())
+	var deny atomic.Bool
+	d := &daemon{c: c, acts: actions(), allowed: func(uid uint32) bool { return uid == me && !deny.Load() },
+		logf: func(f string, a ...any) { log.WriteString(strings.TrimSpace(strings.ReplaceAll(f, "%s", "_")) + "\n") }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error)
+	go func() { done <- d.serve(ctx, l, 0) }()
+	ask := func(req Request) Response {
+		t.Helper()
+		cctx, ccancel := context.WithTimeout(ctx, 10*time.Second)
+		defer ccancel()
+		r, err := call(cctx, sock, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	r := ask(Request{ID: 1, Action: "list"})
+	if !r.OK || r.ID != 1 || len(r.Actions) < 10 || r.Actions[0].Name != "api-key" {
+		t.Errorf("list: %+v", r)
+	}
+	r = ask(Request{ID: 2, Action: "power", Args: []string{"balanced"}})
+	if !r.OK || r.Exit != 0 || !strings.Contains(r.Output, "halosctl power balanced") || strings.Contains(r.Output, "\x1b") {
+		t.Errorf("power: %+v", r)
+	}
+	r = ask(Request{ID: 3, Action: "power", Args: []string{"performance"}})
+	if r.OK || r.Exit != 4 {
+		t.Errorf("a failing action: %+v", r)
+	}
+	r = ask(Request{ID: 4, Action: "power", Args: []string{"; rm -rf /"}})
+	if r.OK || !strings.Contains(r.Error, "isn't one of") {
+		t.Errorf("a bad argument: %+v", r)
+	}
+	r = ask(Request{ID: 5, Action: "shell"})
+	if r.OK || !strings.HasPrefix(r.Error, "no such action") {
+		t.Errorf("an unknown action: %+v", r)
+	}
+	r = ask(Request{ID: 6, Action: "set", Args: []string{"HALOGEN_ACCESS_LOG", "off"}})
+	if !r.OK {
+		t.Errorf("set: %+v", r)
+	}
+	if b, _ := os.ReadFile(c.Configs + "/halogen.env"); !strings.Contains(string(b), "\nHALOGEN_ACCESS_LOG=off\n") {
+		t.Errorf("halogen.env: %q", b)
+	}
+
+	// Busy: another action holds the lock.
+	d.mu.Lock()
+	d.lastMu.Lock()
+	d.running = "upgrade"
+	d.lastMu.Unlock()
+	r = ask(Request{ID: 7, Action: "power", Args: []string{"balanced"}})
+	d.lastMu.Lock()
+	d.running = ""
+	d.lastMu.Unlock()
+	d.mu.Unlock()
+	if r.OK || !strings.Contains(r.Error, "busy") || !strings.Contains(r.Error, "upgrade") {
+		t.Errorf("busy: %+v", r)
+	}
+
+	// Not a request, then a caller that isn't allowed.
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Write([]byte("hello\n"))
+	buf := make([]byte, 200)
+	n, _ := conn.Read(buf)
+	conn.Close()
+	if !strings.Contains(string(buf[:n]), "not a request") {
+		t.Errorf("garbage: %q", buf[:n])
+	}
+	deny.Store(true)
+	r = ask(Request{ID: 8, Action: "list"})
+	if r.OK || r.Error != "not allowed" {
+		t.Errorf("not allowed: %+v", r)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if !strings.Contains(log.String(), "asked") {
+		t.Errorf("log: %q", log.String())
+	}
+}
+
+func TestDaemonIdle(t *testing.T) {
+	c := daemonConfig(t)
+	sock := filepath.Join(t.TempDir(), "api.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{c: c, acts: actions(), allowed: func(uint32) bool { return true }, logf: func(string, ...any) {}}
+	d.idleTick = 10 * time.Millisecond
+	done := make(chan error)
+	go func() { done <- d.serve(context.Background(), l, 50*time.Millisecond) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no idle exit")
+	}
+}
+
+// The Settings screen applies a value through halosd after asking, and R restarts Halogen.
+func TestApply(t *testing.T) {
+	c := daemonConfig(t)
+	write(t, c.Halogenct+"2", "#!/bin/sh\necho \"halogenctl $*\"\n")
+	os.Chmod(c.Halogenct+"2", 0o755)
+	c.Socket = filepath.Join(t.TempDir(), "api.sock")
+	l, err := net.Listen("unix", c.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dc := c
+	dc.Halogenct = c.Halogenct + "2"
+	d := &daemon{c: dc, acts: actions(), allowed: func(uint32) bool { return true }, logf: func(string, ...any) {}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.serve(ctx, l, 0)
+
+	m := newModel(context.Background(), c)
+	run(m, m.readOS())
+	run(m, m.readHal())
+	run(m, m.readSettings())
+	m.screen = screenSettings
+	find := func(name string) int {
+		for n, i := range m.shownSettings() {
+			if m.settings[i].Name == name {
+				return n
+			}
+		}
+		t.Fatalf("no %s", name)
+		return 0
+	}
+	m.setSel = find("HALOGEN_ACCESS_LOG")
+	m.key("enter")
+	m.key("home")
+	m.key("down") // quiet
+	m.key("enter")
+	if m.edit == nil || m.edit.ask == nil {
+		t.Fatal("no question")
+	}
+	run(m, m.key("y"))
+	if m.applying != "" || !strings.HasPrefix(m.notice, "Done: set HALOGEN_ACCESS_LOG") {
+		t.Fatalf("apply: %q", m.notice)
+	}
+	if b, _ := os.ReadFile(c.Configs + "/halogen.env"); !strings.Contains(string(b), "\nHALOGEN_ACCESS_LOG=quiet\n") {
+		t.Errorf("halogen.env: %q", b)
+	}
+	if _, ok := m.preview["HALOGEN_ACCESS_LOG"]; ok {
+		t.Error("the preview stayed after applying")
+	}
+	run(m, m.readSettings()) // what applied() asks for next
+	m.setSel = find("HALOGEN_ACCESS_LOG")
+	if s := m.settings[m.shownSettings()[m.setSel]]; s.Value != "quiet" {
+		t.Errorf("not read again: %+v", s)
+	}
+
+	m.setSel = find("Power profile")
+	m.key("enter")
+	m.key("end") // performance: the fake halosctl fails it
+	m.key("enter")
+	run(m, m.key("enter"))
+	if !strings.HasPrefix(m.notice, "Not applied (power performance)") || !strings.Contains(m.notice, "halosctl power performance") {
+		t.Fatalf("a failure: %q", m.notice)
+	}
+
+	m.key("R")
+	if !strings.Contains(ansi.Strip(m.render()), "Restart Halogen now?") {
+		t.Fatal("R doesn't ask")
+	}
+	run(m, m.key("y"))
+	if !strings.Contains(m.notice, "halogenctl restart") {
+		t.Fatalf("restart: %q", m.notice)
+	}
+	m.key("R")
+	m.key("n")
+	if m.askRestart || m.notice != "Halogen wasn't restarted." {
+		t.Fatal("R then n")
+	}
+
+	// halosd off: said plainly.
+	m.cfg.Socket = filepath.Join(t.TempDir(), "none.sock")
+	m.setSel = find("Dashboard")
+	m.key("enter")
+	m.key("home")
+	m.key("enter")
+	run(m, m.key("enter"))
+	if !strings.HasPrefix(m.notice, "Not applied: halosd doesn't answer") {
+		t.Fatalf("no halosd: %q", m.notice)
+	}
+}
+
+// Each action's command line as halosctl and halogenctl take it: the command first, --yes last,
+// and only for commands that ask (power, dashboard and fail2ban refuse it).
+func TestActionArgv(t *testing.T) {
+	c := defaultConfig()
+	acts := actions()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"power", []string{"balanced"}, "/usr/bin/halosctl power balanced"},
+		{"dashboard", []string{"off"}, "/usr/bin/halosctl dashboard off"},
+		{"fail2ban", []string{"on"}, "/usr/bin/halosctl fail2ban on"},
+		{"https", []string{"self-signed"}, "/usr/bin/halosctl https self-signed --yes"},
+		{"switch", []string{"edge"}, "/usr/bin/halosctl switch edge --yes"},
+		{"npu", []string{"off"}, "/usr/bin/halosctl npu off --yes"},
+		{"upgrade", nil, "/usr/bin/halosctl upgrade --yes"},
+		{"api-key", []string{"off"}, "/usr/bin/halogenctl api-key off --yes"},
+		{"records", []string{"on"}, "/usr/bin/halogenctl records on --yes"},
+		{"cache", []string{"off"}, "/usr/bin/halogenctl cache off --yes"},
+		{"web-search", []string{"bundled"}, "/usr/bin/halogenctl web-search bundled --yes"},
+		{"flash-use", []string{"auto"}, "/usr/bin/halogenctl flash use auto --yes"},
+		{"halogen-restart", nil, "/usr/bin/halogenctl restart"},
+	} {
+		if got := strings.Join(acts[tc.name].argv(c, tc.args), " "); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// flash-use refuses a checkpoint that isn't downloaded (halogenctl would download it first).
+func TestFlashOnDisk(t *testing.T) {
+	c := daemonConfig(t)
+	ctx := context.Background()
+	write(t, c.Models+"/flash/mine/halos.info", "repo=x\n")
+	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "repo=peonist-ai/x\n")
+	for name, ok := range map[string]bool{"official": true, "auto": true, "flash-next": true, "mine": true, "27b": true,
+		"35b-a3b": false, "other": false} {
+		err := flashOnDisk(ctx, c, []string{name})
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "sudo halogenctl flash use "+name) {
+			t.Errorf("%s: no command in %v", name, err)
+		}
+	}
+}
