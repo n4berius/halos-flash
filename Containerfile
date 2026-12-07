@@ -216,6 +216,8 @@ RUN set -eu; \
     # The console (built and tested in Containerfile.helpers) runs here too, and wants root.
     /usr/bin/halos --help | grep -q 'sudo halos console'; \
     if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
+    # Its history service (halos collect) refuses to start outside its unit and as root.
+    if STATE_DIRECTORY=/tmp /usr/bin/halos collect < /dev/null > /dev/null 2>&1; then echo "halos collect ran as root" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every
     # file's time to 0, which would make time-checked caches look stale at every run).
@@ -323,6 +325,7 @@ RUN set -eu; \
     grep -qx 'StrictForwardPorts=yes' /etc/firewalld/firewalld.conf; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
     systemctl enable halos-dashboard.service; \
+    systemctl enable halos-history.service; \
     systemctl enable halos-proxy.service; \
     systemctl enable halos-https-refresh.timer; \
     systemctl enable auditd.service audit-rules.service; \

@@ -57,9 +57,12 @@ func (m *model) footer() string {
 		screenOverview: "↑↓ PgUp PgDn scroll  r refresh",
 		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
 		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
-		screenHealth:   "r run selftest  f problems only  ↑↓ select",
+		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history",
 		screenSettings: "↑↓ select  Enter try a value  c set only  x clear previews  r reread",
 	}[m.screen]
+	if m.screen == screenHealth && !m.stView {
+		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest"
+	}
 	if m.screen == screenSettings && m.edit != nil {
 		return sDim.Render(cut(" Editing a preview: Esc cancels. Nothing is saved.", m.w))
 	}

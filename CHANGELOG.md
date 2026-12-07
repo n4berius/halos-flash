@@ -15,9 +15,16 @@ it promotes.
   memory, GPU, temperatures, power), the release and the next boot, every mounted disk, the
   journal and the selftest. Its Engine screen shows what halogen-dashboard's page shows: live
   numbers with their last minutes, a grid of the slots and the KV pool, the prompt cache, the
-  NPU models loaded now and the event log. It only reads: changes still go through `halosctl` and `halogenctl` (#205).
+  NPU models loaded now and the event log. Its Settings screen lists halOS's switches and every
+  Halogen option with its value, default and the command that changes it; Enter tries a new
+  value and checks it, as a preview only. Its Health screen draws 1 hour to 30 days of history:
+  CPU, memory, disk and network traffic, GPU, temperatures and power (from the new
+  `halos-history.service`, which saves them every 10 seconds), and Halogen's speeds, requests,
+  KV pool and cache hits (from the dashboard). It reads the machine itself, not through
+  `halosctl` or `halogenctl` (only the selftest still runs through `halogenctl`). It only reads:
+  changes still go through `halosctl` and `halogenctl` (#205).
 - `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
-  the same facts as JSON, for scripts and for the console (#205).
+  the same facts as JSON, for scripts (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
   GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU (#203).
 - Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull

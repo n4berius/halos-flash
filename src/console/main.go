@@ -20,7 +20,9 @@ const usage = `usage: sudo halos console
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal and the selftest. It
-            changes nothing. Keys: 1-4 or Tab for the screens, q to quit.
+            changes nothing. Keys: 1-5 or Tab for the screens, q to quit.
+  collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
+            for the console's Health screen. Not for running by hand.
 `
 
 func main() {
@@ -33,6 +35,8 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "console":
+	case "collect": // halos-history.service, as a user of its own
+		os.Exit(collectMain(defaultConfig()))
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return

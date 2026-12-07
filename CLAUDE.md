@@ -389,22 +389,43 @@ name, but allows saying halOS runs Halogen.
   names them `halos-root`, `-var`, `-log`, `-audit`, `-home`, `-configs`, `-logs`, `-models` (VG `halos`);
   older installs keep Anaconda's `<product>_<hostname>` names (freyja: `halogen_freyja`).
 - Console (phase 1 and 2 of the owner's console plan, Claude Doc "halOS console: one TUI and a remote
-  client"): `sudo halos console` (`src/console`) is read-only and root-only. It reads `halosctl
-  version --json` (at start and on `r` only: bootc status is under the os-update audit key),
-  `halogenctl status --json` (every 5 min and on `r`: render-config twice through systemd-run, an
-  audit record each) and `halogenctl selftest --json` (one JSON object per line: header, checks as
+  client"): `sudo halos console` (`src/console`) is read-only and root-only. The owner means to
+  retire halosctl and halogenctl, so it reads the machine itself (`native.go`): bootc's `status
+  --format=json` and `release.env` (at start and on `r` only: bootc is under the os-update audit
+  key), systemctl (`--user is-active` as halogen: uid 970, `XDG_RUNTIME_DIR`, its own session),
+  root's files under `/etc` and `/var/lib/halos`, and Halogen's files (`/srv/configs`,
+  `/srv/models/flash/*/halos.info`) only as halogen, by running itself (`halos _read <file>`:
+  `O_NOFOLLOW|O_NONBLOCK`, plain files only, 1 MiB, 5 s), every 30 s. It mirrors render-config's
+  checkpoint choice (auto by memory, a name not verified = official) but doesn't run it. Only
+  `halogenctl selftest --json` is still called (one JSON object per line: header, checks as
   they run, summary; on fd 3, everything else to /dev/null; `as_owner`/`run`/`run_alone` close fd 3
-  so nothing run as halogen can write to or hold the report), the dashboard's
+  so nothing run as halogen can write to or hold the report). The dashboard's
   `127.0.0.1:18732/api/snapshot` (never Halogen's `/metrics`: one reader only; the Engine screen
   draws all of it like the dashboard's page: info, `/cache`, the latest sample, NPU models loaded,
-  events; `/api/series` once at start for 4 min of sparklines at the 2 s poll step), Halogen's `/health`
+  events; `/api/series` once at start for 4 min of sparklines at the 2 s poll step, and for the
+  Health history at span/width steps), Halogen's `/health`
   when the dashboard is off, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Storage lists every mount from `/proc/self/mountinfo`
   whose source is under `/dev` (no network file system, whose statfs could hang), once per
   major:minor (the device's own top folder wins, so bootc's bind mounts of `/sysroot` don't show). Every
   string drawn goes through `clean` (an allow-list: graphic characters and space; format characters
   go). Commands run in their own process group, killed whole at their limit or on quit, with
   `WaitDelay`; HTTP follows no redirect and no proxy; journal lines over 1 MiB are skipped; user
-  units show as `<uid>/<unit>`, self-given names in brackets. Next phases (root
+  units show as `<uid>/<unit>`, self-given names in brackets. Settings screen (`settings.go`,
+  `settingsview.go`; owner asked for a "fake edit" to make real later): halOS's switches read
+  where halosctl/halogenctl keep them (the UPS line's target only, never its password), and
+  every option of the installed `halogen.env.default` with `halogen.env`'s value, `option-kinds`
+  (the same checks as settings-tui's `Kind.check`; a form regex RE2 can't compile is checked as
+  one line), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
+  typed value; an accepted value goes into `m.preview` only. History (`history.go`,
+  `healthview.go`): `halos collect` is `halos-history.service` (DynamicUser, its StateDirectory
+  `/var/lib/private/halos-history` only, no network, `ProtectProc=invisible` but not
+  `ProcSubset=pid`, which hides /proc/stat, nor `PrivateNetwork`, which would hide the host's
+  `/proc/net/dev`); every 10 s a row of CPU, memory, swap, disk B/s (whole disks with a
+  `/sys/block/*/device`), network B/s (interfaces with a device link), GPU, GTT, temperatures,
+  power, load into `raw-<UTC day>.csv` (kept 2 days) and minute averages into `min-<day>.csv`
+  (30 days); it refuses root or no `STATE_DIRECTORY`. The console reads them as root with
+  `O_NOFOLLOW|O_NONBLOCK`, plain files, 16 MiB, numbers 0..1e15 only; spans over a day read the
+  minute files. Selftest `history`. Next phases (root
   `halosd`, actions, laptop client over SSH forced command, opt-in lockdown) wait for the owner.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`

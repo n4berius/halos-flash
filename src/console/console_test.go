@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -277,7 +278,7 @@ case "$*" in
 		case "/api/snapshot":
 			w.Write([]byte(fakeSnapshot))
 		case "/api/series":
-			if r.URL.Query().Get("step") != "2000" {
+			if q := r.URL.Query(); q.Get("step") == "" || q.Get("from") >= q.Get("to") {
 				http.Error(w, "step", 400)
 				return
 			}
@@ -306,6 +307,7 @@ case "$*" in
 	write(t, d+"/dev/accel/accel0", "")
 	write(t, d+"/mountinfo", "3 1 253:3 / "+d+" rw - xfs /dev/mapper/halos-models rw\n")
 	c.Mounts = d + "/mountinfo"
+	c.History = d + "/history"
 	return c
 }
 
@@ -444,6 +446,7 @@ func TestConsole(t *testing.T) {
 	m.key("home")
 	// The selftest, streamed; stray output is skipped.
 	m.screen = screenHealth
+	m.key("t") // from the history to the selftest
 	m.Update(m.key("r")())
 	for m.running {
 		m.Update(waitCheck(m.stCh, m.stDone)())
@@ -642,5 +645,115 @@ func TestSettings(t *testing.T) {
 		m.key("enter")
 		m.key("down")
 		os.WriteFile(filepath.Join(os.Getenv("HALOS_CONSOLE_PREVIEW"), "settings-edit.ans"), []byte(m.render()), 0o644)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	c := fakeConfig(t)
+	d := t.TempDir()
+	write(t, c.Proc+"/diskstats", " 259 0 nvme0n1 10 0 1000 0 20 0 2000 0\n 259 1 nvme0n1p1 10 0 1000 0 20 0 2000 0\n 253 0 dm-0 1 0 9999 0 1 0 9999 0\n")
+	write(t, c.Sys+"/block/nvme0n1/device/x", "")
+	write(t, c.Proc+"/net/dev", "Inter-|\n face |\n    lo: 500 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n  eno1: 1000 1 0 0 0 0 0 0 4000 1 0 0 0 0 0 0\n")
+	write(t, c.Sys+"/class/net/eno1/device/x", "")
+	k := &collector{c: c, dir: d}
+	t0 := time.Date(2026, 12, 7, 11, 59, 50, 0, time.UTC)
+	// Old files go; other names stay.
+	write(t, d+"/raw-2026-12-01.csv", "t,cpu\n")
+	write(t, d+"/min-2026-11-01.csv", "t,cpu\n")
+	write(t, d+"/min-2026-11-20.csv", "t,cpu\n1700000000,5\n")
+	write(t, d+"/notes.txt", "")
+	if err := k.step(t0); err != nil {
+		t.Fatal(err)
+	}
+	for f, want := range map[string]bool{"raw-2026-12-01.csv": false, "min-2026-11-01.csv": false, "min-2026-11-20.csv": true, "notes.txt": true} {
+		if _, err := os.Stat(d + "/" + f); (err == nil) != want {
+			t.Fatalf("prune: %s", f)
+		}
+	}
+	write(t, c.Proc+"/stat", "cpu  200 0 200 700 100 0 0 0 0 0\n")
+	write(t, c.Proc+"/diskstats", " 259 0 nvme0n1 10 0 3000 0 20 0 2000 0\n 253 0 dm-0 1 0 99999 0 1 0 9999 0\n")
+	write(t, c.Proc+"/net/dev", "  eno1: 11000 1 0 0 0 0 0 0 4000 1 0 0 0 0 0 0\n")
+	if err := k.step(t0.Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.step(t0.Add(70 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(d + "/raw-2026-12-07.csv")
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 || lines[0] != "t,"+strings.Join(histCols, ",") {
+		t.Fatalf("raw:\n%s", raw)
+	}
+	f := strings.Split(lines[1], ",")
+	// All 200 new jiffies busy; 2000 sectors read in 10 s; 10000 bytes in on eno1 only.
+	if f[1] != "100" || f[4] != "102400" || f[5] != "0" || f[6] != "1000" || f[7] != "0" || f[8] != "87" {
+		t.Fatalf("row: %v", f)
+	}
+	if b, _ := os.ReadFile(d + "/min-2026-12-07.csv"); !strings.Contains(string(b), fmt.Sprintf("\n%d,100,", t0.Add(10*time.Second).Unix())) {
+		t.Fatalf("minute:\n%s", b)
+	}
+	// A link in the folder is neither written through nor read.
+	os.Symlink("/etc/passwd", d+"/raw-2026-12-08.csv")
+	if err := appendRow(d, "raw", time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), "1,2\n"); err == nil {
+		t.Fatal("wrote through a link")
+	}
+	h := readHistory(d, t0.Add(-time.Hour), t0.Add(time.Hour), 120)
+	got := 0
+	for _, x := range h["cpu"] {
+		if !math.IsNaN(x) {
+			got++
+		}
+	}
+	if got != 1 || len(h["disk_read"]) != 120 || h["disk_read"][61] != 0 {
+		t.Fatalf("read back: %d %v", got, h["cpu"][58:62])
+	}
+	// Hostile numbers are skipped.
+	u := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC).Unix()
+	write(t, d+"/raw-2026-12-06.csv", fmt.Sprintf("t,cpu,gpu\n%d,NaN,1e300\n%d,-5,7\nx,1\n", u, u+10))
+	if h := readHistory(d, time.Unix(u, 0), time.Unix(u+60, 0), 6); !math.IsNaN(h["cpu"][0]) || h["gpu"][1] != 7 || !math.IsNaN(h["gpu"][0]) {
+		t.Fatalf("hostile: %v %v", h["cpu"], h["gpu"])
+	}
+	// The screen, at every size, with and without the dashboard.
+	c.History = d
+	m := newModel(context.Background(), c)
+	m.now = func() time.Time { return t0.Add(2 * time.Minute) }
+	m.screen = screenHealth
+	for _, size := range [][2]int{{140, 45}, {100, 30}, {80, 24}, {60, 20}} {
+		drive(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for r := 0; r < len(histRanges); r++ {
+			run(m, m.key("right"))
+			checkFrame(t, m.render(), size[0], size[1])
+		}
+	}
+	if m.hRange != 0 || m.histOS == nil || m.histHal == nil || m.histHalErr != "" {
+		t.Fatalf("history state: %d %q", m.hRange, m.histHalErr)
+	}
+	drive(t, m, tea.WindowSizeMsg{Width: 140, Height: 45})
+	run(m, m.readHist())
+	plain := ansi.Strip(m.render())
+	for _, want := range []string{"This machine", "Halogen", "CPU", "now 100%", "Generation speed", "1h"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("history lacks %q:\n%s", want, plain)
+		}
+	}
+	if os.Getenv("HALOS_CONSOLE_PREVIEW") != "" {
+		g := float64(1 << 30)
+		n := m.histWidth()
+		m.histOS, m.histHal = map[string][]float64{}, map[string][]float64{}
+		for i := 0; i < n; i++ {
+			x := float64(i)
+			wave := (math.Sin(x/7) + 1) / 2
+			for k, v := range map[string]float64{"cpu": 15 + 60*wave, "mem": 70*g + 20*g*wave, "swap": 0, "disk_read": 40e6 * wave * wave,
+				"disk_write": 5e6 + 3e6*math.Cos(x/3), "net_rx": 2e6 * wave, "net_tx": 6e5 * wave, "gpu": 30 + 65*wave, "gtt": 82*g + 6*g*wave,
+				"gpu_temp": 55 + 20*wave, "cpu_temp": 50 + 18*wave, "gpu_power": 40 + 50*wave, "load": 2 + 4*wave} {
+				m.histOS[k] = append(m.histOS[k], v)
+			}
+			for k, v := range map[string]float64{"gen_speed": 38 + 10*wave, "throughput": 20 + 60*wave, "prefill_speed": 900 + 900*wave,
+				"requests_per_min": 3 + 12*wave, "busy_slots": 1 + 5*wave, "queued": math.Max(0, 3*wave-1.5), "kv_use": 0.2 + 0.6*wave,
+				"prompt_cache_hit_rate": 0.7 + 0.2*wave, "draft_acceptance": 0.6 + 0.1*wave, "mean_service_time": 4 + 6*wave} {
+				m.histHal[k] = append(m.histHal[k], v)
+			}
+		}
+		os.WriteFile(filepath.Join(os.Getenv("HALOS_CONSOLE_PREVIEW"), "history.ans"), []byte(m.render()), 0o644)
 	}
 }

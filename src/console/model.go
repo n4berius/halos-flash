@@ -88,6 +88,12 @@ type model struct {
 	sel      int
 	problems bool
 
+	hRange     int // histRanges
+	histOS     map[string][]float64
+	histHal    map[string][]float64
+	histHalErr string
+	stView     bool // the Health screen shows the selftest, not the history
+
 	settings []Setting
 	setErr   string
 	setSel   int
@@ -244,7 +250,8 @@ func (m *model) readSeries() tea.Cmd {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs(), m.readSettings())
+	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs(), m.readSettings(),
+		m.readHist(), after(histEvery, histTick{}))
 }
 
 func push(h []float64, v float64) []float64 {
@@ -319,6 +326,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.endpoint = msg.endpoint
 		}
 		return m, m.readSettings() // the channel and edition come from here
+	case histTick:
+		if m.screen == screenHealth && !m.stView {
+			return m, tea.Batch(m.readHist(), after(histEvery, histTick{}))
+		}
+		return m, after(histEvery, histTick{})
+	case histMsg:
+		if msg.rng == m.hRange {
+			m.histOS, m.histHal, m.histHalErr = msg.os, msg.hal, msg.halErr
+		}
 	case settingsMsg:
 		m.settings, m.setErr = msg.list, ""
 		if msg.err != nil {
@@ -431,6 +447,41 @@ func (m *model) key(k string) tea.Cmd {
 	case screenSettings:
 		return m.settingsKey(k)
 	case screenHealth:
+		if k == "t" {
+			m.stView = !m.stView
+			if !m.stView {
+				return m.readHist()
+			}
+			return nil
+		}
+		if !m.stView {
+			switch k {
+			case "r":
+				return m.readHist()
+			case "left", "h", "[":
+				m.hRange = (m.hRange + len(histRanges) - 1) % len(histRanges)
+				m.off[screenHealth] = 0
+				return m.readHist()
+			case "right", "l", "]":
+				m.hRange = (m.hRange + 1) % len(histRanges)
+				m.off[screenHealth] = 0
+				return m.readHist()
+			case "up", "k":
+				m.off[m.screen]--
+			case "down", "j":
+				m.off[m.screen]++
+			case "pgup", "b":
+				m.off[m.screen] -= 10
+			case "pgdown", "space":
+				m.off[m.screen] += 10
+			case "home", "g":
+				m.off[m.screen] = 0
+			case "end", "G":
+				m.off[m.screen] = 1 << 30
+			}
+			m.off[m.screen] = max(0, m.off[m.screen])
+			return nil
+		}
 		list := m.shownChecks()
 		switch k {
 		case "r", "enter":
@@ -517,7 +568,11 @@ func (m *model) render() string {
 	case screenLogs:
 		body = m.viewLogs(bodyH)
 	case screenHealth:
-		body = m.viewHealth(bodyH)
+		if m.stView {
+			body = m.viewHealth(bodyH)
+		} else {
+			body = m.viewHistory(bodyH)
+		}
 	case screenSettings:
 		body = m.viewSettings(bodyH)
 	default:

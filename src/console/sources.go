@@ -33,6 +33,7 @@ type Config struct {
 	Models     string // /var/srv/models (Halogen's: read as halogen)
 	Etc        string // /etc
 	VarLib     string // /var/lib/halos (root's)
+	History    string // halos-history.service's state folder (its own user's)
 	Usr        string // /usr/share/halogen (templates, option kinds, allowed options)
 	HalogenUID int    // the halogen user; -1 in tests (run as the caller)
 	Self       string // this program, run as halogen to read its files
@@ -48,7 +49,7 @@ func defaultConfig() Config {
 		Proc: "/proc", Sys: "/sys", Dev: "/dev",
 		Halogenct: "/usr/bin/halogenctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
-		Etc: "/etc", VarLib: "/var/lib/halos", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos",
+		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos",
 		Endpoint:  "/usr/libexec/halogen/endpoint",
 		Journal:   "/usr/bin/journalctl",
 		Dashboard: "http://127.0.0.1:18732/api/snapshot",
@@ -485,7 +486,7 @@ func cpuPercent(a, b CPUTimes) float64 {
 	return 100 * float64(b.Busy-a.Busy) / float64(b.Total-a.Total)
 }
 
-type Mem struct{ Total, Available uint64 } // bytes
+type Mem struct{ Total, Available, SwapTotal, SwapFree uint64 } // bytes
 
 func readMem(proc string) (Mem, error) {
 	f, err := os.Open(filepath.Join(proc, "meminfo"))
@@ -506,6 +507,10 @@ func readMem(proc string) (Mem, error) {
 			m.Total = n * 1024
 		case "MemAvailable":
 			m.Available = n * 1024
+		case "SwapTotal":
+			m.SwapTotal = n * 1024
+		case "SwapFree":
+			m.SwapFree = n * 1024
 		}
 	}
 	return m, sc.Err()

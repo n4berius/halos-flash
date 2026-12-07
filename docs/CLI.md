@@ -192,7 +192,7 @@ BIOS or Secure Boot change, use `sudo halosctl tang-unlock renew` instead.
 ## halos: the console
 
 `sudo halos console` shows the machine in one full-screen view. It changes nothing. To make
-changes, use `halosctl` and `halogenctl`. Press `1` to `4` (or Tab) to go to a screen, and `q`
+changes, use `halosctl` and `halogenctl`. Press `1` to `5` (or Tab) to go to a screen, and `q`
 to stop.
 
 | Screen | What it shows | Keys |
@@ -200,7 +200,8 @@ to stop.
 | 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed and requests (from the dashboard). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The slots and KV pool panel (see below). Each mounted disk, with its device and file system. The newest log lines | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
 | 2 Engine | The dashboard's page in the terminal. Live values, each with its last 4 minutes: speeds, busy slots, queue, the age of the oldest request, KV pool use, prompt-cache hits, draft acceptance, requests per minute and service time. The slots and KV pool panel. The prompt cache: entries, memory, the disk tier, hits, tokens saved, evictions. The NPU: each NPU model, and which ones are loaded now. The events: restarts, outages and status changes | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
 | 3 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
-| 4 Health | The selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | `r` runs the selftest, `f` shows only warnings and failures |
+| 4 Health | The history over 1 hour, 6 hours, 24 hours, 7 days or 30 days. This machine: CPU, memory, swap, disk read and write, network in and out, GPU use and memory, temperatures, GPU power and load. Halogen: speeds, requests a minute, busy slots, queue, KV pool use, prompt-cache hits, draft acceptance and time per request. Each chart shows the value now, the average and the peak. `t` goes to the selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | History: the left and right arrows change the span, `r` reads it again. Selftest: `r` runs it, `f` shows only warnings and failures. `t` changes between the two |
+| 5 Settings | halOS's switches (channel, edition, power profile, dashboard, HTTPS, fail2ban, SSH, disk unlock, UPS), Halogen's switches (checkpoint, API key, records, prompt cache, web search) and every Halogen option: its value now, where the value comes from, the default, what it takes and the command that changes it. The UPS password is never shown | Enter tries a new value: a list of choices, or a value that you type, checked as `halogenctl settings` checks it. It is a preview only: nothing is saved. `c` shows only what `halogen.env` sets, `x` removes the previews |
 
 The slots and KV pool panel shows one cell for each slot (green when busy), the KV pool as a
 grid of cells (blue: used; yellow: reserved for the requests that run now; grey: free), the
@@ -208,8 +209,12 @@ regions of the pool (green: a request writes in it; purple: a conversation keeps
 turns) and the entries of the prompt cache. Halogen gives totals, not the place of each
 request in the pool, so the grid shows how full the pool is, not a map.
 
-The live numbers of Halogen come from the dashboard. If the dashboard is off
-(`halosctl dashboard off`), the console tells only if Halogen answers. You can use the console
+The live numbers and the history of Halogen come from the dashboard, which keeps 30 days. If
+the dashboard is off (`halosctl dashboard off`), the console tells only if Halogen answers. The
+history of the machine comes from `halos-history.service`. It saves the numbers every
+10 seconds in `/var/lib/private/halos-history/`: each 10-second value for 2 days, and the
+average of each minute for 30 days (less than 10 MB in total). The service has no network and
+can write only in that folder. You can use the console
 over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 
 ## Files
@@ -229,6 +234,7 @@ over SSH too: `ssh -t <admin>@<machine> sudo halos console`.
 | `/srv/configs/searxng/settings.yml` | SearXNG's settings, when web search uses SearXNG on this machine |
 | `/etc/halos/web-search.env` | Which web search is on, and the address of your own SearXNG (root's, written by `halogenctl web-search`) |
 | `/srv/models/` | The models, and your own checkpoints |
+| `/var/lib/private/halos-history/` | The history that the console shows: CPU, memory, disk, network and GPU numbers (`halos-history.service`) |
 | `/etc/halos/https.env` | The HTTPS setting (only root can change it) |
 | `/etc/halos/https/` | Your certificate and key, and the credential of the DNS provider for Let's Encrypt (only root) |
 | `/srv/configs/hf-token` | Your Hugging Face token, if you saved one |
