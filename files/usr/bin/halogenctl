@@ -764,7 +764,7 @@ case "${1:-status}" in
         if [ "$(flash_family "$name")" = 27b ] && [ "$want" != official ]; then
           echo "$name is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships." >&2; exit 1
         elif [ "$(flash_family "$name")" = 35b-a3b ] && [ "$want" != official ]; then
-          echo "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the qwen4-35b-a3b-drafter-v1.hgn beside it when there is one." >&2; exit 1
+          echo "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the qwen4-35b-a3b-drafter-v2.hgn (or -v1) beside it when there is one." >&2; exit 1
         fi
         # shellcheck disable=SC2016 # awk expands them.
         now="$( { as_owner awk -F= -v n="$name" '$1 == n { v = substr($0, length($1) + 2) } END { print v }' "$configs/flash-drafter" 2> /dev/null || true; } | tr -cd 'A-Za-z0-9._-')"
