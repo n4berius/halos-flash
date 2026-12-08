@@ -53,10 +53,10 @@ elif [ "$fetch" = activating ]; then
     pct=$(( have * 100 / needed_gib )); [ "$pct" -le 99 ] || pct=99
     state="downloading models ${pct}%"
   fi
-elif [ "$fetch" = failed ]; then state="download failed: sudo halogenctl fetch-logs"
+elif [ "$fetch" = failed ]; then state="download failed: sudo halos fetch-logs"
 elif [ "$server" = active ] || [ "$server" = activating ] || [ "$server" = reloading ]; then state=starting
 elif [ -z "$server" ]; then state="starting up"
-else state="stopped: sudo halogenctl logs"
+else state="stopped: sudo halos logs"
 fi
 
 # The address apps should use, as other machines can reach it (the endpoint helper: Let's
@@ -93,7 +93,7 @@ free="$(df --output=avail --block-size=1G "$models" 2>/dev/null | tail -n 1 | tr
 motd="$remote
 $(sed 's/^/  /' "$version")${free:+
   Models:    ${free} GiB free in /srv/models}
-  More:      sudo halos version, sudo halogenctl status"
+  More:      sudo halos version, sudo halos status"
 put "$run/motd.d/50-halos" "$motd" || true
 
 # The names of your models for halogenctl's tab completion, which runs as you under sudo and

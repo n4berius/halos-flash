@@ -12,7 +12,7 @@
 # Halogen on the halos-search network (root's drop-in), where the search container (bundled SearXNG
 # or the relay to your own) stands at 10.89.250.2:8080; root's /etc/halos/web-search.env says which.
 # The API key (/srv/configs/api-key, mounted at /run/secrets/halogen-api-key) is required unless
-# sudo halogenctl api-key off made root's /etc/halos/api-key-off, which halogen can't write.
+# sudo halos api-key off made root's /etc/halos/api-key-off, which halogen can't write.
 # Halogen's own draft head file (qwen38-flash-next-drafter-r2-ht4.hgn) drafts beside the official
 # checkpoint on its own, and halOS names it for your own checkpoints too (HALOGEN_CK_OVERLAY, with
 # the two rules Halogen's entrypoint sets beside it), unless /srv/configs/flash-drafter (sudo
@@ -363,7 +363,7 @@ if [ -f "$api_key_off" ] && [ -e "$search_dropin" ]; then
   echo "halogen-config: the API key stays on: web search is on, and its container reaches the API (sudo halogenctl web-search off first)" >&2
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key
 elif [ -f "$api_key_off" ]; then
-  echo "halogen-config: the API key is off (sudo halogenctl api-key off): anyone who can reach port 8731 can use the API" >&2
+  echo "halogen-config: the API key is off (sudo halos api-key off): anyone who can reach port 8731 can use the API" >&2
 else
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key
 fi

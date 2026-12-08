@@ -23,6 +23,9 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             (--json for scripts). upgrade, switch <channel>, rollback [--to <release>] and
             npu on|off stage another image for the next boot; power sets the firmware's power
             profile; history lists every change. sudo halos version --help says more.
+  status    Halogen: its services, the Flash checkpoint served, the model id (--json). Also
+            start, stop, restart, logs, fetch-logs, doctor, config, options, selftest, api-key
+            and hf-token, as halogenctl had them. sudo halos status --help says more.
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal, the selftest, history
@@ -74,6 +77,11 @@ func main() {
 		e := osHooks()
 		scrubHooks()
 		os.Exit(osMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) >= 2 && engineCommands[os.Args[1]] { // root: the engine commands that were halogenctl's (enginecmd.go)
+		e := osHooks()
+		scrubHooks()
+		os.Exit(engineMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "recovery" { // root (recovery.go)
 		os.Exit(recoveryMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

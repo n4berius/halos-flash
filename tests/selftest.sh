@@ -666,7 +666,7 @@ for wait in FAKE_JOB=42 FAKE_FETCH=activating; do
   expect '^WARN server:.*waiting.*fetch-logs'; refuse '^FAIL (server|api-)'
 done
 FAKE_STATE=inactive FAKE_JOB='Failed to connect to bus' "$selftest" > "$work/out" 2>&1 || true
-expect '^FAIL server:.*halogenctl start'
+expect '^FAIL server:.*halos start'
 FAKE_STATE=inactive FAKE_FETCH=failed "$selftest" > "$work/out" 2>&1 || true
 expect '^FAIL server:.*download and check step failed.*fetch-logs'
 FAKE_STATE=deactivating "$selftest" > "$work/out" 2>&1 || true

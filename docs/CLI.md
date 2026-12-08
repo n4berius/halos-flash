@@ -108,16 +108,20 @@ after a change, halOS puts back the previous setting automatically.
 
 ### The server
 
+The commands shown as `halos` are part of `halos` (on `linux-next`), with the same names. The old
+names, such as `sudo halogenctl status`, still work: halogenctl gives them to `halos`. Older
+releases have only the `halogenctl` names. The other halogenctl commands move to `halos` next.
+
 | Command | What it does |
 |---|---|
-| `halogenctl status` | Shows the state of the download-and-check step and of the server, which Flash checkpoint Halogen serves, and the model name that apps must use. This is the default. |
-| `sudo halogenctl status --json` | Gives the same data as JSON, for scripts. It contains no secret. |
-| `halogenctl start`, `stop`, `restart` | Starts, stops or restarts Halogen. Before a restart, it downloads only what is missing or changed. |
-| `halogenctl logs [lines]` | Shows the logs of Halogen and of the download step together (100 lines by default). On a terminal, it shows new lines as they come. |
-| `halogenctl fetch-logs [lines]` | Shows only the log of the download-and-check step. |
-| `halogenctl api-key` | Prints the API key that apps need (`/srv/configs/api-key`). |
-| `halogenctl api-key status` | Shows if Halogen requires the [API key](GUIDE.md#the-api-key) (on, the default) or not (off). |
-| `halogenctl api-key on\|off [--yes]` | Requires the API key again, or stops requiring it. `off` asks first, and refuses while web search is on. If Halogen runs, both restart it. The key itself does not change. |
+| `halos status` | Shows the state of the download-and-check step and of the server, which Flash checkpoint Halogen serves, and the model name that apps must use. This is the default. |
+| `sudo halos status --json` | Gives the same data as JSON, for scripts. It contains no secret. |
+| `halos start`, `stop`, `restart` | Starts, stops or restarts Halogen. Before a restart, it downloads only what is missing or changed. |
+| `halos logs [lines]` | Shows the logs of Halogen and of the download step together (100 lines by default). On a terminal, it shows new lines as they come. |
+| `halos fetch-logs [lines]` | Shows only the log of the download-and-check step. |
+| `halos api-key` | Prints the API key that apps need (`/srv/configs/api-key`). |
+| `halos api-key status` | Shows if Halogen requires the [API key](GUIDE.md#the-api-key) (on, the default) or not (off). |
+| `halos api-key on\|off [--yes]` | Requires the API key again, or stops requiring it. `off` asks first, and refuses while web search is on. If Halogen runs, both restart it. The key itself does not change. |
 | `halogenctl cache [status]` | Shows if Halogen's [prompt cache on disk](GUIDE.md#prompt-cache-on-disk) is on, and the space that it uses. |
 | `halogenctl cache on\|off [--yes]` | Turns the cache on (the default) or off. If Halogen runs, it restarts Halogen. `off` keeps the saved data, and then Halogen can only read the folder. |
 | `halogenctl cache clear [--yes]` | Asks, then deletes all saved conversation states. It stops Halogen for a short time and starts it again. |
@@ -130,25 +134,25 @@ after a change, halOS puts back the previous setting automatically.
 | `halogenctl web-search restart` | Restarts the search, for example after you change its settings. |
 | `halogenctl records stats` | Shows counts by API, client and finish, the part that the cache supplied, and tool errors. It uses Halogen's own tool: inside Halogen's container while it runs, else in a short-lived copy of the pinned image with only the records folder. |
 | `halogenctl records prune --days <n>\|--gib <g>\|--session <hash>\|--unit <hash>\|--all [--yes]` | Asks, then deletes records. |
-| `halogenctl hf-token [--remove]` | Asks for your Hugging Face read token and saves it, for gated models. It does not show the token. `--remove` deletes it. |
+| `halos hf-token [--remove]` | Asks for your Hugging Face read token and saves it, for gated models. It does not show the token. `--remove` deletes it. |
 
 ### Settings
 
 | Command | What it does |
 |---|---|
 | `halogenctl settings [--editor] [--no-restart]` | Opens the settings screen: the Flash checkpoint, the draft heads, a checklist of NPU models, and Halogen's settings, each with its default. You pick on/off settings, choices and usual numbers from a list, and the screen checks each value that you type. It saves all changes together, then restarts Halogen one time if you choose that. Press `?` on a line for help and examples. **Saved settings** keeps the screen's settings under a name (`/srv/configs/profiles/<name>.env`) to load again later. `--editor` opens `halogen.env` in an editor instead. `--no-restart` saves only (`halos setup` uses it). See [the settings screen](GUIDE.md#the-settings-screen). |
-| `halogenctl config` | Shows the settings that Halogen gets: your allowed settings from `/srv/configs/halogen.env`, then the settings that halOS locks. |
-| `halogenctl options [--new]` | Shows each option of this release, and if it is set, commented out or new in your file. `--new` shows only the options that your file doesn't mention. |
-| `halogenctl doctor` | Checks the settings and the machine before a start (halOS's own checks), and tells what to change. |
+| `halos config` | Shows the settings that Halogen gets: your allowed settings from `/srv/configs/halogen.env`, then the settings that halOS locks. |
+| `halos options [--new]` | Shows each option of this release, and if it is set, commented out or new in your file. `--new` shows only the options that your file doesn't mention. |
+| `halos doctor` | Checks the settings and the machine before a start (halOS's own checks), and tells what to change. |
 
-To change the settings, run `sudo halogenctl settings`. You can also edit the file with `sudo nano /srv/configs/halogen.env`, then run `sudo halogenctl restart`.
+To change the settings, run `sudo halogenctl settings`. You can also edit the file with `sudo nano /srv/configs/halogen.env`, then run `sudo halos restart`.
 
 ### Checks and speed
 
 | Command | What it does |
 |---|---|
-| `halogenctl selftest` | Runs the checklist of the hardware and the setup. It changes nothing. It shows PASS, WARN, FAIL, SKIP or INFO for each item, with what to do. |
-| `sudo halogenctl selftest --json` | Runs the same checklist and writes one JSON object on each line: a header, each item when it is done, and a summary. |
+| `halos selftest` | Runs the checklist of the hardware and the setup. It changes nothing. It shows PASS, WARN, FAIL, SKIP or INFO for each item, with what to do. |
+| `sudo halos selftest --json` | Runs the same checklist and writes one JSON object on each line: a header, each item when it is done, and a summary. |
 | `halogenctl bench [--quick]` | Measures the server while it runs, with Halogen's own tool, and saves the report in `/srv/configs/bench/`. `--quick` takes less than a minute. |
 | `halogenctl bench tools [--quick]` | Measures how well the model calls tools, with [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), while the server runs. A full run is 69 scenarios, three times each, at the settings of the public leaderboard, and takes tens of minutes or more. `--quick` is 15 scenarios, one time. The report goes in `/srv/configs/bench/tools/`. |
 

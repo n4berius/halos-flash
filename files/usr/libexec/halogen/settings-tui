@@ -1270,7 +1270,7 @@ class Screen:
         if ex is not None:
             out.append("  In halogen.env:    %s=%s" % (key, ex))
         out.append("  Back to default:   r on this line, or remove the line from halogen.env")
-        out.append("  What Halogen gets: sudo halogenctl config")
+        out.append("  What Halogen gets: sudo halos config")
         out.append("  Edit by hand:      sudo halogenctl settings --editor")
         out += ["", ("Halogen's docs: " + FLAGS_URL, curses.A_DIM)]
         return key, out
@@ -1290,7 +1290,7 @@ class Screen:
         out.append("  " + (r.why or r.note))
         if lst:
             out += ["", ("Facts", H), "  Size: %s GiB on disk" % lst.gib, "  Licence: " + lst.licence,
-                    "  Access: " + ("gated: accept its terms on Hugging Face, then sudo halogenctl hf-token"
+                    "  Access: " + ("gated: accept its terms on Hugging Face, then sudo halos hf-token"
                                     if lst.access == "gated" else "open: no Hugging Face account needed")]
         out += ["", ("Examples", H), "  Choose it here: Enter or Space, then Review and save",
                 "  Same from a shell: sudo halogenctl flash use %s" % r.name]
@@ -1491,7 +1491,7 @@ class Screen:
             if lst:
                 facts.append("%s GiB" % lst.gib)
                 facts.append("licence " + lst.licence)
-                facts.append("gated: needs your Hugging Face access (sudo halogenctl hf-token)" if lst.access == "gated" else "open")
+                facts.append("gated: needs your Hugging Face access (sudo halos hf-token)" if lst.access == "gated" else "open")
             facts.append(r.why or r.note)
             out += self.wrap("; ".join(facts), w, 2)
             return out
@@ -1858,7 +1858,7 @@ class Screen:
             acts = [("save", "Save")]
         elif self.m.running:
             acts = [("restart", "Save and restart Halogen now (it stops answering for a few minutes)"),
-                    ("save", "Save, restart later (sudo halogenctl restart)")]
+                    ("save", "Save, restart later (sudo halos restart)")]
         else:
             acts = [("restart", "Save and start Halogen"), ("save", "Save only")]
         acts.append(("back", "Back"))

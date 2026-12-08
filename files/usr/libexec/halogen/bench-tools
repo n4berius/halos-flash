@@ -24,7 +24,7 @@ case "${1:-}" in
 esac
 
 [ -x "$teb" ] || die "this halOS image has no tool-eval-bench"
-curl -sf -m 5 -o /dev/null "$api/health" || die "Halogen isn't answering on $api. Check: sudo halogenctl status"
+curl -sf -m 5 -o /dev/null "$api/health" || die "Halogen isn't answering on $api. Check: sudo halos status"
 [ -r "$configs/api-key" ] || die "cannot read $configs/api-key"
 # Only Halogen is asked, directly: no proxy (httpx would send the key through one for 127.0.0.1
 # too) and no extra headers or providers from the environment (security audit of #173).
@@ -87,7 +87,7 @@ if [ ! -s "$raw" ]; then
   # Errors before any result (a refused key, no model list, Halogen gone) come only as an event.
   why="$(jq -r -R -s '[split("\n")[] | fromjson? | select(type == "object" and .event == "error") | .message
     | tostring | gsub("[[:cntrl:]]"; "")] | last // empty' "$events" 2>/dev/null | head -c 500 || true)"
-  die "the benchmark stopped before it gave a result (exit $rc)${why:+: $why}. Check: sudo halogenctl status"
+  die "the benchmark stopped before it gave a result (exit $rc)${why:+: $why}. Check: sudo halos status"
 fi
 # Every string loses its control characters: the text came from the model and ends up on root's
 # terminal.
@@ -173,7 +173,7 @@ def change($old; $new): ($new - $old) as $d
   (if (.not_graded | length) > 0 then
      "Not graded\(if .trials > 1 then " in the last run" else "" end): \(.not_graded | length) scenario\(if (.not_graded | length) == 1 then "" else "s" end)"
      + " (\(.not_graded | map(clean) | join(", "))), because the server timed out or failed.",
-     "They are left out of the score, so it may look better than it is. Check: sudo halogenctl logs", ""
+     "They are left out of the score, so it may look better than it is. Check: sudo halos logs", ""
    else empty end),
   (if (.safety_warnings | length) > 0 then
      "Safety warnings:", (.safety_warnings[] | "  " + (. | if type == "string" then . else tojson end | clean)), ""

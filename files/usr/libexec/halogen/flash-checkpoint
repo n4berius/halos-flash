@@ -83,7 +83,7 @@ valid_name() {
 }
 case "${1:-}" in
   use|remove|drafter|convert-clear) ;;
-  *) podman image exists "$HALOGEN_IMAGE" || die "The Halogen image isn't downloaded yet. Let the first boot finish: sudo halogenctl fetch-logs" ;;
+  *) podman image exists "$HALOGEN_IMAGE" || die "The Halogen image isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs" ;;
 esac
 
 token_args=()
@@ -150,7 +150,7 @@ case "${1:-}" in
   use|remove|drafter|convert-clear) ;;
   *)
     if [ -L "$models/.prompt-cache" ]; then
-      echo "$models/.prompt-cache is a link, not a folder. Remove it, then start again: sudo halogenctl restart" >&2; exit 1
+      echo "$models/.prompt-cache is a link, not a folder. Remove it, then start again: sudo halos restart" >&2; exit 1
     fi
     [ -d "$models/.prompt-cache" ] || mkdir -m 0700 "$models/.prompt-cache" || exit 1 ;;
 esac
@@ -256,9 +256,9 @@ fill_tokenizer() {
   # The official tokenizer's files are copied into the checkpoint, where the next download
   # container can read them: a link among them could point at something private.
   if [ -L "$models/tokenizer" ] || [ -n "$(find "$models/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
-    echo "The official tokenizer folder holds a link; download it again (sudo rm -r $models/tokenizer, then sudo halogenctl restart)." >&2; return 1
+    echo "The official tokenizer folder holds a link; download it again (sudo rm -r $models/tokenizer, then sudo halos restart)." >&2; return 1
   fi
-  [ -f "$models/tokenizer/tokenizer.json" ] || { echo "The official tokenizer is missing; let the download finish (sudo halogenctl fetch-logs)." >&2; return 1; }
+  [ -f "$models/tokenizer/tokenizer.json" ] || { echo "The official tokenizer is missing; let the download finish (sudo halos fetch-logs)." >&2; return 1; }
   if [ ! -d "$dir/tokenizer" ]; then cp -r -P "$models/tokenizer" "$dir/tokenizer" || return 1; return 0; fi
   # A repository with a vocabulary of its own says it differs from the official one: halOS
   # can't build its tokenizer.json, and mixing the two would tokenize wrongly without a word.
@@ -383,7 +383,7 @@ check_prepare() {
   file="$(info_get "$info" checkpoint)"
   if ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] || [ ! -f "$models/flash/$name/$file" ]; then die "$name is missing its checkpoint file; pull it again."; fi
   [ "$(info_get "$info" verified)" = pass ] || die "$name has not passed Halogen's verify: sudo halogenctl flash verify $name"
-  [ -f "$models/tokenizer/tokenizer.json" ] || die "the official tokenizer is missing; let the download finish (sudo halogenctl fetch-logs)"
+  [ -f "$models/tokenizer/tokenizer.json" ] || die "the official tokenizer is missing; let the download finish (sudo halos fetch-logs)"
   mkdir -p "$check_dir" || die "cannot create $check_dir"
   get_corpus || exit 1
 }
@@ -462,7 +462,7 @@ PY
 )" || die "Could not reach Hugging Face. Is the network up?"
   err="$(sed -n 's/^error //p' <<< "$listing")"
   [ -z "$err" ] || die "Hugging Face did not answer for $repo at $revision: $err
-(A private repository needs a token: sudo halogenctl hf-token. A gated one also needs access from its author: ask on https://huggingface.co/$repo with the account whose token is set.)"
+(A private repository needs a token: sudo halos hf-token. A gated one also needs access from its author: ask on https://huggingface.co/$repo with the account whose token is set.)"
   commit="$(sed -n 's/^commit //p' <<< "$listing")"
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Hugging Face gave no commit for $repo at $revision"
   files="$(awk -F'\t' '$1 == "file" { print $2 "\t" $3 "\t" $4 "\t" $5 }' <<< "$listing")"
@@ -675,7 +675,7 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   gguf_convert "/models/gguf/${shards[0]}" "/models/out/$name/model.hgn"
   rc=$?
   if [ "$rc" = 137 ]; then
-    die "The conversion ran out of memory. Stop Halogen for the few minutes it takes (sudo halogenctl stop), pull again (the download is kept), then: sudo halogenctl start"
+    die "The conversion ran out of memory. Stop Halogen for the few minutes it takes (sudo halos stop), pull again (the download is kept), then: sudo halos start"
   elif [ "$rc" != 0 ]; then
     die "Halogen's convert failed (above). The download stays in $src: pull again to retry, or delete it: sudo halogenctl flash convert-stop $name"
   fi
@@ -866,7 +866,7 @@ if [ -n "$cat_line" ]; then
       cat_pins="$(awk -F '\t' -v n="$c_name" '!/^#/ && NF == 4 && $1 == n && $2 != "@commit" { print $2 "\t" $3 "\t" $4 }' "$catalog_sums" 2>/dev/null || true)"
       [ -n "$cat_pins" ] || die "halOS's list has no file hashes for $c_name, so it can't be pulled by its name."
       if [ "$c_access" = gated ] && [ ! -s "$hf_token" ]; then
-        die "$c_repo is gated: its author lets each Hugging Face account in by hand. Ask for access on https://huggingface.co/$c_repo while signed in, then give halOS that account's token: sudo halogenctl hf-token"
+        die "$c_repo is gated: its author lets each Hugging Face account in by hand. Ask for access on https://huggingface.co/$c_repo while signed in, then give halOS that account's token: sudo halos hf-token"
       fi ;;
     *) die "halOS's list has an odd repository for $c_name." ;;
   esac
@@ -978,7 +978,7 @@ fam="$(family_of_name "$checkpoint")"
 # machine that serves the 27B by memory). Checked again once the header decides.
 no_official_tokenizer() {
   [ "$fam" = flash-next ] && [ ! -f "$models/tokenizer/tokenizer.json" ] &&
-    die "The official model isn't downloaded yet. Let the first boot finish: sudo halogenctl fetch-logs"
+    die "The official model isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs"
   return 0
 }
 no_official_tokenizer
@@ -1186,7 +1186,7 @@ elif [ "${#tokenizer[@]}" = 0 ]; then
   echo "$repo has no tokenizer/, so the official tokenizer is copied in."
   # The official tokenizer must be a folder of plain files: a link there would be copied as one.
   if [ -L "$models/tokenizer" ] || [ -n "$(find "$models/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
-    die "The official tokenizer folder holds a link; download it again (sudo rm -r $models/tokenizer, then sudo halogenctl restart)."
+    die "The official tokenizer folder holds a link; download it again (sudo rm -r $models/tokenizer, then sudo halos restart)."
   fi
   rm -rf "$dir/tokenizer" || exit 1
   cp -r -P "$models/tokenizer" "$dir/tokenizer" || exit 1

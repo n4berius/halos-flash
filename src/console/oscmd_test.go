@@ -27,6 +27,11 @@ func TestSetupScript(t *testing.T)      { runShellTest(t, "setup.sh", "bash", "s
 // tests/halosctl.sh: halos https (httpscmd.go) through halosctl, against the real https helper.
 func TestHTTPSScript(t *testing.T) { runShellTest(t, "halosctl.sh", "bash", "openssl", "jq") }
 
+// halogenctl hands its engine commands (status, start, api-key, options...) to halos.
+func TestHalogenctlScript(t *testing.T) {
+	runShellTest(t, "halogenctl.sh", "bash", "script", "jq", "flock")
+}
+
 // runShellTest runs one of tests/*.sh with this test binary as halos.
 func runShellTest(t *testing.T, script string, needs ...string) {
 	for _, p := range needs {

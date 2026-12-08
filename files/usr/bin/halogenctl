@@ -6,6 +6,14 @@ set -euo pipefail
 if [ -n "${SUDO_COMMAND:-}" ]; then
   while read -r v; do unset "$v"; done < <(compgen -v | grep -E '^HALO(S|GEN)_' || true)
 fi
+# The engine commands are halos's now (src/console/enginecmd.go): hand them over, so the old names
+# keep working until halogenctl goes.
+case "${1:-status}" in
+  status|start|restart|stop|logs|fetch-logs|doctor|config|options|selftest|api-key|hf-token)
+    [ "$(id -u)" = 0 ] || { echo "halogenctl: Run it with sudo: sudo halos ${1:-status}" >&2; exit 1; }
+    [ $# -gt 0 ] || set -- status
+    exec "${HALOS_BIN:-/usr/bin/halos}" "$@" ;;
+esac
 unit() { systemctl --user --machine=halogen@.host "$@"; }
 # A start you ask for always runs. halogen.service allows 3 starts in 15 minutes so a crashing
 # GPU can't restart forever, but your own restarts counted towards that too, and a few in a row
@@ -27,10 +35,6 @@ halogen_run() {
   systemd-run --machine=halogen@.host --user --pipe --wait --quiet "$@" < /dev/null 2>&1 | clean
 }
 configs="${HALOGEN_CONFIGS_DIR:-/srv/configs}"
-# logs and fetch-logs keep following only on a terminal, so `| tail` and `> file` finish.
-# An optional second argument sets how many lines to show (default 100).
-follow=(); [ ! -t 1 ] || follow=(-f)
-lines="${2:-100}"
 
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
 flash_choice="$configs/flash-checkpoint"
@@ -79,32 +83,7 @@ served_flash() {
     *) echo unknown ;;
   esac
   why="$(grep '^halogen-config: .*official one' <<< "$out" | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]' || true)"
-  echo "${why:-see sudo halogenctl config and sudo halogenctl logs}"
-}
-# A unit's state in halogen's service manager, one word (active, inactive, failed, activating...).
-unit_state() {
-  local s; s="$(unit is-active "$1" 2>/dev/null | head -n 1 | tr -cd 'a-z-')" || true
-  echo "${s:-unknown}"
-}
-# status --json: the same facts as status, for halOS's console and scripts. Every string is
-# printable text (jq escapes the rest), and nothing secret is in it.
-status_json() {
-  local raw c s served why m short=false
-  raw="$(flash_raw)"; c="$(chosen_flash)"; m="$(mem_gib)"
-  s="$(served_flash)"; served="$(head -n 1 <<< "$s")"; why=""
-  [ "$served" = "$c" ] || why="$(sed -n 2p <<< "$s")"
-  if [ "$raw" = auto ] && [ "$c" = official ] && [ "${m:-0}" -gt 0 ] && [ "$m" -lt "$flash_min_gib" ]; then short=true; fi
-  jq -n --arg hs "$(unit_state halogen.service)" --arg fs "$(unit_state halogen-fetch.service)" \
-    --arg raw "$raw" --arg c "$c" --arg served "$served" --arg why "$why" --argjson short "$short" \
-    --arg m "${m:-}" --arg id "$(model_id_now)" --argjson idset "$(if model_id_set; then echo true; else echo false; fi)" \
-    --arg key "$(if [ -f "${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}" ]; then echo off; else echo on; fi)" \
-    --arg dup "$(duplicate_names)" \
-    '{halogen: {state: $hs, fetch: $fs},
-      flash: {saved: $raw, chosen: $c, served: $served, by_memory: ($raw == "auto"),
-              fallback_reason: (if $why == "" then null else $why end), needs_27b_download: $short},
-      memory_gib: (if $m == "" then null else ($m | tonumber) end),
-      model_id: $id, model_id_set: $idset, api_key: $key,
-      duplicate_settings: ($dup | split(" ") | map(select(. != "")))}'
+  echo "${why:-see sudo halos config and sudo halos logs}"
 }
 # Allowed settings halogen.env sets on more than one line, space-separated (the last line is used).
 duplicate_names() {
@@ -116,7 +95,7 @@ duplicate_names() {
 # or nothing. Settings this system ignores anyway are left to render-config's messages.
 duplicate_settings() {
   local d; d="$(duplicate_names)"
-  [ -z "$d" ] || printf '\nSet more than once in halogen.env (only the last line counts): %s\nDelete the older lines (sudo nano %s/halogen.env), then: sudo halogenctl restart\n' "${d% }" "$configs"
+  [ -z "$d" ] || printf '\nSet more than once in halogen.env (only the last line counts): %s\nDelete the older lines (sudo nano %s/halogen.env), then: sudo halos restart\n' "${d% }" "$configs"
 }
 # Tab completion reads your model names from /run/halos/model-names (sudo runs it as you, and
 # /srv/models is halogen's). halos-status refreshes that list every 30 s; after a pull or a
@@ -179,7 +158,7 @@ first_fetch_done() {
 }
 pull_blocked() {
   if ! first_fetch_done; then
-    echo "Halogen's first download hasn't finished yet (sudo halogenctl fetch-logs)"
+    echo "Halogen's first download hasn't finished yet (sudo halos fetch-logs)"
   elif [ "$(listed_field "$1" 2)" = flash-next ] && ! as_owner test -f "$models/tokenizer/tokenizer.json"; then
     echo "it needs the official model's tokenizer, which Halogen's next start downloads"
   fi
@@ -190,11 +169,11 @@ pull_listed() {
   lic="$(listed_field "$1" 7)"; about="$(listed_field "$1" 10)"
   echo "$1 isn't downloaded yet. It is $(if [ "$by" = Peonist ]; then echo "Peonist's"; else echo "$by's"; fi) $(family_label "$(listed_field "$1" 2)") checkpoint: $about."
   echo "Download: about $gib GiB for the checkpoint$(case "$(listed_field "$1" 2)" in flash-next|35b-a3b) echo ", plus its lookup table unless it is the official one";; esac), from https://huggingface.co/$(listed_repo "$1"), under its licence ($lic)."
-  [ "$access" != gated ] || echo "It is gated: its author must have let your Hugging Face account in, and halOS needs that account's token (sudo halogenctl hf-token)."
+  [ "$access" != gated ] || echo "It is gated: its author must have let your Hugging Face account in, and halOS needs that account's token (sudo halos hf-token)."
   why="$(pull_blocked "$1")"
   [ -z "$why" ] || { echo "It can't be downloaded now: $why." >&2; return 1; }
   if [ "$access" = gated ] && ! as_owner test -s "$configs/hf-token"; then
-    echo "No Hugging Face token is set. Ask for access on https://huggingface.co/$(listed_repo "$1"), then: sudo halogenctl hf-token" >&2; return 1
+    echo "No Hugging Face token is set. Ask for access on https://huggingface.co/$(listed_repo "$1"), then: sudo halos hf-token" >&2; return 1
   fi
   if [ "${yes:-0}" != 1 ]; then
     [ -t 0 ] || { echo "Nothing changed: add --yes to confirm without a terminal." >&2; return 1; }
@@ -216,87 +195,7 @@ listed_there() {
   esac
 }
 
-case "${1:-status}" in
-  status)
-    case "${2:-}" in
-      '') ;;
-      --json) status_json; exit 0 ;;
-      *) echo "usage: halogenctl status [--json]" >&2; exit 2 ;;
-    esac
-    # The service descriptions and status lines come from halogen's own service manager.
-    { unit --no-pager status halogen-fetch.service halogen.service 2>&1 || true; } | clean
-    c="$(chosen_flash)"; m="$(mem_gib)"
-    if [ "$(flash_raw)" = auto ] && [ "$c" = official ] && [ "${m:-0}" -gt 0 ] && [ "$m" -lt "$flash_min_gib" ]; then
-      printf '\nFlash checkpoint: the OS sees %s GiB, less than the %s GiB the Flash model needs, but Qwen3.8-27B\n' "$m" "$flash_min_gib"
-      echo "isn't downloaded yet: the next start downloads it (or now: sudo halogenctl flash pull 27b)."
-    fi
-    if [ "$c" != official ]; then
-      s="$(served_flash)"; served="$(head -n 1 <<< "$s")"
-      echo
-      if [ "$(flash_raw)" = auto ]; then
-        echo "Flash checkpoint: chosen by memory (the OS sees $(mem_gib) GiB, under ${flash_min_gib}): $c. The Flash model instead: sudo halogenctl flash use official"
-        [ "$served" = "$c" ] || echo "Halogen serves the official one: $(sed -n 2p <<< "$s")"
-      elif [ "$served" = "$c" ]; then
-        echo "Flash checkpoint: $c, your own ($(flash_info "$c" repo)). If Halogen won't start with it"
-        echo "(sudo halogenctl logs), go back to the official one: sudo halogenctl flash use official"
-      else
-        echo "Flash checkpoint: you chose $c, but Halogen serves the official one: $(sed -n 2p <<< "$s")"
-      fi
-    fi
-    printf '\nModel id (what apps name): %s%s\n' "$(model_id_now)" "$(if model_id_set; then echo ", set in halogen.env"; fi)"
-    [ ! -f "${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}" ] \
-      || printf '\nAPI key: off. Anyone who can reach port 8731 can use the API. On again: sudo halogenctl api-key on\n'
-    duplicate_settings ;;
-  start|restart) gpu_lock; start_halogen "$1" ;;
-  stop) unit stop halogen.service ;;
-  logs) exec journalctl --no-pager "${follow[@]}" -n "$lines" _SYSTEMD_USER_UNIT=halogen.service + _SYSTEMD_USER_UNIT=halogen-fetch.service ;;
-  fetch-logs) exec journalctl --no-pager "${follow[@]}" -n "$lines" _SYSTEMD_USER_UNIT=halogen-fetch.service ;;
-  doctor)
-    # Runs under the service manager, so it sees the service's real limits.
-    # Only its warnings: the path it prints on success means nothing here. A failure is shown.
-    out="$(halogen_run /usr/libexec/halogen/render-config)" || { printf '%s\n' "$out" >&2; exit 1; }
-    grep '^halogen-config:' <<< "$out" || true
-    # While Halogen runs, the GTT it holds is expected, not a leftover from a crash.
-    running=0; ! unit --quiet is-active halogen.service || running=1
-    halogen_run --setenv=HALOGEN_SERVER_RUNNING="$running" /usr/libexec/halogen/preflight
-    ;;
-  config)
-    # Shows what Halogen receives. Ignored lines are explained above the list.
-    halogen_run /usr/libexec/halogen/render-config --show
-    echo "--- locked ---"
-    grep -v '^#' "${HALOGEN_LOCKED_FILE:-/usr/share/halogen/locked.env}"
-    duplicate_settings
-    ;;
-  options)
-    # Every option this release offers (the edition's template), and whether halogen.env has it.
-    # --new: only the ones halogen.env doesn't mention yet, set or commented.
-    template="${HALOGEN_ENV_TEMPLATE:-/usr/share/halogen/halogen.env.default}"
-    case "${2:-}" in ''|--new) ;; *) echo "usage: halogenctl options [--new]" >&2; exit 2 ;; esac
-    # Without sudo (runuser refuses) or with no readable halogen.env, every option would look new.
-    as_owner test -r "$configs/halogen.env" 2>/dev/null \
-      || { echo "Cannot read $configs/halogen.env. Run it with sudo: sudo halogenctl options ${2:-}" >&2; exit 1; }
-    mine="$( { as_owner grep -oE '^#?[[:space:]]*HALOGEN_[A-Z0-9_]+=' "$configs/halogen.env" 2>/dev/null || true; } | tr -d '#= \t' | sort -u | tr '\n' ' ')"
-    set_now="$( { as_owner grep -oE '^[[:space:]]*HALOGEN_[A-Z0-9_]+=' "$configs/halogen.env" 2>/dev/null || true; } | tr -d '= \t' | sort -u | tr '\n' ' ')"
-    awk -v only_new="$([ "${2:-}" = --new ] && echo 1 || echo 0)" -v mine="$mine" -v set_now="$set_now" '
-      BEGIN { n = split(mine, a, " "); for (i = 1; i <= n; i++) have[a[i]] = 1
-              n = split(set_now, b, " "); for (i = 1; i <= n; i++) on[b[i]] = 1 }
-      /^## / { section = substr($0, 4); next }
-      /^# / { desc = substr($0, 3); next }
-      match($0, /^#?HALOGEN_[A-Z0-9_]+=/) {
-        name = substr($0, RSTART, RLENGTH); gsub(/[#=]/, "", name)
-        state = (name in on) ? "set" : (name in have) ? "commented" : "new"
-        if (!only_new || state == "new") {
-          if (section != shown) { printf "\n%s\n", section; shown = section }
-          printf "  %-34s %-10s %s\n", name, state, desc; count++
-        }
-        desc = ""; next
-      }
-      END {
-        if (only_new && !count) print "Nothing new: halogen.env mentions every option this release offers."
-        else printf "\nset: in effect from halogen.env. commented: in the file, switched off. new: not in your file yet.\nCopy a line from /srv/configs/halogen.env.example into halogen.env, then: sudo halogenctl restart\n"
-      }' "$template"
-    duplicate_settings
-    ;;
+case "${1:-}" in
   settings)
     # One screen for the Flash checkpoint, its draft head, the NPU models and Halogen's settings,
     # each with its default; saved together, then (if you choose) one restart. --editor opens
@@ -338,7 +237,7 @@ case "${1:-status}" in
       [ -n "$editor" ] || { echo "No editor found." >&2; exit 1; }
       if "$editor" "$tmp/env" && ! cmp -s "$tmp/before" "$tmp/env"; then
         save_env "$tmp/env" || exit 1
-        echo "Saved. What Halogen will get: sudo halogenctl config. Apply it: sudo halogenctl restart"
+        echo "Saved. What Halogen will get: sudo halos config. Apply it: sudo halos restart"
       else echo "No change."; fi
       exit 0
     fi
@@ -454,98 +353,12 @@ case "${1:-status}" in
     [ "$failed" = 0 ] || echo "Some changes weren't made (above)." >&2
     if [ "$restart" = 1 ]; then
       start_halogen restart
-      echo "Halogen is starting with the new settings; follow it with: sudo halogenctl logs"
-      echo "Models not on disk yet are downloaded first (sudo halogenctl fetch-logs)."
+      echo "Halogen is starting with the new settings; follow it with: sudo halos logs"
+      echo "Models not on disk yet are downloaded first (sudo halos fetch-logs)."
     elif [ "${#no_restart[@]}" = 0 ]; then
-      echo "They apply at Halogen's next start: sudo halogenctl restart"
+      echo "They apply at Halogen's next start: sudo halos restart"
     fi
     exit "$failed"
-    ;;
-  selftest)
-    # The hardware checklist in one go. It changes no setting and prints nothing private (it starts a tiny test container as halogen).
-    [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo halogenctl selftest" >&2; exit 1; }
-    # With an empty environment: the selftest takes its paths from HALOS_* and HALOGEN_* variables
-    # for its own tests, and one set for root (in /etc/environment, say) would point its checks at
-    # other files and make them pass (security audit). This script itself runs as bash -p, so a
-    # BASH_ENV file or an exported function can't run before this line either.
-    # --json: one JSON object per line, for halOS's console.
-    case "${2:-}" in ''|--json) ;; *) echo "usage: halogenctl selftest [--json]" >&2; exit 2 ;; esac
-    exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin LANG=C.UTF-8 /usr/libexec/halogen/selftest ${2:+"$2"}
-    ;;
-  api-key)
-    # The key apps send (bare: print it), and whether Halogen requires it (on by default). Off is
-    # root's /etc/halos/api-key-off, which render-config reads at Halogen's start; the key file
-    # stays, so on again uses the same key, and the engine collector, bench and selftest keep sending it.
-    koff="${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}"
-    kstate=on; [ ! -f "$koff" ] || kstate=off
-    yes=0; args=()
-    for a in "${@:2}"; do if [ "$a" = --yes ]; then yes=1; else args+=("$a"); fi; done
-    case "${args[0]:-}" in
-      '') as_owner cat "$configs/api-key" | tr -cd '[:print:]'; echo ;;
-      status)
-        if [ "$kstate" = on ]; then echo "API key: on. Apps must send it (sudo halogenctl api-key prints it)."
-        else echo "API key: off. Anyone who can reach port 8731 can use the API. Turn it on: sudo halogenctl api-key on"; fi ;;
-      on|off)
-        [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo halogenctl api-key ${args[0]}" >&2; exit 1; }
-        want="${args[0]}"
-        huid="$(id -u halogen 2> /dev/null || echo 970)"
-        as_manager() { setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / XDG_RUNTIME_DIR="/run/user/$huid" setsid -w systemctl --user "$@"; }
-        # Asked over halogen's own socket, as records and cache do. An answer that is neither
-        # running nor stopped stops here: taking it for "stopped" would skip the restart.
-        krunning() {
-          local s; s="$(as_manager is-active halogen.service 2> /dev/null | head -n 1)" || true
-          case "$s" in active|activating|reloading|deactivating) return 0 ;; inactive|failed) return 1 ;;
-            *) echo "Couldn't ask halogen's service manager whether Halogen runs (${s:-no answer}). Nothing was changed; try again." >&2; exit 1 ;; esac
-        }
-        if [ "$want" = "$kstate" ]; then
-          echo "The API key is already $want. If Halogen didn't restart since: sudo halogenctl restart"; exit 0
-        fi
-        # Web search's container shares a network with Halogen and reaches its API there directly,
-        # past the front door (fail2ban, the access log): with web search on, the key must stay on.
-        if [ "$want" = off ] && [ -e "${HALOGEN_SEARCH_DROPIN:-/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf}" ]; then
-          echo "Web search is on, and its container can reach Halogen's API directly. Turn web search off first: sudo halogenctl web-search off" >&2; exit 1
-        fi
-        if [ "$want" = off ] && [ "$yes" != 1 ]; then
-          [ -t 0 ] || { echo "Nothing changed: add --yes to confirm without a terminal." >&2; exit 1; }
-          echo "With the API key off, anyone who can reach port 8731 can use Halogen: send prompts, read"
-          echo "the replies and fill its memory. The firewall lets every address reach 8731, also over IPv6,"
-          echo "Tailscale or a port forward, and fail2ban has no wrong keys to count. Do this only on a"
-          echo "network you control."
-          read -rp "Turn the API key off? Halogen restarts if it runs. [y/N] " answer
-          [ "$answer" = y ] || [ "$answer" = Y ] || { echo "Nothing changed."; exit 1; }
-        fi
-        # The GPU lock first, so a flash check under way never sees Halogen restart under it.
-        was=0; if krunning; then was=1; gpu_lock; fi
-        if [ "$want" = off ]; then
-          install -d -m 0755 "${koff%/*}"
-          printf '%s\n' "# Written by sudo halogenctl api-key off; removed by api-key on." > "$koff.new"
-          # -T: a folder at the name would otherwise take the file inside it and leave the key on.
-          chmod 0644 "$koff.new"
-          if ! mv -T -f "$koff.new" "$koff" 2> /dev/null || [ ! -f "$koff" ]; then
-            rm -f "$koff.new"; echo "Couldn't write $koff (is it a folder?), so the API key stays on." >&2; exit 1
-          fi
-        else
-          rm -f "$koff"
-          [ ! -e "$koff" ] || { echo "Couldn't remove $koff (is it a folder?), so the API key stays off." >&2; exit 1; }
-        fi
-        echo "The API key is $want."
-        if [ "$was" = 1 ]; then start_halogen restart; echo "Halogen is restarting; follow it with: sudo halogenctl logs"
-        else echo "It applies when Halogen next starts (sudo halogenctl start)."; fi ;;
-      *) echo "usage: halogenctl api-key [status | on | off [--yes]]" >&2; exit 2 ;;
-    esac
-    ;;
-  hf-token)
-    # Store a Hugging Face read token for model downloads. It is never printed.
-    token="$configs/hf-token"
-    if [ "${2:-}" = --remove ]; then as_owner rm -f "$token"; echo "Removed the Hugging Face token."; exit 0; fi
-    read -rsp "Hugging Face read token (from huggingface.co/settings/tokens): " value; echo
-    case "$value" in
-      hf_?*) ;;
-      *) echo "That doesn't look like a token; they start with hf_. Nothing saved." >&2; exit 1 ;;
-    esac
-    # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
-    printf '%s\n' "$value" | as_owner sh -c 'umask 077; cat > "$1.new" && mv -f "$1.new" "$1"' sh "$token"
-    echo "Saved. The next download uses it: sudo halogenctl restart"
     ;;
   flash)
     # Your own Flash checkpoints under /srv/models/flash, beside the official one, which is
@@ -577,7 +390,7 @@ case "${1:-status}" in
         valid "${3:-}" || { echo "usage: halogenctl flash verify <name>" >&2; exit 2; }
         as_halogen /usr/libexec/halogen/flash-checkpoint verify "$3"
         # Halogen reads the checkpoint's files only when it starts.
-        if [ "$(chosen_flash)" = "$3" ]; then echo "Halogen serves $3: restart it to use the checked files: sudo halogenctl restart"; fi
+        if [ "$(chosen_flash)" = "$3" ]; then echo "Halogen serves $3: restart it to use the checked files: sudo halos restart"; fi
         ;;
       check)
         # Halogen's ppl loads the model, which needs the GPU to itself: Halogen stops meanwhile.
@@ -588,7 +401,7 @@ case "${1:-status}" in
           echo "$name is a $(family_label "$(flash_family "$name")") checkpoint. flash check compares a checkpoint with the official Qwen3.8-Flash-Next one, so it can't check this model." >&2; exit 1
         fi
         if [ "$(unit is-active halogen-fetch.service 2>/dev/null)" = activating ]; then
-          echo "Halogen is downloading models (sudo halogenctl fetch-logs). Check $name when that is done." >&2; exit 1
+          echo "Halogen is downloading models (sudo halos fetch-logs). Check $name when that is done." >&2; exit 1
         fi
         echo "This measures $name against the official checkpoint on a public test text (wikitext-2),"
         echo "with Halogen's ppl. It needs the GPU, so Halogen stops answering for about 15 minutes, or"
@@ -611,7 +424,7 @@ case "${1:-status}" in
         trap 'exit 130' INT TERM HUP
         trap 'set +e; unit stop halogen-flash-check.service > /dev/null 2>&1
               if [ "$was_running" = 1 ]; then start_halogen start > /dev/null 2>&1
-                { echo; echo "Halogen is starting again; follow it with: sudo halogenctl logs"; } 2> /dev/null
+                { echo; echo "Halogen is starting again; follow it with: sudo halos logs"; } 2> /dev/null
               else { echo; echo "Halogen was not running before the check, so it is left stopped."; } 2> /dev/null; fi' EXIT
         unit stop halogen.service
         # A named unit the trap can stop, ended after 3 hours if ppl hangs. Its output comes back
@@ -743,7 +556,7 @@ case "${1:-status}" in
           fi
         elif [ "$name" = official ]; then
           # A machine that served Qwen3.8-27B by memory never downloaded the Flash model.
-          as_owner test -f "$models/$official" || echo "The Flash model isn't downloaded yet: Halogen's next start downloads it first (about 118 GB), which can take hours. Follow it with: sudo halogenctl fetch-logs"
+          as_owner test -f "$models/$official" || echo "The Flash model isn't downloaded yet: Halogen's next start downloads it first (about 118 GB), which can take hours. Follow it with: sudo halos fetch-logs"
         else
           [ -n "$(flash_info "$name" repo)" ] || { echo "No checkpoint called $name. See: sudo halogenctl flash list" >&2; exit 1; }
           if [ "$(flash_info "$name" verified)" != pass ]; then
@@ -769,7 +582,7 @@ case "${1:-status}" in
         # a removal or a failed verify may have come while you were asked (#119).
         as_halogen /usr/libexec/halogen/flash-checkpoint use "$name" || { echo "Nothing changed." >&2; exit 1; }
         start_halogen restart
-        echo "Switched to $name. Halogen is starting; follow it with: sudo halogenctl logs"
+        echo "Switched to $name. Halogen is starting; follow it with: sudo halos logs"
         [ "$name" = official ] || echo "If it doesn't start, go back with: sudo halogenctl flash use official"
         ;;
       drafter)
@@ -865,7 +678,7 @@ case "${1:-status}" in
           gpu_lock
           as_halogen /usr/libexec/halogen/flash-checkpoint drafter "$name" "$want" || { echo "Nothing changed." >&2; exit 1; }
           start_halogen restart
-          echo "$name now drafts with $want. Halogen is starting; check it with: sudo halogenctl logs 300 | grep -e 'draft head' -e overlay"
+          echo "$name now drafts with $want. Halogen is starting; check it with: sudo halos logs 300 | grep -e 'draft head' -e overlay"
         else
           as_halogen /usr/libexec/halogen/flash-checkpoint drafter "$name" "$want" || { echo "Nothing changed." >&2; exit 1; }
           echo "$name drafts with $want from its next start (sudo halogenctl flash use $name)."
@@ -935,7 +748,7 @@ case "${1:-status}" in
         ! grep -qx 'qad=1' <<< "$out" || entry="$entry, or $path:qad (fastest: Liquid's own 4-bit weights, not your checkpoint's)"
         echo
         echo "To serve it, add $entry to HALOGEN_NPU_MODELS in /srv/configs/halogen.env, for example:"
-        if in_use "$path"; then echo "  It is already there. To use the new files: sudo halogenctl restart"; exit "$rc"; fi
+        if in_use "$path"; then echo "  It is already there. To use the new files: sudo halos restart"; exit "$rc"; fi
         # Printed to root's terminal below, so only printable characters.
         line="$(as_owner grep '^HALOGEN_NPU_MODELS=' "$configs/halogen.env" | tail -n 1 | tr -cd '[:print:]' || true)"
         new="HALOGEN_NPU_MODELS=${line#HALOGEN_NPU_MODELS=}"; new="${new%,}"
@@ -1006,7 +819,7 @@ case "${1:-status}" in
           while read -r name; do printf '  %-28s %s\n' "$name" "$(npu_used "$name")"; done <<< "$names"
         fi
         echo
-        echo "IN USE: listed in HALOGEN_NPU_MODELS (sudo halogenctl config); for an NPU model also when one"
+        echo "IN USE: listed in HALOGEN_NPU_MODELS (sudo halos config); for an NPU model also when one"
         echo "of your checkpoints runs on it, or the agent guard adds it. Some models also load another's files."
         ;;
       remove)
@@ -1060,7 +873,7 @@ case "${1:-status}" in
       case "$s" in
         active|reloading|activating|deactivating) return 0 ;;
         inactive|failed) return 1 ;;
-        *) echo "Couldn't ask halogen's service manager whether Halogen runs (${s:-no answer}); nothing restarted. Try again, or: sudo halogenctl restart" >&2; exit 1 ;;
+        *) echo "Couldn't ask halogen's service manager whether Halogen runs (${s:-no answer}); nothing restarted. Try again, or: sudo halos restart" >&2; exit 1 ;;
       esac
     }
     # halogen's own manager over its private socket, as login-status reads it: a daemon-reload
@@ -1121,12 +934,12 @@ case "${1:-status}" in
         as_manager daemon-reload
         # Quadlet makes halogen.service at the reload: check the mount came or went with it.
         if [ "${args[0]}" = on ] && ! mounted; then
-          echo "The records folder isn't in Halogen's service after the reload; see: sudo halogenctl selftest" >&2; exit 1
+          echo "The records folder isn't in Halogen's service after the reload; see: sudo halos selftest" >&2; exit 1
         elif [ "${args[0]}" = off ] && mounted; then
-          echo "Halogen's service still mounts the records folder after the reload; see: sudo halogenctl selftest" >&2; exit 1
+          echo "Halogen's service still mounts the records folder after the reload; see: sudo halos selftest" >&2; exit 1
         fi
         if running; then start_halogen restart; echo "Done; Halogen restarted."
-        else echo "Done; it applies when Halogen next starts (sudo halogenctl start)."; fi
+        else echo "Done; it applies when Halogen next starts (sudo halos start)."; fi
         ;;
       stats)
         [ -f "$dropin" ] || echo "(Request records are off; showing what was kept before.)"
@@ -1210,9 +1023,9 @@ case "${1:-status}" in
         # is finished below.
         m="$(cmount)"
         if [ "$want" = off ] && [ "$cchosen" = off ] && [ -e "$coff" ] && [[ "$m" == -v*:ro,* ]]; then
-          echo "The prompt cache on disk is already off. If Halogen didn't restart since: sudo halogenctl restart"; exit 0
+          echo "The prompt cache on disk is already off. If Halogen didn't restart since: sudo halos restart"; exit 0
         elif [ "$want" = on ] && [ "$cstate" = on ] && [[ "$m" == -v* ]] && [[ "$m" != *:ro,* ]]; then
-          echo "The prompt cache on disk is already on. If Halogen didn't restart since: sudo halogenctl restart"; exit 0
+          echo "The prompt cache on disk is already on. If Halogen didn't restart since: sudo halos restart"; exit 0
         fi
         cask "Turn the prompt cache on disk $want?"
         was=0; if crunning; then was=1; fi
@@ -1240,13 +1053,13 @@ case "${1:-status}" in
           # has the settings it started with).
           if [ "$was" = 1 ]; then start_halogen restart || true; fi
           echo "$problem. The cache is off: Halogen isn't told about the folder$([ "$was" != 1 ] || echo ', and was restarted')." >&2
-          echo "Look at: sudo halogenctl selftest, then run this command again." >&2; exit 1
+          echo "Look at: sudo halos selftest, then run this command again." >&2; exit 1
         fi
         [ "$want" = off ] || cwrite on || exit 1
         echo "The prompt cache on disk is $want."
         [ "$want" = on ] || echo "What it saved stays in $cdir, which Halogen can now only read; delete it with: sudo halogenctl cache clear"
         # Restart only a running Halogen: a stopped one reads the choice at its next start.
-        if [ "$was" = 1 ]; then start_halogen restart; echo "Halogen is restarting; follow it with: sudo halogenctl logs"; fi ;;
+        if [ "$was" = 1 ]; then start_halogen restart; echo "Halogen is restarting; follow it with: sudo halos logs"; fi ;;
       clear)
         cask "Delete every saved conversation state in $cdir ($(csize))?"
         if ! as_owner test -d "$cdir" || as_owner test -L "$cdir"; then echo "$cdir isn't a folder of its own, so nothing was deleted." >&2; exit 1; fi
@@ -1344,8 +1157,8 @@ case "${1:-status}" in
       chmod 0644 "$wconf.new"; mv -f "$wconf.new" "$wconf"
     }
     restart_if_running() {
-      if wrunning halogen.service; then start_halogen restart; echo "Halogen is restarting; follow it with: sudo halogenctl logs"
-      else echo "It applies when Halogen next starts (sudo halogenctl start)."; fi
+      if wrunning halogen.service; then start_halogen restart; echo "Halogen is restarting; follow it with: sudo halos logs"
+      else echo "It applies when Halogen next starts (sudo halos start)."; fi
     }
     cmd="${args[0]:-status}"
     # Every form needs root, status too: without it the reads of halogen's units fail quietly and
@@ -1371,7 +1184,7 @@ case "${1:-status}" in
         # The search container reaches Halogen's API on their shared network, past the front door:
         # only with the API key on (security audit of #184).
         if [ -f "${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}" ]; then
-          echo "The API key is off, and web search's container would reach Halogen's API directly. Turn the key on first: sudo halogenctl api-key on" >&2; exit 1
+          echo "The API key is off, and web search's container would reach Halogen's API directly. Turn the key on first: sudo halos api-key on" >&2; exit 1
         fi
         up=""; path=""
         if [ "$cmd" = external ]; then
@@ -1409,8 +1222,8 @@ case "${1:-status}" in
         u="$(wunit "$cmd")"
         write_conf "$cmd" "$up" "$path"
         write_dropin "$u"
-        as_manager daemon-reload || { echo "halogen's service manager didn't reload; see: sudo halogenctl selftest" >&2; exit 1; }
-        joined || { echo "Halogen's service isn't on the search network after the reload; see: sudo halogenctl selftest" >&2; exit 1; }
+        as_manager daemon-reload || { echo "halogen's service manager didn't reload; see: sudo halos selftest" >&2; exit 1; }
+        joined || { echo "Halogen's service isn't on the search network after the reload; see: sudo halos selftest" >&2; exit 1; }
         as_manager stop "$other" 2> /dev/null || true
         if [ "$cmd" = bundled ]; then echo "Starting SearXNG (the first start downloads it)..."; fi
         # restart: the relay reads its upstream at start, and a running SearXNG keeps going.
@@ -1424,12 +1237,12 @@ case "${1:-status}" in
         if [ "$m" = off ]; then
           # Already off, unless an earlier off was cut short before a search unit stopped.
           as_manager stop halos-search.service halos-search-relay.service 2> /dev/null || true
-          echo "Web search is already off. If Halogen didn't restart since: sudo halogenctl restart"; exit 0
+          echo "Web search is already off. If Halogen didn't restart since: sudo halos restart"; exit 0
         fi
         wask "Turn web search off? Halogen restarts if it runs. SearXNG's settings in $configs/searxng stay."
         rm -f "$wdropin" "$wconf"
-        as_manager daemon-reload || { echo "halogen's service manager didn't reload; see: sudo halogenctl selftest" >&2; exit 1; }
-        ! joined || { echo "Halogen's service is still on the search network after the reload; see: sudo halogenctl selftest" >&2; exit 1; }
+        as_manager daemon-reload || { echo "halogen's service manager didn't reload; see: sudo halos selftest" >&2; exit 1; }
+        ! joined || { echo "Halogen's service is still on the search network after the reload; see: sudo halos selftest" >&2; exit 1; }
         as_manager stop halos-search.service halos-search-relay.service 2> /dev/null || true
         echo "Web search is off."
         restart_if_running ;;

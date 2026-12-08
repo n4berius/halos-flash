@@ -370,7 +370,7 @@ if have systemctl; then
   running=0; [ "$state" = active ] && running=1
   case "$state" in
     active) say PASS server "Halogen is running" ;;
-    activating|deactivating) say WARN server "Halogen is $state; follow it with sudo halogenctl fetch-logs or logs" ;;
+    activating|deactivating) say WARN server "Halogen is $state; follow it with sudo halos fetch-logs or logs" ;;
     # Just after boot Halogen waits, inactive, with a start queued until the fetch step is done.
     inactive)
       job="$(user show -p Job --value halogen.service)"; fetch="$(user is-active halogen-fetch.service)"
@@ -378,15 +378,15 @@ if have systemctl; then
       if as_owner test -e "${HALOGEN_STATE_DIR:-/var/lib/halogen}/setup-pending"; then
         say WARN server "Halogen waits for first-boot setup: sudo halos setup (or --skip). Without it, it starts by itself within 30 minutes"
       elif [ "$fetch" = failed ]; then
-        say FAIL server "the download and check step failed, so Halogen did not start; see sudo halogenctl fetch-logs"
+        say FAIL server "the download and check step failed, so Halogen did not start; see sudo halos fetch-logs"
       elif [ -n "$job" ] || [ "$fetch" = activating ]; then
-        say WARN server "Halogen is waiting for the download and check step; follow it with sudo halogenctl fetch-logs and run this again when it is done"
-      else say FAIL server "Halogen is stopped; start it with sudo halogenctl start, see sudo halogenctl logs"; fi ;;
-    *) say FAIL server "Halogen is $state; see sudo halogenctl logs" ;;
+        say WARN server "Halogen is waiting for the download and check step; follow it with sudo halos fetch-logs and run this again when it is done"
+      else say FAIL server "Halogen is stopped; start it with sudo halos start, see sudo halos logs"; fi ;;
+    *) say FAIL server "Halogen is $state; see sudo halos logs" ;;
   esac
 fi
 if as_owner test -f "${HALOGEN_STATE_DIR:-/var/lib/halogen}/fetch-stamp"; then say PASS models "the models for this release are downloaded and checked"
-else say WARN models "the models are not all downloaded yet; see sudo halogenctl fetch-logs"; fi
+else say WARN models "the models are not all downloaded yet; see sudo halos fetch-logs"; fi
 if have systemd-run; then
   out="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet --setenv=HALOGEN_SERVER_RUNNING="${running:-0}" /usr/libexec/halogen/preflight)"
   case "$out" in *"preflight: ok"*) say PASS preflight "Halogen's own host checks pass" ;;
@@ -474,20 +474,20 @@ if have curl; then
     if [ -n "$ids" ]; then say PASS api-models "serving: $ids"
     else say "$miss" api-models "the API key was not accepted, or no models are served"; fi
   fi
-  # Whether Halogen asks for the key as chosen (sudo halogenctl api-key on|off). Asked only of a
+  # Whether Halogen asks for the key as chosen (sudo halos api-key on|off). Asked only of a
   # running Halogen: a request with no key gets 401 while the key is on.
   if [ "${running:-0}" = 1 ]; then
     code="$(curl -q -sS -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$local_port/v1/models" 2>/dev/null)"
     if [ -f "$api_key_off" ] && [ -f "$search_dropin" ]; then
-      if [ "$code" = 200 ]; then say FAIL api-key "off while web search is on: its container reaches the API with no key. sudo halogenctl web-search off, or sudo halogenctl api-key on"
-      else say WARN api-key "off was asked, but web search is on, so the key stays on: sudo halogenctl api-key on (or web search off, then api-key off)"; fi
+      if [ "$code" = 200 ]; then say FAIL api-key "off while web search is on: its container reaches the API with no key. sudo halogenctl web-search off, or sudo halos api-key on"
+      else say WARN api-key "off was asked, but web search is on, so the key stays on: sudo halos api-key on (or web search off, then api-key off)"; fi
     elif [ -f "$api_key_off" ]; then
-      if [ "$code" = 401 ]; then say WARN api-key "off, but Halogen still asks for the key: sudo halogenctl restart"
-      else say WARN api-key "off: anyone who can reach port $port can use the API (sudo halogenctl api-key on)"; fi
+      if [ "$code" = 401 ]; then say WARN api-key "off, but Halogen still asks for the key: sudo halos restart"
+      else say WARN api-key "off: anyone who can reach port $port can use the API (sudo halos api-key on)"; fi
     elif [ "$code" = 401 ]; then say PASS api-key "on: a request without the key is refused"
-    elif [ "$code" = 200 ]; then say FAIL api-key "on, but Halogen answers without the key: sudo halogenctl restart; if it stays, look for HALOGEN_API_KEY in halogen's manager (sudo -u halogen XDG_RUNTIME_DIR=/run/user/970 systemctl --user show-environment) and at the halogen-autostart line"
+    elif [ "$code" = 200 ]; then say FAIL api-key "on, but Halogen answers without the key: sudo halos restart; if it stays, look for HALOGEN_API_KEY in halogen's manager (sudo -u halogen XDG_RUNTIME_DIR=/run/user/970 systemctl --user show-environment) and at the halogen-autostart line"
     else say WARN api-key "on, but a request without the key got ${code:-no answer}, not 401"; fi
-  elif [ -f "$api_key_off" ]; then say WARN api-key "off: anyone who can reach port $port can use the API once Halogen runs (sudo halogenctl api-key on)"
+  elif [ -f "$api_key_off" ]; then say WARN api-key "off: anyone who can reach port $port can use the API once Halogen runs (sudo halos api-key on)"
   fi
 fi
 
@@ -711,7 +711,7 @@ fi
 # --- Model folders
 old="$(find "$models/npu" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+\.[0-9]+\.[0-9]+' -printf '%f ' 2>/dev/null)"
 if [ "$npu" = 1 ] && as_owner test -L "$models/npu"; then say FAIL npu-folder "$models/npu is a link, not a folder (it is mounted into Halogen's container): sudo systemctl restart halogen-prepare.service removes it and makes the folder"
-elif [ "$npu" = 1 ] && [ -e "$models/npu" ] && { [ ! -d "$models/npu" ] || ! as_owner test -O "$models/npu"; }; then say FAIL npu-folder "$models/npu isn't a folder of halogen's (it is mounted into Halogen's container): sudo halogenctl doctor says more"
+elif [ "$npu" = 1 ] && [ -e "$models/npu" ] && { [ ! -d "$models/npu" ] || ! as_owner test -O "$models/npu"; }; then say FAIL npu-folder "$models/npu isn't a folder of halogen's (it is mounted into Halogen's container): sudo halos doctor says more"
 elif [ "$npu" != 1 ] || [ ! -d "$models/npu" ]; then :
 elif [ -z "$old" ]; then say PASS npu-folder "NPU models are in one folder"
 else say WARN npu-folder "old version folders remain in $models/npu: $old(restart Halogen to move them)"; fi
@@ -757,10 +757,10 @@ else
   rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
   why="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
   if grep -q "^HALOGEN_CHECKPOINT=/models/flash/$flash/" <<< "$rendered"; then why=""
-  elif [ -z "$why" ]; then why="see sudo halogenctl config"; fi
+  elif [ -z "$why" ]; then why="see sudo halos config"; fi
   if [ -n "$why" ]; then say WARN flash "you chose your own Flash checkpoint $flash, but Halogen serves the official one: $why"
   elif [ "${running:-1}" = 1 ]; then say INFO flash "serving your own Flash checkpoint $flash${from:+ ($from)}"
-  else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halogenctl logs), go back: sudo halogenctl flash use official"; fi
+  else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halos logs), go back: sudo halogenctl flash use official"; fi
 fi
 # The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
 # models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
@@ -793,10 +793,10 @@ if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
     "halogen: overlay /models/flash/"*)
       say INFO draft-head "Halogen drafts with ${dh#halogen: overlay /models/flash/}, a draft head shipped with your checkpoint (sudo halogenctl flash drafter <name> official goes back)" ;;
     *"is not in"*)
-      if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halogenctl restart fetches it"; fi ;;
+      if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halos restart fetches it"; fi ;;
     "") if [ "$served_model" = qwen3.8-27b ]; then
           say INFO draft-head "Qwen3.8-27B is served, which takes no draft head file"
-        else say INFO draft-head "the checkpoint's built-in draft head (Halogen names no draft head file at its start: sudo halogenctl config says why)" ; fi ;;
+        else say INFO draft-head "the checkpoint's built-in draft head (Halogen names no draft head file at its start: sudo halos config says why)" ; fi ;;
     *) say INFO draft-head "${dh#halogen: }" ;;
   esac
 fi
@@ -930,7 +930,7 @@ else
   mounted="$(grep -c -F 'srv/logs/halogen:/records' <<< "$unit_text")"
   if [ "${mounted:-0}" = 0 ]; then say WARN records "on, but Halogen's service doesn't mount $d: sudo halogenctl records off, then on"
   elif [ -n "$rr" ]; then say PASS records "on, ${used:-?} in $d; Halogen reports $rr"
-  elif [ "${running:-0}" = 1 ]; then say WARN records "on, but Halogen's /health has no request_records: is the mount in place? sudo halogenctl restart"
+  elif [ "${running:-0}" = 1 ]; then say WARN records "on, but Halogen's /health has no request_records: is the mount in place? sudo halos restart"
   else say INFO records "on, ${used:-?} in $d (Halogen isn't running)"; fi
 fi
 # Web search (sudo halogenctl web-search, Halogen's HALOGEN_WEB_SEARCH_URL): off, or the search
@@ -982,7 +982,7 @@ except Exception as e:
   elif [ "$shealth" != OK ]; then
     say WARN web-search "on ($swhat), but SearXNG doesn't answer its health page: sudo halogenctl web-search status"
   elif [ "${running:-0}" = 1 ] && [ "$sinside" != 200 ]; then
-    say WARN web-search "on ($swhat) and answering, but not from Halogen's container (${sinside:-no answer}): sudo halogenctl restart"
+    say WARN web-search "on ($swhat) and answering, but not from Halogen's container (${sinside:-no answer}): sudo halos restart"
   elif [ "${running:-0}" = 1 ]; then
     say PASS web-search "on ($swhat): it answers, also from Halogen's container"
   else say INFO web-search "on ($swhat) and answering (Halogen isn't running)"; fi
@@ -1009,7 +1009,7 @@ elif ! as_owner test -O "$pc"; then
 elif [ "$(as_owner stat -c %a "$pc")" != 700 ]; then
   say WARN prompt-cache "$pc has mode $(as_owner stat -c %a "$pc" | tr -cd '0-9'), not 700, so others may read saved conversation state (the next boot resets it)"
 elif [ "${pcn:-0}" -gt 1 ]; then
-  say FAIL prompt-cache "Halogen's service has $pcn mounts for the cache folder, and podman refuses two at one place: look for a copy of the .prompt-cache line (sudo halogenctl selftest's config-files line, and halogen's own Quadlet folders)"
+  say FAIL prompt-cache "Halogen's service has $pcn mounts for the cache folder, and podman refuses two at one place: look for a copy of the .prompt-cache line (sudo halos selftest's config-files line, and halogen's own Quadlet folders)"
 elif [ "$pcro" = 1 ] && [ -n "$pcunit" ] && ! { [ "${pcn:-0}" = 1 ] && grep -q -E -- '-v /srv/models/\.prompt-cache:/models/\.prompt-cache:ro,' <<< "$pcunit"; }; then
   say WARN prompt-cache "off, but Halogen's service doesn't mount the cache folder read-only (it has ${pcn:-0} mount(s) there, writable or from elsewhere): sudo halogenctl cache off, and look at the halogen-autostart line"
 elif [ "$pcchoice" = off ] && [ "$pcro" = 1 ]; then

@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Halogen's everyday commands are part of `halos` now, with the same names: `sudo halos status`,
+  `start`, `stop`, `restart`, `logs`, `fetch-logs`, `doctor`, `config`, `options`, `selftest`,
+  `api-key` and `hf-token` (#229). They work as before, but each one now needs `sudo` (as the guide
+  always wrote them). `sudo halogenctl status` and the other old names still work.
 - `sudo halos https` is safer: one HTTPS change at a time, no crash dump while it holds a DNS
   token, and nothing stays staged after Ctrl-C at its question (#226).
 - The audit log now records each `sudo halos` command run by someone logged in, under the key

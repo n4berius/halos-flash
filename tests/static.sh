@@ -194,7 +194,8 @@ assert "\n-a always,exit -F path=/usr/bin/kmod -F perm=x -k modules\n" in rules,
 ctl = open("files/usr/bin/halogenctl").read()
 for tool in ("files/usr/bin/halosctl", "files/usr/bin/halogen-enroll-tpm"):
     assert open(tool).read().startswith("#!/bin/bash -p\n"), f"{tool} reads BASH_ENV or imported functions (needs #!/bin/bash -p)"
-assert ctl.startswith("#!/bin/bash -p\n") and "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin LANG=C.UTF-8 /usr/libexec/halogen/selftest" in ctl, "the selftest's test variables work for root in production"
+eng = open("src/console/enginecmd.go").read()
+assert ctl.startswith("#!/bin/bash -p\n") and '"/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8", r.eng.selftest}' in eng and 'selftest:   "/usr/libexec/halogen/selftest", // never a hook' in eng, "the selftest's test variables work for root in production"
 # Cache hardening: the cache mount lives in a drop-in (so cache off can replace it), and every
 # container that mounts all of /srv/models hides the cache folder behind an empty tmpfs.
 assert ".prompt-cache" not in "\n".join(l for l in open("files/etc/containers/systemd/users/970/halogen.container").read().splitlines() if not l.startswith("#")), "the cache mount is back in halogen.container: cache off can't make it read-only"

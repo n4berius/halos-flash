@@ -707,7 +707,7 @@ func (r *osRun) setupCmd() {
 			must(1) // as bash's set -e
 		}
 		r.say("The first download (about 130 GB) starts now. The login screen shows its progress;")
-		r.say("follow the details with: sudo halogenctl fetch-logs")
+		r.say("follow the details with: sudo halos fetch-logs")
 	}
 	if r.skip {
 		releaseFetch()
@@ -850,7 +850,7 @@ func (r *osRun) setupCmd() {
 	r.say("   It stays on this machine, in /srv/configs, and is never printed.")
 	token := r.u.configs + "/hf-token"
 	if r.asHalogen("test", "-s", token) {
-		r.say("   A token is saved. Change it with: sudo halogenctl hf-token")
+		r.say("   A token is saved. Change it with: sudo halos hf-token")
 	} else if r.ask("   Add one now? Create it at huggingface.co/settings/tokens (read access is enough). [y/N]", "n") {
 		hf := exec.Command("halogenctl", "hf-token")
 		hf.Stdin, hf.Stderr = r.inFile, r.err
@@ -859,7 +859,7 @@ func (r *osRun) setupCmd() {
 			r.say("   Saved.")
 		}
 	} else {
-		r.say("   Skipped. Add one later with: sudo halogenctl hf-token")
+		r.say("   Skipped. Add one later with: sudo halos hf-token")
 	}
 
 	r.say("")
@@ -944,7 +944,7 @@ func (r *osRun) setupCmd() {
 		must(r.pass("halogenctl", "restart"))
 		r.say("Restarting. The login screen shows when it is ready.")
 	} else {
-		r.say("Apply changes later with: sudo halogenctl restart")
+		r.say("Apply changes later with: sudo halos restart")
 	}
 }
 
