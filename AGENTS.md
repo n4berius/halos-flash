@@ -42,7 +42,8 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 - **Two long-lived branches** merge `main` regularly and publish their own channel:
   - `linux-next`: larger work before `main`. Today that is the console (`halos`), the single
     install ISO with settings chosen after install, recovery boot and lockdown. Images
-    `:linux-next[-no-npu]`. Console pull requests target `linux-next`, and may be stacked
+    `:linux-next[-no-npu]`. (The single ISO itself came to `main` early, in #234: releases ship
+    one ISO, the NPU edition's.) Console pull requests target `linux-next`, and may be stacked
     (`claude/*` branches, one PR each).
   - `kernel-next`: `main` plus Fedora's newer test kernel. Images `:kernel-next[-no-npu]`.
     `kernel-next-update` pull requests target it.
