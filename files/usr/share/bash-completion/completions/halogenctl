@@ -103,7 +103,7 @@ _halogenctl() {
       elif [ "${words[2]}" = pull ] && [ "$cword" -ge 4 ]; then _halogenctl_offer "--revision --as --qad"
       fi ;;
     flash)
-      if [ "$cword" -eq 2 ]; then _halogenctl_offer "pull convert convert-logs convert-stop list use drafter verify check remove"
+      if [ "$cword" -eq 2 ]; then _halogenctl_offer "pull convert-stop list use drafter verify check remove"
       elif [ "$cword" -eq 3 ]; then
         case "${words[2]}" in
           use) _halogenctl_names flash; _halogenctl_add official; _halogenctl_add auto
@@ -119,7 +119,6 @@ _halogenctl() {
           drafter)
             if [ "$cword" -eq 4 ]; then _halogenctl_offer "official official-r2 off"; _halogenctl_names drafter "${words[3]}"
             else _halogenctl_offer "--yes"; fi ;;
-          convert) _halogenctl_offer "--revision --as --threads --keep-source --yes" ;;
           convert-stop) _halogenctl_offer "--yes" ;;
           use|check|remove) _halogenctl_offer "--yes" ;;
         esac

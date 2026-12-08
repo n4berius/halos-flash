@@ -106,13 +106,9 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "echo AUDITEX $(ausearch -i -k halogen-config 2>/dev/null | grep -c -e 'audit-a.*nametype=CREATE') "
     "$(ausearch -i -k halogen-config 2>/dev/null | grep -c -e 'audit-b.*nametype=CREATE') "
     "$(ausearch -i -k quadlet 2>/dev/null | grep -c -e audit-q); rm -f /srv/configs/audit-a /srv/configs/audit-b; "
-    # Hardening: sshd refuses the halogen service user; the converter's real sandbox (the same
-    # systemd-run call a conversion makes) starts under halogen's manager with its probes passing
-    # (work folder writable, models not, no devices, logs, shared memory or sockets, and the
-    # converter runs); on the NPU edition the model mounts are noexec.
+    # Hardening: sshd refuses the halogen service user; on the NPU edition the model mounts are
+    # noexec.
     "echo SSHDENY $(sshd -T -C user=halogen,host=x,addr=203.0.113.9 | grep -c -i -e 'denyusers halogen'); "
-    "setpriv --reuid=970 --regid=970 --clear-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR=/run/user/970 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/970/bus "
-    "/usr/libexec/halogen/flash-checkpoint sandbox-check 2>&1 | cat; echo CONVSB ${PIPESTATUS[0]}; "
     "echo NPUMNT $(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -e ExecStart= | grep -o -F noexec,nosuid,nodev | grep -c -e noexec); "
     # Halogen's network (#120): the generated unit puts it on halogen-internal, and Podman makes
     # that network internal (no route out) and without DNS. Podman's warnings (stderr) aren't part
@@ -208,7 +204,7 @@ RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
     "echo RECBOOT $(systemctl is-active halos-recovery.service) $(systemctl is-active halos-kiosk.service) "
     "$(grep -c halos_recovery /boot/grub2/grubenv); "
     "halos recovery status; echo RECLOGIN $(cat /proc/self/loginuid) $TMOUT; "
-    "halos do dashboard on --yes > /dev/null 2>&1; echo ASLOGIN $? "
+    "halos do fail2ban on --yes > /dev/null 2>&1; echo ASLOGIN $? "
     "$(ausearch -m USER_CMD 2> /dev/null | grep -c halosd-action) "
     "$(ausearch -k halosctl --loginuid 0 2> /dev/null | grep -c type=SYSCALL); "
     "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service autovt@tty4.service kmsconvt@tty5.service; "
@@ -231,7 +227,7 @@ HTTPS = (step("on") + "halosctl https self-signed --yes > /tmp/https 2>&1; echo 
     + "{ cat /run/halos-https/proxy.env; ss -tlnp; systemctl show halos-proxy -p ActiveState -p SubState -p NRestarts; } > /tmp/https-diag 2>&1; "
     + step("curl") + c + "-w 'CURL %{http_code}' --cacert /tmp/ca.pem https://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
     + c + "-w 'REDIRECT %{http_code}' http://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
-    + step("selftest") + "halogenctl selftest 2>&1 | grep -E 'https|proxy:|dashboard:|api-ipv6' >> /tmp/https; "
+    + step("selftest") + "halogenctl selftest 2>&1 | grep -E 'https|proxy:|engine:|api-ipv6' >> /tmp/https; "
     + "systemctl status halos-proxy --no-pager -n 0 >> /tmp/https-diag 2>&1; journalctl -b -u halos-proxy --no-pager -o cat -n 25 >> /tmp/https-diag 2>&1; "
     + step("off") + "halosctl https off --yes >> /tmp/https 2>&1; echo OFF-RC=$? >> /tmp/https; "
     + step("back") + c + "-w 'BACK %{http_code}' http://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "

@@ -1,0 +1,73 @@
+[Unit]
+Description=halOS engine numbers: Halogen's load and health every second, kept 30 days, for sudo halos console
+Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
+# The API key exists once halogen-prepare made it (first boot).
+After=halogen-prepare.service
+StartLimitIntervalSec=0
+
+[Service]
+# The only reader of Halogen's /metrics (two of its numbers are worked out over the time since the
+# last read, so a second reader would spoil them). It reads /metrics every second, /health every
+# 2 s and /cache every 5 s at 127.0.0.1:18731, writes the live numbers to
+# /run/halos-engine/snapshot.json and keeps their history in /var/lib/private/halos-engine (rows
+# every 10 s for 2 days, one-minute averages for 30 days, events). The console reads both as root.
+# The API key is read as the halogen user, never as root (engine-key); the collector runs as a
+# user of its own, with no access to Halogen's files, models or tokens.
+ExecStartPre=+/usr/libexec/halogen/engine-key
+ExecStart=/usr/bin/halos collect-engine
+Environment=HALOGEN_URL=http://127.0.0.1:18731
+Restart=on-failure
+RestartSec=30
+DynamicUser=yes
+StateDirectory=halos-engine
+StateDirectoryMode=0700
+RuntimeDirectory=halos-engine
+RuntimeDirectoryMode=0700
+UMask=0077
+MemoryHigh=48M
+MemoryMax=64M
+CPUQuota=20%
+CPUWeight=10
+Nice=5
+IOSchedulingClass=idle
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Only this machine: Halogen's port is published on 127.0.0.1.
+IPAddressDeny=any
+IPAddressAllow=localhost
+# Counts its traffic with the same kernel feature (BPF on its cgroup) the filter above uses, so the
+# selftest can tell the filter is really on: without that feature systemd starts it unfiltered.
+IPAccounting=yes
+# It listens on nothing (connecting out needs no bind).
+SocketBindDeny=any
+# No core file, which would hold the API key; the program also makes itself not dumpable
+# (prctl), so a crash isn't handed to systemd-coredump and its /proc files are root's.
+LimitCORE=0
+PrivateUsers=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

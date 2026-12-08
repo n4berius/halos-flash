@@ -32,7 +32,8 @@ desktop after the installation.
   `sudo halosctl rollback` goes back to the previous one.
 - 🧠 **Flash and NPU models:** the pinned Halogen release, its models, and your own checkpoints.
 - 🌐 **Ready for clients:** an OpenAI-compatible API on port 8731, with HTTPS when you want it.
-- 📊 **Live dashboard** on port 8732, and a `halogenctl selftest` for the hardware.
+- 📊 **Live numbers and 30 days of history** in `sudo halos console`, and a `halogenctl selftest` for
+  the hardware.
 - 🛡️ **Hardened:** fail2ban, audit logs, and Halogen in a rootless container with no network
   access out.
 
@@ -71,14 +72,14 @@ See **[INSTALL.md](INSTALL.md)**. In short:
 5. Let the first boot download the models.
 
 After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) with the key that
-`sudo halogenctl api-key` prints. A live dashboard is at `http://<host>:8732`.
+`sudo halogenctl api-key` prints. Live numbers are in `sudo halos console`.
 
 ## Documentation
 
 | Guide | What's in it |
 |---|---|
 | [INSTALL.md](INSTALL.md) | The installation, the first boot and the disk unlock |
-| [docs/GUIDE.md](docs/GUIDE.md) | How to use the machine: settings, updates, HTTPS, the dashboard, benchmarks, your own checkpoints, logs, and the reasons for each feature |
+| [docs/GUIDE.md](docs/GUIDE.md) | How to use the machine: settings, updates, HTTPS, the console, benchmarks, your own checkpoints, logs, and the reasons for each feature |
 | [docs/CLI.md](docs/CLI.md) | Every `halosctl`, `halogenctl` and `halogen-enroll-tpm` command |
 | [docs/CLIENTS.md](docs/CLIENTS.md) | How to connect apps and coding agents, and how to trust halOS's certificate |
 | [BUILDING.md](BUILDING.md), [RELEASING.md](RELEASING.md), [CONTRIBUTING.md](CONTRIBUTING.md) | How to build halOS yourself, publish a release, and contribute |
@@ -181,9 +182,8 @@ halOS. The policy lets halOS say that it runs Halogen.
 
 This project's own files are under the [MIT license](LICENSE). That license does not cover
 Halogen, model weights, or the other components in the images. They keep their own terms,
-listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). halOS builds in two tools by
-Quaternion ([Quat3rnion](https://github.com/Quat3rnion)):
-[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) and
-[bf16-to-hgn](https://github.com/Quat3rnion/bf16-to-hgn), both MIT or Apache-2.0. Thank you.
+listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). halOS's engine collector is a port
+of the collector of [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by
+Quaternion ([Quat3rnion](https://github.com/Quat3rnion)), MIT or Apache-2.0. Thank you.
 Halogen's [EULA](https://github.com/peonist-ai/halogen-flash-server/blob/main/LICENSE.md)
 applies to Halogen.

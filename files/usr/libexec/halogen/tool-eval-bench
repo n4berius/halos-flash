@@ -13,7 +13,7 @@ import dotenv
 dotenv.load_dotenv = lambda *args, **kwargs: False
 
 # Not dumpable: a crash record (systemd-coredump) would put the environment, the API key
-# included, in the journal, and /proc/<pid>/environ becomes root's (as the dashboard, #101).
+# included, in the journal, and /proc/<pid>/environ becomes root's (as the engine collector).
 if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE, 0
     sys.exit("tool-eval-bench: cannot make the process non-dumpable")
 

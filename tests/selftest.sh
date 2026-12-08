@@ -74,9 +74,9 @@ f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -
   *"is-active halosd-remote.socket"*) echo "${FAKE_RSOCK:-active}" ;;
   *"is-active halos-kiosk"*) echo "${FAKE_KIOSK:-active}" ;; *"is-active sshd.service"*) echo "${FAKE_SSHD:-inactive}" ;;
   *"is-active debug-shell"*) echo "${FAKE_DEBUG:-inactive}" ;; *"is-enabled debug-shell"*) echo "${FAKE_DEBUG_EN:-disabled}" ;;
-  *"is-enabled halos-dashboard"*) echo "${FAKE_DASH:-enabled}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
-  *"IPIngressBytes --value halos-dashboard"*) echo "${FAKE_DASH_IPIN-1234}" ;; *"IPAddressDeny --value halos-dashboard"*) echo "${FAKE_DASH_DENY-0.0.0.0/0 ::/0}" ;;
-  *"IPAddressAllow --value halos-dashboard"*) echo "127.0.0.0/8 ::1/128" ;; *"MainPID --value halos-dashboard"*) echo "${FAKE_DASH_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
+  *"is-active halos-engine"*) echo "${FAKE_ENG:-active}" ;; *"is-active halos-proxy"*) echo "${FAKE_PROXY:-active}" ;;
+  *"IPIngressBytes --value halos-engine"*) echo "${FAKE_ENG_IPIN-1234}" ;; *"IPAddressDeny --value halos-engine"*) echo "${FAKE_ENG_DENY-0.0.0.0/0 ::/0}" ;;
+  *"MainPID --value halos-engine"*) echo "${FAKE_ENG_PID-4242}" ;; *"MainPID --value user@"*) echo "${FAKE_MGR_PID-0}" ;;
   *"--machine"*"cat halogen.service"*) exit 1 ;;  # that route failed on freyja: the selftest must not use it
   *"cat halogen.service"*) echo "${FAKE_UNIT-ExecStart=podman run -v /srv/logs/halogen:/records x}" ;;
   *ExecMainStartTimestamp*) echo "${FAKE_SINCE-@1700000000}" ;;
@@ -87,8 +87,8 @@ f upsmon 'exit 0'
 f ups 'case "$1" in target) echo "${FAKE_UPS_T-}" ;; login) echo "${FAKE_UPS_L-in}" ;; status) printf "%b" "${FAKE_UPS_F-status OL CHRG\nwords on mains, charging\ncharge 97\nruntime 41\n}" ;; esac'
 f ssh-unlock 'case "$1" in verify) exit "${FAKE_VERIFY:-0}" ;; *) echo "${FAKE_SSHU:-on 2}" ;; esac'
 # Group, owner and label as the real image sets them.
-f stat 'case "$2" in %G|%U) echo halogen ;; %u) case "$3" in /proc/4242/environ) echo "${FAKE_DASH_DUMP_UID:-0}" ;; *) exec /usr/bin/stat "$@" ;; esac ;; %C) case "$3" in *accel*) echo system_u:object_r:dri_device_t:s0 ;; *) echo system_u:object_r:container_file_t:s0 ;; esac ;; *) exec /usr/bin/stat "$@" ;; esac'
-f curl 'echo "curl $*" >> "$FAKE/curl.log"; case "$*" in *18730/*healthz*) [ -n "${FAKE_SDOWN:-}" ] || echo OK; exit 0 ;; *-H*) ;; *-w*18731/v1/models*) printf "${FAKE_NOKEY_CODE:-401}"; exit 0 ;; esac; case "$*" in *-w*) ;; *18731/health*) h="${FAKE_HEALTH:-}"; [ -n "$h" ] || h="{\"status\":\"ok\"}"; echo "$h"; exit 0 ;; esac; case "$*" in *8732/healthz*) printf "${FAKE_DASH_CODE:-200}" ;; *models*) echo "{\"data\":[{\"id\":\"halogen-qwen3.8-flash-next\"},{\"id\":\"qwen3.5-2b\"}]}" ;; *::1*) [ -n "${FAKE_NOIPV6:-}" ] && printf 000 || printf 200 ;; *) printf 200 ;; esac'
+f stat 'case "$2" in %G|%U) echo halogen ;; %u) case "$3" in /proc/4242/environ) echo "${FAKE_ENG_DUMP_UID:-0}" ;; *) exec /usr/bin/stat "$@" ;; esac ;; %C) case "$3" in *accel*) echo system_u:object_r:dri_device_t:s0 ;; *) echo system_u:object_r:container_file_t:s0 ;; esac ;; *) exec /usr/bin/stat "$@" ;; esac'
+f curl 'echo "curl $*" >> "$FAKE/curl.log"; case "$*" in *18730/*healthz*) [ -n "${FAKE_SDOWN:-}" ] || echo OK; exit 0 ;; *-H*) ;; *-w*18731/v1/models*) printf "${FAKE_NOKEY_CODE:-401}"; exit 0 ;; esac; case "$*" in *-w*) ;; *18731/health*) h="${FAKE_HEALTH:-}"; [ -n "$h" ] || h="{\"status\":\"ok\"}"; echo "$h"; exit 0 ;; esac; case "$*" in *models*) echo "{\"data\":[{\"id\":\"halogen-qwen3.8-flash-next\"},{\"id\":\"qwen3.5-2b\"}]}" ;; *::1*) [ -n "${FAKE_NOIPV6:-}" ] && printf 000 || printf 200 ;; *) printf 200 ;; esac'
 echo "halogen" > "$work/services"
 # Files halogen owns are read through runuser (security audit P2/P7); log it, then run the command.
 f runuser 'echo "runuser $*" >> "$FAKE/runuser.log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
@@ -107,6 +107,7 @@ export HALOS_CONTAINER_CHECK="$fake/container-check"
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api.sock"; chmod 600 "$work/api.sock"
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api-open.sock"; chmod 666 "$work/api-open.sock"
 export HALOS_API_SOCK="$work/api.sock" HALOS_BOOT="$work/boot" HALOS_LOCKDOWN_FLAG="$work/lockdown"
+export HALOS_ENGINE_SNAPSHOT="$work/snapshot.json"; echo '{}' > "$HALOS_ENGINE_SNAPSHOT"
 export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR" "$work/history-empty" "$work/history-link"
 : > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"; ln -s "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv" "$work/history-link/raw-$(date -u +%F).csv"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$fake:$sysbin" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_SYSFS="$work/sys" \
@@ -155,7 +156,7 @@ jq -se --argjson n "$(grep -cE '^(PASS|WARN|FAIL|SKIP|INFO) ' "$work/out")" \
 if "$selftest" --bogus > /dev/null 2>&1; then echo "the selftest took an unknown option" >&2; exit 1; fi
 grep -q "runuser -u halogen -- test -f $work/hstate/fetch-stamp" "$work/runuser.log" || { echo "the stamp wasn't checked as halogen, in halogen's own folder" >&2; exit 1; }
 for id in secure-boot image-signatures signature-files ssh-unlock kernel-iommu memory selinux-denials firewall luks-tpm gpu-kfd gpu-sysfs npu-device npu-label \
-  fabric-clock server preflight container-start api-ipv4 api-ipv6 proxy api-models api-key dashboard dashboard-filter dashboard-nodump npu-folder folder-LFM folder-flash folder-logs; do
+  fabric-clock server preflight container-start api-ipv4 api-ipv6 proxy api-models api-key engine engine-filter engine-nodump npu-folder folder-LFM folder-flash folder-logs; do
   expect "^PASS $id:"
 done
 expect '^Summary: [0-9]+ passed, 0 warnings, 0 failed'
@@ -384,21 +385,27 @@ printf 'HALOS_WEB_SEARCH=\n' > "$work/web-search.env"
 FAKE_UNIT="$su" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN web-search: .*names no mode'
 /usr/bin/rm -f "$work/30-web-search.conf" "$work/web-search.env"
 ok "web search: off, on with the search answering here and in Halogen's container, and each half missing"
-FAKE_DASH=disabled "$selftest" > "$work/out" 2>&1 || true; expect '^INFO dashboard: off; .*halosctl dashboard on'
-FAKE_DASH_CODE=000 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard: .*journalctl -u halos-dashboard'
-refuse '^(PASS|WARN) dashboard-(filter|nodump)'
-for ipin in '' 0 '[not set]' 18446744073709551615; do
-  FAKE_DASH_IPIN="$ipin" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-filter: .*from anywhere'
+FAKE_ENG=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine: .*journalctl -u halos-engine'
+refuse '^(PASS|WARN|INFO) engine-(filter|nodump)'
+/usr/bin/touch -d "1 minute ago" "$HALOS_ENGINE_SNAPSHOT"
+"$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine: running, but its snapshot isn.t fresh'
+/usr/bin/touch "$HALOS_ENGINE_SNAPSHOT"
+HALOS_ENGINE_SNAPSHOT="$work/nonexistent" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine: running, but'
+FAKE_ENG_IPIN=0 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO engine-filter: no answer'
+for ipin in '' '[not set]' 18446744073709551615; do
+  FAKE_ENG_IPIN="$ipin" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine-filter: .*isn.t active'
 done
-FAKE_DASH_DENY='' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-filter: .*from anywhere'
-FAKE_DASH_DUMP_UID=61234 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-nodump: .*dumpable.*restart halos-dashboard.*systemctl cat halos-dashboard'
-FAKE_DASH_PID=0 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN dashboard-nodump:'
-ok "the selftest checks the dashboard's address filter is on and that it isn't dumpable"
+FAKE_ENG_DENY='' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine-filter: .*isn.t active'
+FAKE_ENG_DUMP_UID=61234 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine-nodump: .*dumpable.*restart halos-engine'
+FAKE_ENG_PID=0 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine-nodump:'
+ok "the selftest checks the engine collector writes, its address filter is on and that it isn't dumpable"
 
-"$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
+# The day's file is made again just before: a run that crosses midnight UTC would look for the new day's.
+hist_today() { local d; d="$(/usr/bin/date -u +%F)"; : > "$HALOS_HISTORY_DIR/raw-$d.csv"; /usr/bin/ln -sfn "$HALOS_HISTORY_DIR/raw-$d.csv" "$work/history-link/raw-$d.csv"; }
+hist_today; "$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
 FAKE_HIST=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: halos-history.service is inactive'
 HALOS_HISTORY_DIR="$work/history-empty" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
-HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
+hist_today; HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
 ok "the selftest says whether the console's history is saved"
 
 HALOS_API_SOCK=/nonexistent "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: halosd.socket is active but"
@@ -457,11 +464,11 @@ echo "BOOT_IMAGE=x systemd.debug_shell=/dev/tty9" >> "$work/cmdline"
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS debug-shell: off'
 /usr/bin/cp "$work/cmdline.keep" "$work/cmdline"
 ok "the selftest warns about systemd's debug shell"
-FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731 or 8732'
+FAKE_PROXY=failed "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL proxy: .*nothing answers on 8731'
 ok "the selftest fails when Caddy (halos-proxy) isn't running"
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO https: off'
 FAKE_HTTPS=self-signed "$selftest" > "$work/out" 2>&1 || true; expect '^PASS https: on, self-signed; authority.s fingerprint AB:CD:EF'
-refuse 'https-names'; expect '^PASS dashboard:'; grep -q 'curl .*-k .*https://127.0.0.1:8732/healthz' "$work/curl.log" || { echo "the dashboard check didn't use https" >&2; exit 1; }
+refuse 'https-names'
 FAKE_HTTPS=self-signed FAKE_CA=none "$selftest" > "$work/out" 2>&1 || true; expect '^WARN https: .*hasn.t made its authority'
 FAKE_HTTPS=self-signed FAKE_UNCOVERED=192.168.1.20 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN https-names: not covered by the certificate yet: 192.168.1.20'
 FAKE_HTTPS=custom "$selftest" > "$work/out" 2>&1 || true; expect '^PASS https: on, with your certificate for CN=box.example'

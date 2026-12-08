@@ -10,6 +10,15 @@ it promotes.
 
 ## Unreleased
 
+- The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.
+  halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
+  of history; `sudo halos console` (Engine and Health screens) and `sudo halos api engine` show them.
+  Only one program may read Halogen's metrics, so the two can't run side by side. Port 8732 closes.
+  The dashboard's old history stays on upgraded machines until you delete it:
+  `sudo rm -rf /var/lib/private/halos-dashboard /var/lib/halos-dashboard` (#215).
+- `halogenctl flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
+  choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
+  tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).
 - Halogen 0.22.3 (#210): Qwen4-35B-A3B now samples with Qwen's own settings (temperature 1.0,
   top_p 0.95, top_k 20) when an app sends none, which stops loops in long reasoning. An app that sends
   its own values keeps them; `HALOGEN_TEMPERATURE=0` in `halogen.env` brings back greedy decoding.

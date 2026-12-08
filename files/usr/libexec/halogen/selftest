@@ -394,13 +394,13 @@ if have systemd-run; then
        say FAIL preflight "$(printf '%s' "${why:-$(printf '%s\n' "$out" | tail -n 1)}" | cut -c1-200)" ;; esac
 fi
 
-# halos-proxy (Caddy) answers the network on 8731 and 8732; the API checks below go through it.
+# halos-proxy (Caddy) answers the network on 8731 (and 8730 with web search); the API checks below go through it.
 if have systemctl; then
   # Any HTTP answer counts (Halogen may still be starting): it is Caddy that must answer.
   pcode="$(curl -q -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)"
   if [ "$(run systemctl is-active halos-proxy.service)" = active ] && [ -n "$pcode" ] && [ "$pcode" != 000 ]; then
-    say PASS proxy "Caddy answers on 8731 (API) and 8732 (dashboard)"
-  else say FAIL proxy "halos-proxy.service isn't running, so nothing answers on 8731 or 8732: sudo systemctl status halos-proxy"; fi
+    say PASS proxy "Caddy answers on 8731 (API)"
+  else say FAIL proxy "halos-proxy.service isn't running, so nothing answers on 8731: sudo systemctl status halos-proxy"; fi
 fi
 # HTTPS (sudo halosctl https): which mode, whether Caddy answers in it, and its certificate.
 front=http; insecure=()
@@ -491,27 +491,32 @@ if have curl; then
   fi
 fi
 
-# --- Dashboard (halos-dashboard.service, Quaternion's halogen-dashboard on port 8732)
-if have systemctl && have curl; then
-  if [ "$(run systemctl is-enabled halos-dashboard.service)" != enabled ]; then
-    say INFO dashboard "off; a live page of Halogen's load on port 8732: sudo halosctl dashboard on"
-  elif [ "$(curl -q -sS -m 5 "${insecure[@]}" -o /dev/null -w '%{http_code}' "$front://127.0.0.1:8732/healthz" 2>/dev/null)" = 200 ]; then
-    say PASS dashboard "answers on port 8732 (state and address: sudo halosctl dashboard)"
+# --- Engine collector (halos-engine.service, halos collect-engine): Halogen's only /metrics reader.
+# It writes /run/halos-engine/snapshot.json every second; only the file's age and type are read here.
+if have systemctl; then
+  if [ "$(run systemctl is-active halos-engine.service)" != active ]; then
+    say WARN engine "halos-engine.service isn't running, so the console has no engine numbers or history: sudo journalctl -u halos-engine"
+  else
+    snap="${HALOS_ENGINE_SNAPSHOT:-/run/halos-engine/snapshot.json}"
+    age=""
+    if [ -f "$snap" ] && [ ! -L "$snap" ]; then age=$(( $(date +%s) - $(stat -c %Y "$snap" 2>/dev/null || echo 0) )); fi
+    if [ -n "$age" ] && [ "$age" -le 15 ]; then say PASS engine "reads Halogen's numbers and keeps 30 days of history (sudo halos console, Engine)"
+    else say WARN engine "running, but its snapshot isn't fresh: sudo journalctl -u halos-engine"; fi
     # The address filter and the IP counters are the same BPF program on its cgroup, which systemd
-    # skips quietly when it can't load or attach it. The curl above went through that cgroup, so an
-    # attached program has counted more than 0 bytes.
-    ipin="$(run systemctl show -p IPIngressBytes --value halos-dashboard.service)"
-    deny="$(run systemctl show -p IPAddressDeny --value halos-dashboard.service)"
-    allow="$(run systemctl show -p IPAddressAllow --value halos-dashboard.service)"
+    # skips quietly when it can't load or attach it. Answers from Halogen count as ingress bytes, so
+    # with Halogen up an attached program has counted more than 0; with none, nothing is proven.
+    ipin="$(run systemctl show -p IPIngressBytes --value halos-engine.service)"
+    deny="$(run systemctl show -p IPAddressDeny --value halos-engine.service)"
     if [[ "$ipin" =~ ^[0-9]+$ ]] && [ "$ipin" != 0 ] && [ "$ipin" != 18446744073709551615 ] && [[ " $deny " == *" 0.0.0.0/0 "* ]]; then
-      say PASS dashboard-filter "the address filter is on; the dashboard takes connections only from: ${allow:-nothing}"
-    else say WARN dashboard-filter "the address filter isn't active, so the dashboard takes connections from anywhere; check the kernel's BPF support and any drop-in: systemctl cat halos-dashboard"; fi
-    # Not dumpable (dashboard-nodump.so): the kernel then gives the process's /proc files to root.
-    pid="$(run systemctl show -p MainPID --value halos-dashboard.service)"
+      say PASS engine-filter "the address filter is on; the collector reaches only this machine"
+    elif [ "$ipin" = 0 ]; then say INFO engine-filter "no answer from Halogen counted yet, so the address filter isn't proven"
+    else say WARN engine-filter "the address filter isn't active; check the kernel's BPF support and any drop-in: systemctl cat halos-engine"; fi
+    # Not dumpable (the collector calls prctl itself): the kernel then gives its /proc files to root.
+    pid="$(run systemctl show -p MainPID --value halos-engine.service)"
     if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ "$(stat -c %u "/proc/$pid/environ" 2>/dev/null)" = 0 ]; then
-      say PASS dashboard-nodump "a crash can't put the API key in the journal"
-    else say WARN dashboard-nodump "the dashboard is dumpable, so a crash would put the API key in the journal: sudo systemctl restart halos-dashboard; if it stays, see systemctl cat halos-dashboard and journalctl -u halos-dashboard"; fi
-  else say WARN dashboard "halos-dashboard.service doesn't answer on port 8732: sudo journalctl -u halos-dashboard"; fi
+      say PASS engine-nodump "a crash can't put the API key in the journal"
+    else say WARN engine-nodump "the collector is dumpable, so a crash would put the API key in the journal: sudo systemctl restart halos-engine"; fi
+  fi
 fi
 # The console's history (halos-history.service, halos collect): its own user writes the machine's
 # numbers to a file a day, every 10 s. Only the file's name and type are looked at here.

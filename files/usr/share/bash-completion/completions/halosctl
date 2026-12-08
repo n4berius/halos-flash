@@ -4,7 +4,7 @@ _halosctl() {
   if declare -F _init_completion > /dev/null; then _init_completion || return
   else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
   if [ "$cword" -eq 1 ]; then
-    mapfile -t COMPREPLY < <(compgen -W "version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords dashboard fail2ban https ups help" -- "$cur")
+    mapfile -t COMPREPLY < <(compgen -W "version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups help" -- "$cur")
     return
   fi
   [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
@@ -17,7 +17,6 @@ _halosctl() {
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
       else mapfile -t COMPREPLY < <(compgen -W "--reboot --yes" -- "$cur"); fi ;;
     power) [ "$cword" -ne 2 ] || mapfile -t COMPREPLY < <(compgen -W "low-power balanced performance" -- "$cur") ;;
-    dashboard) [ "$cword" -ne 2 ] || mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur") ;;
     fail2ban) [ "$cword" -ne 2 ] || mapfile -t COMPREPLY < <(compgen -W "on off unban" -- "$cur") ;;
     https)
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "self-signed custom letsencrypt off ca forget-dns" -- "$cur")

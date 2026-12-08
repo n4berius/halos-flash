@@ -160,8 +160,8 @@ grep -qF "$target" "$out/report.txt" || { echo "the installed system doesn't fol
 grep -qx halostest "$out/report.txt" || { echo "the hostname was not set" >&2; exit 1; }
 # Logs (#107): auditd with halOS's watches (Fedora's default turns them off), a change in /etc/halos
 # and a run of halosctl found by their keys, the rule that leaves Halogen out, and the journal's cap.
-for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'CONVSB 0' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
-  grep -qxE "$l" "$out/report.txt" || { echo "logs: expected '$l'" >&2; grep -E '^(AUDIT|JOURNAL|HLOGIN|HCONF|STENV|SSHDENY|CONVSB|HNET|NPUMNT|F2B|FWSTRICT|HDRCAP|-a never)' "$out/report.txt" >&2; exit 1; }
+for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
+  grep -qxE "$l" "$out/report.txt" || { echo "logs: expected '$l'" >&2; grep -E '^(AUDIT|JOURNAL|HLOGIN|HCONF|STENV|SSHDENY|HNET|NPUMNT|F2B|FWSTRICT|HDRCAP|-a never)' "$out/report.txt" >&2; exit 1; }
 done
 # Request records (#107): on mounts /srv/logs/halogen and sends counts only; off removes the mount.
 # (The generated unit names the mount twice: podman's -v and Quadlet's copy of the drop-in.)
@@ -239,8 +239,6 @@ selftest_has 'PASS image-signatures:'   # the installer's %post turned bootc's s
 selftest_has 'PASS kernel-amdgpu.gttsize:'
 selftest_has 'PASS kernel-iommu:'
 selftest_has 'PASS firewall:'
-# The dashboard (halos-dashboard.service) runs sandboxed, its start found a key to hand over, and it
-# answers on 8732, though Halogen itself isn't up in the VM (so the key itself isn't tried).
 selftest_has 'PASS proxy:'
 selftest_has 'PASS folder-logs: .* on its own volume'
 selftest_has 'PASS audit: auditd keeps .* loaded and locked'
@@ -253,9 +251,11 @@ selftest_has 'PASS network-port:'
 selftest_has 'PASS firewall-ports:'
 selftest_has 'INFO records: off'
 selftest_has 'PASS prompt-cache: on'
-selftest_has 'PASS dashboard:'
-selftest_has 'PASS dashboard-filter:'
-selftest_has 'PASS dashboard-nodump:'
+# The engine collector (halos-engine.service) runs sandboxed, its start found a key to hand over,
+# and it writes its snapshot, though Halogen itself isn't up in the VM (so the filter may be unproven).
+selftest_has 'PASS engine:'
+selftest_has '(PASS|INFO) engine-filter:'
+selftest_has 'PASS engine-nodump:'
 selftest_has 'PASS history:'   # halos-history.service (the console's 30 days) runs sandboxed and writes
 selftest_has 'PASS kiosk:'     # the console runs on the display's tty1
 selftest_has 'PASS halosd:'   # halosd.socket (the console's changes) waits, root's, 0600
@@ -265,7 +265,7 @@ selftest_has 'PASS prepare:'
 # it, and off went back to plain HTTP.
 https_has() { grep -qE "$1" "$out/https.txt" || { echo "https: expected '$1'" >&2; cat "$out/https.txt" >&2; exit 1; }; }
 https_has '^HTTPS-RC=0'; https_has '^CURL 503'; https_has '^REDIRECT 308'; https_has '^PASS https: on, self-signed'
-https_has '^PASS proxy:'; https_has '^PASS dashboard:'; https_has '^OFF-RC=0'; https_has '^BACK 503'
+https_has '^PASS proxy:'; https_has '^PASS engine:'; https_has '^OFF-RC=0'; https_has '^BACK 503'
 # The DNS credential: loaded by systemd (root's file, read-only, Caddy's user by ACL: no "other"
 # bits), none in Caddy's runtime folder, readable by Caddy's own user, gone after forget-dns (which empties the folder and restarts Caddy),
 # and Caddy starts again with the folder empty (systemd 262 refuses it with the folder gone).

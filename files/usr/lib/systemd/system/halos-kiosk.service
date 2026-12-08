@@ -1,5 +1,5 @@
 [Unit]
-Description=halOS console on the machine's display (tty1): the dashboard, no shell
+Description=halOS console on the machine's display (tty1), no shell
 Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
 After=systemd-user-sessions.service plymouth-quit-wait.service
 # A recovery boot gives the display to halos-recovery.service (a root shell) instead.

@@ -272,22 +272,17 @@ exec cat -- "$2"`)
 *) exit 2 ;; esac`)
 	c.Endpoint = bin("endpoint", "echo freyja.lan")
 	c.Journal = bin("journalctl", `echo '{"__REALTIME_TIMESTAMP":"1700000000000000","PRIORITY":"6","_SYSTEMD_USER_UNIT":"halogen.service","MESSAGE":"listening on :8731"}'`)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/snapshot":
-			w.Write([]byte(fakeSnapshot))
-		case "/api/series":
-			if q := r.URL.Query(); q.Get("step") == "" || q.Get("from") >= q.Get("to") {
-				http.Error(w, "step", 400)
-				return
-			}
-			w.Write([]byte(`{"t":[1,2,3,4],"gen_speed":[40,null,44,99],"throughput":[10,20,30,40],"kv_use":[0.1,0.2,0.3,0.4]}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	c.Dashboard = srv.URL + "/api/snapshot"
+	// halos-engine.service's snapshot.json: the snapshot, the sparklines' last minutes, when written.
+	var snap map[string]any
+	if err := json.Unmarshal([]byte(fakeSnapshot), &snap); err != nil {
+		t.Fatal(err)
+	}
+	snap["written"] = time.Now().UnixMilli()
+	snap["recent_step_s"] = 2
+	snap["recent"] = map[string]any{"gen_speed": []any{40, nil, 44, 99}, "throughput": []any{10, 20, 30, 40}, "kv_use": []any{0.1, 0.2, 0.3, 0.4}}
+	sb, _ := json.Marshal(snap)
+	c.Engine, c.EngineHist = d+"/engine/snapshot.json", d+"/engine-hist"
+	write(t, c.Engine, string(sb))
 	c.Health = "http://127.0.0.1:1/none"
 	write(t, d+"/proc/stat", "cpu  100 0 100 700 100 0 0 0 0 0\n")
 	write(t, d+"/proc/meminfo", "MemTotal:       131072000 kB\nMemAvailable:    45536000 kB\n")
@@ -363,12 +358,12 @@ func TestConsole(t *testing.T) {
 		m.gpuHist = push(m.gpuHist, v+20)
 	}
 	run(m, m.readSeries())
-	if h := m.hist["gen_speed"]; len(h) != 3 || !math.IsNaN(h[1]) || h[2] != 44 {
+	if h := m.hist["gen_speed"]; len(h) != 4 || !math.IsNaN(h[1]) || h[2] != 44 || h[3] != 99 {
 		t.Fatalf("series: %v", m.hist)
 	}
 	run(m, m.readSys())
 	run(m, m.readSys()) // the same sample again adds nothing
-	if h := m.hist["throughput"]; len(h) != 4 || h[3] != 61.4 {
+	if h := m.hist["throughput"]; len(h) != 5 || h[4] != 61.4 {
 		t.Fatalf("history: %v", h)
 	}
 	run(m, m.readHal())

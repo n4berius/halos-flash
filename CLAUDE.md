@@ -60,9 +60,9 @@ name, but allows saying halOS runs Halogen.
 
 | Path | What it is |
 |---|---|
-| `versions.env` | Every pinned input: Fedora base, kernel-next's test kernel, Halogen version, digest and source commit, upstream file hashes, weights repo and revision, the 27B's repo, commit and file hashes, ISO builder, bf16-to-hgn and halogen-dashboard commits |
+| `versions.env` | Every pinned input: Fedora base, kernel-next's test kernel, Halogen version, digest and source commit, upstream file hashes, weights repo and revision, the 27B's repo, commit and file hashes, ISO builder and tool-eval-bench commits |
 | `Containerfile` | The OS image. XRT is not in it: Halogen's image carries its own since 0.19.1 |
-| `Containerfile.helpers` | bf16-to-hgn, halogen-dashboard (+ `dashboard-nodump.so`) and Caddy, built from source (#122). `scripts/build-helpers.sh <dir>` builds it on the base by digest into `<dir>/tree` and records `<dir>/inputs` (the versions.env base, its digest and version label, both commits, a hash of its sources); each stage's `toolchain.txt` (#121) travels in the tree; `build.sh` takes `HALOS_HELPERS=<dir>` (else builds it first), refuses a folder whose inputs differ (`--check`), passes it as `--build-context helpers=` and builds the OS image on that same digest, so the libraries match. Each helper is a stage `out-<name>` holding only `<name>/` (the `helpers` stage copies all of them): `build-helpers.sh --part <name> <dir>` builds one (`--target out-<name>`), `--merge <dir> <parts>...` puts them together (same inputs, one known folder each, no links, all of `PARTS`), `--parts` lists them; `build.yml`'s `helper` matrix (one job per helper, equal to `PARTS`, `tests/static.sh`) hands each to the image jobs as a tar artifact of the run (a zip drops modes); no cache crosses runs. A new helper: a stage, its `out-` stage, `PARTS`, `TREE_FILES`, the matrix. Locally, the caddy stage reuses its Go and module layers after a source-only change (`go.mod`/`go.sum` copied first, the source built with `GOPROXY=off`) and keeps Go's compile cache in a podman cache mount (`halos-caddy-go-build`; the tests are compiled with `go test -c` and the binary run directly, so they always run: plain `go test` reused a cached pass after a comment-only change); bf16-to-hgn's and the dashboard's compilers are installed before their commit `ARG`; the caddy step runs the test binary and Caddy as nobody, who can't write to that cache (Go trusts an entry by its key). `release.yml` and `refresh.yml` still build it inside each job (they rebuild old tags, whose scripts lack `--part`) |
+| `Containerfile.helpers` | Caddy, tool-eval-bench and the console (halogen-dashboard until linux-next dropped it), built from source (#122). `scripts/build-helpers.sh <dir>` builds it on the base by digest into `<dir>/tree` and records `<dir>/inputs` (the versions.env base, its digest and version label, both commits, a hash of its sources); each stage's `toolchain.txt` (#121) travels in the tree; `build.sh` takes `HALOS_HELPERS=<dir>` (else builds it first), refuses a folder whose inputs differ (`--check`), passes it as `--build-context helpers=` and builds the OS image on that same digest, so the libraries match. Each helper is a stage `out-<name>` holding only `<name>/` (the `helpers` stage copies all of them): `build-helpers.sh --part <name> <dir>` builds one (`--target out-<name>`), `--merge <dir> <parts>...` puts them together (same inputs, one known folder each, no links, all of `PARTS`), `--parts` lists them; `build.yml`'s `helper` matrix (one job per helper, equal to `PARTS`, `tests/static.sh`) hands each to the image jobs as a tar artifact of the run (a zip drops modes); no cache crosses runs. A new helper: a stage, its `out-` stage, `PARTS`, `TREE_FILES`, the matrix. Locally, the caddy stage reuses its Go and module layers after a source-only change (`go.mod`/`go.sum` copied first, the source built with `GOPROXY=off`) and keeps Go's compile cache in a podman cache mount (`halos-caddy-go-build`; the tests are compiled with `go test -c` and the binary run directly, so they always run: plain `go test` reused a cached pass after a comment-only change); the caddy step runs the test binary and Caddy as nobody, who can't write to that cache (Go trusts an entry by its key). `release.yml` and `refresh.yml` still build it inside each job (they rebuild old tags, whose scripts lack `--part`) |
 | `Containerfile.installer`, `installer/` | The live installer image, Anaconda defaults (storage layout for custom partitioning), branding and boot menu. `installer/guided/`: the guided install's kickstart and `plan-install` (#42) |
 | `files/` | Copied into both editions: systemd units, `halosctl`, `halogenctl`, `halogen-enroll-tpm`, `/usr/libexec/halogen/ups` (bash completion for all three in `usr/share/bash-completion/completions/`; `tests/completion.sh` fails when a tool gains a top-level command, or a `flash`/`model` subcommand, its completion doesn't offer; checkpoint folder names are written by halogen and its containers, so they are never passed to `compgen -W`, which expands `$(...)`: only plain names, matched by hand; under sudo completion runs as the admin, who can't read `/srv/models` (0750), so the names come from `/run/halos/model-names` (`model-names`, root, run by login-status every 30 s and by halogenctl's `names_now` after a pull or removal: `find` as halogen with setpriv, folder and `*drafter*.hgn` names only, never file contents; plain names, no line breaks; each `find` under root's `timeout -k` and cut at 1000 entries, one per folder; start points are the folders, so a link at `flash` is never followed; 0640 group wheel), while a root shell reads the folders directly), `/usr/libexec/halogen/*` (`flash-checkpoint` and `model-pull` download your own checkpoints) |
 | `variants/npu`, `variants/no-npu` | Per-edition kernel arguments, Quadlet drop-ins, the allowed-options list and default `halogen.env` |
@@ -72,11 +72,11 @@ name, but allows saying halOS runs Halogen.
 | `files/usr/libexec/halogen/settings-tui`, `files/usr/share/halogen/npu-models.list`, `files/usr/share/halogen/option-kinds` | The settings screen behind `halogenctl settings` (Python curses), its list of Halogen's NPU models, and what each option takes (from FLAGS.md; check it with every Halogen pin) |
 | `docs/` | `GUIDE.md` (using the machine: settings, updates, each feature and its reasons; INSTALL.md holds only the installation, first boot and disk unlock), `CLI.md` (every command; update it with a command or option), `CLIENTS.md` (connecting apps and coding agents, and trusting the certificate per agent, from each project's docs and source) |
 | `CHANGELOG.md`, `ROADMAP.md` | What each release changed (PRs add to Unreleased), and the order of the work ahead |
-| `src/` | halOS's own source: `dashboard-nodump.c` (built in `Containerfile.helpers`' dashboard stage), `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
+| `src/` | halOS's own source: `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
 | `tests/` | `run.sh` (fast checks, no GPU or network), `iso-install.sh` + `vm-login.py` (QEMU install test) |
 | `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md or `.claude/agents` |
 | `.claude/agents/` | Subagents (table in `AGENTS.md`): `code-reviewer` (QA review before merge), `security-auditor` (audit, zero-cost hardening ideas), `ci-triage` (a failed run's cause from its job logs) and `install-test-debugger` (the VM install test) only read and report; `merge-conflict-resolver` (merges the base into open PRs and main into the long-lived branches, fixes conflicts; never rebases or merges a PR) and `halogen-bump` (finishes a Halogen update PR) change files on a branch |
-| `.github/workflows/` | `build.yml`, one staged pipeline (also weekly, Thursday 05:37 UTC; runs on main, the long-lived branches `linux-next` and `kernel-next` (owner's choice, #206: each merges main regularly) and pull requests): `prepare` (the line, from the branch or a pull request's target: `edge` (main, other branches), `linux-next` (Fedora's kernel, images tagged `linux-next`, `build.sh` names them `…-linux-next`), `kernel-next` (also `kernel-next-update/*`: only the test kernel; the NPU edition install-tested); output `kernels`/`iso_legs` as JSON for the matrices; what changed: `needs-build.sh`, and `--iso` for the install test, which builds too; publish only on main and the long-lived branches, not pull requests, and then always with the install test; `whole` weekly or when the helpers' build changes; the Fedora base resolved once, `base`), beside it `check`, `helper` ×5 (`--part`), `helpers (whole)` (the whole `helpers` stage, as release/refresh/local builds take it, compared with the merged parts: same files and modes, same contents except ELF programs, since two builds of halogen-dashboard differ byte for byte), `build` ×4 (edition × kernel; `scripts/ci-unpack-helpers.sh` (each tar into its own folder, members only under `<name>/`) then `--merge`, `build.sh`; saves the image as a gzip `oci-archive` artifact `image-<edition>-<kernel>` when an install test or publish takes it, and its digest (`scripts/archive-digest.sh`) as the job output `digest-<edition>-<kernel>`, which no other job can change; names `build (npu)`/`build (no-npu)` are main's required checks), `iso` ×3 (`install test (…)`: compares the archive with that output, builds the USB installer, VM install, then uploads `tested-<edition>-<kernel>`), and on main `push` (packages: `skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`, which no machine follows), `sign` (needs `check` and the install tests; per leg: the `tested-` digest and the pending tag must equal the build output; the only job with the signing environment and `id-token`), `publish` (refuses unless main's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to the line's channel, `edge`, `linux-next` or `kernel-next` `[-no-npu]`; `sign-image.sh`'s keyless identity names those three branches, and the `signing` environment must allow them). Every leg gates on its own digest, never on a matrix's combined result, so a failed leg stops only its own channel. Every job that builds is read-only; the install test installs the same image (config and layers) whose archive digest is pushed. iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
+| `.github/workflows/` | `build.yml`, one staged pipeline (also weekly, Thursday 05:37 UTC; runs on main, the long-lived branches `linux-next` and `kernel-next` (owner's choice, #206: each merges main regularly) and pull requests): `prepare` (the line, from the branch or a pull request's target: `edge` (main, other branches), `linux-next` (Fedora's kernel, images tagged `linux-next`, `build.sh` names them `…-linux-next`), `kernel-next` (also `kernel-next-update/*`: only the test kernel; the NPU edition install-tested); output `kernels`/`iso_legs` as JSON for the matrices; what changed: `needs-build.sh`, and `--iso` for the install test, which builds too; publish only on main and the long-lived branches, not pull requests, and then always with the install test; `whole` weekly or when the helpers' build changes; the Fedora base resolved once, `base`), beside it `check`, `helper` ×3 (`--part`), `helpers (whole)` (the whole `helpers` stage, as release/refresh/local builds take it, compared with the merged parts: same files and modes, same contents except ELF programs, since two builds of a compiled program may differ byte for byte), `build` ×4 (edition × kernel; `scripts/ci-unpack-helpers.sh` (each tar into its own folder, members only under `<name>/`) then `--merge`, `build.sh`; saves the image as a gzip `oci-archive` artifact `image-<edition>-<kernel>` when an install test or publish takes it, and its digest (`scripts/archive-digest.sh`) as the job output `digest-<edition>-<kernel>`, which no other job can change; names `build (npu)`/`build (no-npu)` are main's required checks), `iso` ×3 (`install test (…)`: compares the archive with that output, builds the USB installer, VM install, then uploads `tested-<edition>-<kernel>`), and on main `push` (packages: `skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`, which no machine follows), `sign` (needs `check` and the install tests; per leg: the `tested-` digest and the pending tag must equal the build output; the only job with the signing environment and `id-token`), `publish` (refuses unless main's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to the line's channel, `edge`, `linux-next` or `kernel-next` `[-no-npu]`; `sign-image.sh`'s keyless identity names those three branches, and the `signing` environment must allow them). Every leg gates on its own digest, never on a matrix's combined result, so a failed leg stops only its own channel. Every job that builds is read-only; the install test installs the same image (config and layers) whose archive digest is pushed. iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
 
 ## How the running system works
 
@@ -184,7 +184,7 @@ name, but allows saying halOS runs Halogen.
   environment halogen can set, security audit; `tests/config.sh` runs a `sed` copy), and drops `HALOGEN_API_KEY`/`_FILE` from `halogen.env` (also blocked in
   gen-options). `halogenctl api-key [status|on|off [--yes]]` (bare still prints the key; on/off need root,
   ask `is-active` over halogen's own socket, take the GPU lock before writing when Halogen runs, and
-  restart only a running Halogen; `mv -T`, then a check, so a folder at the name never reads as "off"). The key file and its mount stay, so the dashboard, bench and the
+  restart only a running Halogen; `mv -T`, then a check, so a folder at the name never reads as "off"). The key file and its mount stay, so the engine collector, bench and the
   selftest keep sending it (Halogen's docs say it then checks no key; unconfirmed on freyja that a key sent anyway is accepted). Selftest `api-key`: a request with no key to 18731
   must get 401 while on (200 FAILs); off WARNs, and says "still asks" on a 401. A rollback to an image
   from before the switch has the key in `locked.env` again, so it is on. Halogen's docs: no key is
@@ -233,8 +233,8 @@ name, but allows saying halOS runs Halogen.
   folder depth) into builds, a split `<base>-NNNNN-of-MMMMM.gguf` only when complete, skipping
   `mmproj`/`draft`/`imatrix`; `--file` takes a build name or any of its files. Names matching
   `gguf_refused_re` (Q4_1, plain Q5_0 and Q6_K, Q2_K, Q3_K, IQ1, IQ2, TQ, BF16/F16/F32: Halogen's
-  gguf.md, or larger than RAM) are refused before any download; `.gguf` is matched case-sensitively. Work folder `flash/.convert/<name>` (shared with `flash convert`, so
-  `convert-stop <name>` deletes it; each refuses the other's `convert.info`/`gguf.info`):
+  gguf.md, or larger than RAM) are refused before any download; `.gguf` is matched case-sensitively. Work folder `flash/.convert/<name>` (`convert-stop <name>` deletes it; a
+  pull refuses a `convert.info` an old flash convert left there):
   `gguf/` (shards at the exact commit, only those not already there at their size), `head/`
   (`qwen38-flash-next-mtp.hgn` from `HALOGEN_WEIGHTS_REPO` at the pinned revision, sha256 from
   the same HfApi listing; halOS's fetch doesn't otherwise download it), each a mount of its own
@@ -413,12 +413,12 @@ name, but allows saying halOS runs Halogen.
   key rule (the web-search drop-in keeps the key) and its quote stripping, but doesn't run it. Only
   `halogenctl selftest --json` is still called (one JSON object per line: header, checks as
   they run, summary; on fd 3, everything else to /dev/null; `as_owner`/`run`/`run_alone` close fd 3
-  so nothing run as halogen can write to or hold the report). The dashboard's
-  `127.0.0.1:18732/api/snapshot` (never Halogen's `/metrics`: one reader only; the Engine screen
-  draws all of it like the dashboard's page: info, `/cache`, the latest sample, NPU models loaded,
-  events; `/api/series` once at start for 4 min of sparklines at the 2 s poll step, and for the
-  Health history at span/width steps), Halogen's `/health`
-  when the dashboard is off, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Storage lists every mount from `/proc/self/mountinfo`
+  so nothing run as halogen can write to or hold the report). halos-engine.service's
+  `/run/halos-engine/snapshot.json` (never Halogen's `/metrics`: one reader only, the collector; the
+  Engine screen draws all of it: info, `/cache`, the latest sample, NPU models loaded, events
+  (newest first); its `recent` sparklines for spans up to 4 min, the collector's history files for
+  the Health history, see "Engine collector" below), Halogen's `/health`
+  when the collector is stopped, `journalctl -o json -f`, `/proc` and AMD's DRM/hwmon sysfs. Storage lists every mount from `/proc/self/mountinfo`
   whose source is under `/dev` (no network file system, whose statfs could hang), once per
   major:minor (the device's own top folder wins, so bootc's bind mounts of `/sysroot` don't show). Every
   string drawn goes through `clean` (an allow-list: graphic characters and space; format characters
@@ -447,7 +447,7 @@ name, but allows saying halOS runs Halogen.
   be uid 0 (SO_PEERCRED); the journal names the caller's pid and login uid (it runs from systemd,
   so the halosctl/halogenctl audit rules, which need an auid, don't record what it runs; `set`
   logs the name only). A fixed action list (`actions()`), each argument a listed choice or a
-  checked word: `halosctl power|dashboard|fail2ban …` (no `--yes`: they refuse it),
+  checked word: `halosctl power|fail2ban …` (no `--yes`: they refuse it),
   `halosctl https off|self-signed|switch|npu|upgrade … --yes` (the command first: halosctl takes
   `$1` as the command), `halogenctl api-key|records|cache|web-search off/bundled|flash use … --yes`
   (flash use only for a checkpoint with `halos.info`: halogenctl would download a listed one first,
@@ -698,27 +698,28 @@ name, but allows saying halOS runs Halogen.
   setup a failure doesn't stop setup. A second signing key isn't shipped: it needs a
   key pair the owner makes offline (RELEASING.md).
 
-- Converting full-precision weights (`halogenctl flash convert`, #97): bf16-to-hgn
-  (Quat3rnion, MIT/Apache-2.0, `native/` Apache-2.0) is built in `Containerfile.helpers`'
-  `bf16-to-hgn` stage from `BF16_TO_HGN_COMMIT` (same Fedora base, so libstdc++/libgomp match;
-  `cargo build --release --locked`, CPU only, about a minute) and copied to
-  `/usr/libexec/halogen/bf16-to-hgn` with its licenses; `release.env` records the commit. Its HF
-  input must be complete Qwen3.8 Flash Next (`model_type` `qwen4_exp`,
-  `Qwen4ExpForConditionalGeneration`, `mtp.*` and `model.visual.*` tensors (HF names; shards are those the index names), config/tokenizer/
-  chat_template/merges/generation_config); it reads every shard's header, so `flash-checkpoint
-  convert-prepare` checks config.json and the index's keys itself before the weights download
-  (about 360 GB), then the space (weights + about 119 GB out). `convert-run` (halogenctl starts it
-  as `halogen-flash-convert.service` under halogen's user manager, detached, Nice 10, idle I/O)
-  downloads the shards into `flash/.convert/<name>/source`, checks HF's sha256, runs `convert
-  --profile v2 --threads N` and `verify` into `flash/.convert/<name>/out/<name>` (emptied first,
-  never resumed), each in its own transient unit (`sandboxed`: `PrivateNetwork`,
-  `RestrictAddressFamilies=none`, read-only system and models, writable only the work folder,
-  `/srv/configs`, halogen's home and `/run/user/970` hidden, `BindsTo` the job; `unshare --net` was
-  not enough, since a socket of the user manager reaches out), then `mv -T -n` to `flash/<name>`,
-  writes `halos.info` (`checkpoint=model.hgn`, `converted_with`), runs Halogen's verify, and
-  deletes the source unless `--keep-source`. Progress is `du` of the staging folder every 10 minutes (its payload files are
-  written at preplanned offsets, and the image has no `script` for its pty-only progress display).
-  No full-size conversion has run anywhere yet; no CPU timing exists.
+- Converting full-precision weights (`halogenctl flash convert`, #97) is gone (owner's choice,
+  December 2026, linux-next): bf16-to-hgn, its build stage, pin, sandbox (`sandboxed`,
+  `sandbox-check`, the VM's `CONVSB`) and `halogen-flash-convert.service`. GGUF pulls still use
+  `flash/.convert/<name>` and `flash convert-stop`/`convert-clear`; a leftover `convert.info` there
+  (an old conversion's download) still keeps a GGUF pull off that name, and convert-stop still
+  removes old `.bf16-to-hgn-*` staging folders. The paragraphs below that describe the convert
+  sandbox are history.
+
+- Engine collector (owner's choice, December 2026, linux-next): halogen-dashboard, its web page,
+  port 8732, `halosctl dashboard`, `dashboard-run`, `dashboard-nodump.so`, its pin and build stage
+  are gone. `halos collect-engine` (`src/console/engine_collect.go`, a Go port of the dashboard's
+  `crates/collector` rules: counters, restart detection by a counter going down, exact seconds from
+  the windowed gauges, 30 s rates that never bridge outages) is `halos-engine.service` (DynamicUser,
+  `IPAddressAllow=localhost`, `SocketBindDeny=any`, `ExecStartPre=+engine-key` (the old
+  dashboard-key), prctl non-dumpable in Go, MemoryMax 64M): Halogen's only `/metrics` reader. It
+  writes `/run/halos-engine/snapshot.json` every second (snapshot, 120 × 2 s `recent` points,
+  `written`) and in its state folder `raw-*.csv` (10 s, 2 days), `min-*.csv` (30 days),
+  `events.jsonl`, `tracker.json`. The console reads them as root (O_NOFOLLOW, plain files; a
+  snapshot over 15 s old says the collector stopped). Selftest `engine`, `engine-filter`,
+  `engine-nodump` (`HALOS_ENGINE_SNAPSHOT` hook). The firewalld service file `halos-dashboard.xml`
+  stays so a hand-edited zone that names it still loads; `HALOS_DASHBOARD_ALLOW` keeps its name and
+  now widens only web search's 8730. The paragraphs below about the dashboard are history.
 
 - Dashboard (#98): Quaternion's [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard)
   (MIT/Apache-2.0; Rust collector + Svelte page embedded with rust-embed), built in the
