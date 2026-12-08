@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- `sudo halos https` is safer: one HTTPS change at a time, no crash dump while it holds a DNS
+  token, and nothing stays staged after Ctrl-C at its question (#226).
 - The release commands are part of `halos` now: `sudo halos version`, `upgrade`, `switch`,
   `rollback`, `npu`, `power` and `history` (#218). They work as before. The old names
   (`sudo halosctl upgrade` and so on) still work and give the command to `halos`.
