@@ -600,8 +600,11 @@ name, but allows saying halOS runs Halogen.
   extra hooks `HALOS_SSH_UNLOCK`, `HALOS_TANG_UNLOCK`, `HALOGEN_DEV`, `HALOS_SSHD_DROPIN`,
   `HALOGEN_STATE_DIR`, `HALOGEN_CONFIGS_DIR`, `HALOS_HTTPS_HELPER`, and `HALOS_CTL` for setup's
   HTTPS step, which still runs `halosctl https self-signed --yes` until HTTPS moves). halos reads
-  stdin a byte at a time (`oneByte`, like bash `read`), so the helpers it runs (tang-unlock's
-  passphrase, `halogenctl settings`) get the rest. `tests/halos-bin.sh` finds or builds the binary
+  stdin a byte at a time (`oneByte`, like bash `read`), so a helper it runs after an answer gets
+  the rest of a piped stdin (a terminal already gives one line per read). `wait` runs root's
+  helpers as bash ran a foreground command: on Ctrl-C/TERM/HUP halos waits for the helper (its
+  traps undo a half-made tang binding or an HTTPS switch), then TERM/HUP end halos and Ctrl-C
+  only when the helper died of it; `ups on` keeps its own handling (`r.trapping`). `tests/halos-bin.sh` finds or builds the binary
   for `tests/ssh-unlock.sh`, `tang-unlock.sh` and `setup.sh`, which still drive halosctl (which
   hands over); Go tests `TestSSHUnlockScript`, `TestTangUnlockScript`, `TestSetupScript`. The
   ssh-passwords tests moved to `tests/os-commands.sh`. Messages on the machine (helpers, selftest,

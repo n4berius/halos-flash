@@ -8,8 +8,10 @@ package main
 // (#44). This decides what to ask them for, asks the person, and records each change.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,8 +59,10 @@ func (r *osRun) output(stdin *string, quietErr bool, env []string, name string, 
 	if env != nil {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	out, err := cmd.Output()
-	return strings.TrimRight(string(out), "\n"), exitCode(err)
+	var out strings.Builder
+	cmd.Stdout = &out
+	err := r.wait(cmd)
+	return strings.TrimRight(out.String(), "\n"), exitCode(err)
 }
 
 // indent prints a command's output with three spaces before each line (cmd | sed 's/^/   /').
@@ -214,7 +218,7 @@ func (r *osRun) pickKeys() (string, bool) {
 func (r *osRun) describeKeys(keys string) int {
 	cmd := exec.Command(r.u.sshUnlock, "describe")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(keys+"\n"), r.out, r.err
-	return exitCode(cmd.Run())
+	return exitCode(r.wait(cmd))
 }
 
 // sshUnlockOn saves the keys; false (without stopping setup) when they can't be saved.
@@ -227,7 +231,7 @@ func (r *osRun) sshUnlockOn(keys string) bool {
 	rec := exec.Command(r.u.sshUnlock, "record")
 	rec.Env = append(os.Environ(), "HALOS_RECORD_REPLACE=1")
 	rec.Stdout, rec.Stderr = r.out, r.err
-	if rec.Run() != nil {
+	if r.wait(rec) != nil {
 		fmt.Fprintln(r.err, "   Couldn't keep their fingerprints on the encrypted disk; sudo halos ssh-unlock record tries again.")
 	}
 	r.record("ssh-unlock", "off", "on")
@@ -699,7 +703,9 @@ func (r *osRun) setupCmd() {
 		if !pending {
 			return
 		}
-		r.asHalogen("rm", "-f", marker)
+		if !r.asHalogen("rm", "-f", marker) {
+			must(1) // as bash's set -e
+		}
 		r.say("The first download (about 130 GB) starts now. The login screen shows its progress;")
 		r.say("follow the details with: sudo halogenctl fetch-logs")
 	}
@@ -811,7 +817,7 @@ func (r *osRun) setupCmd() {
 		if sst != "off" {
 			// Set up by the installer: keep the fingerprints now, from the first boot.
 			rc := exitCode(exec.Command(r.u.sshUnlock, "verify").Run())
-			if rc == 2 && exec.Command(r.u.sshUnlock, "record").Run() == nil {
+			if rc == 2 && r.wait(exec.Command(r.u.sshUnlock, "record")) == nil {
 				r.say("   Recorded their fingerprints on the encrypted disk, to notice if they change.")
 			} else if rc == 1 {
 				r.say("   WARNING: they differ from the record on the encrypted disk; see sudo halos ssh-unlock")
@@ -848,7 +854,7 @@ func (r *osRun) setupCmd() {
 	} else if r.ask("   Add one now? Create it at huggingface.co/settings/tokens (read access is enough). [y/N]", "n") {
 		hf := exec.Command("halogenctl", "hf-token")
 		hf.Stdin, hf.Stderr = r.inFile, r.err
-		hf.Run()
+		r.wait(hf)
 		if r.asHalogen("test", "-s", token) {
 			r.say("   Saved.")
 		}
@@ -902,12 +908,9 @@ func (r *osRun) setupCmd() {
 		if r.ask("   Turn on HTTPS now? "+httpsYN, httpsDef) {
 			sw := exec.Command(r.u.ctl, "https", "self-signed", "--yes")
 			sw.Stdin, sw.Stderr = r.inFile, r.err
-			out, err := sw.Output()
-			for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-				if len(out) > 0 {
-					r.say("   %s", l)
-				}
-			}
+			sw.Stdout = &indenter{w: r.out}
+			err := r.wait(sw)
+			sw.Stdout.(*indenter).flush()
 			if err == nil {
 				r.say("   Done.")
 			} else {
@@ -955,4 +958,29 @@ func tpmEnrolled(dev string) bool {
 func ownedByMe(fi os.FileInfo) bool {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	return ok && int(st.Uid) == os.Geteuid()
+}
+
+// indenter writes each line with three spaces before it as it comes (cmd | sed 's/^/   /').
+type indenter struct {
+	w    io.Writer
+	part []byte
+}
+
+func (d *indenter) Write(p []byte) (int, error) {
+	d.part = append(d.part, p...)
+	for {
+		i := bytes.IndexByte(d.part, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		fmt.Fprintf(d.w, "   %s\n", d.part[:i])
+		d.part = d.part[i+1:]
+	}
+}
+
+func (d *indenter) flush() {
+	if len(d.part) > 0 {
+		fmt.Fprintf(d.w, "   %s\n", d.part)
+		d.part = nil
+	}
 }

@@ -366,6 +366,8 @@ func (r *osRun) upsSwitch(t, user, pw, was string, on, active func() bool, helpe
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigs)
+	r.trapping = true
+	defer func() { r.trapping = false }()
 	// The previous file (it may hold a password) is kept beside it, root's only, until upsmon runs.
 	old, err := os.CreateTemp(filepath.Dir(conf), ".upsmon.conf.prev.")
 	if err != nil {

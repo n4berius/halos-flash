@@ -3,7 +3,7 @@
 # section plan-install writes into the kickstart: save-unlock <choice> <disk>, with the keys that
 # may unlock over SSH on stdin. The keys and the choice (read by halos setup at first boot) go
 # on the new system's EFI partition on that disk, where the initramfs looks, through the same
-# helper halosctl uses. Should it fail, the install still boots: sudo halos ssh-unlock on sets it
+# helper halos ssh-unlock uses. Should it fail, the install still boots: sudo halos ssh-unlock on sets it
 # up later. Its output lands in the installed system's /var/log/anaconda/ks-script-*.log.
 set -u
 choice="${1:-}" disk="${2:-}"

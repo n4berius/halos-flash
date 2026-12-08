@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -49,7 +50,9 @@ func runShellTest(t *testing.T, script string, needs ...string) {
 // Under sudo the test hooks are ignored: halos reads only the real paths and the real uid.
 func TestOSHooksUnderSudo(t *testing.T) {
 	for _, k := range []string{"HALOGEN_RELEASE_FILE", "HALOS_HISTORY", "HALOS_POLICY", "HALOS_KEY", "HALOS_IMAGE_KEY",
-		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS"} {
+		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS",
+		"HALOS_SSH_UNLOCK", "HALOS_TANG_UNLOCK", "HALOGEN_DEV", "HALOS_SSHD_DROPIN", "HALOGEN_STATE_DIR", "HALOGEN_CONFIGS_DIR",
+		"HALOS_HTTPS_HELPER", "HALOS_CTL"} {
 		t.Setenv(k, "/tmp/hook")
 	}
 	t.Setenv("HALOS_FAKE_UID", "4242")
@@ -64,6 +67,41 @@ func TestOSHooksUnderSudo(t *testing.T) {
 		e.profile != "/etc/halos/platform-profile" || e.platformProfile != "/usr/libexec/halogen/platform-profile" ||
 		e.upsHelper != "/usr/libexec/halogen/ups" || e.upsConf != "/etc/ups/upsmon.conf" || e.nap != time.Second || e.uid != os.Geteuid() {
 		t.Fatalf("a hook was taken under sudo: %+v", e)
+	}
+	if e.u != (unlockEnv{sshUnlock: "/usr/libexec/halogen/ssh-unlock", tang: "/usr/libexec/halogen/tang-unlock", dev: "/dev",
+		keysOnly: "/etc/ssh/sshd_config.d/20-halos-keys-only.conf", state: "/var/lib/halogen", configs: "/srv/configs",
+		https: "/usr/libexec/halogen/https", ctl: "/usr/bin/halosctl"}) {
+		t.Fatalf("an unlock hook was taken under sudo: %+v", e.u)
+	}
+}
+
+// A signal while a helper runs waits for the helper (its own traps put things back), as bash did:
+// TERM then ends halos with 143; Ctrl-C only when the helper died of it.
+func TestWaitForChildOnSignal(t *testing.T) {
+	r := &osRun{}
+	code := func(name string, args ...string) (c int, took time.Duration) {
+		start := time.Now()
+		defer func() {
+			took = time.Since(start)
+			if p := recover(); p != nil {
+				c = p.(osExit).code
+			}
+		}()
+		cmd := exec.Command(name, args...)
+		go func() { time.Sleep(100 * time.Millisecond); syscall.Kill(os.Getpid(), syscall.SIGTERM) }()
+		return exitCode(r.wait(cmd)), 0
+	}
+	if c, took := code("sh", "-c", "sleep 0.5; exit 0"); c != 143 || took < 400*time.Millisecond {
+		t.Fatalf("TERM: code %d after %v, want 143 after the child ended", c, took)
+	}
+	cmd := exec.Command("sh", "-c", "trap 'exit 3' INT; sleep 0.5 & wait")
+	go func() { time.Sleep(100 * time.Millisecond); syscall.Kill(os.Getpid(), syscall.SIGINT) }()
+	if err := r.wait(cmd); exitCode(err) != 0 { // the INT went to halos only; the child ends normally
+		t.Fatalf("INT: %v", err)
+	}
+	r.trapping = true
+	if c, _ := code("sh", "-c", "sleep 0.3"); c != 0 {
+		t.Fatalf("trapping: wait ended halos (%d)", c)
 	}
 }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Unlock the disk over SSH at boot (#13): the keys and the early-boot server's own host key live
 # on the EFI system partition, in /halos/ssh-unlock/, because every machine boots the same
-# initramfs from the image. The initramfs module 90halos-ssh-unlock reads them. Run by halosctl.
+# initramfs from the image. The initramfs module 90halos-ssh-unlock reads them. Run by halos ssh-unlock and setup.
 #   ssh-unlock fetch github|gitlab|codeberg <user>   that account's public keys, checked
 #   ssh-unlock check        public keys on stdin, checked (bad lines are named on stderr)
 #   ssh-unlock describe     public keys on stdin, one line each: type, size, fingerprint, comment

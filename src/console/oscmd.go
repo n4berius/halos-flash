@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"syscall"
 )
 
 const osUsage = `usage: sudo halos version [--json]
@@ -168,6 +170,7 @@ type osRun struct {
 	to, question, upsUser          string
 	src                            []keySource // ssh-unlock on's --github/--gitlab/--codeberg/--key
 	thps                           []string    // tang-unlock's --thp, in the servers' order
+	trapping                       bool        // a command's own signal handling is on (see wait)
 	tpmMode                        string      // tang-unlock's --tpm
 	st                             map[string]any
 	suffix                         string // the running edition's tag suffix
@@ -629,7 +632,45 @@ func (r *osRun) confirm(q string) {
 func (r *osRun) run(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.inFile, r.out, r.err
-	return cmd.Run()
+	return r.wait(cmd)
+}
+
+// wait runs a child to its end as bash waits for a foreground command: Ctrl-C, TERM or HUP
+// reach the child (same process group, default handling after exec, so its own traps run: tang-
+// unlock's undo of a half-made binding, https's revert), and halos waits for it instead of dying
+// at once and leaving root's helper running unseen. Then, as bash: TERM or HUP end halos
+// (128+signal); Ctrl-C ends it only when the child died of it, else the command goes on with the
+// child's answer. While a command keeps its own signal handling (ups on's putBack: r.trapping),
+// wait only waits.
+func (r *osRun) wait(cmd *exec.Cmd) error {
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	err := cmd.Run()
+	signal.Stop(sigs)
+	if r.trapping {
+		return err
+	}
+	for {
+		select {
+		case s := <-sigs:
+			n := s.(syscall.Signal)
+			if n != syscall.SIGINT || diedOf(err, syscall.SIGINT) {
+				panic(osExit{128 + int(n)})
+			}
+		default:
+			return err
+		}
+	}
+}
+
+// diedOf: the child was killed by that signal.
+func diedOf(err error, sig syscall.Signal) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == sig
 }
 
 func (r *osRun) finish() {
