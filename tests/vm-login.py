@@ -247,7 +247,7 @@ HTTPS = (step("on") + "halosctl https self-signed --yes > /tmp/https 2>&1; echo 
     # can swallow what is written meanwhile (login-status runs every 30 s): wait it out.
     + step("print") + "sleep 35; cat /tmp/https /tmp/https-diag > /dev/ttyS0; echo HTTPS-END > /dev/ttyS0\n")
 
-SSHU = ("halosctl ssh-unlock > /tmp/sshu 2>&1; echo SSHU-RC=$? >> /tmp/sshu; "
+SSHU = ("halos ssh-unlock > /tmp/sshu 2>&1; echo SSHU-RC=$? >> /tmp/sshu; "
     "echo CHOICE $(/usr/libexec/halogen/ssh-unlock choice) >> /tmp/sshu; "
     "echo ADMINKEYS $(grep -c halostest /var/home/admin/.ssh/authorized_keys) >> /tmp/sshu; "
     "halogenctl selftest 2>&1 | grep ssh-unlock >> /tmp/sshu; "
@@ -260,16 +260,16 @@ SSHU = ("halosctl ssh-unlock > /tmp/sshu 2>&1; echo SSHU-RC=$? >> /tmp/sshu; "
 # and tang (the default with a TPM), then bound again (renew), which must leave one binding; the
 # TPM-only unlock is gone and halogen-enroll-tpm refuses to add it back.
 THP = os.environ.get("HALOS_TEST_TANG_THP", "none")
-TANGBIND = (f"PASSWORD=halogentest halosctl tang-unlock on http://10.0.2.100 --thp {THP} --yes > /tmp/tb 2>&1; echo TANGBIND-RC=$? >> /tmp/tb; "
-    f"PASSWORD=halogentest halosctl tang-unlock renew --thp {THP} --yes >> /tmp/tb 2>&1; echo RENEW-RC=$? >> /tmp/tb; "
-    "halosctl tang-unlock >> /tmp/tb 2>&1; d=$(/usr/libexec/halogen/tang-unlock device); clevis luks list -d $d >> /tmp/tb 2>&1; "
+TANGBIND = (f"PASSWORD=halogentest halos tang-unlock on http://10.0.2.100 --thp {THP} --yes > /tmp/tb 2>&1; echo TANGBIND-RC=$? >> /tmp/tb; "
+    f"PASSWORD=halogentest halos tang-unlock renew --thp {THP} --yes >> /tmp/tb 2>&1; echo RENEW-RC=$? >> /tmp/tb; "
+    "halos tang-unlock >> /tmp/tb 2>&1; d=$(/usr/libexec/halogen/tang-unlock device); clevis luks list -d $d >> /tmp/tb 2>&1; "
     "echo TANGSLOTS $(clevis luks list -d $d | grep -c -w tang) $(clevis luks list -d $d | grep -c -w tpm2) "
     "$(cryptsetup luksDump $d | grep -c -E '^[[:space:]]*[0-9]+: systemd-tpm2') >> /tmp/tb; "
     "PASSWORD=halogentest halogen-enroll-tpm >> /tmp/tb 2>&1; echo ENROLLGUARD $? >> /tmp/tb; "
     "cat /tmp/tb > /dev/ttyS0; echo TANGBIND-END > /dev/ttyS0\n")
 # The boot the server unlocked: what the initramfs's units said, the selftest's lines, and no
 # early-boot network settings left in the running system.
-TANG = ("halosctl tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e luks >> /tmp/tg; "
+TANG = ("halos tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e luks >> /tmp/tg; "
     "journalctl -b -o cat -u halos-tang-unlock -u clevis-luks-askpass -u halos-initrd-net-teardown >> /tmp/tg 2>&1; "
     "echo TANGJ $(journalctl -b -o cat -u halos-tang-unlock | grep -c -e 'asking the tang server') "
     "$(journalctl -b -o cat -u clevis-luks-askpass | grep -c -e 'Unlocked .* successfully') "
@@ -486,7 +486,7 @@ report = log.split("RESULT-START")[-1].split("RESULT-END")[0]
 # The real API key is compared inside the VM (grep -f never prints it); only a marker leaves.
 # A new install waits for first-boot setup: the login line says so, then --skip starts the download.
 typed("cat /run/issue.d/50-halos.issue > /dev/ttyS0; echo SETUP-WAIT-END > /dev/ttyS0; "
-      "halosctl setup --skip > /tmp/skip 2>&1; sleep 45; echo SETUP-SKIPPED > /dev/ttyS0\n")
+      "halos setup --skip > /tmp/skip 2>&1; sleep 45; echo SETUP-SKIPPED > /dev/ttyS0\n")
 log = wait_serial("SETUP-SKIPPED", 180)
 (out / "setup.txt").write_text(log.split("RESULT-END")[-1].split("SETUP-SKIPPED")[0])
 run("selftest")

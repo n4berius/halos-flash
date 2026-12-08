@@ -60,7 +60,7 @@ The `Signatures:` line of `version` shows this.
 
 | Command | What it does |
 |---|---|
-| `halosctl setup [--skip]` | Asks the first-boot questions: TPM unlock, unlock from a tang server, SSH unlock, SSH logins with keys only, your Hugging Face token, the settings screen and HTTPS. On a new install, Enter turns on `https self-signed`. An upgraded machine keeps plain HTTP unless you answer yes. On a new install, Halogen waits for setup (up to 30 minutes). `--skip` starts Halogen with the defaults. |
+| `halos setup [--skip]` | Asks the first-boot questions: TPM unlock, unlock from a tang server, SSH unlock, SSH logins with keys only, your Hugging Face token, the settings screen and HTTPS. On a new install, Enter turns on `https self-signed`. An upgraded machine keeps plain HTTP unless you answer yes. On a new install, Halogen waits for setup (up to 30 minutes). `--skip` starts Halogen with the defaults. |
 | `halos power [low-power\|balanced\|performance]` | Sets the firmware's power profile, now and at each boot. `performance` (the default) serves fastest. The other profiles use less power, and the machine is cooler and slower. Without a profile name, it shows the current profile. |
 | `halos ups` | Shows the [UPS](GUIDE.md#ups-power-cuts) that this machine watches: on mains or on battery, the charge and the time left. |
 | `halos ups on <ups>@<server>[:<port>] [--user <name>] [--yes]` | Watches a UPS that a NUT server on your network shares (for example TrueNAS). When the server says that the battery is about to run out, this machine powers off cleanly. It asks for the password of the server's monitor user (`upsmon` if you give no `--user`), and does not show it. With `--yes`, it reads the password on standard input. It checks the UPS and the login before it saves something. |
@@ -68,21 +68,24 @@ The `Signatures:` line of `version` shows this.
 
 ### SSH
 
+These commands, and `setup`, are part of `halos` (on `linux-next`). `sudo halosctl ssh-unlock` and the
+other old names still work.
+
 | Command | What it does |
 |---|---|
-| `halosctl ssh-unlock` | Shows if you can unlock the encrypted disk over SSH at boot, and with which keys. |
-| `halosctl ssh-unlock on --github <user>` (or `--gitlab`, `--codeberg`, `--key '<public key>'`, several allowed) `[--yes]` | Lets these keys unlock the disk over SSH at boot, when the TPM can't. It prints the lines that your SSH client needs. |
-| `halosctl ssh-unlock off [--yes]` | Turns off the SSH unlock. |
-| `halosctl ssh-unlock record [--yes]` | Records the fingerprints of the unlock keys, so that the selftest finds a change. |
-| `halosctl tang-unlock` | Shows if a tang server on your network unlocks the encrypted disk at boot, which servers, and if the TPM must agree too. |
-| `halosctl tang-unlock on <server>... [--tpm and\|or\|off] [--thp <key>]... [--yes]` | Lets these tang servers (`http://<address>[:port]`) unlock the disk at boot. It shows the key of each server to compare with `tang-show-keys` on the server, or takes it from `--thp` (one for each server, in the same order; the SHA-256 key of 43 characters that `tang-show-keys` prints). `--tpm and` (the default with a TPM): the TPM must agree too. `off`: the server alone. `or`: the TPM alone also unlocks. `and` and `or` need Secure Boot on. It asks for the disk passphrase. It replaces all servers from before. |
-| `halosctl tang-unlock renew [--thp <key>]... [--yes]` | Binds again to the same servers, in the same way, with the keys they were bound to. It stops if a server now signs with a different key: then use `tang-unlock on` with the same `--tpm` mode and compare the new key. `--thp` gives one key for each server, in the order that `sudo halosctl tang-unlock` shows them. Use it after a BIOS or Secure Boot change (with `--tpm and`). |
-| `halosctl tang-unlock off [--yes]` | Removes the tang unlock. Then `halogen-enroll-tpm` can add the TPM unlock again. |
-| `halosctl ssh-passwords [on\|off] [--yes]` | `off`: SSH logins with keys only (first, your account needs a key). `on`: passwords are possible again. Without `on` or `off`, it shows the current state. The console always accepts the password. |
+| `halos ssh-unlock` | Shows if you can unlock the encrypted disk over SSH at boot, and with which keys. |
+| `halos ssh-unlock on --github <user>` (or `--gitlab`, `--codeberg`, `--key '<public key>'`, several allowed) `[--yes]` | Lets these keys unlock the disk over SSH at boot, when the TPM can't. It prints the lines that your SSH client needs. |
+| `halos ssh-unlock off [--yes]` | Turns off the SSH unlock. |
+| `halos ssh-unlock record [--yes]` | Records the fingerprints of the unlock keys, so that the selftest finds a change. |
+| `halos tang-unlock` | Shows if a tang server on your network unlocks the encrypted disk at boot, which servers, and if the TPM must agree too. |
+| `halos tang-unlock on <server>... [--tpm and\|or\|off] [--thp <key>]... [--yes]` | Lets these tang servers (`http://<address>[:port]`) unlock the disk at boot. It shows the key of each server to compare with `tang-show-keys` on the server, or takes it from `--thp` (one for each server, in the same order; the SHA-256 key of 43 characters that `tang-show-keys` prints). `--tpm and` (the default with a TPM): the TPM must agree too. `off`: the server alone. `or`: the TPM alone also unlocks. `and` and `or` need Secure Boot on. It asks for the disk passphrase. It replaces all servers from before. |
+| `halos tang-unlock renew [--thp <key>]... [--yes]` | Binds again to the same servers, in the same way, with the keys they were bound to. It stops if a server now signs with a different key: then use `tang-unlock on` with the same `--tpm` mode and compare the new key. `--thp` gives one key for each server, in the order that `sudo halos tang-unlock` shows them. Use it after a BIOS or Secure Boot change (with `--tpm and`). |
+| `halos tang-unlock off [--yes]` | Removes the tang unlock. Then `halogen-enroll-tpm` can add the TPM unlock again. |
+| `halos ssh-passwords [on\|off] [--yes]` | `off`: SSH logins with keys only (first, your account needs a key). `on`: passwords are possible again. Without `on` or `off`, it shows the current state. The console always accepts the password. |
 
 ### Network: fail2ban and HTTPS
 
-The `fail2ban` commands (and `ups`, under "First boot") are part of `halos` (on `linux-next`); `sudo halosctl fail2ban`
+The `fail2ban` commands (and `ups` and `setup`, under "First boot") are part of `halos` (on `linux-next`); `sudo halosctl fail2ban`
 and `sudo halosctl ups` still work. The `https` commands are still `halosctl`'s.
 
 | Command | What it does |
@@ -133,7 +136,7 @@ after a change, halOS puts back the previous setting automatically.
 
 | Command | What it does |
 |---|---|
-| `halogenctl settings [--editor] [--no-restart]` | Opens the settings screen: the Flash checkpoint, the draft heads, a checklist of NPU models, and Halogen's settings, each with its default. You pick on/off settings, choices and usual numbers from a list, and the screen checks each value that you type. It saves all changes together, then restarts Halogen one time if you choose that. Press `?` on a line for help and examples. **Saved settings** keeps the screen's settings under a name (`/srv/configs/profiles/<name>.env`) to load again later. `--editor` opens `halogen.env` in an editor instead. `--no-restart` saves only (`halosctl setup` uses it). See [the settings screen](GUIDE.md#the-settings-screen). |
+| `halogenctl settings [--editor] [--no-restart]` | Opens the settings screen: the Flash checkpoint, the draft heads, a checklist of NPU models, and Halogen's settings, each with its default. You pick on/off settings, choices and usual numbers from a list, and the screen checks each value that you type. It saves all changes together, then restarts Halogen one time if you choose that. Press `?` on a line for help and examples. **Saved settings** keeps the screen's settings under a name (`/srv/configs/profiles/<name>.env`) to load again later. `--editor` opens `halogen.env` in an editor instead. `--no-restart` saves only (`halos setup` uses it). See [the settings screen](GUIDE.md#the-settings-screen). |
 | `halogenctl config` | Shows the settings that Halogen gets: your allowed settings from `/srv/configs/halogen.env`, then the settings that halOS locks. |
 | `halogenctl options [--new]` | Shows each option of this release, and if it is set, commented out or new in your file. `--new` shows only the options that your file doesn't mention. |
 | `halogenctl doctor` | Checks the settings and the machine before a start (halOS's own checks), and tells what to change. |
@@ -191,9 +194,9 @@ passphrase: it is your recovery key.
 The command refuses when Secure Boot is off. The TPM checks the Secure Boot state (PCR 7), and
 with Secure Boot off that check does not stop a changed boot loader from getting the key.
 
-When a tang server unlocks the disk with `--tpm and` or `--tpm off` (`halosctl tang-unlock`), the
+When a tang server unlocks the disk with `--tpm and` or `--tpm off` (`halos tang-unlock`), the
 command refuses: a TPM-only unlock would let the machine unlock away from your network. After a
-BIOS or Secure Boot change, use `sudo halosctl tang-unlock renew` instead.
+BIOS or Secure Boot change, use `sudo halos tang-unlock renew` instead.
 
 ## halos: the console
 

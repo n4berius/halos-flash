@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs in the initramfs. When an encrypted volume has a clevis binding that names a tang server
-# (put there by halosctl tang-unlock), brings up wired network with DHCP (halos-initrd-net, which
+# (put there by halos tang-unlock), brings up wired network with DHCP (halos-initrd-net, which
 # also drops it before the real system starts) and starts clevis's password agent. The agent
 # answers the passphrase prompt once the server (and, in "and" mode, the TPM) gives the key back,
 # trying again every half second while the prompt waits; the passphrase still works meanwhile, at

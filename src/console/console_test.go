@@ -646,7 +646,7 @@ func TestSettings(t *testing.T) {
 	m.key("enter")
 	m.key("home")
 	m.key("enter")
-	if m.edit != nil || !strings.Contains(m.notice, "sudo halosctl ssh-unlock") {
+	if m.edit != nil || !strings.Contains(m.notice, "sudo halos ssh-unlock") {
 		t.Fatalf("ssh unlock: %+v %q", m.edit, m.notice)
 	}
 	// Fixed ones open nothing; c shows only what halogen.env sets and previews.

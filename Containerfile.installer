@@ -32,7 +32,7 @@ COPY installer/anaconda/10-halogen.conf /etc/anaconda/conf.d/10-halogen.conf
 COPY installer/anaconda/interactive-defaults.ks /usr/share/anaconda/interactive-defaults.ks
 COPY installer/guided/halos-guided.ks /usr/share/anaconda/halos-guided.ks
 COPY installer/guided/plan-install /usr/libexec/halos/plan-install
-# The same key helper as the installed system's halosctl ssh-unlock (#13).
+# The same key helper as the installed system's halos ssh-unlock (#13).
 COPY files/usr/libexec/halogen/ssh-unlock /usr/libexec/halos/ssh-unlock
 COPY installer/guided/save-unlock /usr/libexec/halos/save-unlock
 # The recovery boot (phase 5): the boot menu password and halOS's GRUB entry.

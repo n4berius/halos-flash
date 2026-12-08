@@ -16,6 +16,9 @@ it promotes.
 - `fail2ban` and the UPS watch are part of `halos` now too: `sudo halos fail2ban` and
   `sudo halos ups` (#220). They work as before, and `sudo halosctl fail2ban` and `sudo halosctl ups`
   still work.
+- First-boot setup and the disk unlock and SSH commands are part of `halos` now: `sudo halos setup`,
+  `ssh-unlock`, `tang-unlock` and `ssh-passwords` (#NNN). They work as before, and the `halosctl`
+  names still work. Messages on the machine now name `sudo halos …` for them.
 - The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.
   halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
   of history; `sudo halos console` (Engine and Health screens) and `sudo halos api engine` show them.

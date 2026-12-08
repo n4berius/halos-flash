@@ -41,7 +41,7 @@ else
     systemctl --user is-active halogen-fetch.service halogen.service 2>/dev/null)
 fi
 if [ "${state:-}" = ready ]; then :
-elif as_halogen test -e "$halogen_state/setup-pending"; then state="waiting for setup: sudo halosctl setup"
+elif as_halogen test -e "$halogen_state/setup-pending"; then state="waiting for setup: sudo halos setup"
 elif [ "$fetch" = activating ]; then
   # As halogen: root never looks inside the halogen user's folders (see prepare).
   # (The stamp in /srv/models is a machine from before #135, checking once after the upgrade.)

@@ -282,8 +282,8 @@ if [ "$variant" = npu ]; then
 fi
 if grep -qE 'SELFTEST-LEAK|Bearer' "$out/selftest.txt"; then echo "selftest printed the API key" >&2; exit 1; fi
 # The login status (halos-status.timer): the console line and the SSH message's version lines.
-# A new install first waits for setup; halosctl setup --skip then starts the download.
-grep -q 'waiting for setup: sudo halosctl setup' "$out/setup.txt" || { cat "$out/setup.txt" >&2; echo "the line didn't say setup is pending" >&2; exit 1; }
+# A new install first waits for setup; halos setup --skip then starts the download.
+grep -q 'waiting for setup: sudo halos setup' "$out/setup.txt" || { cat "$out/setup.txt" >&2; echo "the line didn't say setup is pending" >&2; exit 1; }
 # --skip's own message is saved in the VM and printed later, with the selftest: the login prompt
 # on the serial console is redrawn when the status changes (agetty --reload), which can swallow
 # output written at that moment.
@@ -347,12 +347,12 @@ fi
 if [ -n "$luks" ]; then
   # First boot left a TPM binding for a Secure Boot state this machine no longer has.
   cat "$out/ssh-unlock.txt"
-  grep -q '^SSHU-RC=0' "$out/ssh-unlock.txt" || { echo "halosctl ssh-unlock failed" >&2; exit 1; }
+  grep -q '^SSHU-RC=0' "$out/ssh-unlock.txt" || { echo "halos ssh-unlock failed" >&2; exit 1; }
   grep -q '^on, 1 key' "$out/ssh-unlock.txt" || { echo "the installer didn't set up unlocking over SSH" >&2; exit 1; }
   grep -q '^CHOICE both$' "$out/ssh-unlock.txt" || { echo "the installer's unlock choice wasn't kept" >&2; exit 1; }
   grep -q '^ADMINKEYS 1$' "$out/ssh-unlock.txt" || { echo "the admin user didn't get the key" >&2; exit 1; }
   # A new install has no record of the keys on the encrypted disk yet, so the selftest says so
-  # rather than PASS (sudo halosctl ssh-unlock record makes one).
+  # rather than PASS (sudo halos ssh-unlock record makes one).
   grep -q '^INFO ssh-unlock: unlocks over SSH at boot (1 key' "$out/ssh-unlock.txt" || { echo "the selftest doesn't see unlocking over SSH" >&2; exit 1; }
   grep -q '^Record: none on the encrypted disk yet' "$out/ssh-unlock.txt" || { echo "status doesn't say there is no record yet" >&2; exit 1; }
   # The known_hosts line halosctl prints, as people add it: under the unlock name (HostKeyAlias).
@@ -417,7 +417,7 @@ if [ -n "$luks" ]; then
   for l in 'TANGBIND-RC=0' 'RENEW-RC=0' 'TANGSLOTS 1 1 0' 'ENROLLGUARD 1'; do
     grep -qx "$l" "$out/tang-bind.txt" || { echo "tang binding: expected '$l'" >&2; cat "$out/tang.log" >&2 || true; exit 1; }
   done
-  grep -q "^On: .* when this machine's TPM agrees and a tang server answers" "$out/tang-bind.txt" || { echo "halosctl tang-unlock doesn't show TPM and tang" >&2; exit 1; }
+  grep -q "^On: .* when this machine's TPM agrees and a tang server answers" "$out/tang-bind.txt" || { echo "halos tang-unlock doesn't show TPM and tang" >&2; exit 1; }
 
   echo "=== fourth boot: the TPM and the tang server unlock the disk, no passphrase typed ==="
   timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after binding to tang" >&2; exit 1; }

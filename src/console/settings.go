@@ -377,10 +377,10 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		"Shuts out addresses that fail SSH logins or the API key too often (private networks exempt).", "sudo halos fail2ban on|off", onOffKind)
 
 	add(g, "SSH passwords", onOff(!exists(filepath.Join(c.Etc, "ssh/sshd_config.d/20-halos-keys-only.conf"))), "/etc/ssh/sshd_config.d", "on",
-		"Whether SSH accepts passwords. Off means keys only (it needs a key of yours first).", "sudo halosctl ssh-passwords on|off", onOffKind)
+		"Whether SSH accepts passwords. Off means keys only (it needs a key of yours first).", "sudo halos ssh-passwords on|off", onOffKind)
 
 	add(g, "SSH unlock", onOff(exists(filepath.Join(c.VarLib, "ssh-unlock.sums"))), "/var/lib/halos", "off",
-		"Type the disk passphrase over SSH at boot (keys on the EFI partition).", "sudo halosctl ssh-unlock on --github <user>|off", onOffKind)
+		"Type the disk passphrase over SSH at boot (keys on the EFI partition).", "sudo halos ssh-unlock on --github <user>|off", onOffKind)
 
 	tang := "off"
 	if b, err := os.ReadFile(filepath.Join(c.VarLib, "tang-unlock.keys")); err == nil {
@@ -395,7 +395,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		}
 	}
 	add(g, "Tang unlock", tang, "/var/lib/halos", "off", "Unlock the disk at boot from a tang server on your network, with or without the TPM.",
-		"sudo halosctl tang-unlock on <url>... [--tpm and|or|off]|off", onOffKind)
+		"sudo halos tang-unlock on <url>... [--tpm and|or|off]|off", onOffKind)
 
 	ups := "off"
 	if t := upsTarget(filepath.Join(c.Etc, "ups/upsmon.conf")); t != "" {

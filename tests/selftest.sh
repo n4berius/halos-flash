@@ -536,7 +536,7 @@ HALOS_USR_ETC="$work/none" "$selftest" > "$work/out" 2>&1 || true; expect '^SKIP
 FAKE_VERIFY=124 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ssh-unlock: reading the EFI partition took too long'
 ok "an install that doesn't check signatures yet, follows another image, has a changed policy, key or registry file, or a root policy is a warning"
 FAKE_SSHU=off "$selftest" > "$work/out" 2>&1 || true
-expect '^INFO ssh-unlock: not set up.*halosctl ssh-unlock on'; refuse '^(WARN|FAIL) ssh-unlock'
+expect '^INFO ssh-unlock: not set up.*halos ssh-unlock on'; refuse '^(WARN|FAIL) ssh-unlock'
 FAKE_SSHU='ssh-unlock: no EFI system partition found' "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN ssh-unlock:.*no EFI system partition'
 FAKE_VERIFY=1 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ssh-unlock:.*differ from the record'
@@ -714,7 +714,7 @@ ok "the Flash folder is checked, and the served checkpoint is named, with the wa
 # A new install waiting for first-boot setup says so, instead of "waiting for the download".
 mkdir -p "$work/state"; : > "$work/state/setup-pending"; : > "$work/state/fetch-stamp"
 FAKE_STATE=inactive HALOGEN_STATE_DIR="$work/state" "$selftest" > "$work/out" 2>&1 || true
-expect '^WARN server: Halogen waits for first-boot setup: sudo halosctl setup'
+expect '^WARN server: Halogen waits for first-boot setup: sudo halos setup'
 ok "a new install waiting for setup is named in the selftest"
 
 # The firmware power profile: skipped without one, a warning when it differs from the choice.

@@ -15,6 +15,14 @@ func TestOSCommandsScript(t *testing.T) { runShellTest(t, "os-commands.sh", "bas
 // tests/ups.sh: halos ups against a stand-in NUT server (netcmd.go).
 func TestUPSScript(t *testing.T) { runShellTest(t, "ups.sh", "bash", "python3") }
 
+// tests/ssh-unlock.sh, tang-unlock.sh and setup.sh: halos ssh-unlock, tang-unlock and setup
+// (unlockcmd.go) through halosctl, against the helpers and fakes.
+func TestSSHUnlockScript(t *testing.T) {
+	runShellTest(t, "ssh-unlock.sh", "bash", "ssh-keygen", "python3")
+}
+func TestTangUnlockScript(t *testing.T) { runShellTest(t, "tang-unlock.sh", "bash", "jq") }
+func TestSetupScript(t *testing.T)      { runShellTest(t, "setup.sh", "bash", "script") }
+
 // runShellTest runs one of tests/*.sh with this test binary as halos.
 func runShellTest(t *testing.T, script string, needs ...string) {
 	for _, p := range needs {
