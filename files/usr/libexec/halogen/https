@@ -319,6 +319,8 @@ case "${1:-}" in
   commit)
     pending="$certdir/.pending"
     if [ ! -f "$pending/cert.pem" ] || [ ! -f "$pending/key.pem" ]; then die "nothing staged"; fi
+    # Runs to its end: a certificate moved in without its key would fail Caddy's next start.
+    trap '' INT TERM HUP
     for f in cert.pem key.pem; do
       if [ -f "$certdir/$f" ]; then cp -p "$certdir/$f" "$certdir/.prev-$f"; else rm -f "$certdir/.prev-$f"; fi
       mv -fT "$pending/$f" "$certdir/$f"
@@ -357,6 +359,7 @@ case "${1:-}" in
   dns-commit)
     pending="$dnsdir/.pending"
     [ -s "$pending/provider" ] || die "no DNS credentials staged"
+    trap '' INT TERM HUP   # runs to its end: credentials split between two folders work for nobody
     rm -rf "$dnsdir/.prev"; mkdir -m 0700 "$dnsdir/.prev"
     set +f   # the folders' own files (root's), nothing from a setting
     for f in "$dnsdir"/*; do if [ -f "$f" ]; then mv -fT "$f" "$dnsdir/.prev/${f##*/}"; fi; done

@@ -517,7 +517,7 @@ func (r *osRun) readSecret() (string, bool) {
 			quietT := *t
 			quietT.Lflag &^= unix.ECHO
 			unix.IoctlSetTermios(int(f.Fd()), unix.TCSETS, &quietT)
-			defer func() { g.end(); restore() }()
+			defer func() { restore(); g.end() }() // echo back first: a late signal is raised again in end()
 		}
 	}
 	return r.readLine()

@@ -130,8 +130,9 @@ wait "$spid" || true
 [ ! -e "$work/etc-https/https/.pending" ] || { echo "a hang-up at the question left the certificate staged" >&2; exit 1; }
 openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a hang-up at the question changed the certificate" >&2; exit 1; }
 # One HTTPS change at a time: a second one is refused while the lock is held.
-flock "$HALOS_LOCK_DIR/https.lock" /usr/bin/sleep 3 &
-lpid=$!; /usr/bin/sleep 0.5
+flock "$HALOS_LOCK_DIR/https.lock" sh -c 'touch "$1"; /usr/bin/sleep 3' _ "$work/held" &
+lpid=$!
+for _ in $(seq 50); do [ -e "$work/held" ] && break; /usr/bin/sleep 0.1; done
 if "$ctl" https off --yes > "$work/out" 2>&1; then echo "a second HTTPS change ran beside the first" >&2; exit 1; fi
 has "another HTTPS change is running" "$work/out"
 wait "$lpid"

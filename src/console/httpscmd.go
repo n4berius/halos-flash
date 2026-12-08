@@ -436,11 +436,16 @@ func (r *osRun) httpsCmd(words []string) {
 			r.die("https custom <certificate> <key> (PEM files; the key without a passphrase)")
 		}
 		old := r.httpsMode()
-		// Checked from a staged copy; nothing in use changes until you say yes.
+		// Checked from a staged copy; nothing in use changes until you say yes. A copy an earlier,
+		// interrupted run left goes first.
+		must(r.pass(r.u.https, "discard"))
 		must(r.pass(r.u.https, "stage", words[1], words[2]))
 		staged := r.httpsEtc + "/https/.pending/cert.pem"
+		// From here to the question, a signal discards the staged copy too.
+		g := guardRead(func() { exec.Command(r.u.https, "discard").Run() })
 		subj, _ := exec.Command("openssl", "x509", "-in", staged, "-noout", "-subject", "-nameopt", "RFC2253").Output()
 		end, _ := exec.Command("openssl", "x509", "-in", staged, "-noout", "-enddate").Output()
+		g.end()
 		_, s, _ := strings.Cut(strings.TrimRight(string(subj), "\n"), "=")
 		_, e, _ := strings.Cut(strings.TrimRight(string(end), "\n"), "=")
 		e, _, _ = strings.Cut(e, "=")
