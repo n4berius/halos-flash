@@ -605,7 +605,7 @@ func recoveryShell(out io.Writer) int {
   sudo is not needed here. Some things to do:
     halos do lockdown off        SSH and the login prompts come back (now and at every boot)
     halos recovery status        the boot menu password and this entry
-    halosctl rollback            boot the release before this one next time
+    halos rollback               boot the release before this one next time
     passwd <admin user>          a new password for the admin user
     systemctl reboot             leave: the next boot is a normal one
 

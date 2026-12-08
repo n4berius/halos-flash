@@ -102,7 +102,7 @@ What changed upstream: https://github.com/searxng/searxng/compare/${old##*-}...$
 - [ ] \`tests/run.sh\` passes
 - [ ] CI builds both editions, and the install test turns bundled web search on with this image
 - [ ] Tested on real hardware, or noted here that it was not: not yet. On freyja after merge, with
-  web search on: \`sudo halosctl upgrade\`, reboot, \`sudo halogenctl web-search\` and
+  web search on: \`sudo halos upgrade\`, reboot, \`sudo halogenctl web-search\` and
   \`sudo halogenctl selftest\`
 
 ## Halogen version change

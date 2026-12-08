@@ -89,7 +89,7 @@ if [ "${HALOS_KERNEL:-fedora}" = next ]; then
     ''|*[!0-9]*) say INFO kernel-next "this image doesn't record when its test kernel was built" ;;
     *) age=$(( ($(date +%s) - built) / 86400 ))
        if [ "$age" -gt 21 ]; then
-         say WARN kernel-next "the test kernel was built $age days ago and gets no security fixes on its own; sudo halosctl upgrade fetches a newer one when halOS has moved to it, and sudo halosctl switch edge goes back to Fedora 45's"
+         say WARN kernel-next "the test kernel was built $age days ago and gets no security fixes on its own; sudo halos upgrade fetches a newer one when halOS has moved to it, and sudo halos switch edge goes back to Fedora 45's"
        else say INFO kernel-next "the test kernel was built $age days ago"; fi ;;
   esac
 fi
@@ -102,7 +102,7 @@ if have mokutil; then
 else say SKIP secure-boot "mokutil is not installed"; fi
 
 # halOS images are signed (#46): bootc checks them only when the image spec asks it to and the
-# policy requires halOS's key. Installs from before turn it on with their next halosctl upgrade.
+# policy requires halOS's key. Installs from before turn it on with their next halos upgrade.
 policy="${HALOS_POLICY:-/etc/containers/policy.json}"
 if have bootc && have jq; then
   # stderr apart: a bootc warning would break the JSON.
@@ -115,7 +115,7 @@ if have bootc && have jq; then
     say PASS image-signatures "updates are taken only when signed with halOS's key"
   elif [ "$sig" = containerPolicy ]; then
     say WARN image-signatures "this machine follows an image that isn't halOS's ($(printf '%s' "$followed" | head -c 80)), so no signature is checked"
-  else say WARN image-signatures "updates aren't checked for halOS's signature yet (bootc: ${sig:-unknown}); the next sudo halosctl upgrade turns it on"; fi
+  else say WARN image-signatures "updates aren't checked for halOS's signature yet (bootc: ${sig:-unknown}); the next sudo halos upgrade turns it on"; fi
 else say SKIP image-signatures "bootc or jq is not installed"; fi
 # The files the check depends on are halOS's own: /etc is changeable, /usr/etc holds the image's
 # copies. A policy in root's home would take the place of the system one for bootc's pulls.
@@ -217,7 +217,7 @@ if have journalctl; then
   # copies. Only the denial, the program and the SELinux types are shown, never paths or
   # addresses, and a denial logged twice counts once.
   out="$(run journalctl -b --no-pager -o cat _TRANSPORT=audit + _TRANSPORT=kernel)"
-  # bootc tests its own SELinux rights at every run (halosctl version, the login status): it runs
+  # bootc tests its own SELinux rights at every run (halos version, the login status): it runs
   # chcon with a label no policy has, invalid_bootcinstall_testlabel_t, expecting the refusal
   # (bootc's lsm.rs). That denial is followed within a few records by the SELINUX_ERR naming the
   # label, so a chcon mac_admin denial is dropped only when that line follows it within 4 records;
@@ -351,13 +351,13 @@ if [ "$npu" = 1 ]; then
   if "$clock" status > /dev/null 2>&1; then say PASS fabric-clock "the GPU fabric clock is held"
   else say FAIL fabric-clock "the GPU fabric clock is not held: systemctl status halogen-fabric-clock"; fi
 fi
-# The firmware's power profile, as chosen with halosctl power (performance when none is chosen).
+# The firmware's power profile, as chosen with halos power (performance when none is chosen).
 if [ -r "$sys/firmware/acpi/platform_profile" ]; then
   pnow="$(tr -cd 'a-z-' < "$sys/firmware/acpi/platform_profile")"; pwant=""
   [ ! -r "${HALOS_PROFILE_FILE:-/etc/halos/platform-profile}" ] || pwant="$(tr -cd 'a-z-' < "${HALOS_PROFILE_FILE:-/etc/halos/platform-profile}")"
   pwant="${pwant:-performance}"
   if [ "$pnow" = "$pwant" ]; then say PASS power-profile "the firmware power profile is $pnow, as chosen"
-  else say WARN power-profile "the firmware power profile is $pnow, not $pwant as chosen: sudo halosctl power $pwant"; fi
+  else say WARN power-profile "the firmware power profile is $pnow, not $pwant as chosen: sudo halos power $pwant"; fi
 else say SKIP power-profile "the firmware offers no power profile"; fi
 
 # --- Halogen
@@ -585,7 +585,7 @@ rready=0; [ "$rpw$rentry" = 11 ] && [ "$rcarry" -gt 0 ] && rready=1
 if [ "$rready" = 1 ]; then
   say PASS recovery "the boot menu's halOS recovery entry, behind its password, restarts into a root shell ($rcarry of $rall boot entries carry it)"
 elif [ "$rpw$rentry" = 11 ]; then
-  say WARN recovery "password and entry set, but no boot entry carries \$halos_recovery yet: it comes with the next upgrade (sudo halosctl upgrade)"
+  say WARN recovery "password and entry set, but no boot entry carries \$halos_recovery yet: it comes with the next upgrade (sudo halos upgrade)"
 elif [ "$rpw" = 1 ]; then
   say WARN recovery "a boot menu password, but no recovery entry: sudo halos recovery password"
 else

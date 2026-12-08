@@ -339,7 +339,7 @@ func (m *model) osBody(w int) string {
 	o := m.osInfo
 	var b []string
 	if m.osErr != "" && o.Release == "" {
-		return sBad.Render("halosctl version: " + m.osErr)
+		return sBad.Render("bootc status: " + m.osErr)
 	}
 	if o.Release == "" {
 		return sDim.Render("reading…")
@@ -367,7 +367,7 @@ func (m *model) osBody(w int) string {
 	}
 	sig := sGood.Render("checked on every update")
 	if !o.SignaturesChecked {
-		sig = sWarn.Render("not checked yet: sudo halosctl upgrade")
+		sig = sWarn.Render("not checked yet: sudo halos upgrade")
 	}
 	b = append(b, row("Signatures", lw, sig))
 	return strings.Join(b, "\n")

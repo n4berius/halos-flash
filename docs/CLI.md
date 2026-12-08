@@ -38,15 +38,20 @@ Common options:
 
 ### Updates
 
+These commands are part of `halos` (on `linux-next`). The old names, such as
+`sudo halosctl upgrade`, still work: halosctl gives them to `halos`. Older releases have only
+the `halosctl` names. halosctl and halogenctl go
+away when all their commands are in `halos`.
+
 | Command | What it does |
 |---|---|
-| `halosctl version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. This is the default when you give no command. |
-| `halosctl version --json` | Gives the same data as JSON, for scripts. |
-| `halosctl upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
-| `halosctl switch alpha\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` is the test releases. `beta` and `rc` still work and get the stable releases. There are no more beta or rc releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. `linux-next` is every change to the `linux-next` branch, where larger work such as the new console (`sudo halos console`) lands before `main`; it may break. Each channel also gets the newer releases of the more stable channels. |
-| `halosctl rollback [--to <release>] [--reboot] [--yes]` | Starts the previous image at the next boot. With `--to`, it starts an exact release, for example `0.20.7-1-stable` or an older name such as `0.20.0`. An exact release such as `0.20.7-1-stable` never changes, so it gets no weekly Fedora fixes. With a plain version such as `0.20.7`, the machine is not pinned: it follows the newest stable release of that Halogen version and its weekly rebuild. |
-| `halosctl npu on\|off [--reboot] [--yes]` | Moves to the NPU edition (`on`) or to the no-NPU edition (`off`: the IOMMU is off for faster prefill). It keeps the channel and `/srv`. |
-| `halosctl history` | Shows each change that halosctl made: when, what, from what to what, and who. |
+| `halos version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. `sudo halosctl` with no command does the same. |
+| `halos version --json` | Gives the same data as JSON, for scripts. |
+| `halos upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
+| `halos switch alpha\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` is the test releases. `beta` and `rc` still work and get the stable releases. There are no more beta or rc releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. `linux-next` is every change to the `linux-next` branch, where larger work such as the new console (`sudo halos console`) lands before `main`; it may break. Each channel also gets the newer releases of the more stable channels. |
+| `halos rollback [--to <release>] [--reboot] [--yes]` | Starts the previous image at the next boot. With `--to`, it starts an exact release, for example `0.20.7-1-stable` or an older name such as `0.20.0`. An exact release such as `0.20.7-1-stable` never changes, so it gets no weekly Fedora fixes. With a plain version such as `0.20.7`, the machine is not pinned: it follows the newest stable release of that Halogen version and its weekly rebuild. |
+| `halos npu on\|off [--reboot] [--yes]` | Moves to the NPU edition (`on`) or to the no-NPU edition (`off`: the IOMMU is off for faster prefill). It keeps the channel and `/srv`. |
+| `halos history` | Shows each change that halos or halosctl made: when, what, from what to what, and who. |
 
 Changes to the OS apply at the next reboot. halOS checks each update against its signing key.
 The `Signatures:` line of `version` shows this.
@@ -56,7 +61,7 @@ The `Signatures:` line of `version` shows this.
 | Command | What it does |
 |---|---|
 | `halosctl setup [--skip]` | Asks the first-boot questions: TPM unlock, unlock from a tang server, SSH unlock, SSH logins with keys only, your Hugging Face token, the settings screen and HTTPS. On a new install, Enter turns on `https self-signed`. An upgraded machine keeps plain HTTP unless you answer yes. On a new install, Halogen waits for setup (up to 30 minutes). `--skip` starts Halogen with the defaults. |
-| `halosctl power [low-power\|balanced\|performance]` | Sets the firmware's power profile, now and at each boot. `performance` (the default) serves fastest. The other profiles use less power, and the machine is cooler and slower. Without a profile name, it shows the current profile. |
+| `halos power [low-power\|balanced\|performance]` | Sets the firmware's power profile, now and at each boot. `performance` (the default) serves fastest. The other profiles use less power, and the machine is cooler and slower. Without a profile name, it shows the current profile. |
 | `halosctl ups` | Shows the [UPS](GUIDE.md#ups-power-cuts) that this machine watches: on mains or on battery, the charge and the time left. |
 | `halosctl ups on <ups>@<server>[:<port>] [--user <name>] [--yes]` | Watches a UPS that a NUT server on your network shares (for example TrueNAS). When the server says that the battery is about to run out, this machine powers off cleanly. It asks for the password of the server's monitor user (`upsmon` if you give no `--user`), and does not show it. With `--yes`, it reads the password on standard input. It checks the UPS and the login before it saves something. |
 | `halosctl ups off` | Stops the UPS watch and removes the password from this machine. |
@@ -269,9 +274,9 @@ nothing to do. It does one change at a time, and only the changes in this list:
 
 | Change | What it runs |
 |---|---|
-| Update channel | `halosctl switch <channel> --yes`: downloads the image, which starts at the next boot |
-| Edition | `halosctl npu on\|off --yes`: the same, for the other edition |
-| Power profile, fail2ban | `halosctl power <profile>`, `halosctl fail2ban on\|off` |
+| Update channel | `halos switch <channel> --yes`: downloads the image, which starts at the next boot |
+| Edition | `halos npu on\|off --yes`: the same, for the other edition |
+| Power profile, fail2ban | `halos power <profile>`, `halosctl fail2ban on\|off` |
 | HTTPS | `halosctl https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
 | Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
 | API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
@@ -369,7 +374,7 @@ To use it:
    after 15 minutes without a command, and the screen shows a new one (this clears the screen;
    it is not a lock). The audit log records what you do in it under the login id of root.
 5. Repair what is necessary. For example, `halos do lockdown off`, `passwd <admin>` or
-   `halosctl rollback`. Then `systemctl reboot`. The next boot is a normal boot.
+   `halos rollback`. Then `systemctl reboot`. The next boot is a normal boot.
 
 A normal boot never asks for the password. GRUB asks for it only for the recovery entry, to
 edit a boot entry, or for its command line. Older releases that are still on the disk also have
@@ -434,5 +439,5 @@ change lockdown: a stolen laptop certificate must not open SSH again.
 | `/srv/configs/flash-checkpoint` | The Flash checkpoint that `flash use` chose (`official`, `auto` or a name; no file is `auto`) |
 | `/srv/configs/flash-drafter` | The draft head of each of your Flash checkpoints that does not use the official one (`flash drafter`), as `<name>=off`, `<name>=official-r2` or `<name>=<file>` |
 | `/etc/halos/proxy.env` | Optional: more networks that can see the web search page (`HALOS_DASHBOARD_ALLOW`, a name from the old dashboard) |
-| `/var/lib/halos/history` | What `halosctl history` shows |
+| `/var/lib/halos/history` | What `halos history` shows |
 | `/var/log/audit/` | The audit log (`sudo ausearch -i -k halos-config`; [the keys](GUIDE.md#logs-and-the-audit-trail)) |

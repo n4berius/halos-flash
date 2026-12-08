@@ -22,7 +22,7 @@ elif [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != edge ] && [ "$IMAGE_TAG" != ke
 else RELEASE="$HALOGEN_VERSION-dev.$(git rev-parse --short=7 HEAD 2>/dev/null || echo local)"; fi
 # The linux-next branch's builds say so in their name (build.yml tags them linux-next).
 if [ "${IMAGE_TAG:-}" = linux-next ]; then RELEASE="$RELEASE-linux-next"; fi
-# A test-kernel build says so in its name, so halosctl version and the selftest show it.
+# A test-kernel build says so in its name, so halos version and the selftest show it.
 if [ "$KERNEL_TRACK" = next ]; then RELEASE="$RELEASE-kernel-next"; fi
 
 if [ -z "$HALOGEN_DIGEST" ]; then

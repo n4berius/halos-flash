@@ -333,10 +333,10 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		ch = *o.Channel
 	}
 	add(g, "Update channel", ch, "bootc", "", "Which releases upgrade follows. Each channel points to the newest release at least that stable.",
-		"sudo halosctl switch <channel>", &Kind{Kind: "choice", Choices: []Choice{{"alpha", "newest, least tested"}, {"rc", "release candidates"},
+		"sudo halos switch <channel>", &Kind{Kind: "choice", Choices: []Choice{{"alpha", "newest, least tested"}, {"rc", "release candidates"},
 			{"stable", "tested releases"}, {"edge", "every change on main"}, {"kernel-next", "edge with Fedora's test kernel"}, {"linux-next", "the new console's development line"}}})
 	add(g, "Edition", orDash(o.Edition), "the image", "", "npu uses the NPU (and keeps the IOMMU on); no-npu turns the IOMMU off for faster prefill, which lets plugged-in devices read memory.",
-		"sudo halosctl npu on|off", &Kind{Kind: "choice", Choices: []Choice{{"npu", ""}, {"no-npu", ""}}})
+		"sudo halos npu on|off", &Kind{Kind: "choice", Choices: []Choice{{"npu", ""}, {"no-npu", ""}}})
 
 	saved := fileWord(filepath.Join(c.Etc, "halos/platform-profile"))
 	now := readWord(filepath.Join(c.Sys, "firmware/acpi/platform_profile"))
@@ -359,7 +359,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		val = "not offered by this firmware"
 	}
 	add(g, "Power profile", val, src, "performance", "The firmware's power profile, set at every boot. performance read prompts about 22% faster on freyja than balanced.",
-		"sudo halosctl power <low-power|balanced|performance>", pk)
+		"sudo halos power <low-power|balanced|performance>", pk)
 
 	hs := envFile(filepath.Join(c.Etc, "halos/https.env"))
 	mode := hs["HALOS_HTTPS"]

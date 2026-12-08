@@ -3,7 +3,7 @@ label: "halos-flash"
 # has the serial console, which the VM test reads; installs from the other two get none, so no
 # serial login prompt either.
 # One ISO (linux-next): it installs the NPU edition, and the edition is a setting after install
-# (the console's Settings, or sudo halosctl npu off). Its entries name no edition; the no-NPU
+# (the console's Settings, or sudo halos npu off). Its entries name no edition; the no-NPU
 # ISO that CI still builds for its install test says so in each entry.
 grub2:
   timeout: 5

@@ -497,9 +497,9 @@ func TestNative(t *testing.T) {
 		}
 	}
 	for ref, want := range map[string]string{"ghcr.io/n4berius/halos-flash:rc-no-npu": "rc", "ghcr.io/x/halos-flash:latest": "stable",
-		"ghcr.io/x/halos-flash@sha256:abc": "", "ghcr.io/x/halos-flash:0.22.2-1-alpha": "", "localhost:5000/halos-flash": ""} {
-		if got := channelOf(ref); got != want {
-			t.Fatalf("channelOf(%s) = %q", ref, got)
+		"ghcr.io/x/halos-flash@sha256:abc": "", "ghcr.io/x/halos-flash:0.22.2-1-alpha": "", "localhost:5000/halos-flash": "", "ghcr.io/x/halos-flash:linux-next-no-npu": "linux-next"} {
+		if got := channelName(ref); got != want {
+			t.Fatalf("channelName(%s) = %q", ref, got)
 		}
 	}
 	set, com, dups := envLines("HALOGEN_Q=\"x y\"\nHALOGEN_A=1\n # HALOGEN_B=2\nHALOGEN_A=3\nPATH=/x\nhalogen_c=1\nHALOGEN_D=\x1b[2Jx\n")
