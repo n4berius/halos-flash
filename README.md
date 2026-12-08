@@ -63,7 +63,7 @@ reproduce them on a supported host.
 
 See **[INSTALL.md](INSTALL.md)**. In short:
 
-1. Write the ISO for your edition to a USB drive.
+1. Write the ISO to a USB drive. It installs the NPU edition.
 2. Start the machine from the USB drive.
 3. Answer the guided installer's few questions: the disk, LUKS or not, root or not, and your
    admin account.
@@ -93,7 +93,8 @@ After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) wi
 | Serves | Flash and NPU models | Flash only |
 | IOMMU | On (`iommu=pt`), which the NPU needs | Off (`amd_iommu=off`), for 13-16% more prefill (Halogen's measurement) |
 
-`sudo halosctl npu off` and `npu on` change the edition without a new install.
+One ISO installs the NPU edition. `sudo halosctl npu off` and `npu on` change the edition after
+the installation, without a new install.
 [Choose an edition](INSTALL.md#1-choose-an-edition) tells the other differences, and the security
 trade-off of the IOMMU.
 
