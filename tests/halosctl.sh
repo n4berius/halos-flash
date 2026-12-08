@@ -119,7 +119,9 @@ if wait "$pid"; then echo "a stopped switch passed" >&2; exit 1; fi
 has "interrupted, so the previous setting is back" "$work/out"
 openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a stopped switch kept the new certificate" >&2; exit 1; }
 # Stopped (a dropped SSH session) at the question: the staged certificate and key don't stay.
-{ /usr/bin/sleep 6; } | script -qec "$ctl https custom $work/new.crt $work/new.key" /dev/null > "$work/out" 2>&1 &
+# script(1) runs its command through $SHELL, else the login shell, which a service account (the
+# self-hosted runner's) has as nologin.
+{ /usr/bin/sleep 6; } | SHELL=/bin/bash script -qec "$ctl https custom $work/new.crt $work/new.key" /dev/null > "$work/out" 2>&1 &
 spid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   /usr/bin/sleep 0.3; [ -d "$work/etc-https/https/.pending" ] && grep -q 'with this certificate' "$work/out" && break
