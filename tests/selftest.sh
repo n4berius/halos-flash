@@ -400,10 +400,12 @@ FAKE_ENG_DUMP_UID=61234 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN en
 FAKE_ENG_PID=0 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine-nodump:'
 ok "the selftest checks the engine collector writes, its address filter is on and that it isn't dumpable"
 
-"$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
+# The day's file is made again just before: a run that crosses midnight UTC would look for the new day's.
+hist_today() { local d; d="$(date -u +%F)"; : > "$HALOS_HISTORY_DIR/raw-$d.csv"; ln -sfn "$HALOS_HISTORY_DIR/raw-$d.csv" "$work/history-link/raw-$d.csv"; }
+hist_today; "$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
 FAKE_HIST=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: halos-history.service is inactive'
 HALOS_HISTORY_DIR="$work/history-empty" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
-HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
+hist_today; HALOS_HISTORY_DIR="$work/history-link" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
 ok "the selftest says whether the console's history is saved"
 
 HALOS_API_SOCK=/nonexistent "$selftest" > "$work/out" 2>&1 || true; expect "^WARN halosd: halosd.socket is active but"
