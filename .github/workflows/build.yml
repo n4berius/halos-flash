@@ -17,7 +17,12 @@ on:
     # lands before main, publishes linux-next[-no-npu] with Fedora's kernel; kernel-next, main with
     # the test kernel versions.env names, publishes kernel-next[-no-npu]. main publishes edge.
     branches: [main, linux-next, kernel-next]
+  # Pull requests only into the protected branches (owner's choice, December 2026): a stacked pull
+  # request into a feature branch gets no run of its own; its checks run once it targets one of
+  # these. The update bots start a run on their own branch by hand (workflow_dispatch), since a
+  # pull request their token opens starts none, and their pull requests need the required check.
   pull_request:
+    branches: [main, linux-next, kernel-next]
   workflow_dispatch:
   # Weekly rebuild of edge, so machines that follow it (freyja) get Fedora's security fixes
   # even in weeks with no change to this repository. A scheduled run always builds and runs the
