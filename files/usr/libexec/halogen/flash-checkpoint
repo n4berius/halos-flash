@@ -1032,7 +1032,7 @@ case "${1:-}" in
     if [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 27b ]; then
       die "$name is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships."
     elif [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 35b-a3b ]; then
-      die "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the $drafter35 beside it when there is one, and checks that it fits."
+      die "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the $drafter35 (or $drafter35_prev) beside it when there is one, and checks that it fits."
     fi
     case "$want" in
       official|off) ;;
@@ -1242,9 +1242,13 @@ companions() {
   elif [ "$fam" = 35b-a3b ]; then
     # Its vision tower (Halogen 0.22.2; 0.22.0 and 0.22.1 served it text only), and the draft head
     # the entrypoint looks for beside it, when the repository ships them: -v2 (Halogen 0.22.4),
-    # else -v1, which the entrypoint drafts with only when -v2 isn't there.
+    # else -v1, which the entrypoint drafts with only when -v2 isn't there. A -v1 an older pull
+    # left stays (checked again) beside -v2, so a rollback to Halogen 0.22.3, which knows only
+    # -v1, still drafts.
     ck_vision="$vision35"; drafters=()
-    if has "$drafter35"; then drafters=("$drafter35")
+    if has "$drafter35"; then
+      drafters=("$drafter35")
+      if has "$drafter35_prev" && [ -f "$dir/$drafter35_prev" ] && [ ! -L "$dir/$drafter35_prev" ]; then drafters+=("$drafter35_prev"); fi
     elif has "$drafter35_prev"; then drafters=("$drafter35_prev")
     fi
   else

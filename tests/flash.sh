@@ -492,6 +492,17 @@ pull someone/Q4-Tuned --as q4t || fail "a third party's 35B-A3B wasn't pulled"
   || fail "the shared table was downloaded again: $(cat "$work/hf.log")"
 [ "$(info q4t model)" = qwen4-35b-a3b ] || fail "a 35B-A3B by header wasn't recorded as one"
 [ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-vision.hgn")" = eyes4 ] || fail "a third party's 35B-A3B didn't get its vision tower"
+# A 35B-A3B pulled with -v1 (before Halogen 0.22.4) and pulled again from a repository with -v2
+# gets -v2 and keeps -v1 for a rollback; both are listed as draft heads, so verify skips them.
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v2.hgn"; hdr qwen4-35b-a3b-ht4-up > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+pull someone/Q4-Up --as q4up || fail "a 35B-A3B with only the -v1 draft head wasn't pulled"
+put qwen4-35b-a3b-drafter-v2.hgn drafter4
+pull someone/Q4-Up --as q4up || fail "a 35B-A3B wasn't pulled again with the -v2 draft head"
+dup="$work/models/flash/q4up"
+{ [ "$(cat "$dup/qwen4-35b-a3b-drafter-v2.hgn" 2>/dev/null)" = drafter4 ] && [ "$(cat "$dup/qwen4-35b-a3b-drafter-v1.hgn" 2>/dev/null)" = drafter4old ] \
+  && grep -qx 'drafter=qwen4-35b-a3b-drafter-v2.hgn' "$dup/halos.info" && grep -qx 'drafter=qwen4-35b-a3b-drafter-v1.hgn' "$dup/halos.info" \
+  && [ "$(info q4up verified)" = pass ]; } || fail "a pull again didn't add -v2 and keep -v1: $(ls "$dup"; cat "$dup/halos.info")"
+rm -rf "$dup"
 # A repository that ships only Halogen 0.22.0's -v1 draft head gets it: the entrypoint drafts with
 # -v1 when -v2 isn't there.
 q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v2.hgn"; hdr qwen4-35b-a3b-ht4-old > "$work/repo/qwen4-35b-a3b-ht4.hgn"

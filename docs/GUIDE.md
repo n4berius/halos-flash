@@ -1315,7 +1315,8 @@ For the 35B-A3B:
 - If you pulled it before Halogen 0.22.4, you have the older draft head
   (`qwen4-35b-a3b-drafter-v1.hgn`). Halogen still drafts with it. To get the new one, which
   is about 4% faster, switch to another checkpoint, then run
-  `sudo halogenctl flash pull 35b-a3b`. Only the new draft head is downloaded.
+  `sudo halogenctl flash pull 35b-a3b`. Only the new draft head is downloaded. The older one
+  stays, so that a rollback to an earlier halOS release still has its draft head.
 - It has its own tokenizer. A 35B-A3B from another repository must supply `tokenizer/` and the
   lookup table. If the table is the same as Peonist's, halOS copies it from `qwen4-35b-a3b`, and
   doesn't download it again.

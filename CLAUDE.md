@@ -1799,8 +1799,9 @@ pipeline, console); the notes below are the history per Halogen version. When th
   checkpoint. Only two layers changed from 0.22.3's (the entrypoint and `/opt/halogen/bin/halogen`;
   `models.txt` unchanged). `HALOGEN_35B_REVISION` moved to `b49f2a5`, which adds `-v2` to
   `HALOGEN_35B_SHA256` (every other hash unchanged). `flash-checkpoint`'s `drafter35` is `-v2`,
-  `drafter35_prev` `-v1`: a pull takes `-v2` when the repository has it, else `-v1` (the sweep removes
-  an older pull's `-v1`); the selftest's `draft-head` PASSes on `-v2` and says INFO on `-v1`. FLAGS.md
+  `drafter35_prev` `-v1`: a pull takes `-v2` when the repository has it, else `-v1`, and keeps (re-hashes,
+  lists as `drafter=`) a plain `-v1` an older pull left beside `-v2`, for a rollback to 0.22.3
+  (code review); the selftest's `draft-head` PASSes on `-v2` and says INFO on `-v1`. FLAGS.md
   added or removed no option and host-setup changed only image tags; the
   weights revision and the 27B pin are unchanged. The update workflow's run failed only because
   shellcheck 0.9.0 on GitHub's runners flagged #216's `A && B || C` lines (#228). Not checked: the

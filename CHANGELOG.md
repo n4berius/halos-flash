@@ -13,7 +13,7 @@ it promotes.
 - Halogen 0.22.4 (#227): Qwen4-35B-A3B drafts with a new draft head, `qwen4-35b-a3b-drafter-v2.hgn`
   (510 MB), about 4% faster at decoding, with the same replies. `flash pull 35b-a3b` now downloads
   it. A 35B-A3B pulled before keeps drafting with its older `-v1` head; pull it again (after
-  switching to another checkpoint) to get the new one. Flash-Next and the 27B are unchanged, and no
+  switching to another checkpoint) to get the new one; the old head stays for a rollback. Flash-Next and the 27B are unchanged, and no
   NPU model downloads again.
 - Halogen 0.22.3 (#210): Qwen4-35B-A3B now samples with Qwen's own settings (temperature 1.0,
   top_p 0.95, top_k 20) when an app sends none, which stops loops in long reasoning. An app that sends
