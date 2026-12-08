@@ -139,7 +139,7 @@ has 'ssh-unlock +off -> on +\(by owner\)' "$work/history"
 "$h" verify || { echo "ssh-unlock on didn't record the keys" >&2; exit 1; }
 "$ctl" ssh-unlock off --yes > "$work/out"; [ "$("$h" status --short)" = off ]; has 'ssh-unlock +on -> off' "$work/history"
 "$ctl" ssh-unlock off --yes > "$work/out"; has 'already off' "$work/out"
-if "$ctl" https --github alice > "$work/out" 2>&1; then echo "took --github outside ssh-unlock" >&2; exit 1; fi
+if "$ctl" history --github alice > "$work/out" 2>&1; then echo "took --github outside ssh-unlock" >&2; exit 1; fi
 has 'go with ssh-unlock on' "$work/out"
 ok "halos ssh-unlock asks first, needs encryption and keys, merges sources, records changes and turns off"
 
