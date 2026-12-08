@@ -115,7 +115,8 @@ func httpCode(args ...string) string {
 type httpsWait struct {
 	r       *osRun
 	stopped func() bool
-	virtual time.Duration // with the test hook's zero pause, the time the pauses would have taken
+	sigs    chan os.Signal // a signal ends a pause at once (bash's Ctrl-C ended its sleep); nil: none
+	virtual time.Duration  // with the test hook's zero pause, the time the pauses would have taken
 }
 
 func (w *httpsWait) nap(n int) {
@@ -123,7 +124,13 @@ func (w *httpsWait) nap(n int) {
 		w.virtual += time.Duration(n) * time.Second
 		return
 	}
-	time.Sleep(time.Duration(n) * w.r.httpsNap)
+	t := time.NewTimer(time.Duration(n) * w.r.httpsNap)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case s := <-w.sigs:
+		w.sigs <- s // put back for stopped(): the channel holds one and was just emptied
+	}
 }
 
 // proxyUp: Caddy answers on 8731 (any HTTP code: Halogen may be down), not only that it started:
@@ -188,39 +195,46 @@ func (w *httpsWait) acmeUp(since string) bool {
 	// What Caddy said, the error text only (the providers' own credentials are kept out of it).
 	fmt.Fprintf(r.err, "No certificate after %d s. Caddy's last errors:\n", int(r.acmeWait/time.Second))
 	out, _ := exec.Command("journalctl", "-u", proxyUnit, "--since", since, "--no-pager", "-o", "cat").Output()
-	var errs []string
-	for _, l := range strings.Split(string(out), "\n") {
-		var e struct {
-			Level string `json:"level"`
-			Error any    `json:"error"`
-		}
-		if json.Unmarshal([]byte(l), &e) != nil || e.Level != "error" {
-			continue
-		}
-		s, ok := e.Error.(string)
-		if !ok || s == "" {
-			continue
-		}
-		errs = append(errs, s)
-	}
-	if len(errs) > 3 {
-		errs = errs[len(errs)-3:]
-	}
-	for _, s := range errs {
-		s = strings.Map(func(c rune) rune {
-			if (c < 0x20 && c != '\t' && c != '\n') || c == 0x7f {
-				return -1
-			}
-			return c
-		}, s)
-		if len(s) > 300 {
-			s = s[:300]
-		}
-		for _, l := range strings.Split(s, "\n") {
-			fmt.Fprintf(r.err, "  %s\n", l)
-		}
+	for _, l := range caddyErrors(string(out)) {
+		fmt.Fprintf(r.err, "  %s\n", l)
 	}
 	return false
+}
+
+// caddyErrors is what halosctl printed with jq -r 'select(.level=="error") | .error // empty' |
+// tail -n 3 | cut -c1-300: the error field of Caddy's error lines, the last three output lines,
+// each cut to 300 characters. The text comes partly from outside (ACME problem documents, DNS
+// providers' answers), so each line goes through clean before it reaches root's terminal.
+func caddyErrors(journal string) []string {
+	var lines []string
+	for _, l := range strings.Split(journal, "\n") {
+		var e struct {
+			Level string          `json:"level"`
+			Error json.RawMessage `json:"error"`
+		}
+		if json.Unmarshal([]byte(l), &e) != nil || e.Level != "error" || len(e.Error) == 0 || string(e.Error) == "null" || string(e.Error) == "false" {
+			continue
+		}
+		var s string
+		if json.Unmarshal(e.Error, &s) != nil {
+			s = string(e.Error) // jq -r prints a value that isn't a string as JSON
+		}
+		if s == "" {
+			continue
+		}
+		lines = append(lines, strings.Split(s, "\n")...)
+	}
+	if len(lines) > 3 {
+		lines = lines[len(lines)-3:]
+	}
+	for i, l := range lines {
+		l = clean(l)
+		if rs := []rune(l); len(rs) > 300 {
+			l = string(rs[:300])
+		}
+		lines[i] = l
+	}
+	return lines
 }
 
 // lastValue is a KEY=value file's last value of KEY (sed -n 's/^KEY=//p' | tail -n 1).
@@ -286,7 +300,7 @@ func (r *osRun) httpsApply(first string, set ...string) {
 		}
 		return interrupted
 	}
-	w := &httpsWait{r: r, stopped: stopped}
+	w := &httpsWait{r: r, stopped: stopped, sigs: sigs}
 	up := r.pass("systemctl", "restart", proxyUnit) == 0 && !stopped() && w.proxyUp() && w.acmeUp(since)
 	if stopped() {
 		revert()

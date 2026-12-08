@@ -283,7 +283,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Update channel | `halos switch <channel> --yes`: downloads the image, which starts at the next boot |
 | Edition | `halos npu on\|off --yes`: the same, for the other edition |
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
-| HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
+| HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `sudo halos https` |
 | Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
 | API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
 | A Halogen option | Writes the line in `halogen.env` as the `halogen` user, as `halogenctl settings` does, only if the file did not change after the console read it. Halogen uses it after its next restart (`R`) |

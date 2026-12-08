@@ -599,7 +599,7 @@ name, but allows saying halOS runs Halogen.
   Group 3 (#221): `halos setup|ssh-unlock|tang-unlock|ssh-passwords` (`src/console/unlockcmd.go`;
   extra hooks `HALOS_SSH_UNLOCK`, `HALOS_TANG_UNLOCK`, `HALOGEN_DEV`, `HALOS_SSHD_DROPIN`,
   `HALOGEN_STATE_DIR`, `HALOGEN_CONFIGS_DIR`, `HALOS_HTTPS_HELPER`, and `HALOS_CTL` for setup's
-  HTTPS step, which still runs `halosctl https self-signed --yes` until HTTPS moves). halos reads
+  HTTPS step, which ran `halosctl https self-signed --yes` until group 4 moved HTTPS). halos reads
   stdin a byte at a time (`oneByte`, like bash `read`), so a helper it runs after an answer gets
   the rest of a piped stdin (a terminal already gives one line per read). `wait` runs root's
   helpers as bash ran a foreground command: on Ctrl-C/TERM/HUP halos waits for the helper (its
@@ -613,7 +613,8 @@ name, but allows saying halOS runs Halogen.
   `HALOS_ENDPOINT_HELPER`, `HALOS_ACME_WAIT`, `HALOS_HTTPS_NAP_MS` (pause between tries; 0 in the
   tests, which then count the pauses' time instead of waiting)). The switch's INT/TERM/HUP revert
   is checked between steps (`r.trapping` while it runs; `tests/halosctl.sh` stops one). Caddy's
-  last errors are read from the journal in Go (no jq). halosctl is now only a shim that `exec`s
+  last errors are read from the journal in Go (`caddyErrors`, no jq; each line through `clean`,
+  cut by characters; `TestCaddyErrors`); a signal ends a pause at once. halosctl is now only a shim that `exec`s
   halos for every command (unknown ones get the usage, exit 2); setup's HTTPS step runs
   `HALOS_CTL`, default `/usr/bin/halos`. halosd's actions still name halosctl (its audit rule),
   until the final removal.
