@@ -1256,7 +1256,7 @@ name, but allows saying halOS runs Halogen.
   `refresh.yml`, no credentials in its checkout) works the channels out then with main's
   `channels.sh` and copies the digest to the release's own tag and each channel tag with `skopeo
   copy --all --preserve-digests`, checking each digest and the signatures after; `publish` needs it
-  and uploads only `iso-*` and `info-*` (build record, #121) artifacts. A run whose `publish` fails after `channels` has moved them
+  and uploads only the `iso` (the NPU edition's, the only ISO since #234) and `info-*` (build record, #121) artifacts. A run whose `publish` fails after `channels` has moved them
   leaves a tag with no release (and `next-tag.sh` won't promote it). So a release whose install
   test fails moves no channel. The `info` job stops a release `channels.sh` gives no channel for
   (an alpha or rc of a version with a stable release: `next-tag.sh alpha` gives one until the next

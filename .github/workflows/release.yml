@@ -170,6 +170,19 @@ jobs:
         env:
           HALOS_RELEASE: ${{ needs.info.outputs.tag }}
         run: scripts/build.sh
+      # The edition's labels and the kernel arguments that set the NPU on or off, as build.yml's
+      # "Check the images": the no-NPU image gets no ISO or install test of its own (one ISO).
+      - name: Check the image
+        if: env.REUSED != '1'
+        run: |
+          img="$(scripts/image-ref.sh)"
+          labels="$(podman image inspect --format '{{index .Labels "io.github.n4berius.halos.edition"}} {{index .Labels "io.github.n4berius.halos.kernel"}}' "$img")"
+          [ "$labels" = "$HALOGEN_VARIANT fedora" ] || { echo "$img is labelled $labels, not $HALOGEN_VARIANT fedora" >&2; exit 1; }
+          podman run --rm --network=none "$img" cat /usr/lib/bootc/kargs.d/10-halogen.toml > "$RUNNER_TEMP/kargs"
+          grep -q 'amdgpu.gttsize=126976' "$RUNNER_TEMP/kargs" || { echo "no GTT size" >&2; exit 1; }
+          if [ "$HALOGEN_VARIANT" = npu ]; then want='iommu=pt'; else want='amd_iommu=off'; fi
+          grep -q "$want" "$RUNNER_TEMP/kargs" || { echo "no $want in its kernel arguments" >&2; cat "$RUNNER_TEMP/kargs" >&2; exit 1; }
+          echo "$img: $labels, $want"
       - name: Push the exact tag
         if: env.REUSED != '1'
         env:
