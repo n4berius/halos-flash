@@ -424,6 +424,22 @@ fi
 grep -q 'note from render' "$work/out" || fail "render-config's notes weren't shown"
 ok "settings saves halogen.env as halogen, sets the checkpoint and draft head through flash-checkpoint, and restarts once"
 
+# TERM or HUP while halogen's folders are read (outside the screen): halos ends there, 128+n, and
+# its private copies go (bash's EXIT trap did the same).
+f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3
+  case "$*" in *" find "*/flash" "*) echo "$PPID" > "$FAKE/halos.pid"; sleep 5 ;; esac; exec "$@"'
+for sig in TERM HUP; do
+  rm -f "$work/halos.pid"; : > "$work/log"; rc=0
+  TMPDIR="$work/tmp" script -qec "$ctl settings" /dev/null > "$work/out" 2>&1 & sp=$!
+  for _ in $(seq 50); do [ -s "$work/halos.pid" ] && break; sleep 0.1; done
+  [ -s "$work/halos.pid" ] || fail "the slow listing never started"
+  kill -"$sig" "$(cat "$work/halos.pid")"; wait "$sp" || rc=$?
+  { [ "$rc" = "$((128 + $(kill -l "$sig")))" ] && ! grep -q '^tui ' "$work/log"; } || { cat "$work/out" "$work/log" >&2; fail "$sig while reading didn't end halos (exit $rc)"; }
+  [ -z "$(ls -A "$work/tmp")" ] || { ls -lR "$work/tmp" >&2; fail "$sig left the private copies behind"; }
+done
+f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
+ok "TERM or HUP while halogen's files are read ends halos and removes its private copies"
+
 cp "$work/configs/halogen.env" "$work/env-before-profiles"
 mkdir -p "$work/configs/profiles"; printf 'HALOGEN_CTX=1024\n' > "$work/configs/profiles/old.env"
 printf 'profile load old\nprofile save new-one\nprofile delete old\nrestart no\n' > "$work/cmds"; run

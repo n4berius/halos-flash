@@ -110,8 +110,7 @@ after a change, halOS puts back the previous setting automatically.
 
 The commands shown as `halos` are part of `halos` (on `linux-next`), with the same names. The old
 names, such as `sudo halogenctl status`, still work: halogenctl gives them to `halos`. Older
-releases have only the `halogenctl` names. The settings screen, `flash` and `model` move to
-`halos` next.
+releases have only the `halogenctl` names. `flash` and `model` move to `halos` next.
 
 | Command | What it does |
 |---|---|

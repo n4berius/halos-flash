@@ -183,7 +183,9 @@ func (r *osRun) startHalogen(verb string) {
 func (r *osRun) asOwner(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.Command("runuser", append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)...)
 	cmd.Stdin = stdin
-	return cmd.Output()
+	out, err := cmd.Output()
+	r.checkSig()
+	return out, err
 }
 
 // readAsOwner reads one of halogen's files as halogen, at most limit bytes and 5 seconds: halogen

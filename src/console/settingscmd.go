@@ -9,13 +9,16 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 const settingsUsage = `  settings [--editor] [--no-restart]
@@ -31,8 +34,13 @@ type settingsEnv struct {
 }
 
 func settingsHooks(hook func(string, string) string) settingsEnv {
+	const screen = "/usr/bin/python3 -I /usr/libexec/halogen/settings-tui"
+	tui := strings.Fields(hook("HALOGEN_SETTINGS_TUI", screen))
+	if len(tui) == 0 {
+		tui = strings.Fields(screen)
+	}
 	return settingsEnv{
-		tui:          strings.Fields(hook("HALOGEN_SETTINGS_TUI", "/usr/bin/python3 -I /usr/libexec/halogen/settings-tui")),
+		tui:          tui,
 		npuCatalog:   hook("HALOGEN_NPU_CATALOG", "/usr/share/halogen/npu-models.list"),
 		kinds:        hook("HALOGEN_OPTION_KINDS", "/usr/share/halogen/option-kinds"),
 		flashCatalog: hook("HALOGEN_FLASH_CATALOG", "/usr/share/halogen/flash-catalog"),
@@ -63,6 +71,7 @@ func (r *osRun) readOwnerPlain(file string, limit int) ([]byte, bool) {
 	cmd := exec.Command("timeout", "-k", "1", "5", "runuser", "-u", "halogen", "--", "env", "-C", "/",
 		"sh", "-c", readPlain, "sh", file, fmt.Sprint(limit+1))
 	out, err := cmd.Output()
+	r.checkSig()
 	return out, err == nil
 }
 
@@ -112,6 +121,10 @@ func (r *osRun) settingsCmd(words []string) {
 		r.die("can't make a private folder: %v", err)
 	}
 	defer os.RemoveAll(tmp)
+	// bash's EXIT trap removed the folder on INT/TERM/HUP too: they are noted from here on and
+	// end halos between steps (checkSig), so the defer runs.
+	r.noteSigs()
+	defer signal.Stop(r.sigs)
 	before, ok := r.readOwnerPlain(envFile, envLimit)
 	if !ok {
 		r.fail("Could not read %s (not a plain file?)", envFile)
@@ -152,7 +165,7 @@ func (r *osRun) settingsCmd(words []string) {
 	}
 	screen := exec.Command(r.set.tui[0], args...)
 	screen.Stdin, screen.Stdout, screen.Stderr = r.inFile, r.out, r.err
-	switch rc := exitCode(r.wait(screen)); rc {
+	switch rc := screenCode(r.wait(screen)); rc {
 	case 0:
 	case 3:
 		r.say("Nothing changed.")
@@ -161,6 +174,22 @@ func (r *osRun) settingsCmd(words []string) {
 		r.fail("The settings screen stopped (exit %d); nothing changed. Edit the file instead: sudo halos settings --editor", rc)
 	}
 	r.applyChoices(tmp, saveEnv, noRestart)
+}
+
+// screenCode is the screen's exit status as bash reported it: 128+n when a signal killed it,
+// 127 when it couldn't be started.
+func screenCode(err error) int {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal())
+		}
+		return ee.ExitCode()
+	}
+	if err != nil {
+		return 127
+	}
+	return 0
 }
 
 // editEnv (--editor) opens root's private copy in an editor, and writes it back as halogen.
@@ -197,7 +226,9 @@ func (r *osRun) editEnv(copy string, before []byte, saveEnv func(string) bool) {
 func (r *osRun) writeState(tmp string) {
 	var b strings.Builder
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
-	if exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "--quiet", "halogen.service").Run() == nil {
+	running := exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "--quiet", "halogen.service").Run() == nil
+	r.checkSig()
+	if running {
 		line("running yes")
 	}
 	line("flash-chosen %s", r.chosenFlash())
@@ -367,7 +398,8 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bo
 		name, value := field(f, 1), field(f, 2)
 		switch f[0] {
 		case "drafter":
-			if !plainName.MatchString(name) || !plainName.MatchString(value) {
+			// bash's read put the rest of the line into value, which then wasn't a plain name.
+			if len(f) != 3 || !plainName.MatchString(name) || !plainName.MatchString(value) {
 				continue
 			}
 			if r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "drafter", name, value) == nil {

@@ -665,7 +665,9 @@ name, but allows saying halOS runs Halogen.
   && head -c'` check, now under `timeout -k 1 5` for halogen.env too (only the saved settings had
   it); writes go through halogen's own `mktemp` + `mv -fT`. The private folder is
   `$TMPDIR/halos-settings.*` (0700), removed when halos ends (`tests/settings.sh` checks none is
-  left). The marker line `# Set with sudo halogenctl settings` stays as it is: settings-tui and
+  left; INT/TERM/HUP are noted for the whole command (`noteSigs`) and end it between steps
+  (`checkSig` after each `asOwner`/read, 128+n), so the folder goes as bash's EXIT trap removed
+  it; `wait` drains what came while a child ran). The marker line `# Set with sudo halogenctl settings` stays as it is: settings-tui and
   halosd's `editEnv` find their block in existing files by it. setup still runs `halogenctl
   settings --no-restart` (which hands over) until the final removal.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
