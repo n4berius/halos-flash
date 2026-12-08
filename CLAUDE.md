@@ -627,7 +627,7 @@ name, but allows saying halOS runs Halogen.
   halos for every command (unknown ones get the usage, exit 2); setup's HTTPS step runs
   `HALOS_CTL`, default `/usr/bin/halos`. halosd's actions still name halosctl (its audit rule),
   until the final removal.
-  Group 5 (#227, owner chose flat names, the same as halogenctl's): `halos status|start|restart|
+  Group 5 (#229, owner chose flat names, the same as halogenctl's): `halos status|start|restart|
   stop|logs|fetch-logs|doctor|config|options|selftest|api-key|hf-token` (`src/console/enginecmd.go`;
   `engineEnv` hooks as halogenctl's: `HALOGEN_CONFIGS_DIR`, `_MODELS_DIR`, `_STATE_DIR`,
   `_MEMINFO`, `_ALLOWED_FILE`, `_LOCKED_FILE`, `_ENV_TEMPLATE`, `_SEARCH_DROPIN`,
