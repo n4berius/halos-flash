@@ -645,8 +645,10 @@ if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
   case "$dh" in
     "halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn"*|"halogen: overlay /models/qwen38-flash-next-drafter-r2-ht4.hgn")
       say PASS draft-head "Halogen drafts with the official draft head (qwen38-flash-next-drafter-r2-ht4.hgn)" ;;
+    "halogen: draft head qwen4-35b-a3b-drafter-v2.hgn"*)
+      say PASS draft-head "Halogen drafts with Qwen4-35B-A3B's own draft head (qwen4-35b-a3b-drafter-v2.hgn)" ;;
     "halogen: draft head qwen4-35b-a3b-drafter-v1.hgn"*)
-      say PASS draft-head "Halogen drafts with Qwen4-35B-A3B's own draft head (qwen4-35b-a3b-drafter-v1.hgn)" ;;
+      say INFO draft-head "Halogen drafts with Qwen4-35B-A3B's older draft head (qwen4-35b-a3b-drafter-v1.hgn); Halogen 0.22.4's -v2 is about 4% faster: switch to another checkpoint and pull this one again, if its repository has -v2 (Peonist's: sudo halogenctl flash pull 35b-a3b)" ;;
     "halogen: overlay /models/qwen38-flash-next-drafter-r2.hgn")
       say INFO draft-head "Halogen drafts with Halogen 0.20.6's official draft head (qwen38-flash-next-drafter-r2.hgn, flash drafter official-r2; sudo halogenctl flash drafter <name> official goes back)" ;;
     "halogen: overlay /models/flash/"*)
