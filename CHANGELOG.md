@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- The audit log now records each `sudo halos` command run by someone logged in, under the key
+  `halos` (#223), as it does for `halosctl` and `halogenctl`.
 - The release commands are part of `halos` now: `sudo halos version`, `upgrade`, `switch`,
   `rollback`, `npu`, `power` and `history` (#218). They work as before. The old names
   (`sudo halosctl upgrade` and so on) still work and give the command to `halos`.
