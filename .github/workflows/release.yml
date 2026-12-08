@@ -170,6 +170,19 @@ jobs:
         env:
           HALOS_RELEASE: ${{ needs.info.outputs.tag }}
         run: scripts/build.sh
+      # The edition's labels and the kernel arguments that set the NPU on or off, as build.yml's
+      # "Check the images": the no-NPU image gets no ISO or install test of its own (one ISO).
+      - name: Check the image
+        if: env.REUSED != '1'
+        run: |
+          img="$(scripts/image-ref.sh)"
+          labels="$(podman image inspect --format '{{index .Labels "io.github.n4berius.halos.edition"}} {{index .Labels "io.github.n4berius.halos.kernel"}}' "$img")"
+          [ "$labels" = "$HALOGEN_VARIANT fedora" ] || { echo "$img is labelled $labels, not $HALOGEN_VARIANT fedora" >&2; exit 1; }
+          podman run --rm --network=none "$img" cat /usr/lib/bootc/kargs.d/10-halogen.toml > "$RUNNER_TEMP/kargs"
+          grep -q 'amdgpu.gttsize=126976' "$RUNNER_TEMP/kargs" || { echo "no GTT size" >&2; exit 1; }
+          if [ "$HALOGEN_VARIANT" = npu ]; then want='iommu=pt'; else want='amd_iommu=off'; fi
+          grep -q "$want" "$RUNNER_TEMP/kargs" || { echo "no $want in its kernel arguments" >&2; cat "$RUNNER_TEMP/kargs" >&2; exit 1; }
+          echo "$img: $labels, $want"
       - name: Push the exact tag
         if: env.REUSED != '1'
         env:
@@ -236,6 +249,9 @@ jobs:
           fi
           bash "$f" cleanup
 
+  # One ISO (owner's choice, December 2026): it installs the NPU edition, and the edition is a
+  # setting after install (sudo halosctl npu off). So only the NPU edition gets an ISO and its VM
+  # install test; the no-NPU image is still built, signed and moved with its channels.
   iso:
     needs: [info, image]
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
@@ -244,12 +260,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [npu, no-npu]
     env:
-      HALOGEN_VARIANT: ${{ matrix.variant }}
+      HALOGEN_VARIANT: npu
       IMAGE_TAG: ${{ needs.info.outputs.image_tag }}
       TAG: ${{ needs.info.outputs.tag }}
     steps:
@@ -267,7 +279,7 @@ jobs:
           bash "$RUNNER_TEMP/ci-runner.sh" vm-tools
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: digest-${{ matrix.variant }}
+          name: digest-npu
           path: ${{ runner.temp }}/digest
       - name: Pull the published image
         env:
@@ -286,11 +298,11 @@ jobs:
       - name: Package for GitHub Releases
         run: |
           sudo chown -R "$USER" output
-          name="halos-flash-$TAG-$HALOGEN_VARIANT.iso"
+          name="halos-flash-$TAG.iso"
           scripts/package-iso.sh "$(find output -name '*.iso' | head -1)" assets "$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: iso-${{ matrix.variant }}
+          name: iso
           path: assets/*
           compression-level: 0
           retention-days: 1
@@ -308,7 +320,7 @@ jobs:
           bash "$f" cleanup
 
   channels:
-    # Only once both editions' install tests passed: a release that fails them moves no channel,
+    # Only once the ISO's install test passed: a release that fails it moves no channel,
     # so no machine upgrades to it (code review, Nov 2026: they used to move first).
     needs: [info, iso]
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
@@ -412,9 +424,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: assets
-          pattern: iso-*
-          merge-multiple: true
-      # Each edition's build record (#121), published beside its ISO.
+          name: iso
+      # Each edition's build record (#121), published beside the ISO.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:

@@ -8,8 +8,8 @@
 
 Pull requests that change only docs skip the image build. Changes to `versions.env`,
 `Containerfile*`, `files/`, `variants/`, `installer/`, `scripts/`, `src/` or the VM test files
-also run the full ISO install test in CI. The editions run at the same time. The test takes about
-40 minutes without the NPU, and about an hour for the NPU edition and for `kernel-next`. A new
+also run the full ISO install test in CI. It installs the NPU edition only (the no-NPU image gets
+checks of its labels and kernel arguments), and takes about 15 to 20 minutes. A new
 push cancels older runs on the same pull request.
 
 AI wrote most of this project, so review each change as you review a change from a stranger.

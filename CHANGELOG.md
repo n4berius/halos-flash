@@ -42,6 +42,9 @@ it promotes.
 - `halogenctl flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
   choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
   tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).
+- One installer ISO: each release now ships a single ISO, `halos-flash-<release>.iso`, which
+  installs the NPU edition. For the edition without NPU, install with the same ISO and run
+  `sudo halosctl npu off`. The boot menu no longer names an edition (#234).
 - Halogen 0.22.4 (#227): Qwen4-35B-A3B drafts with a new draft head, `qwen4-35b-a3b-drafter-v2.hgn`
   (510 MB), about 4% faster at decoding, with the same replies. `flash pull 35b-a3b` now downloads
   it. A 35B-A3B pulled before keeps drafting with its older `-v1` head; pull it again (after
@@ -86,8 +89,6 @@ it promotes.
   Settings screen it can also apply a change, after it asks: the new root service `halosd`
   (started on demand, root only) makes it with a fixed list of changes (#205).
 - `sudo halosctl switch linux-next` follows the console's development line (#205).
-- The installer's boot menu no longer names an edition: one ISO installs halOS, and the
-  edition (NPU or no-NPU) is a setting after installation (#205).
 - `sudo halos api` prints the console's facts as JSON, and `sudo halos mcp` is a read-only MCP
   server for coding agents: status, engine, settings, history, logs and the selftest (#205).
 - Remote access from a laptop, with no SSH: invite the laptop on the console (Settings,

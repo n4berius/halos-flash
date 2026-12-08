@@ -80,9 +80,12 @@ build stops when it pulls the base.
 The ISO build needs the OS image from step 3 in root's storage:
 
 ```bash
-sudo scripts/build-iso.sh                          # with NPU
+sudo scripts/build-iso.sh                          # with NPU (the ISO that releases ship)
 sudo HALOGEN_VARIANT=no-npu scripts/build-iso.sh   # without NPU
 ```
+
+Releases ship only the first ISO. It installs the NPU edition, and `sudo halosctl npu off` moves
+an installed machine to the other edition. The second command is for your own tests.
 
 The build puts the ISO in `output/`. Write it to a USB drive as
 [INSTALL.md](INSTALL.md#4-write-the-usb-drive) describes. The ISO installs the image that you
