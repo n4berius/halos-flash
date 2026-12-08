@@ -213,8 +213,9 @@ The installed system starts at a text login. You don't need to make another acco
 
 ## 6. First-boot setup, then let the first boot finish
 
-Log in as your admin user. If you want the edition without NPU, change to it first. The command
-downloads the no-NPU image and restarts the machine. Then log in again:
+Log in as your admin user. If you want the edition without NPU, change to it first (read the
+note about DMA protection in [section 1](#1-choose-an-edition)). The command downloads the
+no-NPU image and restarts the machine. Then log in again:
 
 ```bash
 sudo halosctl npu off --reboot
