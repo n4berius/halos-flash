@@ -70,6 +70,8 @@ Simplified Technical English (#152).
    mTLS on port 8733), then the recovery boot and lockdown (`halos recovery`, `halos do lockdown
    on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
    SSH, only the console and an API.
+9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
+   with `sudo halos npu off` and back.
 
 `flash convert` and bf16-to-hgn are gone (owner's choice, December 2026): GGUF builds still
 convert with Halogen's own tool through `flash pull`.

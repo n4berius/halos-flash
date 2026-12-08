@@ -2,9 +2,9 @@ label: "halos-flash"
 # Anaconda copies the installer's console= arguments to the installed system. Only the test entry
 # has the serial console, which the VM test reads; installs from the other two get none, so no
 # serial login prompt either.
-# One ISO (linux-next): it installs the NPU edition, and the edition is a setting after install
-# (the console's Settings, or sudo halos npu off). Its entries name no edition; the no-NPU
-# ISO that CI still builds for its install test says so in each entry.
+# One ISO: it installs the NPU edition, and the edition is a setting after install
+# (the console's Settings, or sudo halos npu off). Its entries name no edition; a no-NPU ISO
+# built by hand (HALOGEN_VARIANT=no-npu scripts/build-iso.sh) says so in each entry.
 grub2:
   timeout: 5
   entries:
