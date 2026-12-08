@@ -483,9 +483,11 @@ jobs:
           sudo -E scripts/build-iso.sh iso
       - name: Check the guided questions in the installer
         # tests/guided.sh with the installer's own bash, tools and kickstart parser, minutes
-        # before the VM install would find a kickstart the installer can't read.
+        # before the VM install would find a kickstart the installer can't read. SELinux labels
+        # off for it, as build-iso.sh does: on an SELinux host (the Fedora runner) a container
+        # can't run the checkout's files otherwise, and :z would relabel the checkout.
         run: |
-          sudo podman run --rm --network=none -v "$PWD:/src:ro" -w /src \
+          sudo podman run --rm --network=none --security-opt label=disable -v "$PWD:/src:ro" -w /src \
             "localhost/halos-flash-installer:$HALOGEN_VERSION-$HALOGEN_VARIANT" \
             env HALOS_REQUIRE_PYKICKSTART=1 tests/guided.sh
       - name: Size report
