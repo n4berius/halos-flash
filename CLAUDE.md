@@ -643,7 +643,7 @@ name, but allows saying halOS runs Halogen.
   without a binary) and fakes `id`; Go test `TestHalogenctlScript`. Machine messages name `sudo
   halos <command>` for these; setup and halosd still run `halogenctl hf-token|restart|api-key`
   (which hands over) until the final removal.
-  Group 6 (#PR): `halos records|cache|web-search|bench` (`src/console/featurecmd.go`, added to
+  Group 6 (#231): `halos records|cache|web-search|bench` (`src/console/featurecmd.go`, added to
   `engineCommands` in `init`; `featureEnv` hooks as halogenctl's: `HALOGEN_RECORDS_DROPIN`,
   `HALOGEN_LOGS_DIR`, `HALOS_API_LOCAL_PORT`, `HALOGEN_CACHE_OFF_DROPIN`, `HALOS_SEARCH_CONF`,
   `HALOS_SEARCH_LOCAL_PORT`, `HALOS_SEARCH_WAIT`, `HALOS_FETCH_AS_ROOT`). `manager` is halogen's
