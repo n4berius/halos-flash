@@ -173,7 +173,7 @@ ok "the sweep runs with no mounts, devices or capabilities, gets the key only th
 
 n="$(find "$work/configs/bench" -mindepth 1 | wc -l)"
 if FAKE_DOWN=1 "$bench" > "$work/out" 2>&1; then fail "measured a server that isn't answering"; fi
-has 'halogenctl status' "$work/out"
+has 'halos status' "$work/out"
 if FAKE_NO_IMAGE=1 "$bench" > "$work/out" 2>&1; then fail "ran without Halogen's image"; fi
 if FAKE_BENCH_FAILS=1 "$bench" > "$work/out" 2>&1; then fail "a failed sweep passed"; fi
 has 'measurement failed' "$work/out"

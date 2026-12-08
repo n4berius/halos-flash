@@ -632,11 +632,12 @@ name, but allows saying halOS runs Halogen.
   `engineEnv` hooks as halogenctl's: `HALOGEN_CONFIGS_DIR`, `_MODELS_DIR`, `_STATE_DIR`,
   `_MEMINFO`, `_ALLOWED_FILE`, `_LOCKED_FILE`, `_ENV_TEMPLATE`, `_SEARCH_DROPIN`,
   `HALOS_API_KEY_OFF_FILE`; never one for the selftest's path). Every one needs root (halogenctl's
-  bare `status` half-worked without). Halogen's files are read as halogen (`asOwner`: `runuser -u
-  halogen -- env -C / cat|head|test|rm|sh`), scripts run through `halogenRun` (systemd-run in
+  bare `status` half-worked without). Halogen's files are read as halogen (`readAsOwner`: `runuser -u
+  halogen -- env -C / timeout -k 1 5 head -c <limit>`, 4 KiB or 1 MiB, so a link to /dev/zero or
+  a FIFO neither fills root's memory nor hangs it: security audit; halogen.env once a run), scripts run through `halogenRun` (systemd-run in
   halogen's manager, stdin /dev/null, output cleaned line by line: `cleanText` keeps tab and line
   breaks, a CR becomes a line break), `wait` takes an already started command; `status --json` is
-  built in Go (no jq), same keys; `logs` takes only a number of lines; `gpuLock` flocks the same
+  built in Go (no jq), same keys; `logs` takes only journalctl's `-n` forms (`all`, `[+]N`); `gpuLock` flocks the same
   `gpu.lock` as halogenctl's `gpu_lock` (75 when held). halogenctl's top `case` execs halos for
   them (root check with `id -u` first); `tests/halogenctl.sh` sources `tests/halos-bin.sh` (skips
   without a binary) and fakes `id`; Go test `TestHalogenctlScript`. Machine messages name `sudo

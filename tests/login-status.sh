@@ -45,7 +45,7 @@ if grep -q agetty "$work/log"; then echo "redrawn though nothing changed" >&2; e
 touch "$work/hstate/fetch-stamp"; FAKE_FETCH=activating run
 expect "$issue" '- checking models'
 FAKE_FETCH=failed run
-expect "$issue" 'download failed: sudo halogenctl fetch-logs'
+expect "$issue" 'download failed: sudo halos fetch-logs'
 FAKE_SERVER=activating run
 expect "$issue" '- starting'
 FAKE_SERVER=active FAKE_HEALTH=503 run
@@ -85,9 +85,9 @@ expect "$motd" 'ready: https://halos.example.com:8731/v1'
 ok "the address shown is the Let's Encrypt name, a full name, or the IPv4 address, never a bare host name"
 
 FAKE_SERVER=failed run
-expect "$issue" 'stopped: sudo halogenctl logs'
+expect "$issue" 'stopped: sudo halos logs'
 FAKE_SERVER=inactive run
-expect "$issue" 'stopped: sudo halogenctl logs'
+expect "$issue" 'stopped: sudo halos logs'
 [ "$(grep -c '^systemctl' "$work/log")" = 1 ] || { echo "not one service-manager call per run" >&2; exit 1; }
 FAKE_NOBUS=1 run
 expect "$issue" '- starting up'

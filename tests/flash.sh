@@ -800,7 +800,7 @@ for extra in "--revision main" "--as other" "--file model.hgn"; do
   grep -q 'is pulled as halOS lists it' "$work/out" || fail "a listed pull with $extra wasn't explained"
 done
 if pull Listed-Gated || [ -s "$work/hf.log" ]; then fail "a gated listed pull went ahead without a token"; fi
-grep -q 'sudo halogenctl hf-token' "$work/out" || fail "a gated pull didn't say how to give a token"
+grep -q 'sudo halos hf-token' "$work/out" || fail "a gated pull didn't say how to give a token"
 if pull Listed-Moved || [ -d "$work/models/flash/Listed-Moved" ]; then fail "a pull took another commit than the listed one"; fi
 grep -q "not 1111111111111111111111111111111111111111, which halOS's list names" "$work/out" || fail "the commit mismatch wasn't said"
 if pull official; then fail "pull official went ahead"; fi

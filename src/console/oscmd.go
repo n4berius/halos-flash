@@ -194,6 +194,7 @@ type osRun struct {
 	src                            []keySource // ssh-unlock on's --github/--gitlab/--codeberg/--key
 	thps                           []string    // tang-unlock's --thp, in the servers' order
 	trapping                       bool        // a command's own signal handling is on (see wait)
+	env                            *envRead    // halogen.env, read once a run (enginecmd.go)
 	tpmMode                        string      // tang-unlock's --tpm
 	st                             map[string]any
 	suffix                         string // the running edition's tag suffix

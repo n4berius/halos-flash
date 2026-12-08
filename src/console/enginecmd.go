@@ -138,8 +138,13 @@ func (r *osRun) exitWith(err error) {
 		return
 	}
 	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() > 0 {
-		panic(osExit{ee.ExitCode()})
+	if errors.As(err, &ee) {
+		if ee.ExitCode() > 0 {
+			panic(osExit{ee.ExitCode()})
+		}
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			panic(osExit{128 + int(ws.Signal())}) // as bash reports a child killed by a signal
+		}
 	}
 	fmt.Fprintln(r.err, "halos:", err)
 	panic(osExit{1})
@@ -169,6 +174,14 @@ func (r *osRun) asOwner(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.Command("runuser", append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)...)
 	cmd.Stdin = stdin
 	return cmd.Output()
+}
+
+// readAsOwner reads one of halogen's files as halogen, at most limit bytes and 5 seconds: halogen
+// (or a container of its) could put a link to /dev/zero or a FIFO at the name, which must neither
+// fill root's memory nor hang it. ok is false when it can't be read.
+func (r *osRun) readAsOwner(file string, limit int) (string, bool) {
+	out, err := r.asOwner(nil, "timeout", "-k", "1", "5", "head", "-c", strconv.Itoa(limit), "--", file)
+	return string(out), err == nil
 }
 
 // cleanText drops control characters other than tab and line breaks; a carriage return becomes
@@ -224,18 +237,26 @@ func (r *osRun) halogenRun(w io.Writer, extra ...string) error {
 		return err
 	}
 	pw.Close()
-	br := bufio.NewReader(pr)
-	for {
-		line, rerr := br.ReadString('\n')
-		if line != "" {
-			io.WriteString(w, cleanText(line))
+	// The output is read beside the wait, so Ctrl-C, TERM and HUP are handled as wait handles them
+	// (as bash waited for its foreground command), also while the script still writes.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		br := bufio.NewReader(pr)
+		for {
+			line, rerr := br.ReadString('\n')
+			if line != "" {
+				io.WriteString(w, cleanText(line))
+			}
+			if rerr != nil {
+				return
+			}
 		}
-		if rerr != nil {
-			break
-		}
-	}
+	}()
+	err = r.wait(cmd)
+	<-done
 	pr.Close()
-	return r.wait(cmd)
+	return err
 }
 
 // halogenOut is halogenRun into a string.
@@ -248,9 +269,7 @@ func (r *osRun) halogenOut(extra ...string) (string, error) {
 // gpuLock is root's lock for what needs the GPU while Halogen is stopped or restarted (#119),
 // the same file halogenctl's gpu_lock takes, held until halos ends.
 func (r *osRun) gpuLock(extra string) {
-	if err := os.MkdirAll(r.lockDir, 0o700); err != nil {
-		r.die("can't make %s: %v", r.lockDir, err)
-	}
+	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/gpu.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		r.die("can't open the GPU lock: %v", err)
@@ -262,14 +281,33 @@ func (r *osRun) gpuLock(extra string) {
 	r.locks = append(r.locks, f)
 }
 
+// lockFolder makes root's lock folder, or checks the one there is a real folder of root's, and
+// sets it to 0700 (as install -d -m 0700 did).
+func (r *osRun) lockFolder() {
+	if err := os.MkdirAll(r.lockDir, 0o700); err != nil {
+		r.die("can't make %s: %v", r.lockDir, err)
+	}
+	fi, err := os.Lstat(r.lockDir)
+	if err != nil || !fi.IsDir() {
+		r.die("%s isn't a folder", r.lockDir)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Geteuid() {
+		r.die("%s isn't a folder of root's", r.lockDir)
+	}
+	if err := os.Chmod(r.lockDir, 0o700); err != nil {
+		r.die("can't set %s to 0700: %v", r.lockDir, err)
+	}
+}
+
 // --- what is served -----------------------------------------------------------------------------
 
 var safeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
 // flashRaw is what flash use saved: official, auto (also when nothing is saved) or a checkpoint.
 func (r *osRun) flashRaw() string {
-	out, _ := r.asOwner(nil, "head", "-n", "1", r.eng.configs+"/flash-checkpoint")
-	c := safeName.ReplaceAllString(strings.TrimRight(string(out), "\n"), "")
+	out, _ := r.readAsOwner(r.eng.configs+"/flash-checkpoint", 4096)
+	line, _, _ := strings.Cut(out, "\n")
+	c := safeName.ReplaceAllString(line, "")
 	if c == "" {
 		return "auto"
 	}
@@ -362,8 +400,8 @@ func (r *osRun) unitState(u string) string {
 }
 
 func (r *osRun) flashInfo(name, key string) string {
-	out, _ := r.asOwner(nil, "cat", r.eng.models+"/flash/"+name+"/halos.info")
-	return printable(lastIn(string(out), key))
+	out, _ := r.readAsOwner(r.eng.models+"/flash/"+name+"/halos.info", 1<<20)
+	return printable(lastIn(out, key))
 }
 
 // modelIDNow is the model id Halogen answers to, as render-config gives it.
@@ -375,10 +413,19 @@ func (r *osRun) modelIDNow() string {
 	return defaultID
 }
 
-// halogenEnv reads halogen.env as halogen; ok is false when it can't be read.
+// halogenEnv reads halogen.env as halogen (once a run, 1 MiB at most); ok is false when it
+// can't be read.
 func (r *osRun) halogenEnv() (string, bool) {
-	out, err := r.asOwner(nil, "cat", r.eng.configs+"/halogen.env")
-	return string(out), err == nil
+	if r.env == nil {
+		v, ok := r.readAsOwner(r.eng.configs+"/halogen.env", 1<<20)
+		r.env = &envRead{v, ok}
+	}
+	return r.env.text, r.env.ok
+}
+
+type envRead struct {
+	text string
+	ok   bool
 }
 
 var (
@@ -526,7 +573,7 @@ func (r *osRun) statusJSON() {
 	enc.Encode(v)
 }
 
-var linesRe = regexp.MustCompile(`^[0-9]{1,9}$`)
+var linesRe = regexp.MustCompile(`^(all|\+?[0-9]{1,9})$`) // journalctl -n's forms
 
 // logsCmd: Halogen's log (logs) or the download's (fetch-logs); they keep following only on a
 // terminal, so | tail and > file finish. An optional number of lines (default 100).
@@ -718,11 +765,11 @@ func (r *osRun) apiKeyCmd(words []string) {
 	}
 	switch sub {
 	case "":
-		out, err := r.asOwner(nil, "cat", r.eng.configs+"/api-key")
-		if err != nil {
+		out, ok := r.readAsOwner(r.eng.configs+"/api-key", 4096)
+		if !ok {
 			r.die("can't read %s/api-key", r.eng.configs)
 		}
-		r.say("%s", printable(string(out)))
+		r.say("%s", printable(out))
 		return
 	case "status":
 		if state == "on" {
@@ -838,6 +885,7 @@ func (r *osRun) hfTokenCmd(words []string) {
 		fmt.Fprint(r.err, "Hugging Face read token (from huggingface.co/settings/tokens): ")
 	}
 	v, _ := r.readSecret()
+	v = strings.Trim(v, " \t") // as bash's read did
 	if tty {
 		fmt.Fprintln(r.err)
 	}

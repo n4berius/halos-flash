@@ -121,7 +121,7 @@ ok "a run is compared with the last one of its kind, and odd earlier results are
 
 n="$(find "$dir" -mindepth 1 -maxdepth 1 | wc -l)"
 if FAKE_DOWN=1 "$bench" > "$work/out" 2>&1; then fail "measured a server that isn't answering"; fi
-has 'halogenctl status' "$work/out"
+has 'halos status' "$work/out"
 if FAKE_ERROR=1 "$bench" > "$work/out" 2>&1; then fail "a failed benchmark passed"; fi
 has 'the benchmark failed: timeout' "$work/out"
 if FAKE_DIE=1 "$bench" > "$work/out" 2>&1; then fail "a benchmark that stopped passed"; fi

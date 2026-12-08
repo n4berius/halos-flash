@@ -362,9 +362,7 @@ func (r *osRun) confirmOr(q, undo string) {
 // saves https.env and may write it back. Root's folder under /run, as halogenctl's GPU lock; held
 // until halos ends.
 func (r *osRun) httpsLock() {
-	if err := os.MkdirAll(r.lockDir, 0o700); err != nil {
-		r.die("can't make %s: %v", r.lockDir, err)
-	}
+	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/https.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		r.die("can't open the HTTPS lock: %v", err)

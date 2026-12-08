@@ -47,7 +47,7 @@ printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; export HALOGEN_MEMINF
 ok() { echo "ok: $*"; }
 
 echo secret-key > "$work/configs/api-key"
-if ! { [ "$("$ctl" api-key)" = secret-key ] && grep -q "runuser -u halogen -- env -C / cat $work/configs/api-key" "$work/log"; }; then
+if ! { [ "$("$ctl" api-key)" = secret-key ] && grep -q "runuser -u halogen -- env -C / timeout -k 1 5 head -c 4096 -- $work/configs/api-key" "$work/log"; }; then
   echo "api-key was not read as halogen" >&2; exit 1
 fi
 printf 'hf_abc123\n' | "$ctl" hf-token > /dev/null
@@ -55,6 +55,10 @@ if ! { [ "$(cat "$work/configs/hf-token")" = hf_abc123 ] && grep -q 'runuser -u 
   echo "hf-token was not written as halogen" >&2; exit 1
 fi
 "$ctl" hf-token --remove > /dev/null; [ ! -e "$work/configs/hf-token" ]
+# Spaces and tabs around a pasted token go, as bash's read took them off.
+printf ' \thf_abc123 \n' | "$ctl" hf-token > /dev/null
+[ "$(cat "$work/configs/hf-token")" = hf_abc123 ] || { echo "hf-token kept the spaces around a pasted token" >&2; exit 1; }
+"$ctl" hf-token --remove > /dev/null
 ok "the API key and HF token are read and written as halogen"
 
 # The audit's reproduction: a HALOGEN_NPU_MODELS value built to run a command through sed's e flag.
@@ -183,7 +187,7 @@ for cmd in options config status; do
   grep -qx 'Set more than once in halogen.env (only the last line counts): HALOGEN_KV8' "$work/out" \
     || { cat "$work/out" >&2; echo "$cmd didn't name the setting set twice (and only that one)" >&2; exit 1; }
 done
-grep -q "runuser -u halogen -- env -C / cat $work/configs/halogen.env" "$work/log" || { echo "the duplicate check read halogen.env as root" >&2; exit 1; }
+grep -q "runuser -u halogen -- env -C / timeout -k 1 5 head -c 1048576 -- $work/configs/halogen.env" "$work/log" || { echo "the duplicate check read halogen.env as root" >&2; exit 1; }
 rm "$work/configs/halogen.env"
 if HALOGEN_ENV_TEMPLATE="$template" "$ctl" options --new > "$work/out" 2>&1; then echo "options ran without a readable halogen.env" >&2; exit 1; fi
 grep -q 'Run it with sudo' "$work/out" || { cat "$work/out" >&2; exit 1; }
@@ -603,7 +607,14 @@ if grep -q $'\033' "$work/out"; then echo "status passed a control character fro
 grep -q 'halogen.service - x' "$work/out" || { cat "$work/out" >&2; echo "status lost its own text" >&2; exit 1; }
 printf 'key\033[2J\n' > "$work/configs/api-key"
 [ "$("$ctl" api-key)" = 'key[2J' ] || { echo "api-key printed a control character" >&2; exit 1; }
-ok "status and api-key print no control characters the halogen user could have planted"
+# halogen.env made endless (a link to /dev/zero) or a FIFO: status still ends, its read cut short.
+cp "$work/configs/halogen.env" "$work/env.keep" 2>/dev/null || true
+ln -sf /dev/zero "$work/configs/halogen.env"
+timeout 20 "$ctl" status > /dev/null 2>&1 || [ $? != 124 ] || { echo "status hung on an endless halogen.env" >&2; exit 1; }
+rm -f "$work/configs/halogen.env"; mkfifo "$work/configs/halogen.env"
+timeout 30 "$ctl" status > /dev/null 2>&1 || [ $? != 124 ] || { echo "status hung on a FIFO at halogen.env" >&2; exit 1; }
+rm -f "$work/configs/halogen.env"; [ ! -e "$work/env.keep" ] || mv "$work/env.keep" "$work/configs/halogen.env"
+ok "status and api-key print no control characters the halogen user could have planted, and an endless or blocking file doesn't hold them"
 
 # flash convert is gone (bf16-to-hgn dropped): the command is refused with the usage line.
 if "$ctl" flash convert someone/Flash-BF16 --yes > "$work/out" 2>&1; then echo "flash convert still runs" >&2; exit 1; fi
@@ -751,6 +762,7 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active haloge
 if "$ctl" api-key off < /dev/null > /dev/null 2>&1; then echo "api-key off ran without --yes or a terminal" >&2; exit 1; fi
 [ ! -e "$HALOS_API_KEY_OFF_FILE" ] || { echo "api-key off changed something before asking" >&2; exit 1; }
 if FAKE_UID=1000 "$ctl" api-key off --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "api-key off ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$HALOS_BIN" api-key off --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "halos api-key off ran without root" >&2; exit 1; fi
 : > "$work/log"; "$ctl" api-key off --yes > /dev/null
 [ -f "$HALOS_API_KEY_OFF_FILE" ] || { echo "api-key off wrote no off file" >&2; exit 1; }
 grep -q 'restart halogen.service' "$work/log" || { echo "api-key off didn't restart a running Halogen" >&2; exit 1; }
