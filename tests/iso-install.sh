@@ -401,8 +401,23 @@ if [ -n "$luks" ]; then
   if grep -q '^NMRUN .*/default_connection\.nmconnection' "$out/tang.txt"; then echo "the early-boot network settings stayed" >&2; exit 1; fi
   echo "tang unlock verified"
 
+  # The fourth boot's last step: the stand-in NUT server says "on battery, low battery", and
+  # upsmon, as a secondary, runs its shutdown command. Nothing else powers this VM off.
+  echo "=== the UPS runs low: upsmon must power the VM off ==="
+  if ! timeout 180 tail --pid="$pid" -f /dev/null; then
+    # halosctl ups on's exit code and, when it failed, its words, from the serial console.
+    if ! grep -aq '^UPSON-RC=0' "$out/fourthboot.log"; then
+      echo "halosctl ups on failed, so nothing watched the UPS:" >&2; grep -a '^UPSON' "$out/fourthboot.log" >&2 || true
+    else
+      echo "upsmon did not power the VM off" >&2; tail -n 40 "$out/fourthboot.log" >&2
+    fi
+    exit 1
+  fi
+  # upsmon's own words, which the script sends to the serial console: it, not something else, did it.
+  grep -aq 'Executing automatic power-fail shutdown' "$out/fourthboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
+  echo "UPS verified: a real forced shutdown"
+
   echo "=== fifth boot: the tang server is gone, so the passphrase is asked for ==="
-  timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the tang boot" >&2; exit 1; }
   vm "${probe[@]}" -nic "user,restrict=on" -serial "file:$out/fifthboot.log" &
   pid=$!
   python3 "$here/vm-login.py" "$out/monitor.sock" "$out/fifthboot.log" "$out" tang-down

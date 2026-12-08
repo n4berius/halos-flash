@@ -258,8 +258,9 @@ TANG = ("halosctl tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e
 # UPS (halosctl ups): a stand-in NUT server on 127.0.0.1 (the first boot has no network) knows one UPS,
 # "ups", and logs each command word (never the password). Its status comes from /tmp/upsd.status.
 # upsmon must start in its own SELinux domain under the unit's sandbox, log in, and pass the
-# selftest; then on the NPU run it is turned off again, and on the no-NPU run the UPS goes "on
-# battery, low battery" and upsmon must power the VM off (a real forced shutdown, upsfsd).
+# selftest; then it is turned off again. At the fourth boot (tang unlock) it is turned on again and
+# the UPS goes "on battery, low battery": upsmon must power the VM off (a real forced shutdown,
+# upsfsdtang). The plain-disk path's upsfsd is kept for local runs; CI installs only the NPU edition.
 UPSD = r"""
 import socket, threading
 def status():
@@ -329,8 +330,15 @@ UPSOFF = ("halosctl ups off > /tmp/upsoff 2>&1; echo UPSOFF-RC=$? >> /tmp/upsoff
 UPSFSD = ("setsid journalctl -f -n 0 -o cat -u nut-monitor > /dev/ttyS0 2>&1 < /dev/null & sleep 2; "
     "echo 'OB LB' > /tmp/upsd.status; echo UPS-FSD-SENT > /dev/ttyS0\n")
 
+# On the NPU run (one install test since December 2026) the forced shutdown ends the fourth boot,
+# after the tang checks: the stand-in again, upsmon turned on, then "on battery, low battery".
+UPSFSD_TANG = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
+    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; rc=$?; echo UPSON-RC=$rc > /dev/ttyS0; "
+    "[ $rc = 0 ] || sed 's/^/UPSON: /' /tmp/ups > /dev/ttyS0; sleep 15; "
+    + UPSFSD)
+
 SCRIPTS = {"report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG,
-           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD}
+           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD, "upsfsdtang": UPSFSD_TANG}
 PROBE = "/run/halos-probe"
 
 if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
@@ -425,7 +433,9 @@ if mode == "tang":
     run("tang")
     log = wait_serial("TANG-END", 300)
     (out / "tang.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("TANG-END")[0][-20000:]))
-    typed("systemctl poweroff\n")
+    # The last step of this boot: upsmon powers the VM off (tests/iso-install.sh waits for it).
+    run("upsfsdtang")
+    wait_serial("UPS-FSD-SENT", 120)
     sys.exit(0)
 
 run("report")
