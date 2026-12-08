@@ -4,16 +4,17 @@
 # Usage: tests/iso-boot.sh path/to.iso output-dir
 set -euo pipefail
 iso="$1"; out="$2"; mkdir -p "$out"
-code=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
-cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd "$out/vars.fd"
+# shellcheck source=tests/ovmf.sh
+. "$(dirname "$0")/ovmf.sh"
+ovmf_setup "$out/vars.fd"
 monitor="$out/monitor.sock"
 # Big enough for the guided installer, which then waits at its first question.
 qemu-img create -f qcow2 "$out/disk.qcow2" 600G >/dev/null
 
 qemu-system-x86_64 -enable-kvm -cpu host -m 8G -smp 4 -machine q35,smm=on \
   -global driver=cfi.pflash01,property=secure,value=on \
-  -drive "if=pflash,format=raw,unit=0,readonly=on,file=$code" \
-  -drive "if=pflash,format=raw,unit=1,file=$out/vars.fd" \
+  -drive "if=pflash,format=$fw,unit=0,readonly=on,file=$code" \
+  -drive "if=pflash,format=$fw,unit=1,file=$out/vars.fd" \
   -drive "file=$out/disk.qcow2,if=virtio" -cdrom "$iso" -boot d \
   -vga virtio -display none -serial "file:$out/serial.log" \
   -monitor "unix:$monitor,server,nowait" &

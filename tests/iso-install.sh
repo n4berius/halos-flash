@@ -12,8 +12,9 @@
 set -euo pipefail
 iso="$1"; target="$2"; out="$3"; variant="$4"; mkdir -p "$out/answers"
 here="$(cd "$(dirname "$0")" && pwd)"
-code=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
-cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd "$out/vars.fd"
+# shellcheck source=tests/ovmf.sh
+. "$(dirname "$0")/ovmf.sh"
+ovmf_setup "$out/vars.fd"
 # Sizes as sold: 512 GB and 2 TB, in bytes.
 if [ "$variant" = npu ]; then disk_bytes=512110190592; else disk_bytes=2000398934016; fi
 qemu-img create -f qcow2 "$out/disk.qcow2" "$disk_bytes" >/dev/null
@@ -108,8 +109,8 @@ vm() {
     --ctrl "type=unixio,path=$out/tpm/sock"
   qemu-system-x86_64 -enable-kvm -cpu host -m 8G -smp 4 -machine q35,smm=on \
     -global driver=cfi.pflash01,property=secure,value=on \
-    -drive "if=pflash,format=raw,unit=0,readonly=on,file=$code" \
-    -drive "if=pflash,format=raw,unit=1,file=$out/vars.fd" \
+    -drive "if=pflash,format=$fw,unit=0,readonly=on,file=$code" \
+    -drive "if=pflash,format=$fw,unit=1,file=$out/vars.fd" \
     -drive "file=$out/disk.qcow2,if=virtio" \
     -chardev "socket,id=chrtpm,path=$out/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm \
     -device tpm-tis,tpmdev=tpm0 \
@@ -117,7 +118,7 @@ vm() {
 }
 
 echo "=== installing ==="
-timeout 1500 bash -c "$(declare -f vm); code=$code out=$out; vm -cdrom '$iso' -boot d \
+timeout 1500 bash -c "$(declare -f vm); code=$code fw=$fw out=$out; vm -cdrom '$iso' -boot d \
   -drive file=$out/answers.iso,format=raw,if=virtio,readonly=on -serial file:$out/install.log" &
 install=$!
 # Answers are used only from the unattended menu entry, which the test picks like a person would.

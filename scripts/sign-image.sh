@@ -46,6 +46,14 @@ fi
 chmod +x "$bin"
 cosign() { "$bin" "$@"; }
 # cosign reads Docker's credentials file, not podman's.
+# On a self-hosted runner the home folder outlives the job, so the login goes to this job's own
+# temporary folder (the runner empties it), never to ~/.docker.
+if [ -z "${DOCKER_CONFIG:-}" ] && [ -n "${RUNNER_TEMP:-}" ]; then
+  export DOCKER_CONFIG="$RUNNER_TEMP/docker"; mkdir -m 0700 "$DOCKER_CONFIG" 2> /dev/null || true
+fi
+# cosign's trusted root cache (TUF) too: a cached copy left by another job must not decide
+# what the keyless check trusts.
+[ -n "${TUF_ROOT:-}" ] || [ -z "${RUNNER_TEMP:-}" ] || export TUF_ROOT="$RUNNER_TEMP/sigstore"
 [ -z "${GITHUB_TOKEN:-}" ] || echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "${GITHUB_ACTOR:?}" --password-stdin
 
 pub="${RUNNER_TEMP:-/tmp}/halos-flash.pub"; printf '%s\n' "$PUBLIC_KEY" > "$pub"
