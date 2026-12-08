@@ -5,6 +5,9 @@
 # Halogen once, only when asked. Fake runuser, systemctl, systemd-run and the editor.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 set -euo pipefail
+# script(1) runs its command through $SHELL, else the user's login shell, which a service
+# account such as a CI runner's may not have (nologin: "This account is currently not available").
+export SHELL=/bin/bash
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 tui="$repo/files/usr/libexec/halogen/settings-tui"

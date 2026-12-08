@@ -85,6 +85,10 @@
 -a always,exit -F path=/usr/bin/bootc -F perm=x -F auid!=unset -k os-update
 -a always,exit -F path=/usr/bin/halosctl -F perm=x -F auid!=unset -k halosctl
 -a always,exit -F path=/usr/bin/halogenctl -F perm=x -F auid!=unset -k halogenctl
+## halos (the console, its CLI and API) run as root by someone logged in: halosctl and halogenctl
+## move into it, so "sudo halos ..." is recorded like them. euid=0 leaves out the copies of
+## itself the console starts as the halogen user every 30 s to read Halogen's files (halos _read).
+-a always,exit -F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos
 ## Logins, sudo and account changes need no rule: PAM and the tools report them themselves.
 
 ## Lock the rules until the next reboot: nobody, root included, can switch auditing off or change

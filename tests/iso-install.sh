@@ -12,8 +12,9 @@
 set -euo pipefail
 iso="$1"; target="$2"; out="$3"; variant="$4"; mkdir -p "$out/answers"
 here="$(cd "$(dirname "$0")" && pwd)"
-code=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
-cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd "$out/vars.fd"
+# shellcheck source=tests/ovmf.sh
+. "$(dirname "$0")/ovmf.sh"
+ovmf_setup "$out/vars.fd"
 # Sizes as sold: 512 GB and 2 TB, in bytes.
 if [ "$variant" = npu ]; then disk_bytes=512110190592; else disk_bytes=2000398934016; fi
 qemu-img create -f qcow2 "$out/disk.qcow2" "$disk_bytes" >/dev/null
@@ -108,8 +109,8 @@ vm() {
     --ctrl "type=unixio,path=$out/tpm/sock"
   qemu-system-x86_64 -enable-kvm -cpu host -m 8G -smp 4 -machine q35,smm=on \
     -global driver=cfi.pflash01,property=secure,value=on \
-    -drive "if=pflash,format=raw,unit=0,readonly=on,file=$code" \
-    -drive "if=pflash,format=raw,unit=1,file=$out/vars.fd" \
+    -drive "if=pflash,format=$fw,unit=0,readonly=on,file=$code" \
+    -drive "if=pflash,format=$fw,unit=1,file=$out/vars.fd" \
     -drive "file=$out/disk.qcow2,if=virtio" \
     -chardev "socket,id=chrtpm,path=$out/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm \
     -device tpm-tis,tpmdev=tpm0 \
@@ -117,7 +118,7 @@ vm() {
 }
 
 echo "=== installing ==="
-timeout 1500 bash -c "$(declare -f vm); code=$code out=$out; vm -cdrom '$iso' -boot d \
+timeout 1500 bash -c "$(declare -f vm); code=$code fw=$fw out=$out; vm -cdrom '$iso' -boot d \
   -drive file=$out/answers.iso,format=raw,if=virtio,readonly=on -serial file:$out/install.log" &
 install=$!
 # Answers are used only from the unattended menu entry, which the test picks like a person would.
@@ -160,7 +161,7 @@ grep -qF "$target" "$out/report.txt" || { echo "the installed system doesn't fol
 grep -qx halostest "$out/report.txt" || { echo "the hostname was not set" >&2; exit 1; }
 # Logs (#107): auditd with halOS's watches (Fedora's default turns them off), a change in /etc/halos
 # and a run of halosctl found by their keys, the rule that leaves Halogen out, and the journal's cap.
-for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
+for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
   grep -qxE "$l" "$out/report.txt" || { echo "logs: expected '$l'" >&2; grep -E '^(AUDIT|JOURNAL|HLOGIN|HCONF|STENV|SSHDENY|HNET|NPUMNT|F2B|FWSTRICT|HDRCAP|-a never)' "$out/report.txt" >&2; exit 1; }
 done
 # Request records (#107): on mounts /srv/logs/halogen and sends counts only; off removes the mount.
