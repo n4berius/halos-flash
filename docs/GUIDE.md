@@ -973,6 +973,7 @@ sudo ausearch -i -k halos-config     # changes in /etc/halos
 sudo ausearch -i -k halogen-config   # changes in /srv/configs
 sudo ausearch -i -k signature-policy # which images updates are taken from
 sudo ausearch -i -k sshd-config      # also sudoers, accounts, pam, luks-tpm, os-update, halosctl, halogenctl
+sudo ausearch -i -w -k halos         # each sudo halos command (-w: only this key, not halos-config)
 sudo ausearch -i -k quadlet          # how Halogen's container is started; also containers, systemd-config,
                                      # audit-config, modules, preload, udev, firewall, sysctl,
                                      # environment, mounts, fail2ban

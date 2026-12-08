@@ -585,8 +585,10 @@ name, but allows saying halOS runs Halogen.
   `go build`, else it skips; the Go test `TestOSCommandsScript` runs it with the test binary as halos
   (`HALOS_TEST_AS_HALOS=1` in `TestMain`). `tests/static.sh` checks every `"bootc", "switch"` in
   `src/console` passes `sigFlag`. halosd's actions and login-status still call halosctl (which hands
-  over), so the halosctl audit key still records them; direct `sudo halos upgrade` is recorded
-  under bootc's `os-update` key only.
+  over), so the halosctl audit key still records them. Direct runs: the exec rule
+  `-F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos` (owner agreed, December 2026;
+  `euid=0` leaves out the console's `halos _read`/`_write` copies started as halogen every 30 s;
+  the VM's `AUDITHIT` third count).
   Group 2 (#220): `halos fail2ban|ups` (`src/console/netcmd.go`, same pattern; `--user` only with
   `ups on`). Under sudo, halos also drops every `HALOS_*`/`HALOGEN_*` variable from its own
   environment (`scrubHooks`), so the helpers it runs (`ups`, `platform-profile`) take none.
