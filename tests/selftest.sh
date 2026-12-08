@@ -401,7 +401,7 @@ FAKE_ENG_PID=0 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN engine-nodu
 ok "the selftest checks the engine collector writes, its address filter is on and that it isn't dumpable"
 
 # The day's file is made again just before: a run that crosses midnight UTC would look for the new day's.
-hist_today() { local d; d="$(date -u +%F)"; : > "$HALOS_HISTORY_DIR/raw-$d.csv"; ln -sfn "$HALOS_HISTORY_DIR/raw-$d.csv" "$work/history-link/raw-$d.csv"; }
+hist_today() { local d; d="$(/usr/bin/date -u +%F)"; : > "$HALOS_HISTORY_DIR/raw-$d.csv"; /usr/bin/ln -sfn "$HALOS_HISTORY_DIR/raw-$d.csv" "$work/history-link/raw-$d.csv"; }
 hist_today; "$selftest" > "$work/out" 2>&1 || true; expect '^PASS history: .*30 days'
 FAKE_HIST=inactive "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: halos-history.service is inactive'
 HALOS_HISTORY_DIR="$work/history-empty" "$selftest" > "$work/out" 2>&1 || true; expect '^WARN history: .*saved nothing today'
