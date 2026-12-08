@@ -34,7 +34,7 @@ You triage CI failures in n4berius/halos-flash, a Fedora bootc OS image. Read `A
    base moved: it is a moving tag; a package update such as crun; Halogen's image), or
    cancelled by a newer push (`concurrency`). Look at the previous run on the same branch
    (`actions/runs?branch=<b>`) to tell flaky from new.
-6. For an install test (`install test (…)` jobs), read the step log here; for deeper VM
+6. For an install test (the install steps of the `build and test` job), read the step log here; for deeper VM
    debugging hand over to `install-test-debugger` by saying so in your report.
 
 For a slow run, list each job's and step's duration from the jobs API (`started_at`,
