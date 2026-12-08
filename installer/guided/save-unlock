@@ -1,9 +1,9 @@
 #!/bin/bash
 # halOS guided install (#13): how the disk unlocks, as chosen in plan-install. Run from the %post
 # section plan-install writes into the kickstart: save-unlock <choice> <disk>, with the keys that
-# may unlock over SSH on stdin. The keys and the choice (read by halosctl setup at first boot) go
+# may unlock over SSH on stdin. The keys and the choice (read by halos setup at first boot) go
 # on the new system's EFI partition on that disk, where the initramfs looks, through the same
-# helper halosctl uses. Should it fail, the install still boots: sudo halosctl ssh-unlock on sets it
+# helper halos ssh-unlock uses. Should it fail, the install still boots: sudo halos ssh-unlock on sets it
 # up later. Its output lands in the installed system's /var/log/anaconda/ks-script-*.log.
 set -u
 choice="${1:-}" disk="${2:-}"
@@ -36,7 +36,7 @@ say "unlock choice $choice; EFI partition at ${esp:-(none found)}"
 if [ -n "$esp" ] && HALOS_ESP="$esp" HALOS_UNLOCK_CHOICE="$choice" "${HALOS_KEYS_TOOL:-/usr/libexec/halos/ssh-unlock}" install-choice 2>&1 | sed 's/^/halOS: /'; [ "${PIPESTATUS[0]}" = 0 ]; then
   say "unlock choice saved"
 else
-  say "the unlock choice couldn't be saved; after the install: sudo halosctl ssh-unlock on"
+  say "the unlock choice couldn't be saved; after the install: sudo halos ssh-unlock on"
 fi
 if [ -n "$mnt" ]; then sync; umount "$mnt" && rmdir "$mnt"; fi
 exit 0

@@ -104,6 +104,6 @@ ok "du's output is used only as a number, and the stamp is checked as halogen"
 # A new install waits for first-boot setup, and the line says how to do it.
 mkdir -p "$work/state"; touch "$work/state/setup-pending"
 FAKE_FETCH=activating HALOGEN_STATE_DIR="$work/state" run
-expect "$issue" '- waiting for setup: sudo halosctl setup'
+expect "$issue" '- waiting for setup: sudo halos setup'
 ok "a new install's line says to run setup"
 

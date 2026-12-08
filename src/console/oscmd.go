@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"syscall"
 )
 
 const osUsage = `usage: sudo halos version [--json]
@@ -35,6 +37,10 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos history
        sudo halos fail2ban [on | off | unban <address>]
        sudo halos ups [on <ups>@<server>[:<port>] [--user <name>] | off] [--yes]
+       sudo halos setup [--skip]
+       sudo halos ssh-unlock [on --github|--gitlab|--codeberg <user> | --key '<key>' ... | off | record] [--yes]
+       sudo halos tang-unlock [on <url>... [--tpm and|or|off] [--thp <key>]... | renew [--thp <key>]... | off] [--yes]
+       sudo halos ssh-passwords [on|off] [--yes]
 
 Channels: alpha and rc are test releases; release (stable) is for production; edge is every
 change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
@@ -53,11 +59,17 @@ ups on watches a UPS that a NUT server on your network shares (such as TrueNAS's
 with Remote Monitor on), and powers this machine off cleanly when the server says the battery is
 about to run out. It asks for the server's monitor password (--user: its user name, upsmon if
 not given) and checks it before saving; off stops watching; alone it shows the UPS's state.
+setup asks the first-boot questions (TPM, tang and SSH unlock, SSH keys only, Hugging Face token,
+settings, HTTPS); --skip starts Halogen with the defaults.
+ssh-unlock lets these SSH keys type the disk passphrase at boot; tang-unlock lets tang servers on
+your network unlock the disk (with the TPM: and; alone: off; either: or); ssh-passwords off allows
+SSH logins with keys only.
 `
 
 // osCommands are the commands osMain takes (main.go hands them over).
 var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true,
-	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true}
+	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true,
+	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true}
 
 const (
 	repoDefault   = "ghcr.io/n4berius/halos-flash"
@@ -82,6 +94,7 @@ var (
 type osEnv struct {
 	release, history, policy, key, imageKey, sys, profile, platformProfile string
 	upsHelper, upsConf                                                     string
+	u                                                                      unlockEnv
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
 	in                                                                     *bufio.Reader
@@ -125,6 +138,16 @@ func osHooks() osEnv {
 		upsConf:         hook("HALOS_UPS_CONF", "/etc/ups/upsmon.conf"),
 		uid:             os.Geteuid(),
 	}
+	e.u = unlockEnv{
+		sshUnlock: hook("HALOS_SSH_UNLOCK", "/usr/libexec/halogen/ssh-unlock"),
+		tang:      hook("HALOS_TANG_UNLOCK", "/usr/libexec/halogen/tang-unlock"),
+		dev:       hook("HALOGEN_DEV", "/dev"),
+		keysOnly:  hook("HALOS_SSHD_DROPIN", "/etc/ssh/sshd_config.d/20-halos-keys-only.conf"),
+		state:     hook("HALOGEN_STATE_DIR", "/var/lib/halogen"),
+		configs:   hook("HALOGEN_CONFIGS_DIR", "/srv/configs"),
+		https:     hook("HALOS_HTTPS_HELPER", "/usr/libexec/halogen/https"),
+		ctl:       hook("HALOS_CTL", "/usr/bin/halosctl"),
+	}
 	e.nap = time.Second
 	if v := hook("HALOS_UPS_NAP_MS", ""); v != "" { // the tests don't wait
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
@@ -145,6 +168,10 @@ type osRun struct {
 	rel                            map[string]string
 	yes, reboot, check, skip, json bool
 	to, question, upsUser          string
+	src                            []keySource // ssh-unlock on's --github/--gitlab/--codeberg/--key
+	thps                           []string    // tang-unlock's --thp, in the servers' order
+	trapping                       bool        // a command's own signal handling is on (see wait)
+	tpmMode                        string      // tang-unlock's --tpm
 	st                             map[string]any
 	suffix                         string // the running edition's tag suffix
 }
@@ -159,7 +186,7 @@ func (r *osRun) say(format string, a ...any) { fmt.Fprintf(r.out, format+"\n", a
 
 func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 	r := &osRun{osEnv: e}
-	r.in, r.inFile, r.out, r.err = bufio.NewReader(stdin), stdin, stdout, stderr
+	r.in, r.inFile, r.out, r.err = bufio.NewReader(oneByte{stdin}), stdin, stdout, stderr
 	defer func() {
 		if p := recover(); p != nil {
 			x, ok := p.(osExit)
@@ -190,6 +217,24 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			}
 			r.to = args[i+1]
 			i++
+		case "--github", "--gitlab", "--codeberg", "--key":
+			if i+1 >= len(args) {
+				r.die("%s needs a value", a)
+			}
+			r.src = append(r.src, keySource{strings.TrimPrefix(a, "--"), args[i+1]})
+			i++
+		case "--thp":
+			if i+1 >= len(args) {
+				r.die("--thp needs a key thumbprint")
+			}
+			r.thps = append(r.thps, args[i+1])
+			i++
+		case "--tpm":
+			if i+1 >= len(args) {
+				r.die("--tpm needs and, or or off")
+			}
+			r.tpmMode = args[i+1]
+			i++
 		case "--user":
 			if i+1 >= len(args) {
 				r.die("--user needs the NUT server's monitor user name")
@@ -213,11 +258,25 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 	if r.json && cmd != "version" {
 		r.die("--json goes with version")
 	}
+	if len(r.src) > 0 && cmd != "ssh-unlock" {
+		r.die("--github, --gitlab, --codeberg and --key go with ssh-unlock on")
+	}
+	if len(r.thps) > 0 || r.tpmMode != "" {
+		switch {
+		case cmd == "tang-unlock" && len(words) > 0 && words[0] == "on":
+		case cmd == "tang-unlock" && len(words) > 0 && words[0] == "renew":
+			if r.tpmMode != "" {
+				r.die("renew keeps the mode set up; to change it: tang-unlock on <server>... --tpm %s", r.tpmMode)
+			}
+		default:
+			r.die("--thp and --tpm go with tang-unlock on")
+		}
+	}
 	if r.upsUser != "" && (cmd != "ups" || len(words) == 0 || words[0] != "on") {
 		r.die("--user goes with ups on")
 	}
 	switch cmd {
-	case "switch", "npu", "power", "fail2ban", "ups":
+	case "switch", "npu", "power", "fail2ban", "ups", "ssh-unlock", "tang-unlock", "ssh-passwords":
 	default:
 		if len(words) > 0 {
 			r.die("unexpected %s (for an older release: halos rollback --to <version>)", words[0])
@@ -240,6 +299,18 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		return 0
 	case "ups":
 		r.upsCmd(words)
+		return 0
+	case "ssh-unlock":
+		r.sshUnlockCmd(words)
+		return 0
+	case "tang-unlock":
+		r.tangUnlockCmd(words)
+		return 0
+	case "ssh-passwords":
+		r.sshPasswordsCmd(words)
+		return 0
+	case "setup":
+		r.setupCmd()
 		return 0
 	}
 	r.load()
@@ -519,6 +590,18 @@ func (r *osRun) terminal() bool {
 	return err == nil
 }
 
+// oneByte reads a byte at a time, as bash's read does on a pipe, so nothing past the answer's
+// line is taken from stdin: the commands run next (tang-unlock's passphrase, the settings
+// screen) read the rest.
+type oneByte struct{ r io.Reader }
+
+func (o oneByte) Read(p []byte) (int, error) {
+	if len(p) > 1 {
+		p = p[:1]
+	}
+	return o.r.Read(p)
+}
+
 func (r *osRun) readLine() (string, bool) {
 	l, err := r.in.ReadString('\n')
 	if err != nil && l == "" {
@@ -549,7 +632,45 @@ func (r *osRun) confirm(q string) {
 func (r *osRun) run(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.inFile, r.out, r.err
-	return cmd.Run()
+	return r.wait(cmd)
+}
+
+// wait runs a child to its end as bash waits for a foreground command: Ctrl-C, TERM or HUP
+// reach the child (same process group, default handling after exec, so its own traps run: tang-
+// unlock's undo of a half-made binding, https's revert), and halos waits for it instead of dying
+// at once and leaving root's helper running unseen. Then, as bash: TERM or HUP end halos
+// (128+signal); Ctrl-C ends it only when the child died of it, else the command goes on with the
+// child's answer. While a command keeps its own signal handling (ups on's putBack: r.trapping),
+// wait only waits.
+func (r *osRun) wait(cmd *exec.Cmd) error {
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	err := cmd.Run()
+	signal.Stop(sigs)
+	if r.trapping {
+		return err
+	}
+	for {
+		select {
+		case s := <-sigs:
+			n := s.(syscall.Signal)
+			if n != syscall.SIGINT || diedOf(err, syscall.SIGINT) {
+				panic(osExit{128 + int(n)})
+			}
+		default:
+			return err
+		}
+	}
+}
+
+// diedOf: the child was killed by that signal.
+func diedOf(err error, sig syscall.Signal) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == sig
 }
 
 func (r *osRun) finish() {

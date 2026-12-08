@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 # Unlock over SSH (#13): the ssh-unlock helper against a fake EFI partition and a fake curl, and
-# halosctl ssh-unlock on top of it.
+# halos ssh-unlock on top of it.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 if ! command -v ssh-keygen > /dev/null; then
@@ -67,7 +67,7 @@ if "$h" verify; then echo "an added key wasn't noticed" >&2; exit 1; fi
 "$h" status > "$work/out"; has '^WARNING: the keys or host key' "$work/out"
 cp "$work/ak" "$d/authorized_keys"; "$h" verify
 # The private host key, which boot serves, counts too; a record that no longer matches is kept,
-# and install (sudo halosctl ssh-unlock on) then makes a new host key.
+# and install (sudo halos ssh-unlock on) then makes a new host key.
 cp "$d/ssh_host_ed25519_key" "$work/hk"; echo "# tampered" >> "$d/ssh_host_ed25519_key"
 if "$h" verify; then echo "a changed private host key wasn't noticed" >&2; exit 1; fi
 if "$h" record 2> /dev/null; then echo "record overwrote a record that no longer matches" >&2; exit 1; fi
@@ -77,7 +77,7 @@ echo "$k2" | "$h" install 2> "$work/err"; has 'host key is replaced' "$work/err"
 HALOS_RECORD_REPLACE=1 "$h" record; "$h" verify
 "$h" remove; [ "$("$h" status)" = off ]; [ ! -e "$work/esp/halos" ]
 [ ! -e "$work/record/ssh-unlock.sums" ] || { echo "remove kept the record" >&2; exit 1; }
-# The installer's choice (#13): kept for halosctl setup; SSH needs keys; only the four words.
+# The installer's choice (#13): kept for halos setup; SSH needs keys; only the four words.
 HALOS_UNLOCK_CHOICE=both "$h" install-choice < "$work/ok"
 if [ "$("$h" choice)" != both ] || [ "$("$h" status --short)" != "on 2" ]; then echo "install-choice both" >&2; exit 1; fi
 "$h" remove; [ "$("$h" status)" = off ]
@@ -114,7 +114,8 @@ done
 if "$h" fetch sourcehut alice > /dev/null 2>&1; then echo "took an unknown site" >&2; exit 1; fi
 ok "fetch takes keys over https from GitHub, GitLab or Codeberg, and refuses bad names before asking"
 
-# halosctl ssh-unlock on top of it.
+# halos ssh-unlock on top of it (halosctl hands it over).
+source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
 f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
 f id 'echo 0'
 f lsblk 'echo "${FAKE_FSTYPE:-crypto_LUKS}"'
@@ -138,9 +139,9 @@ has 'ssh-unlock +off -> on +\(by owner\)' "$work/history"
 "$h" verify || { echo "ssh-unlock on didn't record the keys" >&2; exit 1; }
 "$ctl" ssh-unlock off --yes > "$work/out"; [ "$("$h" status --short)" = off ]; has 'ssh-unlock +on -> off' "$work/history"
 "$ctl" ssh-unlock off --yes > "$work/out"; has 'already off' "$work/out"
-if "$ctl" https --github alice > "$work/out" 2>&1; then echo "took --github outside ssh-unlock" >&2; exit 1; fi
+if "$ctl" history --github alice > "$work/out" 2>&1; then echo "took --github outside ssh-unlock" >&2; exit 1; fi
 has 'go with ssh-unlock on' "$work/out"
-ok "halosctl ssh-unlock asks first, needs encryption and keys, merges sources, records changes and turns off"
+ok "halos ssh-unlock asks first, needs encryption and keys, merges sources, records changes and turns off"
 
 # The EFI partition is found only on the machine's own disks: a USB disk's is skipped, though lsblk
 # gives a partition no transport (only `lsblk -s`, through the disk, says usb), and one lsblk can't

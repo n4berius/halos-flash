@@ -2,7 +2,7 @@
 # shellcheck disable=SC2154 # dracut sets moddir, initdir and systemdsystemunitdir.
 # halOS: unlock the disk from a tang server on the network (#44). Every machine boots the same
 # initramfs from the image, so nothing machine-specific is built in: at boot halos-tang-unlock
-# looks for a clevis binding that names a tang server in the LUKS header (halosctl tang-unlock
+# looks for a clevis binding that names a tang server in the LUKS header (halos tang-unlock
 # puts it there). Only then does it start the network and clevis's password agent, which asks the
 # server (and the TPM, in "and" mode) and answers the passphrase prompt. Other machines start
 # neither, so their boot is as before.

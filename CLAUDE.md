@@ -590,10 +590,25 @@ name, but allows saying halOS runs Halogen.
   Group 2 (#220): `halos fail2ban|ups` (`src/console/netcmd.go`, same pattern; `--user` only with
   `ups on`). Under sudo, halos also drops every `HALOS_*`/`HALOGEN_*` variable from its own
   environment (`scrubHooks`), so the helpers it runs (`ups`, `platform-profile`) take none.
-  `ups on` restores the old settings on INT/TERM/HUP from a goroutine (`putBack`, once). The
+  `ups on` notes INT/TERM/HUP and puts the old settings back between steps on the main goroutine
+  (`putBack`; a goroutine calling `os.Exit` raced the success path); the waits take
+  `HALOS_UPS_NAP_MS`. The
   fail2ban tests moved to `tests/os-commands.sh`; `tests/ups.sh`'s command part needs a halos
   binary like it (`TestUPSScript`). The marker line `# halOS: written by sudo halosctl ups on`
   stays as it is: the helper's `target`, the selftest and the console find halOS's file by it.
+  Group 3 (#221): `halos setup|ssh-unlock|tang-unlock|ssh-passwords` (`src/console/unlockcmd.go`;
+  extra hooks `HALOS_SSH_UNLOCK`, `HALOS_TANG_UNLOCK`, `HALOGEN_DEV`, `HALOS_SSHD_DROPIN`,
+  `HALOGEN_STATE_DIR`, `HALOGEN_CONFIGS_DIR`, `HALOS_HTTPS_HELPER`, and `HALOS_CTL` for setup's
+  HTTPS step, which still runs `halosctl https self-signed --yes` until HTTPS moves). halos reads
+  stdin a byte at a time (`oneByte`, like bash `read`), so a helper it runs after an answer gets
+  the rest of a piped stdin (a terminal already gives one line per read). `wait` runs root's
+  helpers as bash ran a foreground command: on Ctrl-C/TERM/HUP halos waits for the helper (its
+  traps undo a half-made tang binding or an HTTPS switch), then TERM/HUP end halos and Ctrl-C
+  only when the helper died of it; `ups on` keeps its own handling (`r.trapping`). `tests/halos-bin.sh` finds or builds the binary
+  for `tests/ssh-unlock.sh`, `tang-unlock.sh` and `setup.sh`, which still drive halosctl (which
+  hands over); Go tests `TestSSHUnlockScript`, `TestTangUnlockScript`, `TestSetupScript`. The
+  ssh-passwords tests moved to `tests/os-commands.sh`. Messages on the machine (helpers, selftest,
+  login-status, installer) now name `sudo halos <command>` for these; `https` keeps halosctl.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# Unlock from a tang server (#44): the tang-unlock helper and halosctl tang-unlock, against fake
+# Unlock from a tang server (#44): the tang-unlock helper and halos tang-unlock, against fake
 # clevis, cryptsetup, curl and jose (jq is real). The binding list is a file of clevis luks list
 # lines; systemd's TPM token lives in a fake LUKS2 JSON header.
 set -euo pipefail
@@ -145,7 +145,8 @@ if "$tang" bind and http://10.0.0.8 "$K" > "$work/out" 2>&1; then echo "bound wi
 printf 'luks-1 UUID=1234 none discard\n' > "$work/crypttab"
 ok "tang alone, a missing thumbprint or a bad one is refused, remove takes every binding away, and an unencrypted disk is off"
 
-# halosctl: the key must be confirmed (or given), TPM and tang is the default with a TPM, tang
+source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
+# halos (through halosctl): the key must be confirmed (or given), TPM and tang is the default with a TPM, tang
 # alone without one; renew keeps the servers and the mode.
 fresh; touch "$work/dev/tpmrm0"
 if "$ctl" tang-unlock on http://10.0.0.5:7500 --yes > "$work/out" 2>&1; then echo "--yes without --thp trusted a key" >&2; exit 1; fi

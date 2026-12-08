@@ -1,6 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halosctl against fake bootc, skopeo, systemctl and id.
+# halosctl https against fake systemctl, curl and id (the other commands are halos's now:
+# tests/os-commands.sh, ups.sh, ssh-unlock.sh, tang-unlock.sh, setup.sh).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -52,36 +53,6 @@ ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
 hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
 
-# ssh-passwords (#94 audit): keys-only SSH logins, never without the admin's own key, checked by
-# sshd -t before the reload.
-mkdir -p "$work/home/owner/.ssh" "$work/sshd.d"
-export HALOS_SSHD_DROPIN="$work/sshd.d/20-halos-keys-only.conf"
-f getent 'case "$1 $2" in "passwd owner") echo "owner:x:1000:1000::$FAKE/home/owner:/bin/bash" ;; *) exit 2 ;; esac'
-f sshd 'echo "sshd $*" >> "$FAKE/log"; [ -z "${FAKE_SSHD_BAD:-}" ] || exit 1
-  if [ "$1" = -T ]; then if [ -e "$HALOS_SSHD_DROPIN" ] && [ -z "${FAKE_EARLIER_YES:-}" ]; then echo "passwordauthentication no"; else echo "passwordauthentication yes"; fi; fi'
-f ssh-keygen 'grep -q "^ssh-ed25519 AAAA"'
-f runuser '[ "$1 $2 $3" = "-u owner --" ] || exit 9; shift 3; exec "$@"'
-chmod 755 "$work/home/owner" "$work/home/owner/.ssh"
-: > "$work/log"
-"$ctl" ssh-passwords > "$work/out"; has 'keys or passwords' "$work/out"
-if "$ctl" ssh-passwords off --yes > "$work/out" 2>&1; then echo "turned passwords off without a key" >&2; exit 1; fi
-has 'could lock you out' "$work/out"; [ ! -e "$HALOS_SSHD_DROPIN" ]
-echo "ssh-ed25519 AAAAkey owner@laptop" > "$work/home/owner/.ssh/authorized_keys"
-if FAKE_SSHD_BAD=1 "$ctl" ssh-passwords off --yes > "$work/out" 2>&1; then echo "kept a config sshd refused" >&2; exit 1; fi
-[ ! -e "$HALOS_SSHD_DROPIN" ] || { echo "a refused config stayed" >&2; exit 1; }
-# A setting sshd reads first wins over ours: refused, nothing kept.
-if FAKE_EARLIER_YES=1 "$ctl" ssh-passwords off --yes > "$work/out" 2>&1; then echo "kept a setting sshd doesn't use" >&2; exit 1; fi
-[ ! -e "$HALOS_SSHD_DROPIN" ] || exit 1
-# A .ssh others can write to: sshd would ignore the key, so it counts as none.
-chmod 777 "$work/home/owner/.ssh"
-if "$ctl" ssh-passwords off --yes > /dev/null 2>&1; then echo "took a key sshd would ignore" >&2; exit 1; fi
-chmod 755 "$work/home/owner/.ssh"
-"$ctl" ssh-passwords off --yes > "$work/out"
-grep -qx 'PasswordAuthentication no' "$HALOS_SSHD_DROPIN"; has 'try-reload-or-restart sshd' "$work/log"
-has 'ssh-passwords +on -> off +\(by owner\)' "$work/history"
-"$ctl" ssh-passwords > "$work/out"; has 'keys only' "$work/out"
-"$ctl" ssh-passwords on --yes > "$work/out"; [ ! -e "$HALOS_SSHD_DROPIN" ]; has 'ssh-passwords +off -> on' "$work/history"
-ok "ssh-passwords off needs the admin's key and a config sshd accepts; on undoes it; both are recorded"
 
 # dashboard: gone (halOS's own collector replaced it).
 f firewall-cmd 'echo "firewall-cmd $*" >> "$FAKE/log"; exit 252'

@@ -15,14 +15,14 @@ fi
 # The first volume crypttab names (comments and blank lines skipped).
 device="${1:-$(awk '/^[[:space:]]*(#|$)/ { next } { if ($2 ~ /^UUID=/) print "/dev/disk/by-uuid/" substr($2, 6); exit }' "$crypttab")}"
 [ -n "$device" ] || { echo "the first volume in $crypttab isn't named by UUID; name the LUKS device as an argument" >&2; exit 1; }
-# A disk set to unlock from a tang server only with the network (halosctl tang-unlock, --tpm and or
+# A disk set to unlock from a tang server only with the network (halos tang-unlock, --tpm and or
 # off) must not get a TPM-only unlock beside it: the machine would unlock away from the network.
 # Fails closed: a header whose tang bindings can't be read gets no TPM-only unlock either.
 trc=0; tmode="$("$tang" mode "$device" 2> /dev/null)" || trc=$?
-[ "$trc" = 0 ] || { echo "Couldn't read whether a tang server unlocks this disk (sudo halosctl tang-unlock), so no TPM-only unlock is added." >&2; exit 1; }
+[ "$trc" = 0 ] || { echo "Couldn't read whether a tang server unlocks this disk (sudo halos tang-unlock), so no TPM-only unlock is added." >&2; exit 1; }
 case "$tmode" in
-  and) echo "This disk unlocks from a tang server together with the TPM (sudo halosctl tang-unlock). A TPM-only unlock beside it would unlock away from your network, so none is added. After a BIOS or Secure Boot change: sudo halosctl tang-unlock renew" >&2; exit 1 ;;
-  off) echo "This disk unlocks from a tang server without the TPM (sudo halosctl tang-unlock). A TPM-only unlock beside it would unlock away from your network, so none is added. To allow both: sudo halosctl tang-unlock on <server> --tpm or" >&2; exit 1 ;;
+  and) echo "This disk unlocks from a tang server together with the TPM (sudo halos tang-unlock). A TPM-only unlock beside it would unlock away from your network, so none is added. After a BIOS or Secure Boot change: sudo halos tang-unlock renew" >&2; exit 1 ;;
+  off) echo "This disk unlocks from a tang server without the TPM (sudo halos tang-unlock). A TPM-only unlock beside it would unlock away from your network, so none is added. To allow both: sudo halos tang-unlock on <server> --tpm or" >&2; exit 1 ;;
 esac
 # The binding is to PCR 7, the Secure Boot state: with Secure Boot off it vouches for nothing, and
 # anyone could boot something else and get the key.

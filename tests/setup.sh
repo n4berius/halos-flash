@@ -1,5 +1,5 @@
 #!/bin/bash
-# First-boot setup: halosctl setup, the marker prepare leaves on a new install, and the fetch
+# First-boot setup: halos setup, the marker prepare leaves on a new install, and the fetch
 # waiting for it. Fake runuser, lsblk, cryptsetup, halogen-enroll-tpm and halogenctl.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 set -euo pipefail
@@ -53,6 +53,8 @@ export PATH="$work/bin:$PATH" HALOS_SSH_UNLOCK="$work/bin/ssh-unlock" HALOS_TANG
   HALOS_HTTPS_HELPER="$work/bin/https" HALOS_HTTPS_ETC="$work/etc" \
   SUDO_USER=owner HALOS_SSHD_DROPIN="$work/sshd.d/20-halos-keys-only.conf" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_STATE_DIR="$work/state" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_DEV="$work/dev"
 ctl="$repo/files/usr/bin/halosctl"
+export HALOS_CTL="$ctl"
+source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
 ok() { echo "ok: $*"; }
 # Answers the questions through a terminal, one line each.
 # Two closing "n" lines answer the questions a test doesn't name (HTTPS, then the restart), since
@@ -130,7 +132,7 @@ touch "$work/state/setup-pending"
 answer n y http://10.0.0.5:7500 n n n n
 grep -q 'thpS256' "$work/out" || { cat "$work/out" >&2; echo "the server's key wasn't shown" >&2; exit 1; }
 if grep -q 'tang-unlock bind' "$work/log"; then echo "a key not confirmed was trusted" >&2; exit 1; fi
-grep -q 'Skipped. Later: sudo halosctl tang-unlock on' "$work/out" || { cat "$work/out" >&2; exit 1; }
+grep -q 'Skipped. Later: sudo halos tang-unlock on' "$work/out" || { cat "$work/out" >&2; exit 1; }
 touch "$work/state/setup-pending"
 answer n y http://10.0.0.5:7500 y '' n n n
 grep -qx 'tang-unlock bind and http://10.0.0.5:7500 thpS256' "$work/log" || { cat "$work/out" "$work/log" >&2; echo "setup didn't bind with TPM and tang" >&2; exit 1; }
@@ -139,7 +141,7 @@ grep -q 'first download' "$work/out" || { cat "$work/out" >&2; echo "setup stopp
 touch "$work/state/setup-pending"
 answer n n n
 grep -q 'no TPM-only unlock is added' "$work/out" || { cat "$work/out" >&2; exit 1; }
-grep -q 'set up already (sudo halosctl tang-unlock' "$work/out" || { cat "$work/out" >&2; exit 1; }
+grep -q 'set up already (sudo halos tang-unlock' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if grep -q enroll-tpm "$work/log"; then echo "a TPM-only unlock was offered beside TPM and tang" >&2; exit 1; fi
 rm -f "$work/tang"; : > "$work/log"
 # Several signing keys: the one pasted is pinned, never the first listed; "y" is not a key.

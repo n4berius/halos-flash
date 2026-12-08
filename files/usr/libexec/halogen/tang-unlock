@@ -205,7 +205,7 @@ bind() {
   # The new bindings work; then the old ones go, as halogen-enroll-tpm replaces its binding.
   for s in $old; do clevis luks unbind -f -d "$dev" -s "$s" > /dev/null || echo "couldn't remove the old binding in slot $s" >&2; done
   if [ "$mode" != or ]; then
-    remove_tpm "$dev" || die "the tang binding is made, but the TPM-only unlock couldn't be removed, so the TPM alone still unlocks the disk. Run it again, or see: sudo halosctl tang-unlock"
+    remove_tpm "$dev" || die "the tang binding is made, but the TPM-only unlock couldn't be removed, so the TPM alone still unlocks the disk. Run it again, or see: sudo halos tang-unlock"
   fi
   trap - INT TERM HUP
 }
@@ -253,7 +253,7 @@ status() {
     off) echo "On: $dev unlocks at boot when a tang server answers (no TPM)." ;;
   esac
   cut -d' ' -f3 <<< "$slots" | sort -u | sed 's/^/  server: /'
-  echo "  Without them it asks for the passphrase, at the keyboard or over SSH (sudo halosctl ssh-unlock)."
+  echo "  Without them it asks for the passphrase, at the keyboard or over SSH (sudo halos ssh-unlock)."
 }
 
 cmd="${1:-status}"; [ $# = 0 ] || shift

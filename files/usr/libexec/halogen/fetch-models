@@ -16,13 +16,13 @@ sums="${HALOGEN_WEIGHTS_SUMS:-/usr/share/halogen/weights.sha256}"
 # shellcheck disable=SC1090
 . "$release"
 
-# On a new install, wait for first-boot setup (sudo halosctl setup), so the Hugging Face token
+# On a new install, wait for first-boot setup (sudo halos setup), so the Hugging Face token
 # and settings chosen there count. After the time limit, start with the defaults anyway.
 state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 pending="$state/setup-pending"
 setup_wait="${HALOGEN_SETUP_WAIT_S:-1800}"
 if [ -e "$pending" ]; then
-  echo "halogen-fetch: waiting for first-boot setup: sudo halosctl setup (or --skip). Without it, the download starts in $((setup_wait / 60)) minutes"
+  echo "halogen-fetch: waiting for first-boot setup: sudo halos setup (or --skip). Without it, the download starts in $((setup_wait / 60)) minutes"
   # Counted from now on the shell's own clock, not the marker's time: the wall clock can jump
   # at first boot when it is set from the network.
   waited_from=$SECONDS

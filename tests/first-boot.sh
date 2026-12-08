@@ -585,7 +585,7 @@ if ! grep -q 'waiting for first-boot setup' "$work/out" || ! grep -q 'no setup a
   cat "$work/out" >&2; echo "the time limit didn't release the download" >&2; exit 1
 fi
 [ ! -e "$work/state/setup-pending" ] || { echo "the marker stayed" >&2; exit 1; }
-# Setup finishing while it waits (the fake sleep removes the marker, as halosctl setup would).
+# Setup finishing while it waits (the fake sleep removes the marker, as halos setup would).
 touch "$work/state/setup-pending"; rm -f "$work/state/fetch-stamp"
 # shellcheck disable=SC2317,SC2329 # called by the fetch script, through export -f
 sleep() { rm -f "$FAKE/state/setup-pending"; }; export -f sleep

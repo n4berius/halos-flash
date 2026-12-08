@@ -300,7 +300,7 @@ case "${1:-status}" in
   settings)
     # One screen for the Flash checkpoint, its draft head, the NPU models and Halogen's settings,
     # each with its default; saved together, then (if you choose) one restart. --editor opens
-    # halogen.env in an editor instead. --no-restart (halosctl setup, which asks at its end)
+    # halogen.env in an editor instead. --no-restart (halos setup, which asks at its end)
     # saves without restarting.
     editor_mode=0; no_restart=()
     for a in "${@:2}"; do
