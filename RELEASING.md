@@ -100,14 +100,16 @@ In the two cases, the workflow does these steps:
 - It runs checks and builds the two images.
 - It pushes the exact image tags (for example `0.20.7-3-alpha`) before the ISO tests, because the
   tests install them.
-- It runs a full VM install of each ISO.
-- It moves the channel tags (`alpha`, `beta`, `rc`, `stable`, `latest`) only after the two installs
-  pass.
-  So no machine upgrades to a release that failed them.
+- It builds one ISO, which installs the NPU edition, and runs a full VM install of it. The
+  edition without NPU is a setting after the installation (`sudo halosctl npu off`), so it has no
+  ISO of its own.
+- It moves the channel tags (`alpha`, `beta`, `rc`, `stable`, `latest`) of the two editions only
+  after the install passes.
+  So no machine upgrades to a release that failed it.
 - It makes the GitHub release last.
 
 A stable release also moves the plain version tag (`0.20.7`) with the channel tags, after the
-two installs pass. The Monday rebuild and machines pinned to that version follow this tag.
+install passes. The Monday rebuild and machines pinned to that version follow this tag.
 
 If a release fails, fix the problem on `main` and run the workflow again. It takes the next number.
 

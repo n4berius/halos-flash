@@ -41,11 +41,17 @@ settings give Halogen its memory in all cases.
 - A dedicated AMD Strix Halo machine with 128 GB of memory. The GTT settings are for 128 GB.
 - A USB drive of 4 GB or more. When you write the ISO to the drive, you erase all data on it.
 - An internal disk of 480 GB or more (a 500 GB or 512 GB drive is sufficient). The models use
-  about 130 GB (about 120 GB for the edition without NPU).
+  about 130 GB (about 120 GB for the edition without NPU). The ISO installs the NPU edition, so
+  the first boot also downloads the NPU models (about 10 GB) if you change to the edition without
+  NPU later.
 - Internet access at first boot, to get the Halogen container and the models.
 - A second computer, to download the ISO and write it to the USB drive.
 
 ## 1. Choose an edition
+
+There is one ISO. It installs the NPU edition. If you want the edition without NPU, install with
+the same ISO. Then change the edition at the first login, before setup (see
+[section 6](#6-first-boot-setup-then-let-the-first-boot-finish)). The table tells the differences:
 
 | | With NPU | Without NPU |
 |---|---|---|
@@ -53,14 +59,14 @@ settings give Halogen its memory in all cases.
 | IOMMU | On, with `iommu=pt`, which the NPU needs. DMA protection stays on | Off, with `amd_iommu=off`, for 13-16% more prefill (Halogen's measurement). DMA protection is off |
 | Fabric clock service | Yes | No |
 | KV pool | 262,144 positions, which leaves space for NPU models | Halogen's default |
-| Image | `halos-flash:0.20.7` | `halos-flash:0.20.7-no-npu` |
+| Image | `halos-flash:<release>` | `halos-flash:<release>-no-npu` |
 
 **Note:** Use the no-NPU edition only where no untrusted person can touch the machine. With the
 IOMMU off, a device in a USB4/Thunderbolt port or a PCIe slot can read all the memory of the
 machine. While the machine runs, this memory includes the disk encryption key.
 
-You can change the edition later, without a new install: `sudo halosctl npu off` moves to the
-no-NPU edition, and `sudo halosctl npu on` moves back. The change keeps the same channel or
+You can change the edition at any time after the installation. `sudo halosctl npu off` moves to
+the no-NPU edition, and `sudo halosctl npu on` moves back. The change keeps the same channel or
 release, and applies at the next reboot. `/srv` does not change. The NPU models and your own
 checkpoints stay on disk, so a return to the NPU edition downloads nothing. While the NPU is off,
 the `HALOGEN_NPU_*` settings have no effect. For each one, the log shows "ignored
@@ -78,10 +84,11 @@ HALOGEN_NPU_…: not an option this system allows". This is normal.
 
 ## 3. Get the ISO
 
-Download the ISO of your edition and its `.sha256` file from the
-[Releases page](https://github.com/n4berius/halos-flash/releases) of this repository. Use the
-`-npu` files for the NPU edition and the `-no-npu` files for the other edition. Alpha and RC
-releases are pre-releases. [RELEASING.md](RELEASING.md) gives information about each channel.
+Download the ISO and its `.sha256` file from the
+[Releases page](https://github.com/n4berius/halos-flash/releases) of this repository. The same ISO
+is for the two editions (see [Choose an edition](#1-choose-an-edition)). Older releases have
+one ISO for each edition: use the `-npu` files for the NPU edition and the
+`-no-npu` files for the other edition. Alpha and RC releases are pre-releases. [RELEASING.md](RELEASING.md) gives information about each channel.
 
 GitHub limits release files to 2 GiB. So the ISO comes in one of three forms. Check the file in
 the folder that you downloaded it to. The check must show `OK`:
@@ -106,7 +113,7 @@ ask first.
 
 ```bash
 lsblk
-sudo dd if=halos-flash-v0.20.7-npu.iso of=/dev/sdX bs=4M status=progress conv=fsync
+sudo dd if=halos-flash-<release>.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 
 ## 5. Run the installer
@@ -206,7 +213,18 @@ The installed system starts at a text login. You don't need to make another acco
 
 ## 6. First-boot setup, then let the first boot finish
 
-Log in as your admin user and run:
+Log in as your admin user. If you want the edition without NPU, change to it first (read the
+note about DMA protection in [section 1](#1-choose-an-edition)). The command downloads the
+no-NPU image and restarts the machine. Then log in again:
+
+```bash
+sudo halosctl npu off --reboot
+```
+
+The first boot starts to download the models before you log in. So the NPU models can already be
+on the disk. They stay there for a later `npu on`.
+
+Then run:
 
 ```bash
 sudo halosctl setup

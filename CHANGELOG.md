@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- One installer ISO: each release now ships a single ISO, `halos-flash-<release>.iso`, which
+  installs the NPU edition. For the edition without NPU, install with the same ISO and run
+  `sudo halosctl npu off`. The boot menu no longer names an edition (#234).
 - Halogen 0.22.4 (#227): Qwen4-35B-A3B drafts with a new draft head, `qwen4-35b-a3b-drafter-v2.hgn`
   (510 MB), about 4% faster at decoding, with the same replies. `flash pull 35b-a3b` now downloads
   it. A 35B-A3B pulled before keeps drafting with its older `-v1` head; pull it again (after
