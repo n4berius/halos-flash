@@ -8,7 +8,8 @@
 # rebooted to prove the disk unlocks with no passphrase. Before that, the stale binding's boot
 # asks for the passphrase, which this test answers over SSH (unlock over SSH, #13). Then it binds
 # the disk to the TPM and a tang server (#44), proves the next boot unlocks with the server there
-# and no passphrase typed, and that the one after asks for the passphrase with the server gone.
+# and no passphrase typed, and that the one after asks for the passphrase with the server gone; that
+# last boot is also a recovery boot (phase 5: a root shell on tty1, lockdown on and off).
 set -euo pipefail
 iso="$1"; target="$2"; out="$3"; variant="$4"; mkdir -p "$out/answers"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -128,6 +129,21 @@ echo "install finished"
 
 # vm-login.py reads the unlock state on the first boot.
 [ -z "$luks" ] || export HALOS_TEST_SSH_UNLOCK=1
+
+# The recovery boot's report (phase 5): the plain-disk run's second boot, the NPU run's fifth.
+recovery_checks() {
+  cat "$out/recovery.txt"
+  rec_has() { grep -qE "$1" "$out/recovery.txt" || { echo "recovery boot: expected '$1'" >&2; exit 1; }; }
+  rec_has ' halos\.recovery systemd\.setenv=SYSTEMD_SULOGIN_FORCE=1'
+  rec_has '^RECBOOT active inactive 0$'
+  rec_has '^Recovery boot: this is a recovery boot$'
+  rec_has '^RECLOGIN 0 900$' # the shell has an audit login id (root), and it ends when idle
+  rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and halosctl run with that login id
+  rec_has '^PASS recovery-switch: not set'; rec_has '^PASS debug-shell: off'
+  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
+  rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
+  rec_has '^LOCKOFF-RC=0$'; rec_has '^UNLOCK active noflag$'
+}
 
 echo "=== first boot from disk ==="
 # No network: the fetch must not start a 125 GB download in CI.
@@ -330,17 +346,7 @@ else
   vm "${probe[@]}" -nic none -serial "file:$out/recoveryboot.log" &
   pid=$!
   python3 "$here/vm-login.py" "$out/monitor.sock" "$out/recoveryboot.log" "$out" recovery
-  cat "$out/recovery.txt"
-  rec_has() { grep -qE "$1" "$out/recovery.txt" || { echo "recovery boot: expected '$1'" >&2; exit 1; }; }
-  rec_has ' halos\.recovery systemd\.setenv=SYSTEMD_SULOGIN_FORCE=1'
-  rec_has '^RECBOOT active inactive 0$'
-  rec_has '^Recovery boot: this is a recovery boot$'
-  rec_has '^RECLOGIN 0 900$' # the shell has an audit login id (root), and it ends when idle
-  rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and halosctl run with that login id
-  rec_has '^PASS recovery-switch: not set'; rec_has '^PASS debug-shell: off'
-  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
-  rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
-  rec_has '^LOCKOFF-RC=0$'; rec_has '^UNLOCK active noflag$'
+  recovery_checks
   timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }
   echo "recovery boot and lockdown verified"
 fi
@@ -433,10 +439,32 @@ if [ -n "$luks" ]; then
   if grep -q '^NMRUN .*/default_connection\.nmconnection' "$out/tang.txt"; then echo "the early-boot network settings stayed" >&2; exit 1; fi
   echo "tang unlock verified"
 
-  echo "=== fifth boot: the tang server is gone, so the passphrase is asked for ==="
-  timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the tang boot" >&2; exit 1; }
+  # The fourth boot's last step: the stand-in NUT server says "on battery, low battery", and
+  # upsmon, as a secondary, runs its shutdown command. Nothing else powers this VM off.
+  echo "=== the UPS runs low: upsmon must power the VM off ==="
+  if ! timeout 180 tail --pid="$pid" -f /dev/null; then
+    # halos ups on's exit code and, when it failed, its words, from the serial console.
+    if ! grep -aq '^UPSON-RC=0' "$out/fourthboot.log"; then
+      echo "halos ups on failed, so nothing watched the UPS:" >&2; grep -a '^UPSON' "$out/fourthboot.log" >&2 || true
+    else
+      echo "upsmon did not power the VM off" >&2; tail -n 40 "$out/fourthboot.log" >&2
+    fi
+    exit 1
+  fi
+  # upsmon's own words, which the script sends to the serial console: it, not something else, did it.
+  grep -aq 'Executing automatic power-fail shutdown' "$out/fourthboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
+  echo "UPS verified: a real forced shutdown"
+
+  # The fourth boot also ran halos recovery next-boot (as the boot menu's recovery entry does), so
+  # this boot is a recovery boot too: tty1 gets a root shell (no login), the switch is cleared,
+  # lockdown goes on and off. Since December 2026 CI installs only the NPU edition, so the
+  # recovery boot is checked here (owner's choice), not on the plain-disk run.
+  echo "=== fifth boot: the tang server is gone, so the passphrase is asked for; a recovery boot ==="
   vm "${probe[@]}" -nic "user,restrict=on" -serial "file:$out/fifthboot.log" &
   pid=$!
-  python3 "$here/vm-login.py" "$out/monitor.sock" "$out/fifthboot.log" "$out" tang-down
+  python3 "$here/vm-login.py" "$out/monitor.sock" "$out/fifthboot.log" "$out" recovery-luks
   echo "without the tang server the disk asked for its passphrase"
+  recovery_checks
+  timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }
+  echo "recovery boot and lockdown verified"
 fi

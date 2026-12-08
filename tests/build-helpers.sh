@@ -61,7 +61,7 @@ reset; sed -i "s|^base_version=.*|base_version=a b|" "$t/c/inputs"; refused "a b
 reset; sed -i "s|^image=.*|image=${FEDORA_BOOTC_IMAGE%:*}:other|" "$t/c/inputs"; refused "another base tag"
 echo "ok: the helpers record their inputs, and build.sh's check refuses other ones"
 
-# --resolve prints the base by digest, and HALOS_BASE (what build.yml's prepare job resolves once for the OS image
+# --resolve prints the base by digest, and HALOS_BASE (what build.yml's build and test job resolves once for the OS image
 # and the installer) is built on as given, but only the same repository by a full digest.
 [ "$(scripts/build-helpers.sh --resolve | cut -d' ' -f1)" = "$base" ] || { echo "--resolve doesn't print the base by digest" >&2; exit 1; }
 HALOS_BASE="$base" scripts/build-helpers.sh "$t/r" > /dev/null
