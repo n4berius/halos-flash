@@ -70,7 +70,7 @@
 -w /etc/fstab -p wa -k mounts
 ## Who gets shut out after failed logins, and who never does
 -w /etc/fail2ban -p wa -k fail2ban
-## Which UPS powers this machine off, and how (halosctl ups)
+## Which UPS powers this machine off, and how (halos ups)
 -w /etc/ups -p wa -k ups-config
 -w /etc/crypttab -p wa -k luks-tpm
 ## Runs of modprobe, insmod and rmmod (all kmod) by any process, logged in or not. Loads the kernel

@@ -62,9 +62,9 @@ The `Signatures:` line of `version` shows this.
 |---|---|
 | `halosctl setup [--skip]` | Asks the first-boot questions: TPM unlock, unlock from a tang server, SSH unlock, SSH logins with keys only, your Hugging Face token, the settings screen and HTTPS. On a new install, Enter turns on `https self-signed`. An upgraded machine keeps plain HTTP unless you answer yes. On a new install, Halogen waits for setup (up to 30 minutes). `--skip` starts Halogen with the defaults. |
 | `halos power [low-power\|balanced\|performance]` | Sets the firmware's power profile, now and at each boot. `performance` (the default) serves fastest. The other profiles use less power, and the machine is cooler and slower. Without a profile name, it shows the current profile. |
-| `halosctl ups` | Shows the [UPS](GUIDE.md#ups-power-cuts) that this machine watches: on mains or on battery, the charge and the time left. |
-| `halosctl ups on <ups>@<server>[:<port>] [--user <name>] [--yes]` | Watches a UPS that a NUT server on your network shares (for example TrueNAS). When the server says that the battery is about to run out, this machine powers off cleanly. It asks for the password of the server's monitor user (`upsmon` if you give no `--user`), and does not show it. With `--yes`, it reads the password on standard input. It checks the UPS and the login before it saves something. |
-| `halosctl ups off` | Stops the UPS watch and removes the password from this machine. |
+| `halos ups` | Shows the [UPS](GUIDE.md#ups-power-cuts) that this machine watches: on mains or on battery, the charge and the time left. |
+| `halos ups on <ups>@<server>[:<port>] [--user <name>] [--yes]` | Watches a UPS that a NUT server on your network shares (for example TrueNAS). When the server says that the battery is about to run out, this machine powers off cleanly. It asks for the password of the server's monitor user (`upsmon` if you give no `--user`), and does not show it. With `--yes`, it reads the password on standard input. It checks the UPS and the login before it saves something. |
+| `halos ups off` | Stops the UPS watch and removes the password from this machine. |
 
 ### SSH
 
@@ -82,11 +82,14 @@ The `Signatures:` line of `version` shows this.
 
 ### Network: fail2ban and HTTPS
 
+The `fail2ban` commands (and `ups`, under "First boot") are part of `halos` (on `linux-next`); `sudo halosctl fail2ban`
+and `sudo halosctl ups` still work. The `https` commands are still `halosctl`'s.
+
 | Command | What it does |
 |---|---|
-| `halosctl fail2ban` | Shows if [fail2ban](GUIDE.md#fail2ban) is on, and which addresses it blocks now because of failed SSH logins (`sshd`) or API keys (`halos-api`). |
-| `halosctl fail2ban on\|off` | Turns fail2ban on (the default) or off. `off` also removes all blocks. |
-| `halosctl fail2ban unban <address>` | Removes the block on one address immediately. |
+| `halos fail2ban` | Shows if [fail2ban](GUIDE.md#fail2ban) is on, and which addresses it blocks now because of failed SSH logins (`sshd`) or API keys (`halos-api`). |
+| `halos fail2ban on\|off` | Turns fail2ban on (the default) or off. `off` also removes all blocks. |
+| `halos fail2ban unban <address>` | Removes the block on one address immediately. |
 | `halosctl https` | Shows if HTTPS is on, and what apps use. |
 | `halosctl https self-signed [<name>...] [--yes]` | Turns on HTTPS on the two ports (8731 and 8730) with halOS's own certificate authority. The certificates are for the names and addresses of this machine, and for other names that you give. Apps must trust the authority one time. |
 | `halosctl https custom <certificate> <key> [--yes]` | Turns on HTTPS with your own certificate and key (PEM files, the key without a passphrase). It shows whose certificate it is, and asks before it changes something. |
@@ -276,7 +279,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 |---|---|
 | Update channel | `halos switch <channel> --yes`: downloads the image, which starts at the next boot |
 | Edition | `halos npu on\|off --yes`: the same, for the other edition |
-| Power profile, fail2ban | `halos power <profile>`, `halosctl fail2ban on\|off` |
+| Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
 | HTTPS | `halosctl https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
 | Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
 | API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
@@ -420,7 +423,7 @@ change lockdown: a stolen laptop certificate must not open SSH again.
 | `/etc/halos/lockdown` | Present only while lockdown is on (`sudo halos do lockdown on`) |
 | `/boot/grub2/user.cfg`, `/boot/grub2/custom.cfg` | The boot menu password (as a hash) and halOS's recovery entry (`sudo halos recovery password`) |
 | `/etc/halos/api-key-off` | Present only while the API key is off (`sudo halogenctl api-key off`) |
-| `/etc/ups/upsmon.conf` | The UPS that this machine watches and the NUT server's monitor password (`halosctl ups on`). Only root and the NUT client can read it |
+| `/etc/ups/upsmon.conf` | The UPS that this machine watches and the NUT server's monitor password (`halos ups on`). Only root and the NUT client can read it |
 | `/srv/configs/bench/` | Benchmark reports (`tools/`: the tool-calling benchmark, with every conversation) |
 | `/srv/models/.prompt-cache/` | Halogen's prompt cache on disk: conversation states, which only `halogen` can read |
 | `/srv/configs/prompt-cache` | `off` after `halogenctl cache off`. If not, the cache is on |

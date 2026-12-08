@@ -1,7 +1,10 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halosctl ups and its helper (NUT's upsmon as a secondary) against a stand-in NUT server on
-# 127.0.0.1, with fake systemctl, upsc and id. No root, network or real NUT needed.
+# halos ups (src/console/netcmd.go, through halosctl, which hands it over) and its helper (NUT's
+# upsmon as a secondary) against a stand-in NUT server on 127.0.0.1, with fake systemctl, upsc
+# and id. No root, network or real NUT needed. The command's part needs a halos binary:
+# HALOS_BIN (the console's Go test runs it with its test binary), else one built here with go,
+# else only the helper's part runs.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
@@ -53,7 +56,7 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; d="$FAKE/ups-on"
   case "$*" in *"is-enabled nut-monitor"*) [ -e "$d" ] && echo enabled || echo disabled ;;
     *"is-active nut-monitor"*) [ -e "$d" ] && [ -z "${FAKE_UPS_DOWN:-}" ] && echo active || echo inactive ;;
     *"is-enabled nut.target"*) [ -e "$d" ] && echo enabled || echo disabled ;;
-    "enable nut-monitor.service nut.target") touch "$d" ;; "restart nut-monitor.service") [ -z "${FAKE_UPS_DOWN:-}" ] || exit 1 ;;
+    "enable nut-monitor.service nut.target") touch "$d" ;; "restart nut-monitor.service") [ -z "${FAKE_SLOW:-}" ] || { touch "$FAKE/restarting"; /usr/bin/sleep 2; }; [ -z "${FAKE_UPS_DOWN:-}" ] || exit 1 ;;
     "disable --now nut-monitor.service nut.target") rm -f "$d" ;; esac'
 f sleep 'exit 0'
 # upsmon's connection to the server, once it runs (FAKE_NOCONN: the filter stops it).
@@ -110,7 +113,13 @@ ok "clients lists the server's logins for the UPS, addresses only"
 "$ups" reach ups@no-such-host.invalid | grep -q '^err ' || { echo "reach didn't say the name is unknown" >&2; exit 1; }
 ok "reach tells which of the server's addresses upsmon may connect to"
 
-# halosctl ups: off at first; on checks before it saves, and asks unless --yes.
+# halos ups: off at first; on checks before it saves, and asks unless --yes.
+if [ -z "${HALOS_BIN:-}" ]; then
+  if command -v go > /dev/null && (cd "$repo/src/console" && GOFLAGS=-mod=readonly CGO_ENABLED=0 go build -o "$work/halos" . > "$work/go.log" 2>&1); then
+    HALOS_BIN="$work/halos"
+  else echo "skip: halos ups (no halos binary: set HALOS_BIN, or run scripts/go-test.sh)"; exit 0; fi
+fi
+export HALOS_BIN HALOS_FAKE_UID=0 HALOS_UPS_NAP_MS=0
 : > "$work/log"; "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
 if printf 'wrong\n' | "$ctl" ups on "ups@127.0.0.1:$port" --yes > "$work/out" 2>&1; then echo "a wrong password was saved" >&2; exit 1; fi
 has "refused upsmon's login" "$work/out"; has 'Nothing changed' "$work/out"; hasnt 'wrong' "$work/out"
@@ -151,6 +160,20 @@ has "didn't connect to the server within 20 s, so the settings from before are b
 cmp -s "$work/before" "$work/etc/upsmon.conf" || { echo "the old settings weren't put back after no connection" >&2; exit 1; }
 ok "a failed start, or no connection, keeps the previous settings"
 
+# Stopped (TERM, as halosd's time limit or a dropped SSH session) while upsmon restarts: the step
+# finishes, then the previous settings come back and it fails; nothing says on.
+cp "$work/history" "$work/history.before"; rm -f "$work/restarting"
+printf '%s\n' "$pw" | FAKE_SLOW=1 "$ctl" ups on "ups@localhost:$port" --yes > "$work/out" 2>&1 & job=$!
+for _ in $(seq 100); do [ -e "$work/restarting" ] && break; /usr/bin/sleep 0.05; done
+[ -e "$work/restarting" ] || { echo "the restart never came" >&2; cat "$work/out" >&2; exit 1; }
+kill -TERM "$job"; rc=0; wait "$job" || rc=$?
+[ "$rc" != 0 ] || { echo "a stopped ups on passed" >&2; cat "$work/out" >&2; exit 1; }
+has 'stopped: the settings from before are back' "$work/out"; hasnt 'UPS on: watching' "$work/out"
+cmp -s "$work/before" "$work/etc/upsmon.conf" || { echo "a stopped ups on kept the new settings" >&2; exit 1; }
+cmp -s "$work/history.before" "$work/history" || { echo "a stopped ups on was recorded" >&2; exit 1; }
+[ -z "$(find "$work/etc" -name '.upsmon.conf*')" ] || { echo "a copy of upsmon.conf was left behind" >&2; exit 1; }
+ok "a stopped ups on puts the previous settings back and doesn't say on"
+
 # off: stops upsmon and puts the package's file back, so no password is left.
 "$ctl" ups off > "$work/out"; has 'password is removed' "$work/out"
 cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "off left halOS's upsmon.conf" >&2; exit 1; }
@@ -162,7 +185,8 @@ cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "a failed fi
 [ ! -e "$work/ups-on" ] || { echo "a failed first start left upsmon enabled" >&2; exit 1; }
 [ -z "$(find "$work/etc" -name '.upsmon.conf*')" ] || { echo "a copy of upsmon.conf was left behind" >&2; exit 1; }
 "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
-if FAKE_UID=1000 "$ctl" ups > /dev/null 2>&1; then echo "ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$HALOS_BIN" ups > /dev/null 2>&1; then echo "ran without root" >&2; exit 1; fi
+if FAKE_UID=1000 "$ctl" ups > /dev/null 2>&1; then echo "halosctl ran without root" >&2; exit 1; fi
 # A link at upsmon.conf is never written through.
 ln -sf "$work/elsewhere" "$work/etc/upsmon.conf"
 if printf '%s\n' "$pw" | "$ups" write "ups@127.0.0.1:$port" upsmon > /dev/null 2>&1; then echo "wrote through a link" >&2; exit 1; fi

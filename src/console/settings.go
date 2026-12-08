@@ -374,7 +374,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		&Kind{Kind: "choice", Choices: []Choice{{"off", ""}, {"self-signed", ""}, {"custom", ""}, {"letsencrypt", ""}}})
 
 	add(g, "fail2ban", onOff(systemUnit(ctx, c, "is-enabled", "fail2ban.service") == "enabled"), "systemd", "on",
-		"Shuts out addresses that fail SSH logins or the API key too often (private networks exempt).", "sudo halosctl fail2ban on|off", onOffKind)
+		"Shuts out addresses that fail SSH logins or the API key too often (private networks exempt).", "sudo halos fail2ban on|off", onOffKind)
 
 	add(g, "SSH passwords", onOff(!exists(filepath.Join(c.Etc, "ssh/sshd_config.d/20-halos-keys-only.conf"))), "/etc/ssh/sshd_config.d", "on",
 		"Whether SSH accepts passwords. Off means keys only (it needs a key of yours first).", "sudo halosctl ssh-passwords on|off", onOffKind)
@@ -405,7 +405,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		}
 	}
 	add(g, "UPS", ups, "/etc/ups/upsmon.conf", "off", "Shut down cleanly when the UPS that TrueNAS (or another NUT server) watches runs low.",
-		"sudo halosctl ups on <ups>@<host>|off", nil)
+		"sudo halos ups on <ups>@<host>|off", nil)
 
 	const rg = "Remote access (laptops)"
 	add(rg, "Remote access", remoteState(ctx, c), "/etc/halos/remote-access", "off",
@@ -479,7 +479,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	return out
 }
 
-// upsTarget is the <ups>@<host> halosctl ups on wrote, never the rest of the line (it holds the
+// upsTarget is the <ups>@<host> halos ups on wrote, never the rest of the line (it holds the
 // password). Only a file with halOS's first line counts, as the ups helper's target.
 func upsTarget(path string) string {
 	st, err := os.Lstat(path)

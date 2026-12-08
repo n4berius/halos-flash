@@ -636,22 +636,22 @@ if have fail2ban-client && have systemctl; then
     f2bmiss=""; for j in sshd halos-api; do tr ' ' '\n' <<< "$f2bjails" | grep -qx -- "$j" || f2bmiss+=" $j"; done
     f2bout="$(run fail2ban-client banned | grep -oE '[0-9A-Fa-f:.]{7,45}' | sort -u | wc -l)"
     if [ -n "$f2bmiss" ]; then say WARN fail2ban "running, but without its jail(s):$f2bmiss (sudo journalctl -u fail2ban says why)"
-    else say PASS fail2ban "on for SSH logins and API keys; ${f2bout:-0} address(es) shut out now (sudo halosctl fail2ban)"; fi
+    else say PASS fail2ban "on for SSH logins and API keys; ${f2bout:-0} address(es) shut out now (sudo halos fail2ban)"; fi
   elif [ "$(run systemctl is-enabled fail2ban.service)" = enabled ]; then
     say WARN fail2ban "turned on, but $f2bstate: sudo journalctl -u fail2ban"
-  else say INFO fail2ban "off: nobody is shut out for failed logins (sudo halosctl fail2ban on)"; fi
+  else say INFO fail2ban "off: nobody is shut out for failed logins (sudo halos fail2ban on)"; fi
 fi
-# UPS (halosctl ups): upsmon watching a UPS a NUT server shares. Off is a choice (INFO); on, it must
+# UPS (halos ups): upsmon watching a UPS a NUT server shares. Off is a choice (INFO); on, it must
 # run and the server must answer for the UPS. On battery or low battery WARNs.
 ups_helper="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
 if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
   upsen="$(run systemctl is-enabled nut-monitor.service)"; upsst="$(run systemctl is-active nut-monitor.service)"
   upst="$(run "$ups_helper" target)" || upst=""
   if [ "$upsen" != enabled ] && [ "$upsst" != active ]; then
-    say INFO ups "off: a power cut stops this machine without warning (sudo halosctl ups on <ups>@<server>)"
+    say INFO ups "off: a power cut stops this machine without warning (sudo halos ups on <ups>@<server>)"
   elif [ "$upsst" != active ]; then say WARN ups "turned on, but upsmon is $upsst: sudo journalctl -u nut-monitor"
   elif [ "$upsen" != enabled ] || [ "$(run systemctl is-enabled nut.target)" != enabled ]; then
-    say WARN ups "upsmon runs now, but won't start at the next boot: sudo halosctl ups on <ups>@<server> again"
+    say WARN ups "upsmon runs now, but won't start at the next boot: sudo halos ups on <ups>@<server> again"
   elif [ -z "$upst" ]; then say INFO ups "upsmon runs with settings halOS didn't write (/etc/ups/upsmon.conf)"
   else
     upsf="$(run "$ups_helper" status "$upst")" || upsf=""
@@ -671,7 +671,7 @@ if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
     case "$upslg" in
       in) say PASS ups-login "upsmon is logged in on the NUT server" ;;
       *) if [ -n "$upsfail" ]; then
-           say WARN ups-login "upsmon can't log in ($upsfail): set the user and password again with sudo halosctl ups on"
+           say WARN ups-login "upsmon can't log in ($upsfail): set the user and password again with sudo halos ups on"
          elif [ "$upslg" = none ]; then
            say WARN ups-login "upsmon has no connection to the NUT server now; it may reach private addresses only (docs/GUIDE.md, UPS): sudo journalctl -u nut-monitor"
          elif [ "$upslg" = "connected nolist" ]; then

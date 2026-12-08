@@ -1,7 +1,7 @@
 #!/bin/bash -p
-# halOS admin tool for the OS: unlock, SSH, fail2ban, HTTPS, the UPS and first-boot setup.
-# The release commands (version, upgrade, switch, rollback, npu, power, history) are halos's now
-# and halosctl hands them over. halogenctl handles the Halogen server and its models. Run with sudo.
+# halOS admin tool for the OS: unlock, SSH, HTTPS and first-boot setup.
+# The release commands (version, upgrade, switch, rollback, npu, power, history), fail2ban and ups
+# are halos's now and halosctl hands them over. halogenctl handles the Halogen server and its models. Run with sudo.
 set -euo pipefail
 # Test hooks (HALOS_*, HALOGEN_* paths and helpers) are for the tests only: under sudo (sudo -E,
 # an env_keep) none is taken from outside.
@@ -75,9 +75,9 @@ ask() {
 }
 case "${1:-}" in help|-h|--help) usage; exit 0 ;; esac
 [ "$(id -u)" = 0 ] || die "run it with sudo"
-# The OS commands are halos's now (src/console/oscmd.go): halosctl hands them over until it goes.
+# The OS commands are halos's now (src/console/oscmd.go, netcmd.go): halosctl hands them over until it goes.
 case "${1:-version}" in
-  version|upgrade|switch|rollback|npu|power|history)
+  version|upgrade|switch|rollback|npu|power|history|fail2ban|ups)
     [ $# -gt 0 ] || set -- version
     exec "${HALOS_BIN:-/usr/bin/halos}" "$@" ;;
 esac
@@ -249,7 +249,7 @@ set_passwords() { # on|off; fails (without stopping setup) when sshd won't take 
 }
 
 cmd="${1:-version}"; [ $# = 0 ] || shift
-args=(); src=(); thps=(); tpm_mode=""; ups_user=""
+args=(); src=(); thps=(); tpm_mode=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) yes=1 ;;
@@ -264,7 +264,6 @@ while [ $# -gt 0 ]; do
     --staging) staging=1 ;;
     --thp) [ $# -ge 2 ] || die "--thp needs a key thumbprint"; thps+=("$2"); shift ;;
     --tpm) [ $# -ge 2 ] || die "--tpm needs and, or or off"; tpm_mode="$2"; shift ;;
-    --user) [ $# -ge 2 ] || die "--user needs the NUT server's monitor user name"; ups_user="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) usage >&2; exit 2 ;;
     *) args+=("$1") ;;
@@ -280,8 +279,7 @@ fi
 if [ -n "$email" ] || [ "$staging" = 1 ]; then
   if [ "$cmd" != https ] || [ "${args[0]:-}" != letsencrypt ]; then die "--email and --staging go with https letsencrypt"; fi
 fi
-[ -z "$ups_user" ] || { [ "$cmd" = ups ] && [ "${args[0]:-}" = on ]; } || die "--user goes with ups on"
-case "$cmd" in ssh-unlock|tang-unlock|ssh-passwords|fail2ban|https|ups) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]}"
+case "$cmd" in ssh-unlock|tang-unlock|ssh-passwords|https) ;; *) [ "${#args[@]}" = 0 ] ;; esac || die "unexpected ${args[0]}"
 
 case "$cmd" in
   ssh-unlock)
@@ -392,65 +390,6 @@ case "$cmd" in
         record ssh-passwords off on
         echo "Done: SSH logins take passwords again." ;;
       *) die "ssh-passwords on, off, or nothing for its state" ;;
-    esac
-    ;;
-  fail2ban)
-    # fail2ban (#92) shuts out, through the firewall, addresses that keep failing SSH logins or
-    # sending a wrong API key. The service only: its settings are in /etc/fail2ban/jail.d.
-    if [ "$reboot$yes$check$skip" != 0000 ] || [ -n "$to" ]; then die "fail2ban takes no options"; fi
-    unit=fail2ban.service
-    f2b_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ]; }
-    f2b_active() { [ "$(systemctl is-active "$unit" 2> /dev/null)" = active ]; }
-    # fail2ban's own words, with anything but plain text removed: addresses come from the network.
-    f2b() { timeout 20 fail2ban-client "$@" 2>&1 | LC_ALL=C tr -cd '[:print:]\n\t'; }
-    case "${args[0]:-}" in
-      '')
-        [ "${#args[@]}" -le 1 ] || die "fail2ban on, off, unban <address>, or nothing for its state"
-        if ! f2b_on && ! f2b_active; then echo "fail2ban: off, so nobody is shut out for failed logins. On: sudo halosctl fail2ban on"; exit 0; fi
-        echo "fail2ban: $(systemctl is-active "$unit" 2> /dev/null). Off: sudo halosctl fail2ban off"
-        f2b_active || { echo "  It is turned on but not running: sudo journalctl -u $unit"; exit 0; }
-        for j in sshd halos-api; do
-          s="$(f2b status "$j")" || true
-          grep -q 'Currently banned' <<< "$s" || { echo "  $j: not loaded (changed in /etc/fail2ban/jail.d? sudo journalctl -u $unit)"; continue; }
-          printf '  %-9s %s failed now, %s shut out now (%s in all): %s\n' "$j" \
-            "$(sed -n 's/.*Currently failed:[[:space:]]*//p' <<< "$s" | head -n 1)" "$(sed -n 's/.*Currently banned:[[:space:]]*//p' <<< "$s" | head -n 1)" \
-            "$(sed -n 's/.*Total banned:[[:space:]]*//p' <<< "$s" | head -n 1)" "$(sed -n 's/.*Banned IP list:[[:space:]]*//p' <<< "$s" | head -n 1)"
-        done
-        echo "sshd: SSH logins. halos-api: wrong or missing API keys on port 8731. This machine and private"
-        echo "networks are never shut out. Let an address back in: sudo halosctl fail2ban unban <address>" ;;
-      on)
-        [ "${#args[@]}" = 1 ] || die "fail2ban on takes nothing more"
-        f2b_on && f2b_active && { echo "fail2ban is already on."; exit 0; }
-        systemctl enable --now "$unit" || die "fail2ban didn't start: sudo journalctl -u $unit"
-        record fail2ban off on
-        echo "fail2ban on: addresses that keep failing SSH logins or API keys are shut out for 10 minutes." ;;
-      off)
-        [ "${#args[@]}" = 1 ] || die "fail2ban off takes nothing more"
-        if ! f2b_on && ! f2b_active; then
-          # Off already, but a run that was killed may have left its table and bans.
-          if timeout 20 nft list table inet f2b-table > /dev/null 2>&1 && timeout 20 nft delete table inet f2b-table; then
-            echo "fail2ban is already off; the firewall table it had left behind is removed."
-          else echo "fail2ban is already off."; fi
-          exit 0
-        fi
-        systemctl disable --now "$unit" || die "fail2ban didn't stop: sudo systemctl status $unit"
-        record fail2ban on off
-        # fail2ban removes its nftables table (f2b-table) as it stops. If it was ended before it
-        # got there, the table and its bans would stay: remove it here, so off means off.
-        if timeout 20 nft list table inet f2b-table > /dev/null 2>&1 && ! timeout 20 nft delete table inet f2b-table; then
-          echo "fail2ban off, and it stays off after reboots. Its firewall table is still there; remove it with: sudo nft delete table inet f2b-table"
-        else echo "fail2ban off: everyone it had shut out is let back in, and it stays off after reboots."; fi ;;
-      unban)
-        [ "${#args[@]}" = 2 ] || die "fail2ban unban <address>"
-        # An IPv4 or IPv6 address, nothing else reaches fail2ban-client.
-        # (Hex letters alone, such as "ab", would be looked up as a name.)
-        if ! [[ "${args[1]}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && ! { [[ "${args[1]}" =~ ^[0-9A-Fa-f:.]{2,45}$ ]] && [[ "${args[1]}" == *:* ]]; }; then
-          die "that isn't an address: ${args[1]//[^[:print:]]/}"
-        fi
-        f2b_active || die "fail2ban isn't running, so nobody is shut out"
-        n="$(f2b unban "${args[1]}" | tail -n 1)" || true
-        case "$n" in 0) echo "${args[1]} wasn't shut out." ;; [1-9]*) echo "${args[1]} is let back in." ;; *) die "fail2ban said: ${n:-nothing}" ;; esac ;;
-      *) die "fail2ban on, off, unban <address>, or nothing for its state" ;;
     esac
     ;;
   https)
@@ -670,119 +609,6 @@ case "$cmd" in
         record https "$old" letsencrypt
         show ;;
       *) die "https self-signed, custom <certificate> <key>, letsencrypt <provider> <name>..., off, ca, forget-dns, or nothing for its state" ;;
-    esac
-    ;;
-  ups)
-    # A UPS shared by a NUT server on the network (Network UPS Tools): upsmon watches it as a
-    # secondary and powers this machine off when the server says so. The password stays in
-    # /etc/ups/upsmon.conf (root and upsmon's own user only), never in a log or the history.
-    if [ "$reboot$check$skip" != 000 ] || [ -n "$to" ]; then die "ups takes --user and --yes only"; fi
-    unit=nut-monitor.service
-    ups="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
-    # nut-monitor's own [Install] is WantedBy=nut.target, which nothing starts unless it is enabled
-    # too (its preset comes with NUT's server package): both, or upsmon is gone after a reboot.
-    ups_on() { [ "$(systemctl is-enabled "$unit" 2> /dev/null)" = enabled ] && [ "$(systemctl is-enabled nut.target 2> /dev/null)" = enabled ]; }
-    ups_active() { [ "$(systemctl is-active "$unit" 2> /dev/null)" = active ]; }
-    ups_show() {
-      local t facts st words ch rt
-      t="$("$ups" target)" || true
-      if ! ups_on && ! ups_active; then
-        echo "UPS: off, so a power cut stops this machine without warning. On: sudo halosctl ups on <ups>@<server>"; return
-      fi
-      [ -n "$t" ] || { echo "UPS: upsmon is on ($(systemctl is-active "$unit" 2> /dev/null)), with settings halOS didn't write (/etc/ups/upsmon.conf). halOS's: sudo halosctl ups on <ups>@<server>"; return; }
-      echo "UPS: watching $t, upsmon $(systemctl is-active "$unit" 2> /dev/null). Off: sudo halosctl ups off"
-      ups_active || echo "  upsmon isn't running, so a power cut stops this machine without warning: sudo journalctl -u $unit"
-      facts="$("$ups" status "$t")" || true
-      if [ "$facts" = unreachable ] || [ -z "$facts" ]; then
-        echo "  The NUT server doesn't answer for that UPS now (upsmon keeps trying; sudo journalctl -u $unit)."; return
-      fi
-      st="$(sed -n 's/^status //p' <<< "$facts")"; words="$(sed -n 's/^words //p' <<< "$facts")"
-      ch="$(sed -n 's/^charge //p' <<< "$facts")"; rt="$(sed -n 's/^runtime //p' <<< "$facts")"
-      echo "  Now: ${words:-$st} ($st)${ch:+, battery $ch%}${rt:+, about $rt min left}"
-    }
-    case "${args[0]:-}" in
-      '')
-        [ "${#args[@]}" -le 1 ] || die "ups on <ups>@<server>, off, or nothing for its state"
-        ups_show ;;
-      on)
-        [ "${#args[@]}" = 2 ] || die "ups on <ups>@<server>[:<port>] [--user <name>] (such as ups@truenas.lan)"
-        user="${ups_user:-upsmon}"
-        target="$("$ups" check "${args[1]}" "$user")" || exit 1
-        command -v upsmon > /dev/null || die "this image has no NUT client (upsmon); halosctl upgrade first"
-        if [ -t 0 ]; then
-          IFS= read -rsp "Password of $user on the NUT server (not shown): " pw; echo
-        else
-          [ "$yes" = 1 ] || die "nothing changed: give the password on stdin with --yes, or run it on a terminal"
-          IFS= read -r pw || [ -n "$pw" ] || die "no password on stdin"
-        fi
-        echo "Asking the NUT server..."
-        res="$(printf '%s\n' "$pw" | "$ups" probe "$target" "$user")" || exit 1
-        case "$res" in
-          ok\ *) ;;
-          "err connect"*) die "couldn't reach ${target#*@} (${res#err connect }). On TrueNAS: UPS service running, with Remote Monitor on. Nothing changed." ;;
-          "err ups"*UNKNOWN-UPS*) die "the server has no UPS called ${target%%@*} (TrueNAS calls the name its Identifier). Nothing changed." ;;
-          "err ups"*) die "the server answered about ${target%%@*}: ${res#err ups }. Nothing changed." ;;
-          "err password"*|"err login"*ACCESS-DENIED*|"err user"*)
-            die "the server refused $user's login (${res#err * }): check the monitor user and password. Nothing changed." ;;
-          *) die "the server answered: ${res:-nothing}. Nothing changed." ;;
-        esac
-        st="${res#ok }"
-        echo "  $target answers, now $st, and $user may watch it."
-        confirm "Power this machine off when that NUT server says the UPS is about to run out?"
-        was="off"; ups_on && was="on"
-        conf="${HALOS_UPS_CONF:-/etc/ups/upsmon.conf}"
-        # The previous file (it may hold a password) is kept beside it, root's only, until upsmon runs.
-        old="$(mktemp "${conf%/*}/.upsmon.conf.prev.XXXXXX")"; had=0
-        if [ -f "$conf" ] && [ ! -L "$conf" ]; then cat "$conf" > "$old"; had=1; fi
-        put_back() {
-          trap '' INT TERM HUP
-          if [ "$had" = 1 ]; then
-            chown --reference="$conf" "$old" 2> /dev/null || true; chmod 0640 "$old"; mv -T -f "$old" "$conf"
-          else "$ups" reset; fi
-          if [ "$was" = on ]; then systemctl restart "$unit" > /dev/null 2>&1 || true
-          else systemctl disable --now "$unit" nut.target > /dev/null 2>&1 || true; fi
-        }
-        trap 'rm -f "$old"' EXIT
-        trap 'put_back; echo; die "stopped: the settings from before are back"' INT TERM HUP
-        printf '%s\n' "$pw" | "$ups" write "$target" "$user"
-        unset pw
-        if ! { systemctl enable "$unit" nut.target > /dev/null 2>&1 && systemctl restart "$unit" && sleep 2 && ups_active; }; then
-          put_back
-          if [ "$was" = on ] && ! ups_active; then die "upsmon didn't start with the new settings; the old ones are back, but upsmon doesn't run with them either: sudo journalctl -u $unit"; fi
-          die "upsmon didn't start, so the settings from before are back: sudo journalctl -u $unit"
-        fi
-        # The probe asked as nobody, outside upsmon's address filter: upsmon itself must connect
-        # and log in. Up to 20 s; with no connection at all the settings from before come back.
-        lg=none
-        for _ in $(seq 20); do
-          lg="$("$ups" login "$target")" || lg=none
-          case "$lg" in in|"connected nolist") break ;; esac
-          sleep 1
-        done
-        if [ "$lg" = none ]; then
-          outside="$("$ups" reach "$target" | sed -n 's/^outside //p' | paste -sd ' ' -)"
-          put_back
-          [ -z "$outside" ] || die "upsmon may connect to addresses on your local network only, and ${target#*@} is $outside: give the server's private address, or allow that one (docs/GUIDE.md, \"UPS: power cuts\"). The settings from before are back."
-          die "upsmon started, but didn't connect to the server within 20 s, so the settings from before are back: sudo journalctl -u $unit"
-        fi
-        trap - INT TERM HUP
-        case "$lg" in
-          "connected notlisted") echo "Note: upsmon is connected, but the server doesn't list it as logged in yet. sudo halogenctl selftest checks again (ups-login)." ;;
-          "connected unknown") echo "Note: upsmon is connected; the server couldn't be asked whether it is logged in." ;;
-        esac
-        record ups "$was" on
-        echo "UPS on: watching $target. When the server says the battery is about to run out, this machine"
-        echo "powers off cleanly (Halogen stops first). After the power is back it starts again only if"
-        echo "its firmware is set to power on after a power loss."
-        ups_show ;;
-      off)
-        [ "${#args[@]}" = 1 ] || die "ups off takes nothing more"
-        if ! ups_on && ! ups_active && [ -z "$("$ups" target)" ]; then echo "The UPS watch is already off."; exit 0; fi
-        systemctl disable --now "$unit" nut.target > /dev/null 2>&1 || die "upsmon didn't stop: sudo systemctl status $unit"
-        "$ups" reset
-        record ups on off
-        echo "UPS off: a power cut stops this machine without warning. The password is removed from this machine." ;;
-      *) die "ups on <ups>@<server>, off, or nothing for its state" ;;
     esac
     ;;
   setup)

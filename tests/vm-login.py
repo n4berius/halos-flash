@@ -132,7 +132,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "$(nft list chain inet f2b-table f2b-chain 2>&1 | grep -c -e 'priority filter - 1' -e 'tcp dport 8731 ip saddr @addr-set-halos-api reject with tcp reset'); "
     "firewall-cmd --reload > /dev/null 2>&1; "
     "echo F2BRELOAD $(nft list set inet f2b-table addr-set-halos-api 2>&1 | grep -c -F 203.0.113.9); "
-    "halosctl fail2ban unban 203.0.113.9 > /dev/null 2>&1; "
+    "halos fail2ban unban 203.0.113.9 > /dev/null 2>&1; "
     "for i in 1 2 3 4 5 6 7 8 9 10; do nft list set inet f2b-table addr-set-halos-api 2>/dev/null | grep -c -F 203.0.113.9 > /dev/null || break; sleep 2; done; "
     "echo F2BUN $(nft list set inet f2b-table addr-set-halos-api 2>&1 | grep -c -F 203.0.113.9); "
     # The same for an IPv6 address on the API and an IPv4 one on SSH (its own set, port 22).
@@ -143,7 +143,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "$(nft list chain inet f2b-table f2b-chain 2>&1 | grep -c -F 'tcp dport 8731 ip6 saddr @addr6-set-halos-api reject with tcp reset'); "
     "echo F2BSSH $(nft list set inet f2b-table addr-set-sshd 2>&1 | grep -c -F 203.0.113.10) "
     "$(nft list chain inet f2b-table f2b-chain 2>&1 | grep -c -F 'tcp dport 22 ip saddr @addr-set-sshd reject with tcp reset'); "
-    "halosctl fail2ban unban 2001:db8::9 > /dev/null 2>&1; halosctl fail2ban unban 203.0.113.10 > /dev/null 2>&1; "
+    "halos fail2ban unban 2001:db8::9 > /dev/null 2>&1; halos fail2ban unban 203.0.113.10 > /dev/null 2>&1; "
     "for i in 1 2 3 4 5 6 7 8 9 10; do nft list set inet f2b-table addr-set-sshd 2>/dev/null | grep -c -F 203.0.113.10 > /dev/null || break; sleep 2; done; "
     "echo F2BUN2 $(nft list set inet f2b-table addr6-set-halos-api 2>&1 | grep -c -F 2001:db8::9) $(nft list set inet f2b-table addr-set-sshd 2>&1 | grep -c -F 203.0.113.10); "
     # firewalld lets through only the ports it opens itself, not ports others DNAT: its running
@@ -277,7 +277,7 @@ TANG = ("halosctl tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e
     "for f in /run/NetworkManager/system-connections/*; do [ -e \"$f\" ] && echo NMRUN $f; done >> /tmp/tg; "
     "cat /tmp/tg > /dev/ttyS0; echo TANG-END > /dev/ttyS0\n")
 
-# UPS (halosctl ups): a stand-in NUT server on 127.0.0.1 (the first boot has no network) knows one UPS,
+# UPS (halos ups): a stand-in NUT server on 127.0.0.1 (the first boot has no network) knows one UPS,
 # "ups", and logs each command word (never the password). Its status comes from /tmp/upsd.status.
 # upsmon must start in its own SELinux domain under the unit's sandbox, log in, and pass the
 # selftest; then on the NPU run it is turned off again, and on the no-NPU run the UPS goes "on
@@ -327,7 +327,7 @@ while True:
     c, addr = s.accept(); threading.Thread(target=serve, args=(c, addr[0]), daemon=True).start()
 """
 UPS = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
-    "printf 'vmtest.Pw1\\n' | halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; sleep 15; "
+    "printf 'vmtest.Pw1\\n' | halos ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; echo UPSON-RC=$? >> /tmp/ups; sleep 15; "
     "p=$(systemctl show -P MainPID nut-monitor.service); "
     "echo UPSACT $(systemctl is-active nut-monitor.service) $(systemctl is-enabled nut-monitor.service nut.target | tr '\\n' ' ') >> /tmp/ups; "
     "echo UPSDOM $(ps -o label= -C upsmon | cut -d: -f3 | sort -u | tr '\\n' ' ') >> /tmp/ups; "
@@ -344,7 +344,7 @@ UPS = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/n
     # Each switch can change the login screen's line, and agetty's reload on the serial console
     # can swallow what is written meanwhile (as in HTTPS): wait it out.
     "sleep 35; cat /tmp/ups /tmp/ups-diag > /dev/ttyS0; echo UPS-END > /dev/ttyS0\n")
-UPSOFF = ("halosctl ups off > /tmp/upsoff 2>&1; echo UPSOFF-RC=$? >> /tmp/upsoff; "
+UPSOFF = ("halos ups off > /tmp/upsoff 2>&1; echo UPSOFF-RC=$? >> /tmp/upsoff; "
     "echo UPSOFFST $(systemctl is-active nut-monitor.service) $(systemctl is-enabled nut-monitor.service nut.target | tr '\\n' ' ') "
     "$(grep -c vmtest /etc/ups/upsmon.conf) >> /tmp/upsoff; sleep 35; cat /tmp/upsoff > /dev/ttyS0; echo UPSOFF-END > /dev/ttyS0\n")
 # upsmon's log to the serial console, then the UPS runs low on battery: upsmon powers the VM off.

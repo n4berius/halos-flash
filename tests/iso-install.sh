@@ -297,7 +297,7 @@ grep -qE '^halOS [^ ]+ \((npu|no-npu) edition\) - downloading models [0-9]+%' "$
 grep -qE '^  Halogen: ' "$out/selftest.txt" || { echo "no version lines in the SSH message" >&2; exit 1; }
 echo "selftest verified"
 
-# UPS (halosctl ups): upsmon started in its own SELinux domain, under the unit's sandbox and its
+# UPS (halos ups): upsmon started in its own SELinux domain, under the unit's sandbox and its
 # system call filter (Seccomp 2), logged in to the stand-in NUT server inside the VM, with no
 # refused call or restart, and the selftest's three lines passed.
 cat "$out/ups.txt"
@@ -310,7 +310,7 @@ grep -q '^UPSAVC 0$' "$out/ups.txt" || echo "note: SELinux refused upsmon someth
 if [ -n "$luks" ]; then
   cat "$out/ups-off.txt"
   if ! grep -q '^UPSOFF-RC=0' "$out/ups-off.txt" || ! grep -qx 'UPSOFFST inactive disabled disabled 0' "$out/ups-off.txt"; then
-    echo "halosctl ups off didn't stop upsmon and remove the password" >&2; exit 1
+    echo "halos ups off didn't stop upsmon and remove the password" >&2; exit 1
   fi
   echo "UPS verified"
 else
