@@ -4,6 +4,9 @@
 # value in halogen.env can't make root run anything. Fake runuser, systemctl and systemd-run.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 set -euo pipefail
+# script(1) runs its command through $SHELL, else the user's login shell, which a service
+# account such as a CI runner's may not have (nologin: "This account is currently not available").
+export SHELL=/bin/bash
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/configs"
@@ -60,7 +63,8 @@ grep -qx 'HALOGEN_NPU_MODELS=a touch .*pwned|e;#,/models/LFM/LFM3-1.7B' "$work/c
 grep -qx 'HALOGEN_FLASH_CTX=1' "$work/configs/halogen.env" || { echo "other settings were lost" >&2; exit 1; }
 [ "$(stat -c %a "$work/configs/halogen.env")" = 640 ] || { echo "halogen.env lost its 0640 mode" >&2; exit 1; }
 grep -q 'runuser -u halogen -- env -C / sh -c' "$work/log" || { echo "halogen.env was not edited as halogen" >&2; exit 1; }
-grep -q 'systemctl --user --machine=halogen@.host restart halogen.service' "$work/log"
+grep -q 'systemctl --user --machine=halogen@.host restart halogen.service' "$work/log" \
+  || { echo "model pull did not restart Halogen; its output and calls:" >&2; cat "$work/out" "$work/log" >&2; exit 1; }
 # A start or restart you ask for clears the crash-loop limit first, so it always runs.
 cleared_then() { grep -A1 'reset-failed halogen.service' "$work/log" > "$work/after-reset" || true
   grep -q "$1 halogen.service" "$work/after-reset" || { cat "$work/log" >&2; echo "$1 didn't clear the start limit first" >&2; exit 1; }; }
