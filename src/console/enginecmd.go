@@ -88,7 +88,7 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 	cmd, words := args[0], args[1:]
 	for _, w := range words {
 		if w == "-h" || w == "--help" {
-			fmt.Fprint(stdout, engineUsage)
+			fmt.Fprint(stdout, engineUsage+featureUsage)
 			return 0
 		}
 	}
@@ -121,6 +121,14 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 		r.apiKeyCmd(words)
 	case "hf-token":
 		r.hfTokenCmd(words)
+	case "records":
+		r.recordsCmd(words)
+	case "cache":
+		r.cacheCmd(words)
+	case "web-search":
+		r.webSearchCmd(words)
+	case "bench":
+		r.benchCmd(words)
 	}
 	return 0
 }
@@ -786,7 +794,7 @@ func (r *osRun) apiKeyCmd(words []string) {
 	// Web search's container shares a network with Halogen and reaches its API there directly,
 	// past the front door (fail2ban, the access log): with web search on, the key must stay on.
 	if _, err := os.Lstat(r.eng.searchDrop); sub == "off" && err == nil {
-		fmt.Fprintln(r.err, "Web search is on, and its container can reach Halogen's API directly. Turn web search off first: sudo halogenctl web-search off")
+		fmt.Fprintln(r.err, "Web search is on, and its container can reach Halogen's API directly. Turn web search off first: sudo halos web-search off")
 		panic(osExit{1})
 	}
 	if sub == "off" && !r.yes {

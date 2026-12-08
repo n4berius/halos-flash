@@ -105,6 +105,7 @@ type osEnv struct {
 	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
 	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
+	feat                                                                   featureEnv    // records, cache, web-search (featurecmd.go)
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
 	in                                                                     *bufio.Reader
@@ -168,6 +169,7 @@ func osHooks() osEnv {
 	e.endpoint = hook("HALOS_ENDPOINT_HELPER", "/usr/libexec/halogen/endpoint")
 	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // halogenctl's gpu_lock folder
 	e.eng = engineHooks(hook)
+	e.feat = featureHooks(hook)
 	e.acmeWait, e.httpsNap = 300*time.Second, time.Second
 	if n, err := strconv.Atoi(hook("HALOS_ACME_WAIT", "")); err == nil && n >= 0 {
 		e.acmeWait = time.Duration(n) * time.Second
@@ -1061,7 +1063,7 @@ func (r *osRun) rollbackCmd() {
 	// Web search's drop-in (root's, in /etc) names a network file that older images don't have,
 	// and Quadlet then makes no halogen.service at all; the older halogenctl has no web-search off.
 	if _, err := os.Lstat(webSearchDrop); err == nil {
-		r.say("Note: web search is on. An image from before web search can't start Halogen with it on. Turn it off first (sudo halogenctl web-search off), or after the rollback remove %s.", webSearchDrop)
+		r.say("Note: web search is on. An image from before web search can't start Halogen with it on. Turn it off first (sudo halos web-search off), or after the rollback remove %s.", webSearchDrop)
 	}
 	if r.to != "" {
 		if !releaseRe.MatchString(r.to) {
@@ -1237,7 +1239,7 @@ func (r *osRun) powerCmd(words []string) {
 	}
 	r.say("Power profile: %s, now and at every boot. Halogen keeps running; no restart needed.", want)
 	if want != "performance" {
-		r.say("Halogen serves slower at %s than at performance (sudo halogenctl bench measures it).", want)
+		r.say("Halogen serves slower at %s than at performance (sudo halos bench measures it).", want)
 	}
 }
 

@@ -35,7 +35,7 @@
 }
 
 (search) {
-	# Web search's page (sudo halogenctl web-search bundled: SearXNG, on 127.0.0.1:18730), to look
+	# Web search's page (sudo halos web-search bundled: SearXNG, on 127.0.0.1:18730), to look
 	# at results and set your own preferences. No login, so it answers this machine and private
 	# networks only: home and office ranges, link-local, and 100.64.0.0/10 (Tailscale and other
 	# carrier-grade NAT); a network with other addresses goes in HALOS_DASHBOARD_ALLOW in
@@ -47,7 +47,7 @@
 	abort @outside
 	reverse_proxy 127.0.0.1:18730
 	handle_errors 502 503 {
-		respond "halOS web search is off or starting. Turn it on with: sudo halogenctl web-search bundled
+		respond "halOS web search is off or starting. Turn it on with: sudo halos web-search bundled
 " 503
 	}
 }

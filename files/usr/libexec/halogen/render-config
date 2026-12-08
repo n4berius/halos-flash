@@ -4,11 +4,11 @@
 # The Flash checkpoint comes from /srv/configs/flash-checkpoint, which only halogenctl flash use
 # writes: the official one, or a checkpoint flash pull downloaded and Halogen's verify passed.
 # With no choice there (or auto), it goes by memory: under 100 GiB, Qwen3.8-27B (qwen3.8-27b).
-# Request records (#107) are on only while sudo halogenctl records on has mounted /srv/logs/halogen
+# Request records (#107) are on only while sudo halos records on has mounted /srv/logs/halogen
 # at /records (a Quadlet drop-in only root writes); then the text kept defaults to none.
 # The prompt cache on disk (HALOGEN_CACHE_DIR=/models/.prompt-cache, the folder /srv/models/.prompt-cache) is on
-# unless sudo halogenctl cache off wrote "off" in /srv/configs/prompt-cache.
-# Web search (Halogen's HALOGEN_WEB_SEARCH_URL) is on only while sudo halogenctl web-search has put
+# unless sudo halos cache off wrote "off" in /srv/configs/prompt-cache.
+# Web search (Halogen's HALOGEN_WEB_SEARCH_URL) is on only while sudo halos web-search has put
 # Halogen on the halos-search network (root's drop-in), where the search container (bundled SearXNG
 # or the relay to your own) stands at 10.89.250.2:8080; root's /etc/halos/web-search.env says which.
 # The API key (/srv/configs/api-key, mounted at /run/secrets/halogen-api-key) is required unless
@@ -38,7 +38,7 @@ drafter=qwen38-flash-next-drafter-r2-ht4.hgn
 drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-/srv/configs/flash-drafter}"
 allowed="${HALOGEN_ALLOWED_FILE:-/usr/share/halogen/options.allowed}"
 cache_choice="${HALOGEN_CACHE_CHOICE_FILE:-/srv/configs/prompt-cache}"
-# Root's drop-in that mounts the cache folder read-only while it is off (halogenctl cache off).
+# Root's drop-in that mounts the cache folder read-only while it is off (halos cache off).
 cache_off_dropin="${HALOGEN_CACHE_OFF_DROPIN:-/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf}"
 # A fixed path, never from the environment: this runs under halogen's user manager, whose
 # environment halogen can set (systemctl --user set-environment), and that must not open the API.
@@ -331,8 +331,8 @@ if [ -f "$search_dropin" ]; then
     # Your SearXNG's own path, if it has one: the relay passes it on as it is.
     external)
       if [[ "$spath" =~ ^(/[A-Za-z0-9._~-]+)*$ ]] && [[ "$spath/" != */./* ]] && [[ "$spath/" != */../* ]]; then values[HALOGEN_WEB_SEARCH_URL]="http://10.89.250.2:8080$spath"
-      else echo "halogen-config: web search stays off: the path in $search_conf isn't plain (sudo halogenctl web-search external <url> again)" >&2; fi ;;
-    *) echo "halogen-config: web search stays off: $search_conf names no mode (sudo halogenctl web-search off, then on again)" >&2 ;;
+      else echo "halogen-config: web search stays off: the path in $search_conf isn't plain (sudo halos web-search external <url> again)" >&2; fi ;;
+    *) echo "halogen-config: web search stays off: $search_conf names no mode (sudo halos web-search off, then on again)" >&2 ;;
   esac
 fi
 
@@ -360,7 +360,7 @@ unset 'values[HALOGEN_API_KEY]' 'values[HALOGEN_API_KEY_FILE]'
 # Never off beside web search: the search container reaches Halogen's API on halos-search, past the
 # front door (halogenctl refuses both at once; this holds when they were made otherwise, say by hand).
 if [ -f "$api_key_off" ] && [ -e "$search_dropin" ]; then
-  echo "halogen-config: the API key stays on: web search is on, and its container reaches the API (sudo halogenctl web-search off first)" >&2
+  echo "halogen-config: the API key stays on: web search is on, and its container reaches the API (sudo halos web-search off first)" >&2
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key
 elif [ -f "$api_key_off" ]; then
   echo "halogen-config: the API key is off (sudo halos api-key off): anyone who can reach port 8731 can use the API" >&2

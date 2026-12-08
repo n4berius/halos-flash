@@ -110,7 +110,8 @@ after a change, halOS puts back the previous setting automatically.
 
 The commands shown as `halos` are part of `halos` (on `linux-next`), with the same names. The old
 names, such as `sudo halogenctl status`, still work: halogenctl gives them to `halos`. Older
-releases have only the `halogenctl` names. The other halogenctl commands move to `halos` next.
+releases have only the `halogenctl` names. The settings screen, `flash` and `model` move to
+`halos` next.
 
 | Command | What it does |
 |---|---|
@@ -122,18 +123,18 @@ releases have only the `halogenctl` names. The other halogenctl commands move to
 | `halos api-key` | Prints the API key that apps need (`/srv/configs/api-key`). |
 | `halos api-key status` | Shows if Halogen requires the [API key](GUIDE.md#the-api-key) (on, the default) or not (off). |
 | `halos api-key on\|off [--yes]` | Requires the API key again, or stops requiring it. `off` asks first, and refuses while web search is on. If Halogen runs, both restart it. The key itself does not change. |
-| `halogenctl cache [status]` | Shows if Halogen's [prompt cache on disk](GUIDE.md#prompt-cache-on-disk) is on, and the space that it uses. |
-| `halogenctl cache on\|off [--yes]` | Turns the cache on (the default) or off. If Halogen runs, it restarts Halogen. `off` keeps the saved data, and then Halogen can only read the folder. |
-| `halogenctl cache clear [--yes]` | Asks, then deletes all saved conversation states. It stops Halogen for a short time and starts it again. |
-| `halogenctl records [on\|off] [--yes]` | Controls Halogen's [request records](GUIDE.md#request-records): one line for each request in `/srv/logs/halogen`. They contain only counts, unless `HALOGEN_RECORD_TEXT` sets a different value. `on` and `off` restart Halogen. Without `on` or `off`, it shows the state and the space used. |
-| `halogenctl web-search` | Shows if [web search](GUIDE.md#web-search) is on, and if the search answers. |
-| `halogenctl web-search bundled [--yes]` | Turns on web search with SearXNG on this machine. Its page is on port 8730. Halogen restarts. Refused while the API key is off. |
-| `halogenctl web-search external <url> [--yes]` | Turns on web search with your own SearXNG server, through a relay that goes only to that server. It first checks that the server answers a search in JSON. Only searches pass through the relay. Halogen restarts. Refused while the API key is off. |
-| `halogenctl web-search off [--yes]` | Turns web search off. Halogen restarts. SearXNG's settings stay. |
-| `halogenctl web-search edit` | Opens SearXNG's settings (`/srv/configs/searxng/settings.yml`) in an editor, then restarts SearXNG. |
-| `halogenctl web-search restart` | Restarts the search, for example after you change its settings. |
-| `halogenctl records stats` | Shows counts by API, client and finish, the part that the cache supplied, and tool errors. It uses Halogen's own tool: inside Halogen's container while it runs, else in a short-lived copy of the pinned image with only the records folder. |
-| `halogenctl records prune --days <n>\|--gib <g>\|--session <hash>\|--unit <hash>\|--all [--yes]` | Asks, then deletes records. |
+| `halos cache [status]` | Shows if Halogen's [prompt cache on disk](GUIDE.md#prompt-cache-on-disk) is on, and the space that it uses. |
+| `halos cache on\|off [--yes]` | Turns the cache on (the default) or off. If Halogen runs, it restarts Halogen. `off` keeps the saved data, and then Halogen can only read the folder. |
+| `halos cache clear [--yes]` | Asks, then deletes all saved conversation states. It stops Halogen for a short time and starts it again. |
+| `halos records [on\|off] [--yes]` | Controls Halogen's [request records](GUIDE.md#request-records): one line for each request in `/srv/logs/halogen`. They contain only counts, unless `HALOGEN_RECORD_TEXT` sets a different value. `on` and `off` restart Halogen. Without `on` or `off`, it shows the state and the space used. |
+| `halos web-search` | Shows if [web search](GUIDE.md#web-search) is on, and if the search answers. |
+| `halos web-search bundled [--yes]` | Turns on web search with SearXNG on this machine. Its page is on port 8730. Halogen restarts. Refused while the API key is off. |
+| `halos web-search external <url> [--yes]` | Turns on web search with your own SearXNG server, through a relay that goes only to that server. It first checks that the server answers a search in JSON. Only searches pass through the relay. Halogen restarts. Refused while the API key is off. |
+| `halos web-search off [--yes]` | Turns web search off. Halogen restarts. SearXNG's settings stay. |
+| `halos web-search edit` | Opens SearXNG's settings (`/srv/configs/searxng/settings.yml`) in an editor, then restarts SearXNG. |
+| `halos web-search restart` | Restarts the search, for example after you change its settings. |
+| `halos records stats` | Shows counts by API, client and finish, the part that the cache supplied, and tool errors. It uses Halogen's own tool: inside Halogen's container while it runs, else in a short-lived copy of the pinned image with only the records folder. |
+| `halos records prune --days <n>\|--gib <g>\|--session <hash>\|--unit <hash>\|--all [--yes]` | Asks, then deletes records. |
 | `halos hf-token [--remove]` | Asks for your Hugging Face read token and saves it, for gated models. It does not show the token. `--remove` deletes it. |
 
 ### Settings
@@ -153,8 +154,8 @@ To change the settings, run `sudo halogenctl settings`. You can also edit the fi
 |---|---|
 | `halos selftest` | Runs the checklist of the hardware and the setup. It changes nothing. It shows PASS, WARN, FAIL, SKIP or INFO for each item, with what to do. |
 | `sudo halos selftest --json` | Runs the same checklist and writes one JSON object on each line: a header, each item when it is done, and a summary. |
-| `halogenctl bench [--quick]` | Measures the server while it runs, with Halogen's own tool, and saves the report in `/srv/configs/bench/`. `--quick` takes less than a minute. |
-| `halogenctl bench tools [--quick]` | Measures how well the model calls tools, with [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), while the server runs. A full run is 69 scenarios, three times each, at the settings of the public leaderboard, and takes tens of minutes or more. `--quick` is 15 scenarios, one time. The report goes in `/srv/configs/bench/tools/`. |
+| `halos bench [--quick]` | Measures the server while it runs, with Halogen's own tool, and saves the report in `/srv/configs/bench/`. `--quick` takes less than a minute. |
+| `halos bench tools [--quick]` | Measures how well the model calls tools, with [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), while the server runs. A full run is 69 scenarios, three times each, at the settings of the public leaderboard, and takes tens of minutes or more. `--quick` is 15 scenarios, one time. The report goes in `/srv/configs/bench/tools/`. |
 
 ### Your own NPU checkpoints (NPU edition)
 
@@ -171,7 +172,7 @@ To change the settings, run `sudo halogenctl settings`. You can also edit the fi
 | `halogenctl flash pull <hf-repo>\|<listed name>\|27b\|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn\|build.gguf>] [--keep-gguf]` | Downloads a Flash checkpoint in Halogen's format. A name from `flash list --all` downloads that checkpoint from the repository, commit and file in halOS's list, into a folder of that name (it doesn't take `--revision`, `--as` or `--file`; see [Checkpoints that halOS knows](GUIDE.md#checkpoints-that-halos-knows)). It checks the checkpoint against the hashes from Hugging Face and with Halogen's `verify`. From a GGUF repository, it downloads one build, converts it one time into a `.hgn` with Halogen's `convert`, then deletes the GGUF (`--keep-gguf` keeps it). See [Pulling a GGUF](GUIDE.md#pulling-a-gguf). `27b` in place of a repository downloads Peonist's Qwen3.8-27B (`peonist-ai/halogen-qwen3.8-27b-ht4`) as `qwen3.8-27b`, a smaller model for a machine short of memory (see [Qwen3.8-27B](GUIDE.md#qwen38-27b-when-memory-is-short)). `27b` downloads only the commit and the files that this release pins, and checks each file against the pinned sha256. It doesn't take `--revision`. `35b-a3b` does the same for Peonist's Qwen4-35B-A3B (`peonist-ai/halogen-qwen4-35b-a3b-ht4`) as `qwen4-35b-a3b`, with its lookup table and draft head (see [Qwen4-35B-A3B](GUIDE.md#qwen4-35b-a3b)). A checkpoint from another repository goes in the family that the model name in its file gives (see [Model families](GUIDE.md#model-families)). |
 | `halogenctl flash list [--all]` | Shows the checkpoints by model family (Qwen3.8-Flash-Next, Qwen4-35B-A3B, Qwen3.8-27B): Peonist's and third-party ones, who made each one, which one Halogen serves, and the model name that apps must use. Peonist's checkpoints that are not on disk are shown with the command that downloads them. `--all` also shows the third-party checkpoints in halOS's list that are not on disk. |
 | `halogenctl flash use <name>\|flash-next\|35b-a3b\|27b\|official\|auto [--yes]` | Asks, then switches Halogen to that checkpoint and restarts Halogen immediately (`--yes` skips the question). A family name chooses Peonist's checkpoint of that family: `flash-next` (the same as `official`), `35b-a3b` (`qwen4-35b-a3b`) or `27b` (`qwen3.8-27b`), after `flash pull`. A checkpoint from halOS's list that is not on disk is downloaded first, while Halogen continues to serve (one question covers the download and the switch; if the download fails, nothing changes). The command tells you the model name that apps must then use (see [Model families](GUIDE.md#model-families)). halOS always keeps the official checkpoint. `auto` (also when you never chose) goes by memory: under 100 GiB, Qwen3.8-27B (`qwen3.8-27b`, which the next start downloads), else the official checkpoint. See [Qwen3.8-27B](GUIDE.md#qwen38-27b-when-memory-is-short). |
-| `halogenctl flash drafter [<name>] [official\|official-r2\|off\|<file>] [--yes]` | Sets the draft head that your checkpoint uses. Without `<name>`, it sets the checkpoint that Halogen serves. `official` (the default) is Halogen's official draft head (`qwen38-flash-next-drafter-r2-ht4.hgn`), which the official checkpoint always uses. `official-r2` is the draft head of Halogen 0.20.6 (`qwen38-flash-next-drafter-r2.hgn`), if it is still in `/srv/models`. `off` is the draft head inside the checkpoint. `<file>` is a draft head file that the checkpoint's repository supplies: `flash pull` downloads it, checks it against the repository's hash and shows its name. You can also give the name of a draft head file as `ls /srv/models` or `ls /srv/models/flash/<name>` shows it, or its full path. The command does not accept other files, because Halogen's container sees only `/srv/models` and halOS uses only draft heads whose hash it checked. If a name does not match, the command shows the choices. The answers do not change, because the model checks each token that a draft head proposes. Only the speed changes, so compare `halogenctl bench` with each setting. A checkpoint with a quality sidecar (`<checkpoint>.overlay.hgn`) keeps the sidecar. If Halogen serves the checkpoint, the command asks, then restarts Halogen. Without a setting, it shows the setting and the choices. A Qwen3.8-27B checkpoint takes no draft head file, and Halogen finds a Qwen4-35B-A3B checkpoint's own draft head beside it, so the command refuses both. |
+| `halogenctl flash drafter [<name>] [official\|official-r2\|off\|<file>] [--yes]` | Sets the draft head that your checkpoint uses. Without `<name>`, it sets the checkpoint that Halogen serves. `official` (the default) is Halogen's official draft head (`qwen38-flash-next-drafter-r2-ht4.hgn`), which the official checkpoint always uses. `official-r2` is the draft head of Halogen 0.20.6 (`qwen38-flash-next-drafter-r2.hgn`), if it is still in `/srv/models`. `off` is the draft head inside the checkpoint. `<file>` is a draft head file that the checkpoint's repository supplies: `flash pull` downloads it, checks it against the repository's hash and shows its name. You can also give the name of a draft head file as `ls /srv/models` or `ls /srv/models/flash/<name>` shows it, or its full path. The command does not accept other files, because Halogen's container sees only `/srv/models` and halOS uses only draft heads whose hash it checked. If a name does not match, the command shows the choices. The answers do not change, because the model checks each token that a draft head proposes. Only the speed changes, so compare `halos bench` with each setting. A checkpoint with a quality sidecar (`<checkpoint>.overlay.hgn`) keeps the sidecar. If Halogen serves the checkpoint, the command asks, then restarts Halogen. Without a setting, it shows the setting and the choices. A Qwen3.8-27B checkpoint takes no draft head file, and Halogen finds a Qwen4-35B-A3B checkpoint's own draft head beside it, so the command refuses both. |
 | `halogenctl flash verify <name>` | Runs Halogen's `verify` on the checkpoint again. |
 | `halogenctl flash check <name> [--yes]` | Compares the quality of the checkpoint with the official one (perplexity on a standard text). It stops Halogen during the check, then starts it again. Not for a Qwen3.8-27B checkpoint, which is a different model. |
 | `halogenctl flash convert-stop [<name>] [--yes]` | Deletes what a failed GGUF pull (`flash pull`) left in `/srv/models/flash/.convert/<name>`, after it asks. Without a name, it shows what stays on the disk. |
@@ -289,7 +290,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
 | HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `sudo halos https` |
 | Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
-| API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
+| API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes` (halogenctl gives them to `halos`): each restarts a running Halogen. For your own SearXNG, use `sudo halos web-search external <url>` |
 | A Halogen option | Writes the line in `halogen.env` as the `halogen` user, as `halogenctl settings` does, only if the file did not change after the console read it. Halogen uses it after its next restart (`R`) |
 | Restart Halogen | `halogenctl restart` |
 
@@ -433,11 +434,11 @@ change lockdown: a stolen laptop certificate must not open SSH again.
 | `/etc/ups/upsmon.conf` | The UPS that this machine watches and the NUT server's monitor password (`halos ups on`). Only root and the NUT client can read it |
 | `/srv/configs/bench/` | Benchmark reports (`tools/`: the tool-calling benchmark, with every conversation) |
 | `/srv/models/.prompt-cache/` | Halogen's prompt cache on disk: conversation states, which only `halogen` can read |
-| `/srv/configs/prompt-cache` | `off` after `halogenctl cache off`. If not, the cache is on |
-| `/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf` | `halogenctl cache off` writes it, and `cache on` removes it. It mounts the cache folder read-only |
+| `/srv/configs/prompt-cache` | `off` after `halos cache off`. If not, the cache is on |
+| `/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf` | `halos cache off` writes it, and `cache on` removes it. It mounts the cache folder read-only |
 | `/srv/logs/halogen/` | Halogen's request records, when they are on |
 | `/srv/configs/searxng/settings.yml` | SearXNG's settings, when web search uses SearXNG on this machine |
-| `/etc/halos/web-search.env` | Which web search is on, and the address of your own SearXNG (root's, written by `halogenctl web-search`) |
+| `/etc/halos/web-search.env` | Which web search is on, and the address of your own SearXNG (root's, written by `halos web-search`) |
 | `/srv/models/` | The models, and your own checkpoints |
 | `/etc/pam.d/halos-console` | The password rules for the sign-in on the display (the system's own, through `system-auth`) |
 | `/run/halosd/api.sock` | halosd's socket, for the console's changes (only root) |

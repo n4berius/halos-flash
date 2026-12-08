@@ -1,5 +1,5 @@
 #!/bin/bash
-# halogenctl bench tools: how well Halogen calls tools, with tool-eval-bench (MIT, pinned in
+# halos bench tools: how well Halogen calls tools, with tool-eval-bench (MIT, pinned in
 # versions.env). Runs as halogen. Usage: bench-tools [--quick]
 # Each scenario is one conversation with mock tools (weather, email, files and so on, all fake and
 # inside the benchmark): nothing is really sent or changed, and only Halogen is asked, at
@@ -7,7 +7,7 @@
 # the public Qwen3.8 Flash Next leaderboard (temperature 1.0, seed 42, thinking on), so its numbers
 # compare with that table. --quick is the 15 core scenarios once (about two minutes elsewhere).
 set -euo pipefail
-die() { echo "halogenctl bench tools: $*" >&2; exit 1; }
+die() { echo "halos bench tools: $*" >&2; exit 1; }
 unset HALOS_RELEASE HALOGEN_VERSION HALOGEN_VARIANT HALOGEN_IMAGE TOOL_EVAL_BENCH_VERSION
 # shellcheck source=/dev/null
 . "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
@@ -20,7 +20,7 @@ kind=full; runs=3; args=(--trials 3 --temperature 1.0)
 case "${1:-}" in
   '') ;;
   --quick) kind=quick; runs=1; args=(--short) ;;
-  *) die "usage: halogenctl bench tools [--quick]" ;;
+  *) die "usage: halos bench tools [--quick]" ;;
 esac
 
 [ -x "$teb" ] || die "this halOS image has no tool-eval-bench"

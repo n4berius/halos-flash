@@ -84,7 +84,7 @@ set_pin SEARXNG_IMAGE "$repo@$digest"
 cat > "$body" <<EOF
 ## Summary
 
-Moves the bundled web search (\`sudo halogenctl web-search bundled\`) from SearXNG **$old** to
+Moves the bundled web search (\`sudo halos web-search bundled\`) from SearXNG **$old** to
 **$new**, the newest dated release of SearXNG's own image. Opened by the SearXNG update workflow
 (\`.github/workflows/searxng-update.yml\`). SearXNG parses pages from the internet, so its fixes
 matter; machines with web search on download the new image at the next start of the search after
@@ -102,7 +102,7 @@ What changed upstream: https://github.com/searxng/searxng/compare/${old##*-}...$
 - [ ] \`tests/run.sh\` passes
 - [ ] CI builds both editions, and the install test turns bundled web search on with this image
 - [ ] Tested on real hardware, or noted here that it was not: not yet. On freyja after merge, with
-  web search on: \`sudo halos upgrade\`, reboot, \`sudo halogenctl web-search\` and
+  web search on: \`sudo halos upgrade\`, reboot, \`sudo halos web-search\` and
   \`sudo halogenctl selftest\`
 
 ## Halogen version change

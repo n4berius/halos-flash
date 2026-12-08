@@ -12,10 +12,10 @@ CHAT_TEMPLATE CHECKPOINT DOWNLOAD ENGINE GGUF_CACHE GGUF_THREADS
 MATMUL_TUNING_FILE MTP_HEAD NPU_VERIFY NPU_WITH_GPU PORT RECORD_DIR
 TEMPLATE_CHECK TEMPLATE_UNCHECKED TOKENIZER WEB_SEARCH_URL""".split())
 # WEB_SEARCH_URL (0.21.0): Halogen's container has no outbound network (halogen-internal.network,
-# #120), so only halOS's own search address can work: sudo halogenctl web-search (render-config sets it).
+# #120), so only halOS's own search address can work: sudo halos web-search (render-config sets it).
 # Where halOS's default differs from Halogen's. Recording itself is turned on with
-# sudo halogenctl records on (render-config sets HALOGEN_RECORD_DIR); the owner chose counts only.
-DEFAULTS = {"RECORD_TEXT": "none on halOS (counts only; recording is off until: sudo halogenctl records on)",
+# sudo halos records on (render-config sets HALOGEN_RECORD_DIR); the owner chose counts only.
+DEFAULTS = {"RECORD_TEXT": "none on halOS (counts only; recording is off until: sudo halos records on)",
             "CACHE_PRUNE_OLD": "1 on halOS (an upgrade removes the previous version's cache files; 0 keeps them for a rollback)",
             # Halogen takes a path here; halOS (render-config) accepts only none, the way back to the
             # checkpoint's own draft head (0.20.6). A path would reach files halOS doesn't check.

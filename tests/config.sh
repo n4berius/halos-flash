@@ -289,7 +289,7 @@ printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; rm -f "$work/flash-ch
 echo "ok: with no choice, a machine under 100 GiB serves Qwen3.8-27B when it is there, and flash use official wins"
 
 
-# Request records (#107): off unless halogenctl records on put its mount in place; then counts only
+# Request records (#107): off unless halos records on put its mount in place; then counts only
 # unless HALOGEN_RECORD_TEXT says otherwise, and a value Halogen would refuse never reaches it.
 rm -f "$work/flash-checkpoint"
 printf 'HALOGEN_RECORD_TEXT=all\nHALOGEN_RECORD_DAYS=7\n' > "$work/config"
@@ -315,7 +315,7 @@ grep -qx 'HALOGEN_RECORD_TEXT=none' "$work/out" || { echo "a bad text list didn'
 echo "ok: request records are off until turned on, then counts only by default, and bad values never reach Halogen"
 
 # The prompt cache on disk: on (with old versions' files pruned) while the folder exists, unless
-# halogenctl cache off; its limit passes only as a whole number, and nothing passes while off.
+# halos cache off; its limit passes only as a whole number, and nothing passes while off.
 export HALOGEN_CACHE_CHOICE_FILE="$work/prompt-cache" HALOGEN_CACHE_OFF_DROPIN="$work/cache-off.conf"
 rm -f "$work/config" "$work/prompt-cache"; rm -rf "$work/models/.prompt-cache"
 "$render" --show 2> /dev/null > "$work/out"
