@@ -1,4 +1,4 @@
-# halOS's front door (halos-proxy.service), Let's Encrypt mode (sudo halosctl https letsencrypt):
+# halOS's front door (halos-proxy.service), Let's Encrypt mode (sudo halos https letsencrypt):
 # the public names (HALOS_ACME_API_SITES, HALOS_ACME_SEARCH_SITES) get Let's Encrypt certificates
 # through the DNS provider's API (HALOS_ACME_DNS); this machine's local names and addresses
 # (HALOS_API_SITES, HALOS_SEARCH_SITES) keep halOS's own authority, so apps on the network that use an

@@ -370,7 +370,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		mode += " (" + n + ")"
 	}
 	add(g, "HTTPS", mode, "/etc/halos/https.env", "off", "HTTPS on ports 8731 and 8730: a self-signed authority, your own certificate, or Let's Encrypt.",
-		"sudo halosctl https self-signed|custom <cert> <key>|letsencrypt <provider> <name>|off",
+		"sudo halos https self-signed|custom <cert> <key>|letsencrypt <provider> <name>|off",
 		&Kind{Kind: "choice", Choices: []Choice{{"off", ""}, {"self-signed", ""}, {"custom", ""}, {"letsencrypt", ""}}})
 
 	add(g, "fail2ban", onOff(systemUnit(ctx, c, "is-enabled", "fail2ban.service") == "enabled"), "systemd", "on",

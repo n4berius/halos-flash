@@ -1,4 +1,4 @@
-# halOS's front door (halos-proxy.service), HTTPS mode (sudo halosctl https): Caddy answers on
+# halOS's front door (halos-proxy.service), HTTPS mode (sudo halos https): Caddy answers on
 # Halogen's API port (8731) and web search's (8730) over HTTPS, and a plain
 # http:// request on any of them gets a redirect to https:// on the same port. The https helper
 # chooses the certificates and site addresses (HALOS_TLS, HALOS_API_SITES,

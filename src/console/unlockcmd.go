@@ -884,7 +884,7 @@ func (r *osRun) setupCmd() {
 	r.say("4. HTTPS for the API")
 	// A new install is offered halOS's own authority (#102) with Enter for yes, until this step has
 	// been answered once; an upgrade stays on plain HTTP until its owner says yes here or runs sudo
-	// halosctl https. "New" is root's own marker, which prepare leaves beside the first-boot one
+	// halos https. "New" is root's own marker, which prepare leaves beside the first-boot one
 	// (halogen's setup-pending goes after 30 minutes or with --skip, and halogen could make or
 	// remove it). Done by halosctl's https self-signed (it restarts only the front door and puts
 	// the old setting back if Caddy doesn't come up).
@@ -904,7 +904,7 @@ func (r *osRun) setupCmd() {
 	case "off":
 		r.say("   Apps and browsers reach Halogen over plain HTTP now, so anyone on the network path can read")
 		r.say("   the prompts, the replies and the API key. With HTTPS, apps that use https:// keep them")
-		r.say("   private; each app trusts halOS's own authority once (sudo halosctl https ca prints it).")
+		r.say("   private; each app trusts halOS's own authority once (sudo halos https ca prints it).")
 		if r.ask("   Turn on HTTPS now? "+httpsYN, httpsDef) {
 			sw := exec.Command(r.u.ctl, "https", "self-signed", "--yes")
 			sw.Stdin, sw.Stderr = r.inFile, r.err
@@ -916,23 +916,23 @@ func (r *osRun) setupCmd() {
 			} else {
 				switch mode() {
 				case "off":
-					r.say("   That didn't work, so it's still plain HTTP. Try again later: sudo halosctl https self-signed")
+					r.say("   That didn't work, so it's still plain HTTP. Try again later: sudo halos https self-signed")
 				case "self-signed":
-					r.say("   HTTPS is on, but something after the switch failed (above). Check: sudo halosctl https")
+					r.say("   HTTPS is on, but something after the switch failed (above). Check: sudo halos https")
 				default:
-					r.say("   That didn't work (above). Check: sudo halosctl https")
+					r.say("   That didn't work (above). Check: sudo halos https")
 				}
 			}
 		} else {
-			r.say("   Kept plain HTTP. Later: sudo halosctl https self-signed")
+			r.say("   Kept plain HTTP. Later: sudo halos https self-signed")
 		}
 	case "self-signed", "custom", "letsencrypt":
-		r.say("   HTTPS is on already (%s). Details: sudo halosctl https", hmode)
+		r.say("   HTTPS is on already (%s). Details: sudo halos https", hmode)
 	case "invalid":
 		r.say("   The file /etc/halos/https.env holds an unknown setting, so the front door doesn't start.")
-		r.say("   Fix it with: sudo halosctl https off, or sudo halosctl https self-signed")
+		r.say("   Fix it with: sudo halos https off, or sudo halos https self-signed")
 	default:
-		r.say("   The HTTPS setting couldn't be read. See: sudo halosctl https")
+		r.say("   The HTTPS setting couldn't be read. See: sudo halos https")
 	}
 	// Answered (or not needed): later runs default to no, like an upgrade.
 	os.Remove(newinst)

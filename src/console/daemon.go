@@ -117,7 +117,7 @@ func actions() map[string]action {
 			func(c Config, v string) []string { return halosctl(c, "power", v) }),
 		"fail2ban": simple("Turn fail2ban on or off (sudo halos fail2ban)", onOffArgs,
 			func(c Config, v string) []string { return halosctl(c, "fail2ban", v) }),
-		"https": simple("HTTPS off or with a self-signed authority (sudo halosctl https); your own certificate and Let's Encrypt need halosctl", []string{"off", "self-signed"},
+		"https": simple("HTTPS off or with a self-signed authority; your own certificate and Let's Encrypt need sudo halos https", []string{"off", "self-signed"},
 			func(c Config, v string) []string { return halosctl(c, "https", v) }),
 		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "rc", "stable", "edge", "kernel-next", "linux-next"},
 			func(c Config, v string) []string { return halosctl(c, "switch", v) }),
