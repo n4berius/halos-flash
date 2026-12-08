@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- The settings screen is part of `halos` too: `sudo halos settings` (#PRNUM). It works as before.
+- The settings screen is part of `halos` too: `sudo halos settings` (#238). It works as before.
   `sudo halogenctl settings` still works.
 - Request records, the prompt cache, web search and the benchmarks are part of `halos` too:
   `sudo halos records`, `cache`, `web-search` and `bench` (#231). They work as before, but each one

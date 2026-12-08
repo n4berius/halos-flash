@@ -656,7 +656,7 @@ name, but allows saying halOS runs Halogen.
   `timeout -k 1 5 head` (a FIFO can't hang it), edits root's private copy, and writes back only
   if the file didn't change. Every one needs root (halogenctl's `records` status and `stats` didn't).
   halosd's actions still run `halogenctl records|cache|web-search` (which hands over).
-  Group 7 (#PRNUM): `halos settings [--editor] [--no-restart]` (`src/console/settingscmd.go`; the
+  Group 7 (#238): `halos settings [--editor] [--no-restart]` (`src/console/settingscmd.go`; the
   screen itself stays `settings-tui`; hooks as halogenctl's: `HALOGEN_SETTINGS_TUI`,
   `HALOGEN_NPU_CATALOG`, `HALOGEN_OPTION_KINDS`, `HALOGEN_FLASH_CATALOG`). The flash catalog's
   readers (`listed`, `listedRepo`, `listedNames`, `listedThere`, `firstFetchDone`, `pullBlocked`,
