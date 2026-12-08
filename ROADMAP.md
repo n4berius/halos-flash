@@ -64,7 +64,7 @@ Simplified Technical English (#152).
 7. Try the settings screen (`halogenctl settings`) on the test machine over SSH. Then extend it:
    the `:fast` and `:qad` forms of own NPU checkpoints. (Pick lists and value checks for every
    setting: #179.)
-8. Install from the single ISO on the test machine (#PRNUM), then move it to the no-NPU edition
+8. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
    with `halosctl npu off` and back.
 
 Later: a first real `flash convert` on the test machine (time and quality). Then its GPU (HIP)
