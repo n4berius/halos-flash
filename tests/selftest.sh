@@ -3,7 +3,8 @@
 # halogenctl selftest against fake hardware and fake system tools.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+# /var/tmp, not /tmp: the selftest checks the prompt cache is not on tmpfs, and Fedora's /tmp is.
+work="$(mktemp -d -p /var/tmp)"; trap 'rm -rf "$work"' EXIT
 fake="$work/fake"; sysbin="$work/sysbin"
 mkdir -p "$fake" "$sysbin" "$work/sys/class/dmi/id" "$work/sys/class/net/enp1s0/device" \
   "$work/dev/dri" "$work/dev/accel" "$work/models/npu/qwen3.5-2b" "$work/configs" "$work/logs/halogen"
