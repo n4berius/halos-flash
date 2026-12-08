@@ -163,7 +163,10 @@ jobs:
           echo "Fedora base: $base (version $version)"
           echo "HALOS_BASE=$base" >> "$GITHUB_ENV"
           HALOS_BASE="$base" scripts/build-helpers.sh "$RUNNER_TEMP/helpers"
-          # The installer image needs only that base: it builds beside the images.
+          # The installer image needs only that base: it builds beside the images. It runs as root
+          # and makes output/ if missing, so make it first as the runner's user: the image builds
+          # write their build records there (a root-owned output/ failed them on odin).
+          mkdir -p output
           if [ "$ISO" = true ]; then HALOS_BASE="$base" scripts/ci-background.sh start installer sudo -E scripts/build-iso.sh installer; fi
 
       # 4. Both editions' images. The ones an install test or the registry jobs take leave as an
