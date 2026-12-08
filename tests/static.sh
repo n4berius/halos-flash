@@ -417,6 +417,8 @@ for name, job in bj.items():
 for name in ("push", "sign", "publish"):
     assert "needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main or after a failed build and test"
     assert bj[name]["env"]["DIGEST"] == "${{ needs.build-and-test.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}", f"build.yml's {name} job doesn't take the job's digest"
+trig = bw.get("on", bw.get(True))
+assert trig["push"]["branches"] == ["main", "linux-next", "kernel-next"] and trig["pull_request"]["branches"] == ["main", "linux-next", "kernel-next"], "build.yml must run only for the protected branches and pull requests into them"
 assert 'publish=true; iso=true; fi' in str(bt["steps"]) and '"$EVENT" != pull_request' in str(bt["steps"]), "only main's runs may publish"
 assert "push" in bj["sign"]["needs"] and '[ "$TESTED" = "$DIGEST" ]' in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
 assert 'git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't its branch's newest commit"

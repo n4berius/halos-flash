@@ -79,8 +79,10 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 
 ## The CI pipeline (`.github/workflows/build.yml`)
 
-One job, **`build and test`** (`main`'s only required check), for pull requests, `main`,
-`linux-next`, `kernel-next` and a weekly run. Its steps run in the owner's order (December 2026):
+One job, **`build and test`** (`main`'s only required check), for pushes to `main`,
+`linux-next` and `kernel-next`, pull requests into those three (not stacked pull requests into
+other branches; the update bots start their own run), and a weekly run. Its steps run in the
+owner's order (December 2026):
 
 1. See what changed: the line (`edge`, `linux-next`, `kernel-next`) from the branch or the pull
    request's target, and what to build (`scripts/needs-build.sh`).
