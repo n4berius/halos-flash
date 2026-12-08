@@ -1365,7 +1365,7 @@ case "${1:-status}" in
             else echo "Web search: on, with your SearXNG at $(wvalue HALOS_SEARCH_UPSTREAM)$wpath, through the relay ($u: ${st:-unknown})."; fi
             if answers "$wpath"; then echo "SearXNG answers."; else echo "SearXNG doesn't answer yet. Its log: sudo journalctl _SYSTEMD_USER_UNIT=$u. Try: sudo halogenctl web-search restart"; fi
             if joined; then echo "Halogen's service is on the search network."; else echo "Halogen's service isn't on the search network: sudo halogenctl web-search $m${wpath:+ ...} again."; fi
-            [ "$m" != bundled ] || echo "Its settings: $wsettings (sudo halogenctl web-search edit). Its page: port 8730 (sudo halosctl https shows the address)." ;;
+            [ "$m" != bundled ] || echo "Its settings: $wsettings (sudo halogenctl web-search edit). Its page: port 8730 (sudo halos https shows the address)." ;;
         esac ;;
       bundled|external)
         # The search container reaches Halogen's API on their shared network, past the front door:

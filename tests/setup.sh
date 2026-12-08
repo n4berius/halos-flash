@@ -167,7 +167,7 @@ ok "setup offers unlocking from a tang server, trusts only a key the person conf
 touch "$work/state/setup-pending" "$work/new-install"
 FAKE_TOKENS='  0: systemd-tpm2' answer n n n n ''
 grep -qx 'https set self-signed' "$work/log" || { cat "$work/out" >&2; echo "Enter didn't turn HTTPS on for a new install" >&2; exit 1; }
-grep -q 'sudo halosctl https ca' "$work/out" || { cat "$work/out" >&2; echo "no word on trusting the authority" >&2; exit 1; }
+grep -q 'sudo halos https ca' "$work/out" || { cat "$work/out" >&2; echo "no word on trusting the authority" >&2; exit 1; }
 grep -q 'https  *off -> self-signed' "$work/history" || { cat "$work/history" >&2; echo "the switch wasn't recorded" >&2; exit 1; }
 [ ! -e "$work/new-install" ] || { echo "the new-install marker outlived the answer" >&2; exit 1; }
 # The default follows root's marker, not halogen's setup-pending (gone after 30 minutes or --skip).

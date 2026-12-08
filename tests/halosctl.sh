@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halosctl https against fake systemctl, curl and id (the other commands are halos's now:
+# halos https (through halosctl, which hands it over) against fake systemctl and curl (the other commands are halos's now:
 # tests/os-commands.sh, ups.sh, ssh-unlock.sh, tang-unlock.sh, setup.sh).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +49,8 @@ export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
 export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
 f nmcli 'exit 0'  # no DHCP domain (tests/endpoint.sh covers it)
 ctl="$repo/files/usr/bin/halosctl"
+source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
+export HALOS_HTTPS_NAP_MS=0   # no real pauses between tries
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
 hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
@@ -110,6 +112,12 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$w
 if FAKE_PROXY_DEAF=new.example "$ctl" https custom "$work/new.crt" "$work/new.key" --yes > "$work/out" 2>&1; then echo "a deaf Caddy passed" >&2; exit 1; fi
 has "previous setting is back" "$work/out"
 openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "the old certificate wasn't put back" >&2; exit 1; }
+# Stopped (TERM, a dropped SSH session) while waiting for Caddy: the previous setting comes back.
+HALOS_HTTPS_NAP_MS=300 FAKE_PROXY_DEAF=new.example "$ctl" https custom "$work/new.crt" "$work/new.key" --yes > "$work/out" 2>&1 &
+pid=$!; /usr/bin/sleep 1.5; kill -TERM "$pid"
+if wait "$pid"; then echo "a stopped switch passed" >&2; exit 1; fi
+has "interrupted, so the previous setting is back" "$work/out"
+openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a stopped switch kept the new certificate" >&2; exit 1; }
 # No: nothing in use changes, and nothing stays staged.
 if "$ctl" https custom "$work/new.crt" "$work/new.key" < /dev/null > "$work/out" 2>&1; then echo "custom passed without --yes or a terminal" >&2; exit 1; fi
 openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a refused certificate went in use" >&2; exit 1; }
@@ -118,7 +126,7 @@ openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.
 printf 'HALOS_HTTPS=selfsigned\n' > "$work/etc-https/https.env"
 "$ctl" https > "$work/out"; has "isn't off, self-signed, custom or letsencrypt" "$work/out"
 "$ctl" https off --yes > /dev/null
-ok "https custom checks the key, changes nothing on no, and puts the old mode and certificate back if Caddy won't start or answer"
+ok "https custom checks the key, changes nothing on no, and puts the old mode and certificate back if Caddy won't start or answer, or the switch is stopped"
 
 # Let's Encrypt: the provider's credentials come from stdin (or a hidden prompt), never arguments.
 if "$ctl" https letsencrypt route53 halos.example.com --yes < /dev/null > /dev/null 2>&1; then echo "took an unknown DNS provider" >&2; exit 1; fi

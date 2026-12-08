@@ -102,7 +102,7 @@ if "$ctl" switch edge --yes > "$work/out" 2>&1; then echo "switched past a regis
 has '403 Forbidden' "$work/out"
 if "$ctl" rollback --to '0.19; reboot' --yes > "$work/out" 2>&1; then echo "took a bad version" >&2; exit 1; fi
 [ ! -e "$work/history" ] || { echo "history written for refused changes" >&2; exit 1; }
-FAKE_UID=1000 "$ctl" --help > "$work/out"; has '^usage: halosctl' "$work/out"
+FAKE_UID=1000 "$ctl" --help > "$work/out"; has '^usage: sudo halos version' "$work/out"
 : > "$work/log"; "$ctl" version > /dev/null
 [ "$(grep -c '^bootc status' "$work/log")" = 1 ] || { echo "bootc status was read more than once" >&2; exit 1; }
 for extra in "rollback 0.19.0-alpha.1 --yes" "upgrade now --yes" "version beta"; do
