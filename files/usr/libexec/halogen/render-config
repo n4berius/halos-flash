@@ -218,7 +218,7 @@ fi
 # halogen.env wins.
 if [ -n "${own_dir:-}" ] && [ "$own_fam" != flash-next ]; then
   # The 27B's engine takes no draft head file (the entrypoint's drafter_head skips it), and the
-  # 35B-A3B's entrypoint finds its own (qwen4-35b-a3b-drafter-v1.hgn) beside the checkpoint and
+  # 35B-A3B's entrypoint finds its own (qwen4-35b-a3b-drafter-v2.hgn, else -v1) beside the checkpoint and
   # checks that it fits, so nothing is named. A line left in flash-drafter changes nothing.
   :
 elif [ -n "${own_dir:-}" ]; then
