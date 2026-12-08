@@ -79,33 +79,40 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 
 ## The CI pipeline (`.github/workflows/build.yml`)
 
-One staged pipeline for pull requests, `main`, `linux-next`, `kernel-next` and a weekly run:
+One job, **`build and test`** (`main`'s only required check), for pull requests, `main`,
+`linux-next`, `kernel-next` and a weekly run. Its steps run in the owner's order (December 2026):
 
-1. `prepare`: works out the line (`edge`, `linux-next`, `kernel-next`) from the branch or the
-   pull request's target, what changed (`scripts/needs-build.sh`), and resolves the Fedora base
-   digest once.
-2. Beside it, `check` (`tests/run.sh`, shellcheck, the Go tests) and the **helpers as their own
-   jobs**: one `helper` job per part of `Containerfile.helpers` (`build-helpers.sh --part`), plus
-   `helpers (whole)` comparing the whole stage with the merged parts.
-3. `build` ×4 (edition × kernel) merges the helper parts and builds the OS image, saving it as
-   an `oci-archive` artifact with its digest as a job output. `build (npu)` and
-   `build (no-npu)` are `main`'s required checks.
-4. `iso` (`install test (…)`): builds the USB installer and installs it in a QEMU VM with
-   Secure Boot (the NPU edition on LUKS with TPM unlock, the no-NPU edition unencrypted), then runs the selftest and the probe scripts. About 25 to 40
-   minutes. A new push cancels the previous run: don't push mid-run unless you mean to.
-5. On `main` and the long-lived branches only: `push` (to a `-pending` tag no machine follows),
-   `sign` (cosign, keyless and halOS's key), `publish` (copies the tested, signed digest to the
-   channel). Every leg gates on its own digest.
+1. See what changed: the line (`edge`, `linux-next`, `kernel-next`) from the branch or the pull
+   request's target, and what to build (`scripts/needs-build.sh`).
+2. Checks: `tests/run.sh` (with shellcheck) and the Go tests.
+3. The helpers: the whole of `Containerfile.helpers` in one build, on the Fedora base resolved
+   once by digest.
+4. Both editions' images (one kernel per line), saved as `oci-archive` files with their digests
+   as job outputs.
+5. A check of each image: its edition and kernel labels and the kernel arguments that turn the
+   NPU on or off. Each image is tested once.
+6. The USB installer of the NPU edition.
+7. Its VM install test with Secure Boot: LUKS with TPM unlock, the tang server, and the UPS's
+   forced shutdown. About 15 to 20 minutes. The no-NPU image gets no VM install (owner's choice).
+   A new push cancels the previous run: don't push mid-run unless you mean to.
 
-The build and test jobs (`prepare`, `check`, `helper`, `helpers (whole)`, `build`, `install
-test`) run on the owner's self-hosted runner (`vars.HALOS_RUNNER`, default labels `self-hosted`,
-`linux`, `x64`; Dependabot's runs on GitHub's). Every job that holds a secret or a write token
-(`push`, `sign`, `publish`, release, refresh, the update bots) runs on GitHub's runners
-(`vars.HALOS_TRUSTED_RUNNER`, default `ubuntu-24.04`), so pull request code never shares a machine
-with the signing key (security audit of #216). Build jobs clean the runner after checkout, every
-job at its end. Jobs never install or delete anything on that machine themselves:
-`scripts/ci-runner.sh` does it only on GitHub's runners. `tests/static.sh` checks the split.
-Setup: `docs/RUNNER.md`.
+Then, on `main` and the long-lived branches only, on GitHub's runners: `push` (to a `-pending`
+tag no machine follows), `sign` (cosign, keyless and halOS's key; the NPU image only with the
+digest the install test passed) and `publish` (copies the signed digest to the channel). They take
+the channel and kernel from the branch, and only the digests from the job.
+
+`build and test` runs on the owner's self-hosted runner (`vars.HALOS_RUNNER`, default labels
+`self-hosted`, `linux`, `x64`; Dependabot's and forks' pull requests on GitHub's), except the runs
+that publish (`main`, `linux-next`, `kernel-next`): those build on `vars.HALOS_PUBLISH_RUNNER`
+(default `ubuntu-24.04`), so a signed image is never built where pull request code ran as root.
+`publish` itself checks the NPU digest is the tested one, and the job checks the installed image
+is the archive's (config digest). Every job that
+holds a secret or a write token (`push`, `sign`, `publish`, release, refresh, the update bots)
+runs on GitHub's runners (`vars.HALOS_TRUSTED_RUNNER`, default `ubuntu-24.04`), so pull request
+code never shares a machine with the signing key (security audit of #216). Jobs clean the runner
+after checkout and at their end, and never install or delete anything on that machine themselves:
+`scripts/ci-runner.sh` does it only on GitHub's runners. `tests/static.sh` checks the split and
+the order. Setup: `docs/RUNNER.md`.
 
 Other workflows: `release.yml`, `refresh.yml` (weekly stable rebuild), and the update bots
 `halogen-update.yml` (daily: a PR for a new Halogen release), `kernel-next-update.yml`,
@@ -142,7 +149,7 @@ group is rewritten, and the console's screens call only `halogenctl selftest --j
 - **Run `tests/run.sh` before every push.** CI also runs shellcheck: install it (`apt-get install
   shellcheck` in a cloud session) and run `shellcheck -x` on changed scripts.
 - If `tests/run.sh` stops with "rm: command not found", the cloud sandbox's `rm` guard is on: don't
-  get around it. Run `tests/static.sh` and the single tests you need, rely on CI's `check` job,
+  get around it. Run `tests/static.sh` and the single tests you need, rely on CI's `build and test` job,
   and say which ran.
 - Run only what failed while you fix it; run the whole suite again before you push.
 - Go: `scripts/go-test.sh` (Caddy, needs network); `go test ./...` in `src/console` on

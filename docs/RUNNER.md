@@ -8,11 +8,16 @@ the runner, why the jobs are split, and how to move them.
 
 | Jobs | Where they run | Setting |
 |---|---|---|
-| `build.yml`: `prepare`, `check`, `helper`, `helpers (whole)`, `build`, `install test` | Your runner | `HALOS_RUNNER` |
+| `build.yml`: `build and test` for pull requests and other branches | Your runner | `HALOS_RUNNER` |
+| `build.yml`: `build and test` for `main`, `linux-next` and `kernel-next` (the runs that publish) | GitHub's runners | `HALOS_PUBLISH_RUNNER` |
 | `build.yml`: `push`, `sign`, `publish`; all of `release.yml` and `refresh.yml`; the four update bots | GitHub's runners | `HALOS_TRUSTED_RUNNER` |
 
 - `HALOS_RUNNER` not set: the jobs use a runner with the labels `self-hosted`, `linux` and `x64`.
   GitHub gives these three labels to every Linux x64 self-hosted runner.
+- `HALOS_PUBLISH_RUNNER` not set: the runs that publish use `ubuntu-24.04`. They take longer
+  there than on your runner, but the images that get signed are then never built on a machine
+  where pull request code ran as root. You can point it at a runner that starts clean for every
+  job (an ephemeral runner).
 - `HALOS_TRUSTED_RUNNER` not set: the jobs use `ubuntu-24.04` (GitHub's runners). They are short,
   and GitHub's standard runners are free for a public repository.
 - Pull requests from Dependabot (its `dependabot/` branches, also after someone else pushes to
@@ -33,8 +38,10 @@ new machine, so nothing from a pull request reaches the key.
 
 The split protects the key, not what it signs. Your runner builds and tests the images that the
 `sign` job signs and `publish` moves to `edge`, `linux-next` and `kernel-next`. Code that once ran
-on the runner could change a later image before it is signed. So let only your own code run there
-(the settings below), and keep nothing else on that machine. Which channel an image goes to is
+on the runner could change a later image before it is signed. So the runs that publish build on
+`HALOS_PUBLISH_RUNNER` (GitHub's runners by default), not on your runner (security audit of
+#224). Still let only your own code run there (the settings below), and keep nothing else on
+that machine. Which channel an image goes to is
 taken from the branch in the signing jobs, never from a job on your runner, so the runner can't
 move `stable`: releases are built on GitHub's runners only (`release.yml`).
 
@@ -86,16 +93,15 @@ If a tool is missing, the install test stops in its first steps and names it.
 
 - A job on a self-hosted runner installs nothing and deletes nothing on the machine
   (`scripts/ci-runner.sh`). It only checks the setup.
-- The build jobs clean the runner right after their checkout (**Clean the runner before
+- The job cleans the runner right after its checkout (**Clean the runner before
   starting**), and every job cleans it as its last step (**Clean up the runner**). The cleanup
   stops background steps that are still running, logs out of the registry, deletes the images,
   containers and build caches, and gives files that root made back to the runner's user. The Go
   tests keep their caches in the job's temporary folder.
 - The cleanup keeps the machine tidy. It is not a security wall: code with root can change
   anything on the machine.
-- One runner runs one job at a time. The jobs of a run that GitHub runs side by side wait for each
-  other, so a full run with the install tests takes longer than on GitHub's runners. To make runs
-  faster, add more runners on other machines.
+- `build and test` is one job, so one runner is enough. Two runs (for example two pull requests)
+  wait for each other. To run them side by side, add runners on other machines.
 
 ## Security settings to check
 
