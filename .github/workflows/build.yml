@@ -181,7 +181,8 @@ jobs:
             echo "::group::$v edition"
             HALOGEN_VARIANT=$v HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh
             echo "::endgroup::"
-            if [ "$ISO" = true ] || [ "$PUBLISH" = true ]; then
+            # The installer takes only the NPU image; the no-NPU archive is for the registry jobs.
+            if [ "$PUBLISH" = true ] || { [ "$ISO" = true ] && [ "$v" = npu ]; }; then
               mkdir -p "$RUNNER_TEMP/image-$v"
               HALOGEN_VARIANT=$v podman push --compression-format gzip "$(HALOGEN_VARIANT=$v scripts/image-ref.sh)" "oci-archive:$RUNNER_TEMP/image-$v/image.tar"
               digest="$(scripts/archive-digest.sh "$RUNNER_TEMP/image-$v/image.tar")"
@@ -218,6 +219,8 @@ jobs:
         if: env.ISO == 'true'
         run: |
           sudo skopeo copy -q "oci-archive:$RUNNER_TEMP/image-npu/image.tar" "containers-storage:$(scripts/image-ref.sh)"
+          # Only the registry jobs need the archive again: free its space (GitHub's runners are small).
+          if [ "$PUBLISH" != true ]; then rm -f "$RUNNER_TEMP/image-npu/image.tar"; fi
           echo "::group::Installer image build"
           scripts/ci-background.sh wait installer 1800
           echo "::endgroup::"

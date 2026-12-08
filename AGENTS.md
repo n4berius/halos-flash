@@ -145,7 +145,7 @@ group is rewritten, and the console's screens call only `halogenctl selftest --j
 - **Run `tests/run.sh` before every push.** CI also runs shellcheck: install it (`apt-get install
   shellcheck` in a cloud session) and run `shellcheck -x` on changed scripts.
 - If `tests/run.sh` stops with "rm: command not found", the cloud sandbox's `rm` guard is on: don't
-  get around it. Run `tests/static.sh` and the single tests you need, rely on CI's `check` job,
+  get around it. Run `tests/static.sh` and the single tests you need, rely on CI's `build and test` job,
   and say which ran.
 - Run only what failed while you fix it; run the whole suite again before you push.
 - Go: `scripts/go-test.sh` (Caddy, needs network); `go test ./...` in `src/console` on
