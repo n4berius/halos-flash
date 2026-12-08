@@ -88,7 +88,7 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 	cmd, words := args[0], args[1:]
 	for _, w := range words {
 		if w == "-h" || w == "--help" {
-			fmt.Fprint(stdout, engineUsage+featureUsage)
+			fmt.Fprint(stdout, engineUsage+featureUsage+settingsUsage)
 			return 0
 		}
 	}
@@ -129,6 +129,8 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 		r.webSearchCmd(words)
 	case "bench":
 		r.benchCmd(words)
+	case "settings":
+		r.settingsCmd(words)
 	}
 	return 0
 }

@@ -6,10 +6,11 @@ set -euo pipefail
 if [ -n "${SUDO_COMMAND:-}" ]; then
   while read -r v; do unset "$v"; done < <(compgen -v | grep -E '^HALO(S|GEN)_' || true)
 fi
-# The engine and feature commands are halos's now (src/console/enginecmd.go, featurecmd.go): hand them over, so the old names
+# The engine and feature commands and the settings screen are halos's now (src/console/enginecmd.go,
+# featurecmd.go, settingscmd.go): hand them over, so the old names
 # keep working until halogenctl goes.
 case "${1:-status}" in
-  status|start|restart|stop|logs|fetch-logs|doctor|config|options|selftest|api-key|hf-token|records|cache|web-search|bench)
+  status|start|restart|stop|logs|fetch-logs|doctor|config|options|selftest|api-key|hf-token|records|cache|web-search|bench|settings)
     [ "$(id -u)" = 0 ] || { echo "halogenctl: Run it with sudo: sudo halos ${1:-status}" >&2; exit 1; }
     [ $# -gt 0 ] || set -- status
     exec "${HALOS_BIN:-/usr/bin/halos}" "$@" ;;
@@ -196,170 +197,6 @@ listed_there() {
 }
 
 case "${1:-}" in
-  settings)
-    # One screen for the Flash checkpoint, its draft head, the NPU models and Halogen's settings,
-    # each with its default; saved together, then (if you choose) one restart. --editor opens
-    # halogen.env in an editor instead. --no-restart (halos setup, which asks at its end)
-    # saves without restarting.
-    editor_mode=0; no_restart=()
-    for a in "${@:2}"; do
-      case "$a" in
-        --editor) editor_mode=1 ;;
-        --no-restart) no_restart=(--no-restart) ;;
-        *) echo "usage: halogenctl settings [--editor] [--no-restart]" >&2; exit 2 ;;
-      esac
-    done
-    if [ ! -t 0 ] || [ ! -t 1 ]; then echo "settings needs a terminal. Edit the file instead: sudo nano $configs/halogen.env" >&2; exit 1; fi
-    as_owner test -r "$configs/halogen.env" 2>/dev/null \
-      || { echo "Cannot read $configs/halogen.env. Run it with sudo: sudo halogenctl settings" >&2; exit 1; }
-    # Root's private copies (as sudoedit does): nothing of halogen's runs on root's terminal, and
-    # root never opens halogen's files itself. The answer goes back as halogen.
-    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-    # A plain file of at most 1 MiB: halogen could put a link to /dev/zero, a FIFO or a huge file
-    # there, which would fill root's /tmp or hang. One byte more than the limit is read, to tell.
-    # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
-    read_env() { as_owner sh -c '[ -f "$1" ] && [ ! -L "$1" ] && head -c 1048577 -- "$1"' sh "$configs/halogen.env" < /dev/null; }
-    read_env > "$tmp/env" || { echo "Could not read $configs/halogen.env (not a plain file?)" >&2; exit 1; }
-    [ "$(stat -c %s "$tmp/env")" -le 1048576 ] || { echo "$configs/halogen.env is larger than 1 MiB; edit it by hand." >&2; exit 1; }
-    cp "$tmp/env" "$tmp/before"
-    save_env() {
-      # Only if nobody changed the file meanwhile (another admin, a model pull's offer). Each
-      # writer has its own temporary name, so two at once can't mix their files.
-      if ! read_env 2>/dev/null | cmp -s - "$tmp/before"; then
-        echo "$configs/halogen.env changed while you were editing it, so nothing was saved. Run this again." >&2
-        return 1
-      fi
-      # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
-      as_owner sh -c 'umask 027; t="$(mktemp "$1.XXXXXX")" && cat > "$t" && chmod 0640 "$t" && mv -f "$t" "$1" || { rm -f "$t"; exit 1; }' sh "$configs/halogen.env" < "$1"
-    }
-    if [ "$editor_mode" = 1 ]; then
-      editor="$(command -v "${EDITOR:-nano}" || command -v nano || command -v vi || true)"
-      [ -n "$editor" ] || { echo "No editor found." >&2; exit 1; }
-      if "$editor" "$tmp/env" && ! cmp -s "$tmp/before" "$tmp/env"; then
-        save_env "$tmp/env" || exit 1
-        echo "Saved. What Halogen will get: sudo halos config. Apply it: sudo halos restart"
-      else echo "No change."; fi
-      exit 0
-    fi
-    # What the screen offers, as plain names only (halogen and its containers write these folders).
-    plain='^[A-Za-z0-9][A-Za-z0-9._-]*$'
-    {
-      if unit is-active --quiet halogen.service 2>/dev/null; then echo "running yes"; fi
-      echo "flash-chosen $(chosen_flash)"
-      # Listed as halogen, like the folders below; halos.info read at most 64 KiB.
-      { as_owner find "$models/flash" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null < /dev/null || true; } | { grep -E "$plain" || true; } | while read -r name; do
-        v="$(flash_info "$name" verified)"; [[ "$v" =~ $plain ]] || v=none
-        own_drafters="$( { as_owner head -c 65536 -- "$models/flash/$name/halos.info" 2>/dev/null < /dev/null || true; } | sed -n 's/^drafter=//p' | { grep -E "$plain" || true; } | tr '\n' ' ')"
-        echo "flash $name $v $own_drafters"
-        case "$(flash_family "$name")" in 27b) echo "flash-27b $name" ;; 35b-a3b) echo "flash-35b $name" ;; esac
-      done
-      # The checkpoints halOS knows, whether each is on disk as listed, and whether one can be
-      # downloaded now.
-      first_fetch_done || echo "flash-pull-ready no"
-      as_owner test -f "$models/tokenizer/tokenizer.json" || echo "flash-pull-tokenizer no"
-      for fam in flash-next 35b-a3b 27b; do
-        while read -r name; do
-          [ -n "$name" ] || continue
-          if listed_there "$name"; then echo "listed $name yes"; else echo "listed $name no"; fi
-        done <<< "$(listed_names "$fam")"
-      done
-      { as_owner grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' "$configs/flash-drafter" 2>/dev/null || true; } | sed 's/^/drafter /'
-      { as_owner find "$models/npu" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null || true; } | { grep -E "$plain" || true; } | sed 's/^/npu-downloaded /'
-      for kind in decider LFM custom; do
-        { as_owner find "$models/$kind" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null || true; } | { grep -E "$plain" || true; } | sed "s|^|own $kind/|"
-      done
-    } > "$tmp/state"
-    # Saved settings (/srv/configs/profiles/<name>.env, halogen's): copies of at most 50 plain
-    # files, each at most 64 KiB, read as halogen as halogen.env is (with a time limit: halogen
-    # could swap a FIFO in after the check). sed reads all of the list, so a huge one can't end
-    # this with SIGPIPE under pipefail.
-    profiles="$configs/profiles"
-    mkdir -m 0700 "$tmp/profiles"
-    { as_owner find "$profiles" -mindepth 1 -maxdepth 1 -type f -name '*.env' -printf '%f\n' 2>/dev/null < /dev/null || true; } \
-      | { grep -E '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.env$' || true; } | sort | sed -n '1,50p' | while read -r pf; do
-      # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
-      { timeout 5 runuser -u halogen -- env -C / sh -c '[ -f "$1" ] && [ ! -L "$1" ] && head -c 65537 -- "$1"' sh "$profiles/$pf" < /dev/null > "$tmp/profiles/$pf" 2>/dev/null \
-        && [ "$(stat -c %s "$tmp/profiles/$pf")" -le 65536 ]; } || rm -f "$tmp/profiles/$pf"
-    done
-    rc=0
-    # shellcheck disable=SC2086 # the tests' hook may hold a command and its arguments
-    ${HALOGEN_SETTINGS_TUI:-/usr/bin/python3 -I /usr/libexec/halogen/settings-tui} --dir "$tmp" \
-      --template "${HALOGEN_ENV_TEMPLATE:-/usr/share/halogen/halogen.env.default}" \
-      --allowed "${HALOGEN_ALLOWED_FILE:-/usr/share/halogen/options.allowed}" \
-      --catalog "${HALOGEN_NPU_CATALOG:-/usr/share/halogen/npu-models.list}" \
-      --flash-catalog "$flash_catalog" \
-      --kinds "${HALOGEN_OPTION_KINDS:-/usr/share/halogen/option-kinds}" "${no_restart[@]}" || rc=$?
-    case "$rc" in
-      0) ;;
-      3) echo "Nothing changed."; exit 0 ;;
-      *) echo "The settings screen stopped (exit $rc); nothing changed. Edit the file instead: sudo halogenctl settings --editor" >&2; exit 1 ;;
-    esac
-    # A checkpoint chosen from halOS's list that isn't on disk is downloaded first (you chose it on
-    # the screen), while Halogen keeps serving: before the GPU lock (held until this ends) and
-    # before anything is saved, so a failed download changes nothing.
-    while read -r what name _; do
-      if [ "$what" != flash ] || ! [[ "$name" =~ $plain ]]; then continue; fi
-      if [ "$name" != official ] && [ -z "$(flash_info "$name" repo)" ] && [ -n "$(listed "$name")" ]; then
-        yes=1 pull_listed "$name" "then switch Halogen to it" || { echo "Nothing was saved." >&2; exit 1; }
-      fi
-    done < "$tmp/choices"
-    restart=0; ! grep -qx 'restart yes' "$tmp/choices" || restart=1
-    # Not during a flash check's measurement, and before anything changes, when it restarts.
-    [ "$restart" = 0 ] || gpu_lock " Nothing was saved."
-    failed=0
-    # The file first: if it can't be saved, nothing else changes either (no checkpoint switch,
-    # no restart), since the screen promised the changes together.
-    if [ -f "$tmp/env.new" ]; then
-      save_env "$tmp/env.new" || exit 1
-      echo "Saved $configs/halogen.env."
-    fi
-    # Saved settings: written and deleted as halogen, in their own folder (never through a link).
-    while read -r what name _; do
-      [[ "$what" == profile-* && "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || continue
-      if as_owner test -L "$profiles" || { as_owner test -e "$profiles" && ! as_owner test -d "$profiles"; }; then
-        echo "$profiles isn't a folder, so saved settings weren't changed." >&2; failed=1; break
-      fi
-      case "$what" in
-        profile-save)
-          src="$tmp/profiles-out/$name.env"
-          # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
-          if [ -f "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %s "$src")" -le 65536 ] \
-            && as_owner install -d -m 0750 "$profiles" \
-            && as_owner sh -c 'umask 027; t="$(mktemp "$1.XXXXXX")" && cat > "$t" && chmod 0640 "$t" && mv -fT "$t" "$1" || { rm -f "$t"; exit 1; }' sh "$profiles/$name.env" < "$src"; then
-            echo "Saved settings as $name ($profiles/$name.env)."
-          else echo "Could not save the settings $name." >&2; failed=1; fi ;;
-        profile-delete)
-          if as_owner rm -f -- "$profiles/$name.env"; then echo "Deleted the saved settings $name."
-          else echo "Could not delete the saved settings $name." >&2; failed=1; fi ;;
-      esac
-    done < "$tmp/choices"
-    # The checkpoint and draft heads, through the same helper as flash use and flash drafter: it
-    # checks again, under the checkpoint's lock, that the choice still stands.
-    while read -r what name value; do
-      case "$what" in
-        drafter)
-          [[ "$name" =~ $plain && "$value" =~ $plain ]] || continue
-          if halogen_run /usr/libexec/halogen/flash-checkpoint drafter "$name" "$value"; then echo "$name drafts with $value."
-          else failed=1; fi ;;
-        flash)
-          [[ "$name" =~ $plain ]] || continue
-          if halogen_run /usr/libexec/halogen/flash-checkpoint use "$name"; then echo "Halogen serves $name from its next start."
-          else failed=1; fi ;;
-      esac
-    done < "$tmp/choices"
-    # render-config's notes on what it will ignore or change.
-    { halogen_run /usr/libexec/halogen/render-config --show 2>&1 || true; } | { grep '^halogen-config:' || true; }
-    duplicate_settings
-    [ "$failed" = 0 ] || echo "Some changes weren't made (above)." >&2
-    if [ "$restart" = 1 ]; then
-      start_halogen restart
-      echo "Halogen is starting with the new settings; follow it with: sudo halos logs"
-      echo "Models not on disk yet are downloaded first (sudo halos fetch-logs)."
-    elif [ "${#no_restart[@]}" = 0 ]; then
-      echo "They apply at Halogen's next start: sudo halos restart"
-    fi
-    exit "$failed"
-    ;;
   flash)
     # Your own Flash checkpoints under /srv/models/flash, beside the official one, which is
     # always kept so going back needs no download.

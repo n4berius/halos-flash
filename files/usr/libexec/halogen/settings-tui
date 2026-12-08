@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""The settings screen of sudo halogenctl settings: the Flash checkpoint, its draft head, the NPU
+"""The settings screen of sudo halos settings: the Flash checkpoint, its draft head, the NPU
 models and Halogen's settings, each shown with its default, changed in one place and applied with
 one restart.
 
@@ -437,7 +437,7 @@ class Model:
         """The screen as it stands, as a saved file: halogen.env with the choices made here, and the
         checkpoint on a line of its own."""
         body = self.new_env()
-        return ("# halOS saved settings \"%s\": sudo halogenctl settings, Saved settings, loads them.\n"
+        return ("# halOS saved settings \"%s\": sudo halos settings, Saved settings, loads them.\n"
                 "#halos flash=%s\n" % (name, self.flash_chosen)) + body
 
     def saved_profiles(self):
@@ -1271,7 +1271,7 @@ class Screen:
             out.append("  In halogen.env:    %s=%s" % (key, ex))
         out.append("  Back to default:   r on this line, or remove the line from halogen.env")
         out.append("  What Halogen gets: sudo halos config")
-        out.append("  Edit by hand:      sudo halogenctl settings --editor")
+        out.append("  Edit by hand:      sudo halos settings --editor")
         out += ["", ("Halogen's docs: " + FLAGS_URL, curses.A_DIM)]
         return key, out
 
@@ -1935,7 +1935,7 @@ def main():
             save = run_screen(model)
         except curses.error as e:
             print("settings-tui: this terminal can't show the screen (%s). Edit the file instead: "
-                  "sudo halogenctl settings --editor" % e, file=sys.stderr)
+                  "sudo halos settings --editor" % e, file=sys.stderr)
             return 2
         except KeyboardInterrupt:
             save = False

@@ -1,6 +1,6 @@
 #!/bin/bash
-# sudo halogenctl settings: the settings screen (settings-tui) and how halogenctl applies its
-# answer. The screen edits a private copy and keeps the file's own lines; halogenctl writes it
+# sudo halos settings: the settings screen (settings-tui) and how halos applies its answer
+# (halogenctl hands it over). The screen edits a private copy and keeps the file's own lines; halos writes it
 # back as halogen, switches the checkpoint and draft heads through flash-checkpoint, and restarts
 # Halogen once, only when asked. Fake runuser, systemctl, systemd-run and the editor.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
@@ -375,10 +375,20 @@ else
   echo "skip: no xterm terminfo here, so the screen itself isn't driven"
 fi
 
-# --- halogenctl settings: applying the answer
+# The checklist knows every NPU model the template turns on.
+for id in $(sed -n 's/^HALOGEN_NPU_MODELS=//p' "$tmpl" | tr ',' ' '); do
+  grep -q "^$id	" "$catalog" || fail "$id (in the template's NPU list) is missing from npu-models.list"
+done
+ok "npu-models.list has every model the template turns on"
+
+# --- sudo halos settings (halogenctl hands it over): applying the answer
+# shellcheck source=tests/halos-bin.sh
+. "$repo/tests/halos-bin.sh"
+halos_bin || exit 0
 mkdir -p "$work/bin" "$work/configs" "$work/models/flash/mine" "$work/locks" "$work/hstate"
 export FAKE="$work"
 f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
+f id 'if [ "$1" = -u ] && [ $# = 1 ]; then echo 0; else exec /usr/bin/id "$@"; fi'
 f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;; esac'
 f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
@@ -393,7 +403,12 @@ export PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_MODELS
   HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
 ctl="$repo/files/usr/bin/halogenctl"
 cp "$tmpl" "$work/configs/halogen.env"; chmod 0640 "$work/configs/halogen.env"
-run() { : > "$work/log"; rc=0; script -qec "$ctl settings $*" /dev/null > "$work/out" 2>&1 || rc=$?; }
+# halos's private copies go under TMPDIR, which must be empty again after every run.
+mkdir -p "$work/tmp"
+run() {
+  : > "$work/log"; rc=0; TMPDIR="$work/tmp" script -qec "$ctl settings $*" /dev/null > "$work/out" 2>&1 || rc=$?
+  [ -z "$(ls -A "$work/tmp")" ] || { ls -lR "$work/tmp" >&2; fail "the private copies were left behind (exit $rc)"; }
+}
 
 printf 'set HALOGEN_CTX 65536\nflash mine\ndrafter mine off\n' > "$work/cmds"
 run
@@ -415,7 +430,7 @@ printf 'profile load old\nprofile save new-one\nprofile delete old\nrestart no\n
 [ "$rc" = 0 ] || { cat "$work/out" "$work/log" >&2; fail "saved settings: exit $rc"; }
 { [ ! -e "$work/configs/profiles/old.env" ] && grep -qx 'HALOGEN_CTX=1024' "$work/configs/profiles/new-one.env" \
   && grep -qx 'HALOGEN_CTX=1024' "$work/configs/halogen.env" && [ "$(stat -c %a "$work/configs/profiles/new-one.env")" = 640 ]; } \
-  || { cat "$work/out" >&2; ls -l "$work/configs/profiles" >&2; fail "halogenctl didn't save, delete and load saved settings"; }
+  || { cat "$work/out" >&2; ls -l "$work/configs/profiles" >&2; fail "halos didn't save, delete and load saved settings"; }
 grep -q 'runuser -u halogen -- env -C / sh -c umask 027; t="$(mktemp "$1.XXXXXX").*profiles/new-one.env' "$work/log" \
   || { cat "$work/log" >&2; fail "saved settings weren't written as halogen"; }
 grep -q 'restart halogen.service' "$work/log" && fail "saved settings with restart no restarted"
@@ -433,7 +448,7 @@ ok "settings writes and deletes saved settings as halogen, never through a link"
 # file is saved or the GPU lock taken, and chosen.
 printf 'flash qwen3.8-flash-next-ht43\n' > "$work/cmds"; run
 { grep -qx 'listed qwen3.8-flash-next-ht43 no' "$work/state.seen" && grep -qx 'listed official no' "$work/state.seen" \
-  && grep -qx 'flash-pull-ready no' "$work/state.seen" && grep -qx 'flash-pull-tokenizer no' "$work/state.seen"; } || { cat "$work/state.seen" >&2; fail "halogenctl didn't tell the screen what is on disk and that nothing can be downloaded yet"; }
+  && grep -qx 'flash-pull-ready no' "$work/state.seen" && grep -qx 'flash-pull-tokenizer no' "$work/state.seen"; } || { cat "$work/state.seen" >&2; fail "halos didn't tell the screen what is on disk and that nothing can be downloaded yet"; }
 if [ "$rc" = 0 ] || grep -q 'flash-checkpoint pull\|flash-checkpoint use' "$work/log"; then cat "$work/out" "$work/log" >&2; fail "a listed checkpoint was taken before the first download"; fi
 : > "$work/hstate/fetch-stamp"; mkdir -p "$work/models/tokenizer"; echo '{}' > "$work/models/tokenizer/tokenizer.json"
 mkdir -p "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2"; printf 'repo=Quat3rnion/Signal-3.8-Flash-Next-HGN-v2\nverified=pass\n' > "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2/halos.info"
@@ -476,6 +491,10 @@ printf 'set HALOGEN_CTX 4000\nflash bad\n' > "$work/cmds"; run
 [ "$rc" = 2 ] || [ "$rc" = 1 ] || fail "a refused command passed"
 rc=0; "$ctl" settings < /dev/null > "$work/out" 2>&1 || rc=$?
 if [ "$rc" != 1 ] || ! grep -q 'needs a terminal' "$work/out"; then fail "it ran without a terminal"; fi
+: > "$work/log"; rc=0; HALOS_FAKE_UID=1000 script -qec "$HALOS_BIN settings" /dev/null > "$work/out" 2>&1 || rc=$?
+if [ "$rc" != 1 ] || ! grep -q 'Run it with sudo' "$work/out" || grep -q '^tui ' "$work/log"; then cat "$work/out" >&2; fail "halos settings ran without root"; fi
+rc=0; script -qec "$HALOS_BIN settings --bogus" /dev/null > "$work/out" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "an unknown option passed (exit $rc)"
 # Not a plain file, or too large: refused before the screen opens.
 mv "$work/configs/halogen.env" "$work/real.env"; ln -s /dev/zero "$work/configs/halogen.env"
 printf 'set HALOGEN_CTX 1\n' > "$work/cmds"; run
@@ -487,13 +506,8 @@ ok "a file changed meanwhile isn't overwritten (and nothing else changes then), 
 
 # --editor: root edits a private copy; the result goes back as halogen.
 run --editor
-if ! grep -qE "^nano /tmp/.*/env$" "$work/log"; then cat "$work/log" >&2; fail "the editor didn't open a private copy"; fi
+if ! grep -qE "^nano $work/tmp/halos-settings\.[^/]*/env$" "$work/log"; then cat "$work/log" >&2; fail "the editor didn't open a private copy"; fi
 if grep -q "nano $work/configs" "$work/log"; then fail "the editor opened halogen's file directly"; fi
 grep -qx 'HALOGEN_KV_SLOTS=2' "$work/configs/halogen.env" || fail "the editor's change wasn't saved"
 ok "--editor edits a private copy and writes it back as halogen"
 
-# The checklist knows every NPU model the template turns on.
-for id in $(sed -n 's/^HALOGEN_NPU_MODELS=//p' "$tmpl" | tr ',' ' '); do
-  grep -q "^$id	" "$catalog" || fail "$id (in the template's NPU list) is missing from npu-models.list"
-done
-ok "npu-models.list has every model the template turns on"

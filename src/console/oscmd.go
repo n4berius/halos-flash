@@ -106,6 +106,7 @@ type osEnv struct {
 	u                                                                      unlockEnv
 	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
 	feat                                                                   featureEnv    // records, cache, web-search (featurecmd.go)
+	set                                                                    settingsEnv   // the settings screen (settingscmd.go)
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
 	in                                                                     *bufio.Reader
@@ -170,6 +171,7 @@ func osHooks() osEnv {
 	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // halogenctl's gpu_lock folder
 	e.eng = engineHooks(hook)
 	e.feat = featureHooks(hook)
+	e.set = settingsHooks(hook)
 	e.acmeWait, e.httpsNap = 300*time.Second, time.Second
 	if n, err := strconv.Atoi(hook("HALOS_ACME_WAIT", "")); err == nil && n >= 0 {
 		e.acmeWait = time.Duration(n) * time.Second
