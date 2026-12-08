@@ -47,6 +47,9 @@ settings give Halogen its memory in all cases.
 
 ## 1. Choose an edition
 
+There is one ISO. It installs the NPU edition. If you want the edition without NPU, install with
+the same ISO, then run `sudo halosctl npu off` (see below). The table tells the differences:
+
 | | With NPU | Without NPU |
 |---|---|---|
 | Serves | Flash and NPU models | Flash only |
@@ -59,8 +62,8 @@ settings give Halogen its memory in all cases.
 IOMMU off, a device in a USB4/Thunderbolt port or a PCIe slot can read all the memory of the
 machine. While the machine runs, this memory includes the disk encryption key.
 
-You can change the edition later, without a new install: `sudo halosctl npu off` moves to the
-no-NPU edition, and `sudo halosctl npu on` moves back. The change keeps the same channel or
+You can change the edition after the installation, and at any time after it:
+`sudo halosctl npu off` moves to the no-NPU edition, and `sudo halosctl npu on` moves back. The change keeps the same channel or
 release, and applies at the next reboot. `/srv` does not change. The NPU models and your own
 checkpoints stay on disk, so a return to the NPU edition downloads nothing. While the NPU is off,
 the `HALOGEN_NPU_*` settings have no effect. For each one, the log shows "ignored
@@ -78,10 +81,11 @@ HALOGEN_NPU_…: not an option this system allows". This is normal.
 
 ## 3. Get the ISO
 
-Download the ISO of your edition and its `.sha256` file from the
-[Releases page](https://github.com/n4berius/halos-flash/releases) of this repository. Use the
-`-npu` files for the NPU edition and the `-no-npu` files for the other edition. Alpha and RC
-releases are pre-releases. [RELEASING.md](RELEASING.md) gives information about each channel.
+Download the ISO and its `.sha256` file from the
+[Releases page](https://github.com/n4berius/halos-flash/releases) of this repository. The same ISO
+is for the two editions (see [Choose an edition](#1-choose-an-edition)). Older releases have
+one ISO for each edition: use the `-npu` files for the NPU edition and the
+`-no-npu` files for the other edition. Alpha and RC releases are pre-releases. [RELEASING.md](RELEASING.md) gives information about each channel.
 
 GitHub limits release files to 2 GiB. So the ISO comes in one of three forms. Check the file in
 the folder that you downloaded it to. The check must show `OK`:
@@ -106,7 +110,7 @@ ask first.
 
 ```bash
 lsblk
-sudo dd if=halos-flash-v0.20.7-npu.iso of=/dev/sdX bs=4M status=progress conv=fsync
+sudo dd if=halos-flash-<release>.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 
 ## 5. Run the installer
