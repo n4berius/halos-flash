@@ -8,7 +8,7 @@ the runner, why the jobs are split, and how to move them.
 
 | Jobs | Where they run | Setting |
 |---|---|---|
-| `build.yml`: `prepare`, `check`, `helper`, `helpers (whole)`, `build`, `install test` | Your runner | `HALOS_RUNNER` |
+| `build.yml`: `build and test` | Your runner | `HALOS_RUNNER` |
 | `build.yml`: `push`, `sign`, `publish`; all of `release.yml` and `refresh.yml`; the four update bots | GitHub's runners | `HALOS_TRUSTED_RUNNER` |
 
 - `HALOS_RUNNER` not set: the jobs use a runner with the labels `self-hosted`, `linux` and `x64`.
@@ -86,16 +86,15 @@ If a tool is missing, the install test stops in its first steps and names it.
 
 - A job on a self-hosted runner installs nothing and deletes nothing on the machine
   (`scripts/ci-runner.sh`). It only checks the setup.
-- The build jobs clean the runner right after their checkout (**Clean the runner before
+- The job cleans the runner right after its checkout (**Clean the runner before
   starting**), and every job cleans it as its last step (**Clean up the runner**). The cleanup
   stops background steps that are still running, logs out of the registry, deletes the images,
   containers and build caches, and gives files that root made back to the runner's user. The Go
   tests keep their caches in the job's temporary folder.
 - The cleanup keeps the machine tidy. It is not a security wall: code with root can change
   anything on the machine.
-- One runner runs one job at a time. The jobs of a run that GitHub runs side by side wait for each
-  other, so a full run with the install tests takes longer than on GitHub's runners. To make runs
-  faster, add more runners on other machines.
+- `build and test` is one job, so one runner is enough. Two runs (for example two pull requests)
+  wait for each other. To run them side by side, add runners on other machines.
 
 ## Security settings to check
 
