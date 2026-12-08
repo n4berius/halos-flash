@@ -686,7 +686,8 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active haloge
     if [ "${FAKE_STUCK:-}" = none ]; then echo "ExecStart=podman run -v /srv/models:/models:ro x"
     elif [ "${FAKE_STUCK:-}" = both ]; then echo "ExecStart=podman run -v /srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec -v /srv/models/.prompt-cache:/models/.prompt-cache:noexec x"; else
     echo "ExecStart=podman run -v /srv/models:/models:ro -v /srv/models/.prompt-cache:/models/.prompt-cache:${o}noexec,nosuid,nodev x"; fi ;;
-  *daemon-reload*) [ -z "${FAKE_NORELOAD:-}" ] ;; esac'
+  *daemon-reload*) [ -z "${FAKE_NORELOAD:-}" ] ;;
+  *" stop halogen.service"*) [ -z "${FAKE_STOPFAIL:-}" ] ;; esac'
 mkdir -p "$HALOGEN_MODELS_DIR/.prompt-cache/sub"; echo x > "$HALOGEN_MODELS_DIR/.prompt-cache/sub/rows"; rm -f "$work/configs/prompt-cache"
 "$ctl" cache > "$work/out"; grep -q '^Prompt cache on disk: on ' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if "$ctl" cache off < /dev/null > /dev/null 2>&1; then echo "cache off ran without --yes or a terminal" >&2; exit 1; fi
@@ -752,6 +753,28 @@ rm "$HALOGEN_MODELS_DIR/.prompt-cache"; mkdir "$HALOGEN_MODELS_DIR/.prompt-cache
 if FAKE_UID=1000 "$ctl" cache > /dev/null 2>&1; then echo "cache status answered without root (it would always say on)" >&2; exit 1; fi
 if FAKE_UID=1000 "$ctl" cache clear --yes > /dev/null 2>&1; then echo "cache clear ran without root" >&2; exit 1; fi
 if "$ctl" cache wipe > /dev/null 2>&1; then echo "an unknown cache command was accepted" >&2; exit 1; fi
+# A stop that fails deletes nothing (Halogen may still be writing its last turn), and Halogen is
+# started again.
+echo x > "$HALOGEN_MODELS_DIR/.prompt-cache/rows"
+: > "$work/log"; if FAKE_STOPFAIL=1 "$ctl" cache clear --yes > /dev/null 2>&1; then echo "cache clear passed though the stop failed" >&2; exit 1; fi
+[ -e "$HALOGEN_MODELS_DIR/.prompt-cache/rows" ] || { echo "cache clear deleted under a Halogen that didn't stop" >&2; exit 1; }
+grep -q ' start halogen.service' "$work/log" || { echo "a failed stop left Halogen stopped" >&2; exit 1; }
+# TERM during the delete: exit 130 once the step ends, nothing after it runs, and Halogen starts again.
+f find 'case "$*" in *-delete*) touch "$FAKE/in-delete"; sleep 2 ;; *-print*) echo "$*" >> "$FAKE/after" ;; esac'
+rm -f "$work/in-delete" "$work/after"; : > "$work/log"
+"$ctl" cache clear --yes > /dev/null 2>&1 & pid=$!
+for _ in $(seq 1 100); do [ -e "$work/in-delete" ] && break; sleep 0.1; done
+kill -TERM "$pid"; rc=0; wait "$pid" || rc=$?
+[ "$rc" = 130 ] || { echo "cache clear stopped with $rc, not 130, on TERM" >&2; exit 1; }
+[ ! -e "$work/after" ] || { echo "cache clear went on after TERM" >&2; exit 1; }
+grep -q ' start halogen.service' "$work/log" || { echo "TERM during cache clear left Halogen stopped" >&2; exit 1; }
+rm "$work/bin/find"; rm -f "$HALOGEN_MODELS_DIR/.prompt-cache/rows"
+# Root's drop-in folder is 0755 whatever root's umask (halosd runs with 0077): halogen's Quadlet
+# generator must read it.
+rm -rf "${HALOGEN_CACHE_OFF_DROPIN%/*}"; rm -f "$work/configs/prompt-cache"
+(umask 077; "$ctl" cache off --yes > /dev/null)
+[ "$(stat -c %a "${HALOGEN_CACHE_OFF_DROPIN%/*}")" = 755 ] || { echo "cache off made its drop-in folder $(stat -c %a "${HALOGEN_CACHE_OFF_DROPIN%/*}")" >&2; exit 1; }
+"$ctl" cache on --yes > /dev/null
 ok "cache shows its state; off, on and clear ask, act as halogen, and restart or stop Halogen only when it runs"
 
 # The API key switch: on by default; off asks (or needs --yes), writes root's off file and restarts

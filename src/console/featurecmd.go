@@ -125,6 +125,32 @@ func (r *osRun) manager(args ...string) *exec.Cmd {
 // managerOK runs a manager command, its output dropped; true when it succeeded.
 func (r *osRun) managerOK(args ...string) bool { return r.wait(r.manager(args...)) == nil }
 
+// managerSays is managerOK with systemctl's own error text shown, cleaned (bash showed it for
+// daemon-reload, start and restart).
+func (r *osRun) managerSays(args ...string) bool {
+	cmd := r.manager(args...)
+	var b bytes.Buffer
+	cmd.Stderr = &b
+	err := r.wait(cmd)
+	io.WriteString(r.err, cleanText(b.String()))
+	return err == nil
+}
+
+// boundedOut runs a command and keeps at most limit bytes of its output; a process (halogen's,
+// or a container's) answering on a local port can't fill root's memory. Past the limit the
+// command is killed.
+func boundedOut(limit int64, name string, args ...string) []byte {
+	cmd := exec.Command(name, args...)
+	pr, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return nil
+	}
+	out, _ := io.ReadAll(io.LimitReader(pr, limit))
+	cmd.Process.Kill()
+	cmd.Wait()
+	return out
+}
+
 // managerActive is whether a unit of halogen's runs. An answer that is neither running nor
 // stopped goes to fail: taking "couldn't ask" for "stopped" would skip a restart, or delete under
 // a running server. A unit still stopping counts as running.
@@ -154,8 +180,17 @@ func (r *osRun) generated() string {
 // halogen whatever root's umask (its Quadlet generator and render-config read it), through a
 // .new file renamed into place.
 func (r *osRun) writeDropin(file string, lines ...string) {
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		r.die("can't make %s: %v", filepath.Dir(file), err)
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		r.die("can't make %s: %v", dir, err)
+	}
+	// 0755 whatever root's umask (halosd runs with 0077), as install -d -m 0755 did: halogen's
+	// Quadlet generator must read it.
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
+		r.die("%s isn't a folder", dir)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		r.die("can't set %s to 0755: %v", dir, err)
 	}
 	tmp := file + ".new"
 	os.Remove(tmp)
@@ -223,10 +258,7 @@ func (r *osRun) recordsCmd(words []string) {
 	mounted := func() bool { return strings.Contains(r.generated(), "srv/logs/halogen:/records") }
 	// Whether the running Halogen keeps records (its /health says so), whatever the drop-in says.
 	recording := func() bool {
-		out, err := exec.Command("curl", "-sS", "-m", "5", "http://127.0.0.1:"+r.feat.apiPort+"/health").Output()
-		if err != nil {
-			return false
-		}
+		out := boundedOut(1<<20, "curl", "-sS", "-m", "5", "http://127.0.0.1:"+r.feat.apiPort+"/health")
 		var h map[string]any
 		if json.Unmarshal(out, &h) != nil {
 			return false
@@ -301,7 +333,7 @@ func (r *osRun) recordsCmd(words []string) {
 				r.die("can't remove %s: %v", dropin, err)
 			}
 		}
-		if !r.managerOK("daemon-reload") {
+		if !r.managerSays("daemon-reload") {
 			r.fail("halogen's service manager didn't reload; see: sudo halos selftest")
 		}
 		// Quadlet makes halogen.service at the reload: check the mount came or went with it.
@@ -463,7 +495,7 @@ func (r *osRun) cacheCmd(words []string) {
 			r.die("can't remove %s: %v", coff, err)
 		}
 		problem := ""
-		if !r.managerOK("daemon-reload") {
+		if !r.managerSays("daemon-reload") {
 			problem = "halogen's service manager didn't reload"
 		}
 		m = cmount()
@@ -528,7 +560,9 @@ func (r *osRun) cacheCmd(words []string) {
 			}
 		}
 		if was {
-			r.wait(r.unit("stop", "halogen.service"))
+			err := r.wait(r.unit("stop", "halogen.service"))
+			stopped()
+			r.exitWith(err) // as set -e did: nothing is deleted under a Halogen that didn't stop
 		}
 		stopped()
 		// As halogen, and only what is inside the folder: Halogen's container writes there, so a
@@ -630,10 +664,7 @@ func (r *osRun) webSearchCmd(words []string) {
 	joined := func() bool { return joinedRe.MatchString(r.generated()) }
 	// SearXNG's health page, from this machine (the search container publishes it on 127.0.0.1).
 	answers := func(path string) bool {
-		out, _ := exec.Command("curl", "-q", "-sS", "-m", "5", "http://127.0.0.1:"+r.feat.searchPort+path+"/healthz").Output()
-		if len(out) > 16 {
-			out = out[:16]
-		}
+		out := boundedOut(16, "curl", "-q", "-sS", "-m", "5", "http://127.0.0.1:"+r.feat.searchPort+path+"/healthz")
 		return strings.Map(func(c rune) rune {
 			if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
 				return c
@@ -669,11 +700,14 @@ func (r *osRun) webSearchCmd(words []string) {
 		}
 		body, _ := io.ReadAll(io.LimitReader(pr, 4194304))
 		io.Copy(io.Discard, pr)
-		cmd.Wait()
+		if cmd.Wait() != nil {
+			return false
+		}
 		var v struct {
 			Results json.RawMessage `json:"results"`
 		}
-		if json.NewDecoder(bytes.NewReader(body)).Decode(&v) != nil {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		if dec.Decode(&v) != nil || dec.More() {
 			return false
 		}
 		return bytes.HasPrefix(bytes.TrimSpace(v.Results), []byte("["))
@@ -790,7 +824,7 @@ func (r *osRun) webSearchCmd(words []string) {
 		u := wunit(cmd)
 		writeConf(cmd, up, path)
 		writeDropin(u)
-		if !r.managerOK("daemon-reload") {
+		if !r.managerSays("daemon-reload") {
 			r.fail("halogen's service manager didn't reload; see: sudo halos selftest")
 		}
 		if !joined() {
@@ -803,9 +837,9 @@ func (r *osRun) webSearchCmd(words []string) {
 		// restart: the relay reads its upstream at start, and a running SearXNG keeps going.
 		r.managerOK("reset-failed", u)
 		if cmd == "bundled" {
-			r.managerOK("start", u)
+			r.managerSays("start", u)
 		} else {
-			r.managerOK("restart", u)
+			r.managerSays("restart", u)
 		}
 		if waitAnswer(path) {
 			r.say("SearXNG answers.")
@@ -826,7 +860,7 @@ func (r *osRun) webSearchCmd(words []string) {
 				r.die("can't remove %s: %v", f, err)
 			}
 		}
-		if !r.managerOK("daemon-reload") {
+		if !r.managerSays("daemon-reload") {
 			r.fail("halogen's service manager didn't reload; see: sudo halos selftest")
 		}
 		if joined() {
@@ -845,7 +879,7 @@ func (r *osRun) webSearchCmd(words []string) {
 			wpath = wvalue("HALOS_SEARCH_PATH")
 		}
 		r.managerOK("reset-failed", u)
-		r.managerOK("restart", u)
+		r.managerSays("restart", u)
 		if waitAnswer(wpath) {
 			r.say("SearXNG answers.")
 		} else {
@@ -958,7 +992,7 @@ func (r *osRun) editSearchSettings(wsettings string, bundledRunning func() bool,
 	}
 	r.say("Saved.")
 	if bundledRunning() {
-		r.managerOK("restart", "halos-search.service")
+		r.managerSays("restart", "halos-search.service")
 		if waitAnswer() {
 			r.say("SearXNG restarted and answers.")
 		} else {
