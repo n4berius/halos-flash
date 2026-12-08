@@ -656,6 +656,20 @@ name, but allows saying halOS runs Halogen.
   `timeout -k 1 5 head` (a FIFO can't hang it), edits root's private copy, and writes back only
   if the file didn't change. Every one needs root (halogenctl's `records` status and `stats` didn't).
   halosd's actions still run `halogenctl records|cache|web-search` (which hands over).
+  Group 7 (#238): `halos settings [--editor] [--no-restart]` (`src/console/settingscmd.go`; the
+  screen itself stays `settings-tui`; hooks as halogenctl's: `HALOGEN_SETTINGS_TUI`,
+  `HALOGEN_NPU_CATALOG`, `HALOGEN_OPTION_KINDS`, `HALOGEN_FLASH_CATALOG`). The flash catalog's
+  readers (`listed`, `listedRepo`, `listedNames`, `listedThere`, `firstFetchDone`, `pullBlocked`,
+  `pullListed`, `flashFamily`, `isPeonist`, `namesNow`) are in `src/console/flashcat.go` for the
+  flash group to reuse. Halogen's files are read as halogen with the same `sh -c '[ -f ] && [ ! -L ]
+  && head -c'` check, now under `timeout -k 1 5` for halogen.env too (only the saved settings had
+  it); writes go through halogen's own `mktemp` + `mv -fT`. The private folder is
+  `$TMPDIR/halos-settings.*` (0700), removed when halos ends (`tests/settings.sh` checks none is
+  left; INT/TERM/HUP are noted for the whole command (`noteSigs`) and end it between steps
+  (`checkSig` after each `asOwner`/read, 128+n), so the folder goes as bash's EXIT trap removed
+  it; `wait` drains what came while a child ran). The marker line `# Set with sudo halogenctl settings` stays as it is: settings-tui and
+  halosd's `editEnv` find their block in existing files by it. setup still runs `halogenctl
+  settings --no-restart` (which hands over) until the final removal.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

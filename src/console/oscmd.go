@@ -106,6 +106,7 @@ type osEnv struct {
 	u                                                                      unlockEnv
 	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
 	feat                                                                   featureEnv    // records, cache, web-search (featurecmd.go)
+	set                                                                    settingsEnv   // the settings screen (settingscmd.go)
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
 	in                                                                     *bufio.Reader
@@ -170,6 +171,7 @@ func osHooks() osEnv {
 	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // halogenctl's gpu_lock folder
 	e.eng = engineHooks(hook)
 	e.feat = featureHooks(hook)
+	e.set = settingsHooks(hook)
 	e.acmeWait, e.httpsNap = 300*time.Second, time.Second
 	if n, err := strconv.Atoi(hook("HALOS_ACME_WAIT", "")); err == nil && n >= 0 {
 		e.acmeWait = time.Duration(n) * time.Second
@@ -199,7 +201,8 @@ type osRun struct {
 	env                            *envRead    // halogen.env, read once a run (enginecmd.go)
 	tpmMode                        string      // tang-unlock's --tpm
 	st                             map[string]any
-	suffix                         string // the running edition's tag suffix
+	suffix                         string         // the running edition's tag suffix
+	sigs                           chan os.Signal // INT/TERM/HUP noted for a whole command (settings: checkSig)
 }
 
 type osExit struct{ code int }
@@ -731,6 +734,7 @@ func (r *osRun) wait(cmd *exec.Cmd) error {
 		err = cmd.Run()
 	}
 	signal.Stop(sigs)
+	r.drainSigs() // wait answers what came while the child ran
 	if r.trapping {
 		return err
 	}
@@ -743,6 +747,35 @@ func (r *osRun) wait(cmd *exec.Cmd) error {
 			}
 		default:
 			return err
+		}
+	}
+}
+
+// noteSigs makes INT/TERM/HUP no longer end halos at once for the rest of a command: checkSig,
+// called after each step on the main goroutine, ends it there (128+n), so its defers run (the
+// settings screen's private folder goes). While a child runs, wait handles them as before.
+func (r *osRun) noteSigs() {
+	r.sigs = make(chan os.Signal, 4)
+	signal.Notify(r.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+}
+
+func (r *osRun) checkSig() {
+	if r.sigs == nil {
+		return
+	}
+	select {
+	case s := <-r.sigs:
+		panic(osExit{128 + int(s.(syscall.Signal))})
+	default:
+	}
+}
+
+func (r *osRun) drainSigs() {
+	for r.sigs != nil {
+		select {
+		case <-r.sigs:
+		default:
+			return
 		}
 	}
 }

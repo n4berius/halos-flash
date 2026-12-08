@@ -88,7 +88,7 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 	cmd, words := args[0], args[1:]
 	for _, w := range words {
 		if w == "-h" || w == "--help" {
-			fmt.Fprint(stdout, engineUsage+featureUsage)
+			fmt.Fprint(stdout, engineUsage+featureUsage+settingsUsage)
 			return 0
 		}
 	}
@@ -129,6 +129,8 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 		r.webSearchCmd(words)
 	case "bench":
 		r.benchCmd(words)
+	case "settings":
+		r.settingsCmd(words)
 	}
 	return 0
 }
@@ -181,7 +183,9 @@ func (r *osRun) startHalogen(verb string) {
 func (r *osRun) asOwner(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.Command("runuser", append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)...)
 	cmd.Stdin = stdin
-	return cmd.Output()
+	out, err := cmd.Output()
+	r.checkSig()
+	return out, err
 }
 
 // readAsOwner reads one of halogen's files as halogen, at most limit bytes and 5 seconds: halogen

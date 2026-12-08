@@ -32,6 +32,11 @@ func TestHalogenctlScript(t *testing.T) {
 	runShellTest(t, "halogenctl.sh", "bash", "script", "jq", "flock")
 }
 
+// halogenctl hands its settings screen to halos (the screen itself stays settings-tui).
+func TestSettingsScript(t *testing.T) {
+	runShellTest(t, "settings.sh", "bash", "script", "python3", "flock")
+}
+
 // runShellTest runs one of tests/*.sh with this test binary as halos.
 func runShellTest(t *testing.T, script string, needs ...string) {
 	for _, p := range needs {

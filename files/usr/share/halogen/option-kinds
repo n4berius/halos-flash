@@ -1,4 +1,4 @@
-# What each Halogen option takes, for the settings screen (sudo halogenctl settings): how it asks for a
+# What each Halogen option takes, for the settings screen (sudo halos settings): how it asks for a
 # value, which values it accepts, a few presets and an example. Read from Halogen's docs/FLAGS.md (0.21.0):
 # check this file with each Halogen pin (tests/settings.sh fails when an allowed option has no line).
 # Tab-separated: name, kind, accepted, presets, hint.

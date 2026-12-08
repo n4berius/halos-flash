@@ -2,7 +2,7 @@ package main
 
 // The Settings screen: halOS's own switches and every Halogen option, as they are now, each
 // with what it takes and the command that changes it today. Enter opens an editor that checks
-// a new value the way the settings screen (halogenctl settings) does, and keeps it as a preview:
+// a new value the way the settings screen (halos settings) does, and keeps it as a preview:
 // nothing is written. Saving comes later (a root service with a fixed list of actions); the
 // editor and its checks are the part that stays.
 
@@ -532,7 +532,7 @@ func halogenSettings(ctx context.Context, c Config) ([]Setting, error) {
 		known[o.Name] = true
 		s := Setting{Group: "Halogen: " + cut(clean(o.Section), 40), Name: o.Name, About: cut(clean(o.About), 600),
 			Default: cut(clean(o.Default), 200), Kind: kinds[o.Name],
-			Command: "sudo halogenctl settings (or sudoedit /srv/configs/halogen.env), then restart Halogen"}
+			Command: "sudo halos settings (or sudoedit /srv/configs/halogen.env), then restart Halogen"}
 		if o.HasHalOS {
 			s.Default = cut(clean(o.HalOS), 200) + " (halOS), Halogen's: " + orDash(s.Default)
 		}
