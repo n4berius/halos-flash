@@ -71,7 +71,7 @@ done
 m="${HALOGEN_MODELS_DIR:-/srv/models}"
 for f in qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn qwen38-flash-next-vision.hgn tokenizer; do
   if [ -L "$m/$f" ]; then
-    fail "$m/$f is a link. Restart Halogen (sudo halogenctl restart): the fetch removes it and downloads the file again"
+    fail "$m/$f is a link. Restart Halogen (sudo halos restart): the fetch removes it and downloads the file again"
   fi
 done
 for d in "$m/tokenizer" "$m/npu"; do
@@ -79,9 +79,9 @@ for d in "$m/tokenizer" "$m/npu"; do
   # A folder its owner can't list hides what is in it (find skips it with an error): that counts
   # too, as does find failing at all.
   if ! odd="$(find "$d" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) -o \( -type d ! -perm -u=rx \) \) -print -quit 2>/dev/null)"; then
-    fail "$d can't be read through. Restart Halogen (sudo halogenctl restart): the fetch opens it up and cleans it"
+    fail "$d can't be read through. Restart Halogen (sudo halos restart): the fetch opens it up and cleans it"
   elif [ -n "$odd" ]; then
-    fail "$(printf '%s' "$odd" | tr -cd '[:print:]') is a link or not a plain file. Restart Halogen (sudo halogenctl restart): the fetch removes it and downloads what is missing"
+    fail "$(printf '%s' "$odd" | tr -cd '[:print:]') is a link or not a plain file. Restart Halogen (sudo halos restart): the fetch removes it and downloads what is missing"
   fi
 done
 
@@ -101,7 +101,7 @@ if [ "${mem_gib:-0}" -lt 100 ]; then
   # With no choice (auto) the 27B is what memory wanted, so it isn't ready yet.
   choice="$(head -n 1 "${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
   hint="serve Qwen3.8-27B (sudo halogenctl flash use auto) or Qwen4-35B-A3B (sudo halogenctl flash pull 35b-a3b, then flash use 35b-a3b)"
-  [ -n "$choice" ] && [ "$choice" != auto ] || hint="let Qwen3.8-27B download: sudo halogenctl fetch-logs (or sudo halogenctl flash pull 27b)"
+  [ -n "$choice" ] && [ "$choice" != auto ] || hint="let Qwen3.8-27B download: sudo halos fetch-logs (or sudo halogenctl flash pull 27b)"
   [[ "$mid" == qwen3.8-27b-* || "$mid" == qwen4-35b-a3b* ]] \
     || fail "the OS sees ${mem_gib:-0} GiB, too little for the Flash model. Set the BIOS UMA frame buffer to its explicit minimum, not Auto, or $hint"
 fi

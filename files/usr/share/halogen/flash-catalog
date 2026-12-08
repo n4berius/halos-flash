@@ -11,7 +11,7 @@
 #   flash-catalog.sums (taken at that commit), then runs Halogen's verify.
 #   scripts/flash-catalog-update.sh moves the commits.
 # access: open, or gated (ask the author for access on Hugging Face with the account whose token
-#   is set: sudo halogenctl hf-token).
+#   is set: sudo halos hf-token).
 # GiB: the checkpoint file alone (the lookup table, about 48 GiB for Flash-Next and 19 GiB for
 #   Qwen4-35B-A3B, comes too unless it is identical to Peonist's, which is copied).
 # Only .hgn checkpoints are listed: a repository's GGUF, safetensors, loom, basalt or strata files

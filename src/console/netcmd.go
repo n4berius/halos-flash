@@ -491,7 +491,7 @@ func (r *osRun) upsSwitch(t, user, pw, was string, on, active func() bool, helpe
 	signal.Stop(sigs)
 	switch lg {
 	case "connected notlisted":
-		r.say("Note: upsmon is connected, but the server doesn't list it as logged in yet. sudo halogenctl selftest checks again (ups-login).")
+		r.say("Note: upsmon is connected, but the server doesn't list it as logged in yet. sudo halos selftest checks again (ups-login).")
 	case "connected unknown":
 		r.say("Note: upsmon is connected; the server couldn't be asked whether it is logged in.")
 	}

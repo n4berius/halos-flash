@@ -87,7 +87,7 @@ write_new() { rm -f -- "$1" && ( set -C; cat > "$1" ); }
 # Halogen's start refuses them: preflight).
 for f in npu decider LFM custom flash; do
   if [ -L "$models/$f" ]; then
-    echo "halogen-fetch: $models/$f is a link, not a folder: sudo systemctl restart halogen-prepare.service, then sudo halogenctl restart" >&2; exit 1
+    echo "halogen-fetch: $models/$f is a link, not a folder: sudo systemctl restart halogen-prepare.service, then sudo halos restart" >&2; exit 1
   fi
 done
 mkdir -p "$npu_dir" || exit 1
@@ -212,7 +212,7 @@ if [ "$small" = 1 ] && ! official_there; then
   echo "halogen-fetch: not downloading the Flash model (about 118 GB), which this machine's memory can't run. To download and serve it anyway: sudo halogenctl flash use official"
   # Then there is nothing else to serve: Halogen isn't started on files that aren't there.
   if [ "$(sed -n 's/^verified=//p' "$models/flash/qwen3.8-27b/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
-    echo "halogen-fetch: Qwen3.8-27B isn't ready (above), and the Flash model isn't downloaded, so Halogen can't start. Try again: sudo halogenctl restart" >&2
+    echo "halogen-fetch: Qwen3.8-27B isn't ready (above), and the Flash model isn't downloaded, so Halogen can't start. Try again: sudo halos restart" >&2
     exit 1
   fi
   # render-config checks more than that line (the checkpoint file, links): whatever made it fall
@@ -266,7 +266,7 @@ if [ -s "$hf_token" ]; then
   token_args=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token)
   echo "halogen-fetch: using your Hugging Face token"
 else
-  echo "halogen-fetch: no Hugging Face token; downloads are anonymous. Add one with: sudo halogenctl hf-token"
+  echo "halogen-fetch: no Hugging Face token; downloads are anonymous. Add one with: sudo halos hf-token"
 fi
 
 
@@ -281,7 +281,7 @@ own_bases=""
 # prepare does at boot). A link in its place is refused: the tmpfs would land on whatever it points
 # to, and Halogen's start refuses it anyway (preflight).
 if [ -L "$models/.prompt-cache" ]; then
-  echo "$models/.prompt-cache is a link, not a folder. Remove it, then start again: sudo halogenctl restart" >&2; exit 1
+  echo "$models/.prompt-cache is a link, not a folder. Remove it, then start again: sudo halos restart" >&2; exit 1
 fi
 [ -d "$models/.prompt-cache" ] || mkdir -m 0700 "$models/.prompt-cache" || exit 1
 hide_cache=(--tmpfs "/models/.prompt-cache:ro,size=4k,notmpcopyup")
@@ -303,7 +303,7 @@ if [ -n "$need_probe" ]; then
   case "$?" in
     0) ;;
     3) echo "halogen-fetch: the configured models cannot be fetched; fix /srv/configs/halogen.env" >&2; exit 1 ;;
-    *) echo "halogen-fetch: could not check your own NPU checkpoints. Try again with: sudo halogenctl restart" >&2; exit 1 ;;
+    *) echo "halogen-fetch: could not check your own NPU checkpoints. Try again with: sudo halos restart" >&2; exit 1 ;;
   esac
   # The probe read untrusted checkpoints, so its answers are checked here, outside it: only
   # "path=model" lines, with a plain model name, reach the download container.
@@ -433,7 +433,7 @@ if [ -e "$unchecked" ] && [ "$skip_flash" = 0 ]; then
     fi
   done
   if [ -n "$bad" ]; then
-    echo "halogen-fetch: these files didn't match this release's hashes and were removed:$bad. Download them again: sudo halogenctl restart" >&2
+    echo "halogen-fetch: these files didn't match this release's hashes and were removed:$bad. Download them again: sudo halos restart" >&2
     exit 1
   fi
   rm -f -- "$unchecked"

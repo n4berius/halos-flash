@@ -104,6 +104,7 @@ type osEnv struct {
 	httpsEtc, endpoint, lockDir                                            string        // https.env's folder; the endpoint helper; root's lock folder
 	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
+	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
 	in                                                                     *bufio.Reader
@@ -166,6 +167,7 @@ func osHooks() osEnv {
 	e.httpsEtc = hook("HALOS_HTTPS_ETC", "/etc/halos")
 	e.endpoint = hook("HALOS_ENDPOINT_HELPER", "/usr/libexec/halogen/endpoint")
 	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // halogenctl's gpu_lock folder
+	e.eng = engineHooks(hook)
 	e.acmeWait, e.httpsNap = 300*time.Second, time.Second
 	if n, err := strconv.Atoi(hook("HALOS_ACME_WAIT", "")); err == nil && n >= 0 {
 		e.acmeWait = time.Duration(n) * time.Second
@@ -719,7 +721,12 @@ func (r *osRun) run(name string, args ...string) error {
 func (r *osRun) wait(cmd *exec.Cmd) error {
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	err := cmd.Run()
+	var err error
+	if cmd.Process != nil { // already started (halogenRun reads its output first)
+		err = cmd.Wait()
+	} else {
+		err = cmd.Run()
+	}
 	signal.Stop(sigs)
 	if r.trapping {
 		return err
@@ -754,7 +761,7 @@ func (r *osRun) finish() {
 	}
 	out, _ := exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
-		r.say("Not rebooting: Halogen is downloading models (sudo halogenctl fetch-logs). Reboot when it is done.")
+		r.say("Not rebooting: Halogen is downloading models (sudo halos fetch-logs). Reboot when it is done.")
 		return
 	}
 	r.say("Rebooting now.")

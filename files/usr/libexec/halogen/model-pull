@@ -105,7 +105,7 @@ trap cleanup EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM HUP
 podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1 || true
 if ! podman image exists "$HALOGEN_IMAGE"; then
-  echo "The Halogen image isn't downloaded yet. Let the first boot finish: sudo halogenctl fetch-logs" >&2
+  echo "The Halogen image isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs" >&2
   exit 1
 fi
 

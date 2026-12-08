@@ -448,7 +448,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		"sudo halogenctl flash use <name>", &Kind{Kind: "form", Form: nameRe, Presets: []string{"auto", "official", "27b", "35b-a3b"}, MaxLen: 80,
 			Hint: "auto, official, flash-next, 27b, 35b-a3b, or a checkpoint you pulled"})
 	add(hg, "API key", h.APIKey, "/etc/halos/api-key-off", "on", "Whether the API asks for the key. Off lets anyone who reaches port 8731 use it.",
-		"sudo halogenctl api-key on|off", onOffKind)
+		"sudo halos api-key on|off", onOffKind)
 	add(hg, "Request records", onOff(exists(filepath.Join(c.Etc, "containers/systemd/users/970/halogen.container.d/20-records.conf"))),
 		"a Quadlet drop-in", "off", "Halogen's own record of each request in /srv/logs/halogen (text off unless HALOGEN_RECORD_TEXT says).",
 		"sudo halogenctl records on|off", onOffKind)

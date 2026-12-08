@@ -25,8 +25,8 @@ case "${1:-}" in
 esac
 
 [ -n "${HALOGEN_IMAGE:-}" ] || die "no Halogen image named in the release file"
-podman image exists "$HALOGEN_IMAGE" || die "Halogen's image isn't here yet; let the first download finish (sudo halogenctl fetch-logs)"
-curl -sf -m 5 -o /dev/null "$api/health" || die "Halogen isn't answering on $api. Check: sudo halogenctl status"
+podman image exists "$HALOGEN_IMAGE" || die "Halogen's image isn't here yet; let the first download finish (sudo halos fetch-logs)"
+curl -sf -m 5 -o /dev/null "$api/health" || die "Halogen isn't answering on $api. Check: sudo halos status"
 [ -r "$configs/api-key" ] || die "cannot read $configs/api-key"
 
 # What the numbers depend on. Printable characters only: some of it comes from firmware.
@@ -59,7 +59,7 @@ HALOGEN_API_KEY="$(head -n 1 "$configs/api-key")" podman run --rm --pull=never -
   --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges -e HALOGEN_API_KEY \
   --entrypoint python3 "$HALOGEN_IMAGE" -I -c "$cold" /halogen/tools/halogen-bench.py \
   --api "$api" -p "$pp" -n "$tg" -r "$reps" --json > "$raw" \
-  || die "the measurement failed; see above, and sudo halogenctl logs"
+  || die "the measurement failed; see above, and sudo halos logs"
 # The tool prints two header lines before its JSON. Keep the JSON, with every control character
 # taken out of its text: it came from the server, and ends up on root's terminal.
 if ! sed -n '/^{/,$p' "$raw" | jq 'walk(if type == "string" then gsub("[[:cntrl:]]"; "") else . end)' > "$raw.json" 2>/dev/null ||

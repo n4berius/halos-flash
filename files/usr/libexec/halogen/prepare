@@ -47,11 +47,11 @@ fi
 as_halogen sh -c '[ -e "$1" ] || [ -L "$1" ] || install -m 0640 "$2" "$1"' \
   sh "$configs/halogen.env" "${HALOGEN_ENV_DEFAULT:-/usr/share/halogen/halogen.env.default}"
 # halogen.env is yours and never changes after the first boot. Beside it, a reference of every
-# option this release offers, rewritten at every boot (sudo halogenctl options --new: what's new).
+# option this release offers, rewritten at every boot (sudo halos options --new: what's new).
 # shellcheck disable=SC2016
 as_halogen sh -c 'umask 027
   { echo "# Reference only: every option this halOS release offers, rewritten at every boot."
-    echo "# Copy a line into halogen.env to use it. Options you do not mention yet: sudo halogenctl options --new"
+    echo "# Copy a line into halogen.env to use it. Options you do not mention yet: sudo halos options --new"
     echo; cat "$2"; } > "$1.new" && mv -f "$1.new" "$1"' \
   sh "$configs/halogen.env.example" "${HALOGEN_ENV_DEFAULT:-/usr/share/halogen/halogen.env.default}" \
   || echo "halogen-prepare: could not write halogen.env.example (a reference only; nothing else is affected)" >&2

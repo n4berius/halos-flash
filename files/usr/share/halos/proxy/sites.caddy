@@ -30,7 +30,7 @@
 	handle_errors 502 503 {
 		header Content-Type application/json
 		header Retry-After 30
-		respond `{"error":{"type":"unavailable","message":"Halogen isn't answering yet (starting, downloading or stopped): sudo halogenctl status"}}` 503
+		respond `{"error":{"type":"unavailable","message":"Halogen isn't answering yet (starting, downloading or stopped): sudo halos status"}}` 503
 	}
 }
 

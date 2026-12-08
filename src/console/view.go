@@ -278,7 +278,7 @@ func (m *model) engineBody(w int) string {
 			b = append(b, row("Engine", lw, badge("up")), sDim.Render("  no live numbers: "+cut(m.snapErr, 60)),
 				sDim.Render("  (sudo systemctl status halos-engine)"))
 		} else {
-			b = append(b, row("Engine", lw, badge("down")), sDim.Render("  no answer on /health: sudo halogenctl logs"))
+			b = append(b, row("Engine", lw, badge("down")), sDim.Render("  no answer on /health: sudo halos logs"))
 		}
 	}
 	return strings.Join(b, "\n")
@@ -528,7 +528,7 @@ func (m *model) viewHealth(h int) string {
 		head = append(head, sBad.Render(" The selftest didn't finish: "+m.stErr))
 	default:
 		return "\n " + sBold.Render("Press r to run the selftest.") + "\n\n " +
-			sDim.Render("It checks the hardware and the setup and changes nothing (sudo halogenctl selftest).") + "\n " +
+			sDim.Render("It checks the hardware and the setup and changes nothing (sudo halos selftest).") + "\n " +
 			sDim.Render("It takes about a minute.")
 	}
 	if m.header != nil {

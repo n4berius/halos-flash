@@ -36,6 +36,12 @@ export HALOGEN_ALLOWED_FILE="$repo/variants/npu/usr/share/halogen/options.allowe
 export HALOGEN_LOCKED_FILE="$repo/files/usr/share/halogen/locked.env"
 export HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
 ctl="$repo/files/usr/bin/halogenctl"
+# halogenctl hands its engine commands (status, start, api-key...) to halos: a binary is needed.
+# shellcheck source=tests/halos-bin.sh
+. "$repo/tests/halos-bin.sh"
+halos_bin || exit 0
+# root by default; a test says otherwise with FAKE_UID (halogenctl) or HALOS_FAKE_UID (halos).
+f id 'if [ "$1" = -u ] && [ $# = 1 ]; then echo "${FAKE_UID:-0}"; else exec /usr/bin/id "$@"; fi'
 # Enough memory for the Flash model unless a test says otherwise.
 printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; export HALOGEN_MEMINFO="$work/meminfo"
 ok() { echo "ok: $*"; }
@@ -89,6 +95,7 @@ fi
 grep -q 'Another halogenctl command is using the GPU' "$work/out" || { cat "$work/out" >&2; exit 1; }
 for cmd in restart start; do
   if "$ctl" "$cmd" > "$work/out" 2>&1 || grep -q "$cmd halogen.service" "$work/log"; then echo "$cmd ran during a flash check" >&2; exit 1; fi
+  grep -q 'Another command is using the GPU' "$work/out" || { cat "$work/out" >&2; echo "$cmd didn't say the GPU is busy" >&2; exit 1; }
 done
 exec 7>&-
 ok "a restart, and model pull's restart, wait for a flash check's GPU"
@@ -176,7 +183,7 @@ for cmd in options config status; do
   grep -qx 'Set more than once in halogen.env (only the last line counts): HALOGEN_KV8' "$work/out" \
     || { cat "$work/out" >&2; echo "$cmd didn't name the setting set twice (and only that one)" >&2; exit 1; }
 done
-grep -q "runuser -u halogen -- env -C / grep -oE" "$work/log" || { echo "the duplicate check read halogen.env as root" >&2; exit 1; }
+grep -q "runuser -u halogen -- env -C / cat $work/configs/halogen.env" "$work/log" || { echo "the duplicate check read halogen.env as root" >&2; exit 1; }
 rm "$work/configs/halogen.env"
 if HALOGEN_ENV_TEMPLATE="$template" "$ctl" options --new > "$work/out" 2>&1; then echo "options ran without a readable halogen.env" >&2; exit 1; fi
 grep -q 'Run it with sudo' "$work/out" || { cat "$work/out" >&2; exit 1; }
@@ -609,7 +616,6 @@ export HALOGEN_RECORDS_DROPIN="$work/dropin.d/20-records.conf" HALOGEN_LOGS_DIR=
 mkdir -p "$work/logs/halogen"
 printf 'HALOGEN_IMAGE=ghcr.io/peonist-ai/halogen-flash-server@sha256:abc\n' > "$work/release.env"
 export HALOGEN_RELEASE_FILE="$work/release.env"
-f id 'if [ "$1" = -u ]; then echo "${FAKE_UID:-0}"; else exec /usr/bin/id "$@"; fi'
 # setpriv as halogen: log it, then run what follows env (the fake systemctl below).
 f setpriv 'echo "setpriv $*" >> "$FAKE/log"; while [ $# -gt 0 ] && [ "$1" != env ]; do shift; done; exec "$@"'
 f curl 'h="${FAKE_HEALTH:-}"; [ -n "$h" ] || h="{\"status\":\"ok\"}"; echo "$h"'

@@ -627,6 +627,21 @@ name, but allows saying halOS runs Halogen.
   halos for every command (unknown ones get the usage, exit 2); setup's HTTPS step runs
   `HALOS_CTL`, default `/usr/bin/halos`. halosd's actions still name halosctl (its audit rule),
   until the final removal.
+  Group 5 (#227, owner chose flat names, the same as halogenctl's): `halos status|start|restart|
+  stop|logs|fetch-logs|doctor|config|options|selftest|api-key|hf-token` (`src/console/enginecmd.go`;
+  `engineEnv` hooks as halogenctl's: `HALOGEN_CONFIGS_DIR`, `_MODELS_DIR`, `_STATE_DIR`,
+  `_MEMINFO`, `_ALLOWED_FILE`, `_LOCKED_FILE`, `_ENV_TEMPLATE`, `_SEARCH_DROPIN`,
+  `HALOS_API_KEY_OFF_FILE`; never one for the selftest's path). Every one needs root (halogenctl's
+  bare `status` half-worked without). Halogen's files are read as halogen (`asOwner`: `runuser -u
+  halogen -- env -C / cat|head|test|rm|sh`), scripts run through `halogenRun` (systemd-run in
+  halogen's manager, stdin /dev/null, output cleaned line by line: `cleanText` keeps tab and line
+  breaks, a CR becomes a line break), `wait` takes an already started command; `status --json` is
+  built in Go (no jq), same keys; `logs` takes only a number of lines; `gpuLock` flocks the same
+  `gpu.lock` as halogenctl's `gpu_lock` (75 when held). halogenctl's top `case` execs halos for
+  them (root check with `id -u` first); `tests/halogenctl.sh` sources `tests/halos-bin.sh` (skips
+  without a binary) and fakes `id`; Go test `TestHalogenctlScript`. Machine messages name `sudo
+  halos <command>` for these; setup and halosd still run `halogenctl hf-token|restart|api-key`
+  (which hands over) until the final removal.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the
