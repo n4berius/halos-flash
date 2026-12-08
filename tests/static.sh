@@ -259,26 +259,28 @@ assert cf.index('downgrade /tmp/crun.rpm') < cf.index('rpm -U /tmp/k/*.rpm') < c
 b = open("scripts/build.sh").read()
 assert '"KERNEL_TRACK=$KERNEL_TRACK"' in b and '"KERNEL_NEXT_SHA256=$KERNEL_NEXT_SHA256"' in b, "build.sh doesn't pass kernel-next's pins"
 assert "kernel-next" in open(".github/workflows/build.yml").read() and "HALOS_EXPECT_KERNEL" in open(".github/workflows/build.yml").read(), "kernel-next isn't built or install-tested"
-# main's ruleset requires "build (npu)" and "build (no-npu)": the Fedora-kernel jobs must keep those names.
+# main's ruleset requires "build and test", the one job that builds and tests (owner's choice,
+# December 2026), and the job keeps that name.
 ruleset = json.load(open(".github/rulesets/protect-main.json"))
 required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
-assert {"build (npu)", "build (no-npu)"} <= required and "name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})" in open(".github/workflows/build.yml").read(), "the build jobs no longer report the check names main requires"
-for job in ("build", "iso"):
-    assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, linux-next's linux-next, the tags that are pushed"
+bw0 = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
+assert required == {"build and test"} and bw0["build-and-test"]["name"] == "build and test", "main's required check and the job's name differ"
+# The test-kernel image is tagged kernel-next, linux-next's linux-next: the tags that are pushed.
+assert 'if [ "$kernel" = next ]; then tag=kernel-next; elif [ "$line" = linux-next ]; then tag=linux-next; else tag=; fi' in str(bw0["build-and-test"]["steps"]), "build.yml tags the images differently from what the registry jobs push"
 # Self-hosted runner (owner's choice, December 2026, docs/RUNNER.md): the jobs that only read and
 # build run where vars.HALOS_RUNNER says (Dependabot's on GitHub's runners), clean the runner first
 # and last; every job that holds a secret or a write token runs where vars.HALOS_TRUSTED_RUNNER
 # says, GitHub's runners by default, so pull request code never shares a machine with the key.
-untrusted_runs = "${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
+untrusted_runs = "${{ fromJSON(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') && (vars.HALOS_PUBLISH_RUNNER || '\"ubuntu-24.04\"') || (github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
 trusted_runs = "${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '\"ubuntu-24.04\"') }}"
 for wf in glob.glob(".github/workflows/*.yml"):
     for name, job in yaml.safe_load(open(wf))["jobs"].items():
         steps = job.get("steps", [])
         assert steps and steps[-1].get("name") == "Clean up the runner" and steps[-1].get("if") == "always() && runner.environment == 'self-hosted'", f"{wf} {name}: the last step must clean up a self-hosted runner"
         secret = "environment" in job or any(v == "write" for v in (job.get("permissions") or {}).values()) or "secrets." in str(job)
-        if wf.endswith("build.yml") and name in ("prepare", "check", "helper", "helpers-whole", "build", "iso"):
+        if wf.endswith("build.yml") and name == "build-and-test":
             assert not secret, f"{wf} {name}: a job on the shared runner must hold no secret or write token"
-            assert job["runs-on"] == untrusted_runs, f"{wf} {name}: runs-on must follow vars.HALOS_RUNNER"
+            assert job["runs-on"] == untrusted_runs, f"{wf} {name}: runs-on must follow vars.HALOS_RUNNER (vars.HALOS_PUBLISH_RUNNER for a run that publishes)"
             assert any(s.get("name") == "Clean the runner before starting" for s in steps), f"{wf} {name}: clean the runner before starting"
         else:
             assert job["runs-on"] == trusted_runs, f"{wf} {name}: a job with secrets or write tokens must follow vars.HALOS_TRUSTED_RUNNER"
@@ -288,8 +290,10 @@ for wf in glob.glob(".github/workflows/*.yml"):
 bw = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
 for job in ("push", "sign", "publish"):
     j = bw[job]
-    assert "needs.prepare.outputs.line" not in str(j.get("env")) and "needs.prepare.outputs" not in str(j["strategy"]["matrix"]), f"build.yml's {job} job: channel or kernel from prepare"
+    assert all(k in ("publish",) or k.startswith(("digest-", "tested-")) for k in bw["build-and-test"]["outputs"]), "the build and test job hands on more than the digests and whether to publish"
+    assert "needs.build-and-test.outputs" not in str(j["env"]["CHANNEL"]) + str(j["env"]["PENDING"]) + str(j["env"]["IMAGE_TAG"]) + str(j["strategy"]["matrix"]), f"build.yml's {job} job: channel or kernel from the shared runner"
     assert "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next')" in j["if"], f"build.yml's {job} job: runs on a pull request or another branch"
+    assert job != "publish" or '[ "$TESTED" = "$DIGEST" ]' in str(j["steps"]), "build.yml's publish job: the NPU image must be the tested digest"
     assert j["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || github.ref == 'refs/heads/linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: IMAGE_TAG"
 for wf in glob.glob(".github/workflows/*.yml"):
     assert "apt-get" not in open(wf).read() and "/usr/share/dotnet" not in open(wf).read(), f"{wf}: install or delete through scripts/ci-runner.sh, which skips it on a self-hosted runner"
@@ -390,42 +394,36 @@ for wf in ("build", "release", "refresh"):
         for step in job.get("steps", []):
             if any(k.startswith("COSIGN_") for k in (step.get("env") or {})):
                 assert step.get("name") == "Sign" and "sign-image.sh" in step["run"] and "\n" not in step["run"].strip(), (wf, step.get("name"))
-# build.yml is one staged pipeline: prepare, then check and one job per helper (#122), then the
-# image jobs, the install tests, and on main push, sign and publish. Only the registry jobs hold
-# write rights; only sign has the signing environment; nothing that builds can push or sign.
+# build.yml: one job builds and tests (owner's choice, December 2026), then on main push, sign and
+# publish. Only the registry jobs hold write rights; only sign has the signing environment;
+# nothing that builds can push or sign.
 bw = yaml.safe_load(open(".github/workflows/build.yml").read())
 bj = bw["jobs"]
+bt = bj["build-and-test"]
 assert bw.get("permissions") == {"contents": "read"}, "build.yml's default rights aren't read-only"
-for name in ("prepare", "check", "helper", "build", "iso"):
-    assert bj[name]["permissions"] == {"contents": "read"} and "environment" not in bj[name], f"build.yml's {name} job holds write rights"
-    assert not any(w in st.get("run", "") for st in bj[name]["steps"] for w in ("docker://", "sign-image", " login ", "secrets.")) and "secrets." not in str(bj[name]), f"build.yml's {name} job pushes, signs or holds a secret"
-assert bj["check"].get("needs") is None and "check" not in bj["build"]["needs"], "the images shouldn't wait for the check job"
-assert "check" in bj["sign"]["needs"], "signing must wait for the check job"
-assert bj["helper"]["needs"] == "prepare" and "helper" in bj["build"]["needs"], "the image jobs don't take the helper jobs' programs"
-parts = subprocess.run(["scripts/build-helpers.sh", "--parts"], capture_output=True, text=True, check=True).stdout.split()
-assert bj["helper"]["strategy"]["matrix"]["helper"] == parts, "build.yml's helper jobs aren't scripts/build-helpers.sh's PARTS"
-assert 'scripts/ci-unpack-helpers.sh' in str(bj["build"]["steps"]) and 'HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh' in str(bj["build"]["steps"]), "build.yml's image jobs don't use the helper jobs' programs"
+assert set(bj) == {"build-and-test", "push", "sign", "publish"}, "build.yml has other jobs than build and test and the registry jobs"
+assert bt["permissions"] == {"contents": "read"} and "environment" not in bt, "build and test holds write rights"
+assert not any(w in st.get("run", "") for st in bt["steps"] for w in ("docker://", "sign-image", " login ", "secrets.")) and "secrets." not in str(bt), "build and test pushes, signs or holds a secret"
+# The order the owner chose: checks, helpers, images, image checks, installer, install test.
+order = [st.get("name", st.get("uses", "")) for st in bt["steps"]]
+idx = lambda n: order.index(n)
+assert idx("See what changed") < idx("Run checks") < idx("Build the helpers") < idx("Build the images") < idx("Check the images") < idx("Build the USB installer") < idx("Install and boot with Secure Boot on") < idx("Record the pass"), "build and test's steps are out of order"
+assert 'HALOS_HELPERS="$RUNNER_TEMP/helpers" scripts/build.sh' in str(bt["steps"]), "the images don't use the helpers built in the job"
 assert bj["push"]["permissions"] == {"contents": "read", "packages": "write"} and "environment" not in bj["push"], "push needs packages only"
 assert bj["publish"]["permissions"] == {"contents": "read", "packages": "write"} and "environment" not in bj["publish"], "publish needs packages only"
 assert bj["sign"]["environment"] == "signing" and bj["sign"]["permissions"].get("id-token") == "write", "sign must run in the signing environment"
 for name, job in bj.items():
     assert name == "sign" or "environment" not in job, f"build.yml's {name} job uses an environment"
 for name in ("push", "sign", "publish"):
-    assert "needs.prepare.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main"
-assert 'publish=true; iso=true; fi' in str(bj["prepare"]["steps"]) and '"$EVENT" != pull_request' in str(bj["prepare"]["steps"]), "only main's runs may publish"
-assert "iso" in bj["sign"]["needs"] and "tested-" in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
-# The digest each later job uses comes from the build job's outputs (one per leg), never from an artifact.
-legs = {f"digest-{v}-{k}" for v in ("npu", "no-npu") for k in ("fedora", "next")}
-assert set(bj["build"]["outputs"]) == legs and all(v == "${{ steps.save.outputs.%s }}" % k for k, v in bj["build"]["outputs"].items()), "build.yml's build job doesn't name every leg's digest"
-for name in ("iso", "push", "sign", "publish"):
-    assert bj[name]["env"]["DIGEST"] == "${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}" and "build" in bj[name]["needs"], f"build.yml's {name} job doesn't take the build job's digest"
-    assert "needs.build.result" not in bj[name]["if"], f"build.yml's {name} job waits for every build leg: one failed edition would stop the others"
+    assert "needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main or after a failed build and test"
+    assert bj[name]["env"]["DIGEST"] == "${{ needs.build-and-test.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}", f"build.yml's {name} job doesn't take the job's digest"
+assert 'publish=true; iso=true; fi' in str(bt["steps"]) and '"$EVENT" != pull_request' in str(bt["steps"]), "only main's runs may publish"
+assert "push" in bj["sign"]["needs"] and '[ "$TESTED" = "$DIGEST" ]' in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
 assert 'git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't its branch's newest commit"
-# Only main and linux-next publish, and only from a push, the weekly run or a manual run.
-prep = str(bj["prepare"]["steps"])
+# Only main and the long-lived branches publish, and only from a push, the weekly run or a manual run.
+prep = str(bt["steps"])
 assert 'case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac' in prep and "branches: [main, linux-next, kernel-next]" in open(".github/workflows/build.yml").read(), "build.yml publishes from another branch"
 assert re.search(r"refs/\(heads/main\|heads/linux-next\|heads/kernel-next\|tags/v\.\+\)", open("scripts/sign-image.sh").read()), "sign-image.sh's keyless identity must name exactly the publishing refs"
-assert '{"context": "check"}' in open(".github/rulesets/protect-main.json").read(), "the check job isn't a required check in the ruleset"
 # udisks2 (kept for fwupd, #106) is root's alone: a polkit rule refuses everyone else, and halogen
 # can't reach it on the bus.
 rules = open("files/usr/share/polkit-1/rules.d/10-halos-udisks2.rules").read()

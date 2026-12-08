@@ -1,6 +1,6 @@
 ---
 name: install-test-debugger
-description: Debug a failed halOS VM install test (the `install test (…)` jobs, tests/iso-install.sh and tests/vm-login.py): serial log, Anaconda output, probe scripts, selftest lines. Give it a run id, job id or PR number. It reads and reports; it changes nothing.
+description: Debug a failed halOS VM install test (the install steps of the `build and test` job, tests/iso-install.sh and tests/vm-login.py): serial log, Anaconda output, probe scripts, selftest lines. Give it a run id, job id or PR number. It reads and reports; it changes nothing.
 tools: Read, Grep, Glob, Bash
 ---
 

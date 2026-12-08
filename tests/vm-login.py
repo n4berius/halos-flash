@@ -1,6 +1,6 @@
 """Log in at a VM console through the QEMU monitor and capture a report on serial.
 
-Usage: vm-login.py monitor.sock serial.log out-dir [plain|luks|luks-stale|luks-enroll|ssh-enroll|tpm|tpm-tang|tang|tang-down]
+Usage: vm-login.py monitor.sock serial.log out-dir [plain|luks|luks-stale|luks-enroll|ssh-enroll|tpm|tpm-tang|tang|tang-down|recovery|recovery-luks]
 With HALOS_TEST_SSH_UNLOCK=1, luks-stale also reports unlocking over SSH, which the installer set up.
   luks         type the disk passphrase, which must be asked for
   luks-stale   as luks, then enroll the TPM against a changed PCR 7 (as if the Secure Boot
@@ -10,8 +10,12 @@ With HALOS_TEST_SSH_UNLOCK=1, luks-stale also reports unlocking over SSH, which 
   tpm          fail if the passphrase is asked for: the TPM must unlock the disk by itself
   tpm-tang     as tpm, then bind the disk to the TPM and a tang server (#44) and power off
   tang         the passphrase is never typed, so reaching the login proves the TPM and the tang
-               server unlocked the disk; report on the unlock and power off
+               server unlocked the disk; report on the unlock, set the next boot to a recovery
+               boot, and let upsmon power it off
   tang-down    as luks with the tang server gone: the passphrase must be asked for; stops at the login
+  recovery     a recovery boot: tty1 is a root shell; report on recovery and lockdown, power off
+  recovery-luks  as recovery, after typing the disk passphrase, which must be asked for (the NPU
+               run's fifth boot: the tang server is gone)
 
 The long command lines (the report, the selftest, HTTPS and SSH unlock) aren't typed: typing goes
 one key at a time through the monitor, and the report alone took about ten minutes a boot.
@@ -281,8 +285,9 @@ TANG = ("halos tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e lu
 # UPS (halos ups): a stand-in NUT server on 127.0.0.1 (the first boot has no network) knows one UPS,
 # "ups", and logs each command word (never the password). Its status comes from /tmp/upsd.status.
 # upsmon must start in its own SELinux domain under the unit's sandbox, log in, and pass the
-# selftest; then on the NPU run it is turned off again, and on the no-NPU run the UPS goes "on
-# battery, low battery" and upsmon must power the VM off (a real forced shutdown, upsfsd).
+# selftest; then it is turned off again. At the fourth boot (tang unlock) it is turned on again and
+# the UPS goes "on battery, low battery": upsmon must power the VM off (a real forced shutdown,
+# upsfsdtang). The plain-disk path's upsfsd is kept for local runs; CI installs only the NPU edition.
 UPSD = r"""
 import socket, threading
 def status():
@@ -352,8 +357,15 @@ UPSOFF = ("halos ups off > /tmp/upsoff 2>&1; echo UPSOFF-RC=$? >> /tmp/upsoff; "
 UPSFSD = ("setsid journalctl -f -n 0 -o cat -u nut-monitor > /dev/ttyS0 2>&1 < /dev/null & sleep 2; "
     "echo 'OB LB' > /tmp/upsd.status; echo UPS-FSD-SENT > /dev/ttyS0\n")
 
+# On the NPU run (one install test since December 2026) the forced shutdown ends the fourth boot,
+# after the tang checks: the stand-in again, upsmon turned on, then "on battery, low battery".
+UPSFSD_TANG = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
+    "printf 'vmtest.Pw1\\n' | halos ups on ups@127.0.0.1 --yes > /tmp/ups 2>halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; rc=1; rc=$?; echo UPSON-RC=$rc > /dev/ttyS0; "
+    "[ $rc = 0 ] || sed 's/^/UPSON: /' /tmp/ups > /dev/ttyS0; sleep 15; "
+    + UPSFSD)
+
 SCRIPTS = {"report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG,
-           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD, "recovery": RECOVERY}
+           "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD, "upsfsdtang": UPSFSD_TANG, "recovery": RECOVERY}
 PROBE = "/run/halos-probe"
 
 if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
@@ -366,7 +378,7 @@ if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
 
 sock_path, serial, out = sys.argv[1:4]
 mode = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "plain"
-luks = mode in ("luks", "luks-stale", "luks-enroll", "tang-down")
+luks = mode in ("luks", "luks-stale", "luks-enroll", "tang-down", "recovery-luks")
 asked = False
 serial, out = pathlib.Path(serial), pathlib.Path(out)
 KEYS = {" ": "spc", "-": "minus", "=": "equal", ".": "dot", "/": "slash", ";": "semicolon",
@@ -414,7 +426,7 @@ while time.time() < deadline:
         continue
     low = text.lower()
     # A recovery boot: tty1 is a root shell already (halos-recovery.service), nothing to log in.
-    if mode == "recovery":
+    if mode in ("recovery", "recovery-luks"):
         if "sudo is not needed here" in low:
             break
         if "sign in" in low or "overview" in low:
@@ -434,13 +446,13 @@ while time.time() < deadline:
 else:
     print(text)
     sys.exit("no login prompt appeared")
-if mode in ("luks", "luks-stale", "luks-enroll", "tang-down") and not asked:
+if mode in ("luks", "luks-stale", "luks-enroll", "tang-down", "recovery-luks") and not asked:
     sys.exit("the disk was expected to ask for its passphrase, but it did not")
 if mode == "tang-down":
     sys.exit(0)
 
 # The guided install's test answers (tests/iso-install.sh): the root password is not the disk's.
-if mode != "recovery":
+if mode not in ("recovery", "recovery-luks"):
     typed("root\n"); time.sleep(3)
     typed("rootsecret\n"); time.sleep(5)
 # The user services start after the fabric clock, which waits about a minute for a GPU
@@ -462,7 +474,7 @@ def wait_serial(marker, seconds):
             return log
     sys.exit(f"{marker} never reached the serial log")
 
-if mode == "recovery":
+if mode in ("recovery", "recovery-luks"):
     # Sourced, not run with bash: TMOUT is the shell's own variable (not exported), and the
     # report reads it from the root shell itself.
     typed(f". {PROBE}/recovery.sh\n")
@@ -475,7 +487,15 @@ if mode == "tang":
     run("tang")
     log = wait_serial("TANG-END", 300)
     (out / "tang.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("TANG-END")[0][-20000:]))
-    typed("systemctl poweroff\n")
+    # The next (fifth) boot is a recovery boot (phase 5), as the boot menu's entry would make it.
+    typed("halos recovery next-boot > /dev/ttyS0 2>&1; echo NEXTBOOT-RC=$? > /dev/ttyS0\n")
+    log = wait_serial("NEXTBOOT-RC=", 60)
+    if "NEXTBOOT-RC=0" not in log:
+        print(log.split("TANG-END")[-1])
+        sys.exit("halos recovery next-boot failed")
+    # The last step of this boot: upsmon powers the VM off (tests/iso-install.sh waits for it).
+    run("upsfsdtang")
+    wait_serial("UPS-FSD-SENT", 120)
     sys.exit(0)
 
 run("report")
