@@ -40,7 +40,7 @@ env_of() { cat "$work/run/proxy.env"; }
 printf 'HALOS_HTTPS=Self-signed\n' > "$work/etc/https.env"; [ "$("$h" mode)" = invalid ] || fail "a mistyped mode isn't invalid"
 cp "$work/run/proxy.env" "$work/before"
 if "$h" env 2> "$work/err"; then fail "a mistyped mode started Caddy"; fi
-if ! { grep -q 'halosctl https' "$work/err" && cmp -s "$work/before" "$work/run/proxy.env"; }; then fail "a mistyped mode changed proxy.env or didn't say what to do"; fi
+if ! { grep -q 'halos https' "$work/err" && cmp -s "$work/before" "$work/run/proxy.env"; }; then fail "a mistyped mode changed proxy.env or didn't say what to do"; fi
 printf 'HALOS_HTTPS=\n' > "$work/etc/https.env"; [ "$("$h" mode)" = off ] || fail "an empty mode isn't off"
 ok "no setting is plain HTTP, and a mistyped one stops Caddy's start"
 
@@ -150,7 +150,7 @@ ok "your own certificate: refused if wrong or expired, staged until committed, r
 cp "$work/run/proxy.env" "$work/before"
 rm "$work/etc/https/key.pem"
 if "$h" env 2> "$work/err"; then fail "custom without its key started"; fi
-grep -q 'halosctl https' "$work/err" || fail "the failure doesn't say what to do"
+grep -q 'halos https' "$work/err" || fail "the failure doesn't say what to do"
 cmp -s "$work/before" "$work/run/proxy.env" || fail "a failed start changed proxy.env"
 if ls "$work/run"/.proxy.env.* > /dev/null 2>&1; then fail "a failed start left a temporary file"; fi
 ok "custom without its certificate doesn't start, rather than serve in clear"
@@ -222,7 +222,7 @@ cp "$work/run/proxy.env" "$work/before"
 rm "$work/etc/https/dns/api_token"
 if "$h" env 2> "$work/err"; then fail "letsencrypt without its token started"; fi
 cmp -s "$work/before" "$work/run/proxy.env" || fail "a failed start changed proxy.env"
-grep -q 'halosctl https' "$work/err" || fail "the failure doesn't say what to do"
+grep -q 'halos https' "$work/err" || fail "the failure doesn't say what to do"
 sed -i 's/^HALOS_ACME_DNS=.*/HALOS_ACME_DNS=route53/' "$work/etc/https.env"
 if "$h" env 2> /dev/null; then fail "an unknown DNS provider started"; fi
 [ "$("$h" describe | sed -n 's/^mode //p')" = letsencrypt ] || fail "describe doesn't name the mode"

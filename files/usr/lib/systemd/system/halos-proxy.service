@@ -12,7 +12,7 @@ After=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-# HTTP or HTTPS (sudo halosctl https): as root, outside the sandbox, the https helper writes which
+# HTTP or HTTPS (sudo halos https): as root, outside the sandbox, the https helper writes which
 # Caddyfile and sites to use into /run/halos-https, and for your own certificate copies it into the
 # runtime folder for Caddy's user; for Let's Encrypt it checks the DNS credentials loaded below.
 # Root reads only its own /etc/halos.

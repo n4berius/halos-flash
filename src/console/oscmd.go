@@ -41,6 +41,9 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos ssh-unlock [on --github|--gitlab|--codeberg <user> | --key '<key>' ... | off | record] [--yes]
        sudo halos tang-unlock [on <url>... [--tpm and|or|off] [--thp <key>]... | renew [--thp <key>]... | off] [--yes]
        sudo halos ssh-passwords [on|off] [--yes]
+       sudo halos https [self-signed [<name>...] | custom <certificate> <key> | off | ca] [--yes]
+       sudo halos https letsencrypt <cloudflare|duckdns|porkbun|namecheap> <name>... [--email <address>] [--staging] [--yes]
+       sudo halos https forget-dns [--yes]
 
 Channels: alpha and rc are test releases; release (stable) is for production; edge is every
 change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
@@ -64,12 +67,15 @@ settings, HTTPS); --skip starts Halogen with the defaults.
 ssh-unlock lets these SSH keys type the disk passphrase at boot; tang-unlock lets tang servers on
 your network unlock the disk (with the TPM: and; alone: off; either: or); ssh-passwords off allows
 SSH logins with keys only.
+https turns on HTTPS for the API (8731) and web search (8730): self-signed uses halOS's own
+authority (ca prints it for your apps), custom your own certificate, letsencrypt real certificates
+for public names you own through your DNS provider's API; off goes back to plain HTTP.
 `
 
 // osCommands are the commands osMain takes (main.go hands them over).
 var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true,
 	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true,
-	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true}
+	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true, "https": true}
 
 const (
 	repoDefault   = "ghcr.io/n4berius/halos-flash"
@@ -94,6 +100,8 @@ var (
 type osEnv struct {
 	release, history, policy, key, imageKey, sys, profile, platformProfile string
 	upsHelper, upsConf                                                     string
+	httpsEtc, endpoint                                                     string        // https.env's folder; the endpoint helper
+	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
 	uid                                                                    int
@@ -146,13 +154,22 @@ func osHooks() osEnv {
 		state:     hook("HALOGEN_STATE_DIR", "/var/lib/halogen"),
 		configs:   hook("HALOGEN_CONFIGS_DIR", "/srv/configs"),
 		https:     hook("HALOS_HTTPS_HELPER", "/usr/libexec/halogen/https"),
-		ctl:       hook("HALOS_CTL", "/usr/bin/halosctl"),
+		ctl:       hook("HALOS_CTL", "/usr/bin/halos"),
 	}
 	e.nap = time.Second
 	if v := hook("HALOS_UPS_NAP_MS", ""); v != "" { // the tests don't wait
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			e.nap = time.Duration(n) * time.Millisecond
 		}
+	}
+	e.httpsEtc = hook("HALOS_HTTPS_ETC", "/etc/halos")
+	e.endpoint = hook("HALOS_ENDPOINT_HELPER", "/usr/libexec/halogen/endpoint")
+	e.acmeWait, e.httpsNap = 300*time.Second, time.Second
+	if n, err := strconv.Atoi(hook("HALOS_ACME_WAIT", "")); err == nil && n >= 0 {
+		e.acmeWait = time.Duration(n) * time.Second
+	}
+	if n, err := strconv.Atoi(hook("HALOS_HTTPS_NAP_MS", "")); err == nil && n >= 0 { // the tests don't wait
+		e.httpsNap = time.Duration(n) * time.Millisecond
 	}
 	if v := hook("HALOS_FAKE_UID", ""); v != "" { // the tests run as anyone
 		if n, err := strconv.Atoi(v); err == nil {
@@ -167,7 +184,8 @@ type osRun struct {
 	osEnv
 	rel                            map[string]string
 	yes, reboot, check, skip, json bool
-	to, question, upsUser          string
+	to, question, upsUser, email   string
+	staging                        bool
 	src                            []keySource // ssh-unlock on's --github/--gitlab/--codeberg/--key
 	thps                           []string    // tang-unlock's --thp, in the servers' order
 	trapping                       bool        // a command's own signal handling is on (see wait)
@@ -241,6 +259,14 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			}
 			r.upsUser = args[i+1]
 			i++
+		case "--email":
+			if i+1 >= len(args) {
+				r.die("--email needs an address")
+			}
+			r.email = args[i+1]
+			i++
+		case "--staging":
+			r.staging = true
 		case "-h", "--help":
 			fmt.Fprint(stdout, osUsage)
 			return 0
@@ -272,11 +298,14 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			r.die("--thp and --tpm go with tang-unlock on")
 		}
 	}
+	if (r.email != "" || r.staging) && (cmd != "https" || len(words) == 0 || words[0] != "letsencrypt") {
+		r.die("--email and --staging go with https letsencrypt")
+	}
 	if r.upsUser != "" && (cmd != "ups" || len(words) == 0 || words[0] != "on") {
 		r.die("--user goes with ups on")
 	}
 	switch cmd {
-	case "switch", "npu", "power", "fail2ban", "ups", "ssh-unlock", "tang-unlock", "ssh-passwords":
+	case "switch", "npu", "power", "fail2ban", "ups", "ssh-unlock", "tang-unlock", "ssh-passwords", "https":
 	default:
 		if len(words) > 0 {
 			r.die("unexpected %s (for an older release: halos rollback --to <version>)", words[0])
@@ -311,6 +340,9 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		return 0
 	case "setup":
 		r.setupCmd()
+		return 0
+	case "https":
+		r.httpsCmd(words)
 		return 0
 	}
 	r.load()

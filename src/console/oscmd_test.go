@@ -24,6 +24,9 @@ func TestSSHUnlockScript(t *testing.T) {
 func TestTangUnlockScript(t *testing.T) { runShellTest(t, "tang-unlock.sh", "bash", "jq") }
 func TestSetupScript(t *testing.T)      { runShellTest(t, "setup.sh", "bash", "script") }
 
+// tests/halosctl.sh: halos https (httpscmd.go) through halosctl, against the real https helper.
+func TestHTTPSScript(t *testing.T) { runShellTest(t, "halosctl.sh", "bash", "openssl", "jq") }
+
 // runShellTest runs one of tests/*.sh with this test binary as halos.
 func runShellTest(t *testing.T, script string, needs ...string) {
 	for _, p := range needs {
@@ -52,7 +55,7 @@ func TestOSHooksUnderSudo(t *testing.T) {
 	for _, k := range []string{"HALOGEN_RELEASE_FILE", "HALOS_HISTORY", "HALOS_POLICY", "HALOS_KEY", "HALOS_IMAGE_KEY",
 		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS",
 		"HALOS_SSH_UNLOCK", "HALOS_TANG_UNLOCK", "HALOGEN_DEV", "HALOS_SSHD_DROPIN", "HALOGEN_STATE_DIR", "HALOGEN_CONFIGS_DIR",
-		"HALOS_HTTPS_HELPER", "HALOS_CTL"} {
+		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS"} {
 		t.Setenv(k, "/tmp/hook")
 	}
 	t.Setenv("HALOS_FAKE_UID", "4242")
@@ -70,8 +73,11 @@ func TestOSHooksUnderSudo(t *testing.T) {
 	}
 	if e.u != (unlockEnv{sshUnlock: "/usr/libexec/halogen/ssh-unlock", tang: "/usr/libexec/halogen/tang-unlock", dev: "/dev",
 		keysOnly: "/etc/ssh/sshd_config.d/20-halos-keys-only.conf", state: "/var/lib/halogen", configs: "/srv/configs",
-		https: "/usr/libexec/halogen/https", ctl: "/usr/bin/halosctl"}) {
+		https: "/usr/libexec/halogen/https", ctl: "/usr/bin/halos"}) {
 		t.Fatalf("an unlock hook was taken under sudo: %+v", e.u)
+	}
+	if e.httpsEtc != "/etc/halos" || e.endpoint != "/usr/libexec/halogen/endpoint" || e.acmeWait != 300*time.Second || e.httpsNap != time.Second {
+		t.Fatalf("an https hook was taken under sudo: %+v", e)
 	}
 }
 

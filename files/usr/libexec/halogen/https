@@ -189,23 +189,23 @@ case "${1:-}" in
     tmp="$(mktemp "$run/.proxy.env.XXXXXX")"
     case "$(mode)" in
       invalid)
-        rm -f "$tmp"; die "HALOS_HTTPS in $conf is neither off, self-signed, custom nor letsencrypt: sudo halosctl https off, or self-signed" ;;
+        rm -f "$tmp"; die "HALOS_HTTPS in $conf is neither off, self-signed, custom nor letsencrypt: sudo halos https off, or self-signed" ;;
       letsencrypt)
         # Fail closed, as for custom: a missing provider, name or credential stops Caddy's start.
         p="$(value HALOS_ACME_DNS)"
-        fields="$(dns_fields "$p")" || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the DNS provider '$p' isn't one halOS knows: sudo halosctl https letsencrypt <provider> <name>..., or sudo halosctl https off"; }
+        fields="$(dns_fields "$p")" || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the DNS provider '$p' isn't one halOS knows: sudo halos https letsencrypt <provider> <name>..., or sudo halos https off"; }
         api="$(acme_sites 8731)"
-        [ -n "$api" ] || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but no public name is set: sudo halosctl https letsencrypt $p <name>..."; }
+        [ -n "$api" ] || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but no public name is set: sudo halos https letsencrypt $p <name>..."; }
         for f in $fields; do
           if [ ! -s "$dnsdir/$f" ] || [ -L "$dnsdir/$f" ]; then
-            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' is missing: sudo halosctl https letsencrypt $p <name>..., or sudo halosctl https off"
+            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' is missing: sudo halos https letsencrypt $p <name>..., or sudo halos https off"
           fi
           # Never printed: only whether it has its provider's shape.
           # What Caddy's {file.…} passes on: the whole file less one trailing newline. $(...) alone
           # would drop them all, and the Cloudflare plugin prints a token with a newline left in.
           v="$(head -c 513 "$dnsdir/$f"; echo x)"; v="${v%x}"; v="${v%$'\n'}"
           if ! dns_value_ok "$p" "$f" "$v" > /dev/null; then
-            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' isn't in the shape $p uses: sudo halosctl https letsencrypt $p <name>... to give it again"
+            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' isn't in the shape $p uses: sudo halos https letsencrypt $p <name>... to give it again"
           fi
           # Caddy gets it as a systemd credential (LoadCredential= in halos-proxy.service): systemd
           # reads the folder again for Caddy's own start, after this check.
@@ -233,7 +233,7 @@ case "${1:-}" in
         # Fail closed: without its certificate, Caddy doesn't start, rather than serve the key in clear.
         for f in cert.pem key.pem; do
           if [ ! -f "$certdir/$f" ] || [ -L "$certdir/$f" ]; then
-            rm -f "$tmp"; die "HTTPS is set to custom, but $certdir/$f is missing: sudo halosctl https custom <cert> <key>, or sudo halosctl https off"
+            rm -f "$tmp"; die "HTTPS is set to custom, but $certdir/$f is missing: sudo halos https custom <cert> <key>, or sudo halos https off"
           fi
           c="$(mktemp "$dir/.$f.XXXXXX")"
           cat "$certdir/$f" > "$c"
@@ -287,7 +287,7 @@ case "${1:-}" in
     fi
     mkdir -p "$etc"; umask 022
     tmp="$(mktemp "$etc/.https.env.XXXXXX")"
-    { echo "# halOS HTTPS for 8731 and 8730: off, self-signed, custom or letsencrypt. Change with sudo halosctl https."
+    { echo "# halOS HTTPS for 8731 and 8730: off, self-signed, custom or letsencrypt. Change with sudo halos https."
       echo "HALOS_HTTPS=$m"
       echo "HALOS_HTTPS_NAMES=$*"
       if [ "$m" = letsencrypt ]; then
@@ -367,7 +367,7 @@ case "${1:-}" in
   dns-discard) rm -rf "$dnsdir/.pending" ;;
   dns-forget-prev) rm -rf "$dnsdir/.prev" ;;   # once the new credentials work
   dns-forget)   # all saved DNS credentials, when Let's Encrypt isn't in use
-    [ "$(mode)" != letsencrypt ] || die "Let's Encrypt is in use: sudo halosctl https off (or self-signed) first"
+    [ "$(mode)" != letsencrypt ] || die "Let's Encrypt is in use: sudo halos https off (or self-signed) first"
     # Emptied, not removed: halos-proxy loads this folder at every start, and systemd refuses
     # the start without it (243/CREDENTIALS, seen in the VM test).
     if [ -d "$dnsdir" ]; then find "$dnsdir" -mindepth 1 -delete; fi ;;
@@ -381,7 +381,7 @@ case "${1:-}" in
     ;;
   ca)
     t="$(mktemp)"; trap 'rm -f "$t"' EXIT
-    read_ca "$t" || die "no self-signed authority yet, or it can't be read (sudo halosctl https self-signed makes one)"
+    read_ca "$t" || die "no self-signed authority yet, or it can't be read (sudo halos https self-signed makes one)"
     pem_cert "$t"
     ;;
   describe)

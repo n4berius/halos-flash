@@ -85,21 +85,21 @@ other old names still work.
 
 ### Network: fail2ban and HTTPS
 
-The `fail2ban` commands (and `ups` and `setup`, under "First boot") are part of `halos` (on `linux-next`); `sudo halosctl fail2ban`
-and `sudo halosctl ups` still work. The `https` commands are still `halosctl`'s.
+The `fail2ban` and `https` commands (and `ups` and `setup`, under "First boot") are part of `halos`
+(on `linux-next`); `sudo halosctl fail2ban`, `sudo halosctl https` and `sudo halosctl ups` still work.
 
 | Command | What it does |
 |---|---|
 | `halos fail2ban` | Shows if [fail2ban](GUIDE.md#fail2ban) is on, and which addresses it blocks now because of failed SSH logins (`sshd`) or API keys (`halos-api`). |
 | `halos fail2ban on\|off` | Turns fail2ban on (the default) or off. `off` also removes all blocks. |
 | `halos fail2ban unban <address>` | Removes the block on one address immediately. |
-| `halosctl https` | Shows if HTTPS is on, and what apps use. |
-| `halosctl https self-signed [<name>...] [--yes]` | Turns on HTTPS on the two ports (8731 and 8730) with halOS's own certificate authority. The certificates are for the names and addresses of this machine, and for other names that you give. Apps must trust the authority one time. |
-| `halosctl https custom <certificate> <key> [--yes]` | Turns on HTTPS with your own certificate and key (PEM files, the key without a passphrase). It shows whose certificate it is, and asks before it changes something. |
-| `halosctl https letsencrypt <cloudflare\|duckdns\|porkbun\|namecheap> <name>... [--email <address>] [--staging] [--yes]` | Turns on HTTPS with Let's Encrypt certificates for public names that you own, through the API of your DNS provider. It opens no port to the internet. It asks for the provider's credential, and does not show it while you type. With `--yes`, it reads the credential as `field=value` lines on standard input. Then it waits for the certificate. If no certificate comes in five minutes, it puts back the previous setting. `--staging` uses the Let's Encrypt test service first. The addresses of this machine keep halOS's authority. |
-| `halosctl https forget-dns [--yes]` | Deletes the saved credential of the DNS provider, when you no longer use Let's Encrypt. It restarts the front door for a short time, so that Caddy also removes its copy. Also revoke the credential at the provider. |
-| `halosctl https ca` | Prints halOS's authority (PEM) for your apps: `sudo halosctl https ca > halos-ca.crt`. See [trusting it](CLIENTS.md#trust-it-per-app-or-on-the-whole-computer). |
-| `halosctl https off [--yes]` | Goes back to plain HTTP. |
+| `halos https` | Shows if HTTPS is on, and what apps use. |
+| `halos https self-signed [<name>...] [--yes]` | Turns on HTTPS on the two ports (8731 and 8730) with halOS's own certificate authority. The certificates are for the names and addresses of this machine, and for other names that you give. Apps must trust the authority one time. |
+| `halos https custom <certificate> <key> [--yes]` | Turns on HTTPS with your own certificate and key (PEM files, the key without a passphrase). It shows whose certificate it is, and asks before it changes something. |
+| `halos https letsencrypt <cloudflare\|duckdns\|porkbun\|namecheap> <name>... [--email <address>] [--staging] [--yes]` | Turns on HTTPS with Let's Encrypt certificates for public names that you own, through the API of your DNS provider. It opens no port to the internet. It asks for the provider's credential, and does not show it while you type. With `--yes`, it reads the credential as `field=value` lines on standard input. Then it waits for the certificate. If no certificate comes in five minutes, it puts back the previous setting. `--staging` uses the Let's Encrypt test service first. The addresses of this machine keep halOS's authority. |
+| `halos https forget-dns [--yes]` | Deletes the saved credential of the DNS provider, when you no longer use Let's Encrypt. It restarts the front door for a short time, so that Caddy also removes its copy. Also revoke the credential at the provider. |
+| `halos https ca` | Prints halOS's authority (PEM) for your apps: `sudo halos https ca > halos-ca.crt`. See [trusting it](CLIENTS.md#trust-it-per-app-or-on-the-whole-computer). |
+| `halos https off [--yes]` | Goes back to plain HTTP. |
 
 When HTTPS is on, each port redirects `http://` requests to `https://`. If Caddy doesn't answer
 after a change, halOS puts back the previous setting automatically.
@@ -283,7 +283,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Update channel | `halos switch <channel> --yes`: downloads the image, which starts at the next boot |
 | Edition | `halos npu on\|off --yes`: the same, for the other edition |
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
-| HTTPS | `halosctl https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
+| HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `halosctl` |
 | Checkpoint | `halogenctl flash use <name> --yes`: restarts Halogen |
 | API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `halogenctl` |
 | A Halogen option | Writes the line in `halogen.env` as the `halogen` user, as `halogenctl settings` does, only if the file did not change after the console read it. Halogen uses it after its next restart (`R`) |
