@@ -88,7 +88,9 @@ case "${1:-}" in
     for f in "${RUNNER_TEMP:-/nonexistent}"/background/*.sid; do
       [ -f "$f" ] || continue
       sid="$(cat "$f")"
-      [[ "$sid" =~ ^[0-9]+$ ]] && [ "$sid" -gt 1 ] && sudo -n pkill -KILL -s "$sid" 2> /dev/null || true
+      if [[ "$sid" =~ ^[0-9]+$ ]] && [ "$sid" -gt 1 ]; then
+        sudo -n pkill -KILL -s "$sid" 2> /dev/null || true
+      fi
       rm -f "$f"
     done
     # Logins, so no registry token outlives the job.
@@ -108,7 +110,7 @@ case "${1:-}" in
     # and the runner itself can't delete them.
     me="$(id -u):$(id -g)"
     for d in "${GITHUB_WORKSPACE:-}" "${RUNNER_TEMP:-}"; do
-      [ -n "$d" ] && [ -d "$d" ] || continue
+      if [ -z "$d" ] || [ ! -d "$d" ]; then continue; fi
       sudo -n chown -R "$me" "$d" 2> /dev/null || warn "couldn't take back $d"
       chmod -R u+rwX "$d" 2> /dev/null || true
     done
