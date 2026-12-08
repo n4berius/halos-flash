@@ -39,7 +39,9 @@ COPY installer/anaconda-shell.conf /usr/lib/systemd/logind.conf.d/anaconda-shell
 COPY installer/allowroot.conf /etc/systemd/user/pipewire.service.d/allowroot.conf
 COPY installer/allowroot.conf /etc/systemd/user/pipewire.socket.d/allowroot.conf
 
-RUN sed -i "s|@EDITION@|${HALOGEN_VARIANT}|g" /usr/lib/image-builder/bootc/iso.yaml && \
+RUN ed=""; [ "${HALOGEN_VARIANT:-npu}" = npu ] || ed=" - ${HALOGEN_VARIANT} edition"; \
+    sed -i "s|@EDITION@|$ed|g" /usr/lib/image-builder/bootc/iso.yaml && \
+    ! grep -q '@EDITION@' /usr/lib/image-builder/bootc/iso.yaml && \
     sed -i "s|@TARGET_IMAGE@|${TARGET_IMAGE}|g" /usr/share/anaconda/interactive-defaults.ks \
       /usr/share/anaconda/halos-guided.ks && \
     ! grep -q '@TARGET_IMAGE@' /usr/share/anaconda/interactive-defaults.ks /usr/share/anaconda/halos-guided.ks && \
