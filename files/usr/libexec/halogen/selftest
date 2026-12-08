@@ -329,11 +329,16 @@ if [ -n "$render" ]; then
   if [ "$g" = halogen ]; then say PASS gpu-render "$render belongs to the halogen group"
   else say FAIL gpu-render "$render belongs to group $g, not halogen"; fi
 else say FAIL gpu-render "no GPU render node in $dev/dri"; fi
-if have amd-smi; then
-  out="$(run amd-smi list)"; rc=$?
-  if [ "$rc" = 0 ] && [[ $'\n'"$out" == *$'\n'"GPU: "[0-9]* ]]; then say PASS amd-smi "amd-smi sees the GPU"
-  else say WARN amd-smi "amd-smi sees no GPU: $(printf '%s\n' "$out" | tail -n 1 | cut -c1-120)"; fi
-fi
+# The GPU as the amdgpu driver reports it in sysfs, where the console reads its use (amd-smi is no
+# longer in the image).
+gpu_busy=""
+for c in "$sys"/class/drm/card*/device; do
+  [ "$(head -c 16 "$c/vendor" 2> /dev/null)" = 0x1002 ] || continue
+  gpu_busy="$(head -c 16 "$c/gpu_busy_percent" 2> /dev/null | tr -cd '0-9')"
+  [ -n "$gpu_busy" ] && break
+done
+if [ -n "$gpu_busy" ]; then say PASS gpu-sysfs "the amdgpu driver reports the GPU, ${gpu_busy}% busy"
+else say WARN gpu-sysfs "no AMD GPU reports its use under $sys/class/drm, so the console can't show it"; fi
 if [ "$npu" = 1 ]; then
   if [ -e "$dev/accel/accel0" ]; then
     g="$(group_of "$dev/accel/accel0")"
