@@ -118,6 +118,26 @@ pid=$!; /usr/bin/sleep 1.5; kill -TERM "$pid"
 if wait "$pid"; then echo "a stopped switch passed" >&2; exit 1; fi
 has "interrupted, so the previous setting is back" "$work/out"
 openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a stopped switch kept the new certificate" >&2; exit 1; }
+# Stopped (a dropped SSH session) at the question: the staged certificate and key don't stay.
+# script(1) runs its command through $SHELL, else the login shell, which a service account (the
+# self-hosted runner's) has as nologin.
+{ /usr/bin/sleep 6; } | SHELL=/bin/bash script -qec "$ctl https custom $work/new.crt $work/new.key" /dev/null > "$work/out" 2>&1 &
+spid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  /usr/bin/sleep 0.3; [ -d "$work/etc-https/https/.pending" ] && grep -q 'with this certificate' "$work/out" && break
+done
+[ -d "$work/etc-https/https/.pending" ] || { echo "nothing was staged before the question" >&2; cat "$work/out" >&2; exit 1; }
+pkill -HUP -f -- "^$HALOS_BIN https custom" || { echo "no halos at the question" >&2; exit 1; }
+wait "$spid" || true
+[ ! -e "$work/etc-https/https/.pending" ] || { echo "a hang-up at the question left the certificate staged" >&2; exit 1; }
+openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a hang-up at the question changed the certificate" >&2; exit 1; }
+# One HTTPS change at a time: a second one is refused while the lock is held.
+flock "$HALOS_LOCK_DIR/https.lock" sh -c 'touch "$1"; /usr/bin/sleep 3' _ "$work/held" &
+lpid=$!
+for _ in $(seq 50); do [ -e "$work/held" ] && break; /usr/bin/sleep 0.1; done
+if "$ctl" https off --yes > "$work/out" 2>&1; then echo "a second HTTPS change ran beside the first" >&2; exit 1; fi
+has "another HTTPS change is running" "$work/out"
+wait "$lpid"
 # No: nothing in use changes, and nothing stays staged.
 if "$ctl" https custom "$work/new.crt" "$work/new.key" < /dev/null > "$work/out" 2>&1; then echo "custom passed without --yes or a terminal" >&2; exit 1; fi
 openssl x509 -in "$work/etc-https/https/cert.pem" -noout -subject | grep -q box.example || { echo "a refused certificate went in use" >&2; exit 1; }

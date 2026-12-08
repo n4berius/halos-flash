@@ -616,7 +616,14 @@ name, but allows saying halOS runs Halogen.
   tests, which then count the pauses' time instead of waiting)). The switch's INT/TERM/HUP revert
   is checked between steps (`r.trapping` while it runs; `tests/halosctl.sh` stops one). Caddy's
   last errors are read from the journal in Go (`caddyErrors`, no jq; each line through `clean`,
-  cut by characters; `TestCaddyErrors`); a signal ends a pause at once. halosctl is now only a shim that `exec`s
+  cut by characters; `TestCaddyErrors`); a signal ends a pause at once.
+  Hardening (#226, the audit of #222, owner agreed): letsencrypt sets `PR_SET_DUMPABLE 0`;
+  `confirmOr(q, undo)` runs the helper's `discard`/`dns-discard` on INT/TERM/HUP at the question
+  too (`readGuard`, also behind `readSecret`: the signal goroutine and `end()` share a lock, and a
+  late signal is raised again with its default action); `httpsLock` flocks
+  `$HALOS_LOCK_DIR/https.lock` (`/run/halos-locks`, halogenctl's GPU lock folder; tests' own via
+  `tests/halos-bin.sh`) for every change; `httpsApply` notes signals from `commit` on;
+  `httpCode` runs `curl -q --noproxy '*'`. halosctl is now only a shim that `exec`s
   halos for every command (unknown ones get the usage, exit 2); setup's HTTPS step runs
   `HALOS_CTL`, default `/usr/bin/halos`. halosd's actions still name halosctl (its audit rule),
   until the final removal.

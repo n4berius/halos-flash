@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"io"
 	"os"
 	"os/exec"
@@ -107,7 +108,8 @@ func (r *osRun) httpsShow() {
 
 // httpCode asks a URL with curl, as halosctl did (any answer counts; "" or 000 is none).
 func httpCode(args ...string) string {
-	out, _ := exec.Command("curl", append([]string{"-sS", "-k"}, args...)...).Output()
+	// -q: no /root/.curlrc; no proxy from the environment for this machine's own port.
+	out, _ := exec.Command("curl", append([]string{"-q", "-sS", "-k", "--noproxy", "*"}, args...)...).Output()
 	return strings.TrimSpace(string(out))
 }
 
@@ -259,22 +261,6 @@ func (r *osRun) httpsApply(first string, set ...string) {
 		saved, hadSaved = strings.TrimRight(string(b), "\n"), true
 	}
 	certs := ""
-	switch first {
-	case "commit":
-		must(r.pass(r.u.https, "commit"))
-		certs = "restore"
-	case "dns-commit":
-		must(r.pass(r.u.https, "dns-commit"))
-		certs = "dns-restore"
-	}
-	// A refused setting puts back what commit replaced (it is checked earlier, but never trusted).
-	if r.pass(r.u.https, append([]string{"set"}, set...)...) != 0 {
-		if certs != "" {
-			r.pass(r.u.https, certs)
-		}
-		r.die("nothing changed")
-	}
-	since := time.Now().Format("2006-01-02 15:04:05")
 	revert := func() {
 		if hadSaved {
 			os.WriteFile(conf, []byte(saved+"\n"), 0o644)
@@ -285,9 +271,9 @@ func (r *osRun) httpsApply(first string, set ...string) {
 			r.pass(r.u.https, certs)
 		}
 	}
-	// Interrupted while waiting (Ctrl-C, a dropped SSH session): the previous setting comes back.
-	// The signal is noted and acted on between steps, after the running command ends, as bash's
-	// trap did.
+	// Interrupted (Ctrl-C, a dropped SSH session) from the first change on: the previous setting
+	// comes back. The signal is noted and acted on between steps, after the running command ends,
+	// as bash's trap did.
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	r.trapping = true
@@ -300,17 +286,49 @@ func (r *osRun) httpsApply(first string, set ...string) {
 		}
 		return interrupted
 	}
+	done := func() { signal.Stop(sigs); r.trapping = false }
+	switch first {
+	case "commit":
+		if r.pass(r.u.https, "commit") != 0 {
+			done()
+			panic(osExit{1})
+		}
+		certs = "restore"
+	case "dns-commit":
+		if r.pass(r.u.https, "dns-commit") != 0 {
+			done()
+			panic(osExit{1})
+		}
+		certs = "dns-restore"
+	}
+	if stopped() { // Caddy hasn't restarted: putting the files back is enough
+		revert()
+		done()
+		r.die("interrupted, so nothing changed")
+	}
+	// A refused setting puts back what commit replaced (it is checked earlier, but never trusted).
+	if r.pass(r.u.https, append([]string{"set"}, set...)...) != 0 {
+		if certs != "" {
+			r.pass(r.u.https, certs)
+		}
+		done()
+		r.die("nothing changed")
+	}
+	if stopped() {
+		revert()
+		done()
+		r.die("interrupted, so nothing changed")
+	}
+	since := time.Now().Format("2006-01-02 15:04:05")
 	w := &httpsWait{r: r, stopped: stopped, sigs: sigs}
 	up := r.pass("systemctl", "restart", proxyUnit) == 0 && !stopped() && w.proxyUp() && w.acmeUp(since)
 	if stopped() {
 		revert()
 		r.pass("systemctl", "restart", proxyUnit)
-		signal.Stop(sigs)
-		r.trapping = false
+		done()
 		r.die("interrupted, so the previous setting is back")
 	}
-	signal.Stop(sigs)
-	r.trapping = false
+	done()
 	if !up {
 		revert()
 		w = &httpsWait{r: r, stopped: func() bool { return false }}
@@ -321,16 +339,40 @@ func (r *osRun) httpsApply(first string, set ...string) {
 	}
 }
 
-// confirmOr asks as confirm does; when the answer is no (or there is no terminal), undo runs
-// before halos ends.
-func (r *osRun) confirmOr(q string, undo func()) {
+// confirmOr asks as confirm does; when the answer is no (or there is no terminal), or Ctrl-C,
+// TERM or HUP come while it waits, the helper's undo step (discard, dns-discard) runs before halos
+// ends, so a staged key or token isn't left behind.
+func (r *osRun) confirmOr(q, undo string) {
+	g := guardRead(func() {
+		exec.Command(r.u.https, undo).Run()
+		fmt.Fprintln(r.err)
+		fmt.Fprintln(r.err, "Nothing changed.")
+	})
 	defer func() {
+		g.end()
 		if p := recover(); p != nil {
-			undo()
+			r.pass(r.u.https, undo)
 			panic(p)
 		}
 	}()
 	r.confirm(q)
+}
+
+// httpsLock: one HTTPS change at a time (this command, halosd's action, setup's step), since each
+// saves https.env and may write it back. Root's folder under /run, as halogenctl's GPU lock; held
+// until halos ends.
+func (r *osRun) httpsLock() {
+	if err := os.MkdirAll(r.lockDir, 0o700); err != nil {
+		r.die("can't make %s: %v", r.lockDir, err)
+	}
+	f, err := os.OpenFile(r.lockDir+"/https.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		r.die("can't open the HTTPS lock: %v", err)
+	}
+	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		r.die("another HTTPS change is running; wait for it to end, then try again")
+	}
+	r.locks = append(r.locks, f) // kept open (and so locked) until halos ends
 }
 
 func (r *osRun) httpsCmd(words []string) {
@@ -340,6 +382,10 @@ func (r *osRun) httpsCmd(words []string) {
 	sub := ""
 	if len(words) > 0 {
 		sub = words[0]
+	}
+	switch sub {
+	case "forget-dns", "off", "self-signed", "custom", "letsencrypt":
+		r.httpsLock()
 	}
 	switch sub {
 	case "":
@@ -390,16 +436,21 @@ func (r *osRun) httpsCmd(words []string) {
 			r.die("https custom <certificate> <key> (PEM files; the key without a passphrase)")
 		}
 		old := r.httpsMode()
-		// Checked from a staged copy; nothing in use changes until you say yes.
+		// Checked from a staged copy; nothing in use changes until you say yes. A copy an earlier,
+		// interrupted run left goes first.
+		must(r.pass(r.u.https, "discard"))
 		must(r.pass(r.u.https, "stage", words[1], words[2]))
 		staged := r.httpsEtc + "/https/.pending/cert.pem"
+		// From here to the question, a signal discards the staged copy too.
+		g := guardRead(func() { exec.Command(r.u.https, "discard").Run() })
 		subj, _ := exec.Command("openssl", "x509", "-in", staged, "-noout", "-subject", "-nameopt", "RFC2253").Output()
 		end, _ := exec.Command("openssl", "x509", "-in", staged, "-noout", "-enddate").Output()
+		g.end()
 		_, s, _ := strings.Cut(strings.TrimRight(string(subj), "\n"), "=")
 		_, e, _ := strings.Cut(strings.TrimRight(string(end), "\n"), "=")
 		e, _, _ = strings.Cut(e, "=")
 		r.say("Certificate for %s, valid until %s.", s, e)
-		r.confirmOr("Turn on HTTPS with this certificate?", func() { r.pass(r.u.https, "discard") })
+		r.confirmOr("Turn on HTTPS with this certificate?", "discard")
 		r.httpsApply("commit", "custom")
 		r.record("https", old, "custom")
 		r.httpsShow()
@@ -411,6 +462,8 @@ func (r *osRun) httpsCmd(words []string) {
 }
 
 func (r *osRun) httpsLetsEncrypt(words []string) {
+	// No core file of this process (it may hold the provider's token) for systemd-coredump.
+	unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
 	if len(words) < 3 {
 		r.die("https letsencrypt <cloudflare|duckdns|porkbun|namecheap> <name>... [--email <address>] [--staging]")
 	}
@@ -488,7 +541,7 @@ func (r *osRun) httpsLetsEncrypt(words []string) {
 		must(exitCode(r.waitIn(creds, r.u.https, "dns-stage", p)))
 	}
 	creds = ""
-	r.confirmOr("Turn on HTTPS with Let's Encrypt?", func() { r.pass(r.u.https, "dns-discard") })
+	r.confirmOr("Turn on HTTPS with Let's Encrypt?", "dns-discard")
 	if st, err := os.Stat(dnsconf + "/.pending"); err == nil && st.IsDir() {
 		r.httpsApply("dns-commit", set...)
 		// They work, so the replaced ones go (revoke those at the provider too).

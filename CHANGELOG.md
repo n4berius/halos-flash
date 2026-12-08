@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- `sudo halos https` is safer: one HTTPS change at a time, no crash dump while it holds a DNS
+  token, and nothing stays staged after Ctrl-C at its question (#226).
 - The audit log now records each `sudo halos` command run by someone logged in, under the key
   `halos` (#223), as it does for `halosctl` and `halogenctl`.
 - The release commands are part of `halos` now: `sudo halos version`, `upgrade`, `switch`,
