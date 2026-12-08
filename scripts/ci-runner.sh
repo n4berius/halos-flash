@@ -41,6 +41,10 @@ case "${1:-}" in
     [ -x /usr/libexec/tangd ] || [ -x /usr/lib/x86_64-linux-gnu/tangd ] || command -v tangd > /dev/null || missing+=(tangd)
     # shellcheck source=tests/ovmf.sh
     ( . "$(dirname "$0")/../tests/ovmf.sh"; ovmf_setup /dev/null ) > /dev/null 2>&1 || missing+=("UEFI firmware (ovmf or edk2-ovmf)")
+    # Fedora ships QEMU's display devices as modules of their own (qemu-device-display-virtio-vga).
+    if command -v qemu-system-x86_64 > /dev/null && ! qemu-system-x86_64 -device help 2> /dev/null | grep -q '"virtio-vga"'; then
+      missing+=("QEMU's virtio-vga device (Fedora: qemu-device-display-virtio-vga)")
+    fi
     bad=0
     if [ "${#missing[@]}" -gt 0 ]; then
       echo "::error::the runner lacks: ${missing[*]}"; bad=1

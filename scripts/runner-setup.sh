@@ -17,7 +17,7 @@ case "${ID:-}" in
   fedora)
     dnf install -y git-core gh curl jq xz file openssl python3 python3-pyyaml ShellCheck golang \
       podman skopeo buildah fuse-overlayfs shadow-utils-subid util-linux util-linux-script \
-      qemu-system-x86-core qemu-img edk2-ovmf tesseract tesseract-langpack-eng genisoimage \
+      qemu-system-x86-core qemu-device-display-virtio-vga qemu-img edk2-ovmf tesseract tesseract-langpack-eng genisoimage \
       swtpm swtpm-tools squashfs-tools tang jose
     ;;
   ubuntu|debian)
