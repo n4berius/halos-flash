@@ -102,7 +102,11 @@ digest the install test passed) and `publish` (copies the signed digest to the c
 the channel and kernel from the branch, and only the digests from the job.
 
 `build and test` runs on the owner's self-hosted runner (`vars.HALOS_RUNNER`, default labels
-`self-hosted`, `linux`, `x64`; Dependabot's and forks' pull requests on GitHub's). Every job that
+`self-hosted`, `linux`, `x64`; Dependabot's and forks' pull requests on GitHub's), except the runs
+that publish (`main`, `linux-next`, `kernel-next`): those build on `vars.HALOS_PUBLISH_RUNNER`
+(default `ubuntu-24.04`), so a signed image is never built where pull request code ran as root.
+`publish` itself checks the NPU digest is the tested one, and the job checks the installed image
+is the archive's (config digest). Every job that
 holds a secret or a write token (`push`, `sign`, `publish`, release, refresh, the update bots)
 runs on GitHub's runners (`vars.HALOS_TRUSTED_RUNNER`, default `ubuntu-24.04`), so pull request
 code never shares a machine with the signing key (security audit of #216). Jobs clean the runner

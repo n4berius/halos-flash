@@ -47,7 +47,11 @@ jobs:
   # registry jobs after it trust only the digests it names.
   build-and-test:
     name: build and test
-    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    # Where it runs: a run that publishes (main, linux-next, kernel-next, never a pull request) on
+    # vars.HALOS_PUBLISH_RUNNER, GitHub's runners by default, so what gets signed is never built on
+    # the machine pull request code just ran on as root (security audit of #224; owner agreed);
+    # Dependabot's and forks' pull requests on GitHub's runners; every other run on vars.HALOS_RUNNER.
+    runs-on: ${{ fromJSON(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') && (vars.HALOS_PUBLISH_RUNNER || '"ubuntu-24.04"') || (github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     # A hung step stops the job after this, not after GitHub's six hours (about twice the usual run).
     timeout-minutes: 150
     permissions:
@@ -219,6 +223,11 @@ jobs:
         if: env.ISO == 'true'
         run: |
           sudo skopeo copy -q "oci-archive:$RUNNER_TEMP/image-npu/image.tar" "containers-storage:$(scripts/image-ref.sh)"
+          # The image's config digest: podman's image ID for it. Record the pass checks the image the
+          # installer and the VM test used is still this one, so the digest it records was installed.
+          config="$(skopeo inspect --raw "oci-archive:$RUNNER_TEMP/image-npu/image.tar" | jq -r .config.digest)"
+          [[ "$config" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no config digest in the NPU archive: $config" >&2; exit 1; }
+          echo "NPU_CONFIG=$config" >> "$GITHUB_ENV"
           # Only the registry jobs need the archive again: free its space (GitHub's runners are small).
           if [ "$PUBLISH" != true ]; then rm -f "$RUNNER_TEMP/image-npu/image.tar"; fi
           echo "::group::Installer image build"
@@ -281,7 +290,10 @@ jobs:
         if: env.ISO == 'true'
         env:
           DIGEST: ${{ steps.images.outputs[format('digest-npu-{0}', env.KERNEL_TRACK)] }}
-        run: echo "tested-npu-$KERNEL_TRACK=$DIGEST" >> "$GITHUB_OUTPUT"
+        run: |
+          id="$(sudo podman image inspect --format '{{.Id}}' "$(scripts/image-ref.sh)")"
+          [ "sha256:$id" = "$NPU_CONFIG" ] || { echo "the installed image is $id, not the archive's $NPU_CONFIG" >&2; exit 1; }
+          echo "tested-npu-$KERNEL_TRACK=$DIGEST" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && env.ISO == 'true'
         with:
@@ -473,6 +485,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # The NPU image becomes a channel only with the digest the install test passed, whatever
+          # sign's result says (the matrix shares one result; security audit of #224).
+          if [ "$HALOGEN_VARIANT" = npu ]; then [ "$TESTED" = "$DIGEST" ] || { echo "the install test passed ${TESTED:-nothing}, not $DIGEST" >&2; exit 1; }; fi
           # A re-run of an older run must not move the channel back: only the branch's newest commit publishes.
           head="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)"
           [ "$head" = "$GITHUB_SHA" ] || { echo "$GITHUB_REF is at $head now, not $GITHUB_SHA: its own run publishes" >&2; exit 1; }

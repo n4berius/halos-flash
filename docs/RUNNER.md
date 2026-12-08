@@ -8,11 +8,16 @@ the runner, why the jobs are split, and how to move them.
 
 | Jobs | Where they run | Setting |
 |---|---|---|
-| `build.yml`: `build and test` | Your runner | `HALOS_RUNNER` |
+| `build.yml`: `build and test` for pull requests and other branches | Your runner | `HALOS_RUNNER` |
+| `build.yml`: `build and test` for `main`, `linux-next` and `kernel-next` (the runs that publish) | GitHub's runners | `HALOS_PUBLISH_RUNNER` |
 | `build.yml`: `push`, `sign`, `publish`; all of `release.yml` and `refresh.yml`; the four update bots | GitHub's runners | `HALOS_TRUSTED_RUNNER` |
 
 - `HALOS_RUNNER` not set: the jobs use a runner with the labels `self-hosted`, `linux` and `x64`.
   GitHub gives these three labels to every Linux x64 self-hosted runner.
+- `HALOS_PUBLISH_RUNNER` not set: the runs that publish use `ubuntu-24.04`. They take longer
+  there than on your runner, but the images that get signed are then never built on a machine
+  where pull request code ran as root. You can point it at a runner that starts clean for every
+  job (an ephemeral runner).
 - `HALOS_TRUSTED_RUNNER` not set: the jobs use `ubuntu-24.04` (GitHub's runners). They are short,
   and GitHub's standard runners are free for a public repository.
 - Pull requests from Dependabot (its `dependabot/` branches, also after someone else pushes to
@@ -33,8 +38,10 @@ new machine, so nothing from a pull request reaches the key.
 
 The split protects the key, not what it signs. Your runner builds and tests the images that the
 `sign` job signs and `publish` moves to `edge`, `linux-next` and `kernel-next`. Code that once ran
-on the runner could change a later image before it is signed. So let only your own code run there
-(the settings below), and keep nothing else on that machine. Which channel an image goes to is
+on the runner could change a later image before it is signed. So the runs that publish build on
+`HALOS_PUBLISH_RUNNER` (GitHub's runners by default), not on your runner (security audit of
+#224). Still let only your own code run there (the settings below), and keep nothing else on
+that machine. Which channel an image goes to is
 taken from the branch in the signing jobs, never from a job on your runner, so the runner can't
 move `stable`: releases are built on GitHub's runners only (`release.yml`).
 
