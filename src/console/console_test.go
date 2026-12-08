@@ -352,6 +352,9 @@ func TestConsole(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m := newModel(ctx, cfg)
+	// The machine's own name, not the test host's: a long one (a self-hosted runner's full name)
+	// leaves no room in the title bar for the address the test looks for.
+	m.host = "box"
 	m.now = func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) }
 	for i := 0; i < 60; i++ {
 		v := float64(30 + (i*37)%40)
