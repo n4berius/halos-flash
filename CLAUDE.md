@@ -596,7 +596,7 @@ name, but allows saying halOS runs Halogen.
   fail2ban tests moved to `tests/os-commands.sh`; `tests/ups.sh`'s command part needs a halos
   binary like it (`TestUPSScript`). The marker line `# halOS: written by sudo halosctl ups on`
   stays as it is: the helper's `target`, the selftest and the console find halOS's file by it.
-  Group 3 (#NNN): `halos setup|ssh-unlock|tang-unlock|ssh-passwords` (`src/console/unlockcmd.go`;
+  Group 3 (#221): `halos setup|ssh-unlock|tang-unlock|ssh-passwords` (`src/console/unlockcmd.go`;
   extra hooks `HALOS_SSH_UNLOCK`, `HALOS_TANG_UNLOCK`, `HALOGEN_DEV`, `HALOS_SSHD_DROPIN`,
   `HALOGEN_STATE_DIR`, `HALOGEN_CONFIGS_DIR`, `HALOS_HTTPS_HELPER`, and `HALOS_CTL` for setup's
   HTTPS step, which still runs `halosctl https self-signed --yes` until HTTPS moves). halos reads
