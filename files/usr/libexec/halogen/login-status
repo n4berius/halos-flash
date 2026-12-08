@@ -13,7 +13,7 @@ port="${HALOGEN_API_PORT:-8731}"
 # Halogen itself, on this machine only (behind halos-proxy): asking it every 30 s through Caddy would
 # add an access-log line each time.
 local_port="${HALOS_API_LOCAL_PORT:-18731}"
-# http:// or https:// in the address shown (sudo halosctl https).
+# http:// or https:// in the address shown (sudo halos https).
 scheme=http
 case "$("${HALOS_HTTPS_HELPER:-/usr/libexec/halogen/https}" mode 2>/dev/null)" in self-signed|custom|letsencrypt) scheme=https ;; esac
 needed_gib="${HALOGEN_MODELS_NEEDED_GIB:-125}"

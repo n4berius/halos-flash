@@ -221,7 +221,7 @@ step = lambda n: "echo HTTPS-STEP-" + n + " $(date +%s) > /dev/ttyS0; "
 # No --retry: curl retries a 503 and obeys its Retry-After (30 s), and a 503 is the answer
 # expected here; halosctl has already waited for Caddy to answer.
 c = "curl -sS -m 10 -o /dev/null "
-HTTPS = (step("on") + "halosctl https self-signed --yes > /tmp/https 2>&1; echo HTTPS-RC=$? >> /tmp/https; "
+HTTPS = (step("on") + "halos https self-signed --yes > /tmp/https 2>&1; echo HTTPS-RC=$? >> /tmp/https; "
     + step("ca") + "/usr/libexec/halogen/https ca > /tmp/ca.pem; "
     # What Caddy was given and what listens, before any request.
     + "{ cat /run/halos-https/proxy.env; ss -tlnp; systemctl show halos-proxy -p ActiveState -p SubState -p NRestarts; } > /tmp/https-diag 2>&1; "
@@ -229,7 +229,7 @@ HTTPS = (step("on") + "halosctl https self-signed --yes > /tmp/https 2>&1; echo 
     + c + "-w 'REDIRECT %{http_code}' http://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
     + step("selftest") + "halogenctl selftest 2>&1 | grep -E 'https|proxy:|engine:|api-ipv6' >> /tmp/https; "
     + "systemctl status halos-proxy --no-pager -n 0 >> /tmp/https-diag 2>&1; journalctl -b -u halos-proxy --no-pager -o cat -n 25 >> /tmp/https-diag 2>&1; "
-    + step("off") + "halosctl https off --yes >> /tmp/https 2>&1; echo OFF-RC=$? >> /tmp/https; "
+    + step("off") + "halos https off --yes >> /tmp/https 2>&1; echo OFF-RC=$? >> /tmp/https; "
     + step("back") + c + "-w 'BACK %{http_code}' http://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
     # DNS credentials reach Caddy as systemd credentials (LoadCredential=), readable by its user,
     # and gone after forget-dns. (The runtime-folder count is only a smoke check: the copy
@@ -241,7 +241,7 @@ HTTPS = (step("on") + "halosctl https self-signed --yes > /tmp/https 2>&1; echo 
     + "u=$(ps -o uid= -p $(systemctl show -P MainPID halos-proxy)); "
     + "echo CREDREAD $(setpriv --reuid=$u --regid=$u --clear-groups head -c 4 /run/credentials/halos-proxy.service/dns_api_token | wc -c) >> /tmp/https 2>&1; "
     # forget-dns restarts Caddy itself, so the token it had loaded goes too.
-    + "halosctl https forget-dns --yes >> /tmp/https 2>&1; sleep 3; "
+    + "halos https forget-dns --yes >> /tmp/https 2>&1; sleep 3; "
     + "echo CREDGONE $(ls -A /run/credentials/halos-proxy.service | grep -c api_token) $(systemctl is-active halos-proxy) >> /tmp/https 2>&1; "
     # Each switch changes the login screen's line, and agetty's reload on the serial console
     # can swallow what is written meanwhile (login-status runs every 30 s): wait it out.
