@@ -24,9 +24,11 @@ vision=qwen38-flash-next-vision.hgn
 vision27=qwen38-27b-vision.hgn
 # Qwen4-35B-A3B (Halogen 0.22.0): its lookup table and draft head lie beside the checkpoint under
 # these names, which the entrypoint looks for (NGRAM_TABLE_NAME, Q4_DRAFTER_NAME), and since 0.22.2
-# its vision tower (vision_name), read only with HALOGEN_VISION_TOWER=1.
+# its vision tower (vision_name), read only with HALOGEN_VISION_TOWER=1. Since 0.22.4 the draft
+# head is -v2; the entrypoint drafts with 0.22.0's -v1 (Q4_DRAFTER_PREV) when -v2 isn't there.
 table35=qwen4-35b-a3b-ht4-ngram.hgn
-drafter35=qwen4-35b-a3b-drafter-v1.hgn
+drafter35=qwen4-35b-a3b-drafter-v2.hgn
+drafter35_prev=qwen4-35b-a3b-drafter-v1.hgn
 vision35=qwen4-35b-a3b-vision.hgn
 # halOS's list of known checkpoints (name, family, by, repository, revision, file, licence, access,
 # GiB, about), shipped in the image.
@@ -774,12 +776,12 @@ case "${1:-}" in
       die "No checkpoint called $name (any more). See: sudo halogenctl flash list"
     fi
     # The 27B's engine takes no draft head file (its entrypoint's drafter_head skips it), and the
-    # 35B-A3B's entrypoint finds its own beside it (qwen4-35b-a3b-drafter-v1.hgn): render-config
+    # 35B-A3B's entrypoint finds its own beside it (qwen4-35b-a3b-drafter-v2.hgn, else -v1): render-config
     # names none for either; official only drops a line left from before.
     if [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 27b ]; then
       die "$name is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships."
     elif [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 35b-a3b ]; then
-      die "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the $drafter35 beside it when there is one, and checks that it fits."
+      die "$name is a Qwen4-35B-A3B checkpoint: Halogen drafts with the $drafter35 (or $drafter35_prev) beside it when there is one, and checks that it fits."
     fi
     case "$want" in
       official|off) ;;
@@ -987,9 +989,16 @@ companions() {
     ck_vision="$vision27"; drafters=()
   elif [ "$fam" = 35b-a3b ]; then
     # Its vision tower (Halogen 0.22.2; 0.22.0 and 0.22.1 served it text only), and the draft head
-    # the entrypoint looks for beside it, when the repository ships them.
+    # the entrypoint looks for beside it, when the repository ships them: -v2 (Halogen 0.22.4),
+    # else -v1, which the entrypoint drafts with only when -v2 isn't there. A -v1 an older pull
+    # left stays (checked again) beside -v2, so a rollback to Halogen 0.22.3, which knows only
+    # -v1, still drafts.
     ck_vision="$vision35"; drafters=()
-    ! has "$drafter35" || drafters=("$drafter35")
+    if has "$drafter35"; then
+      drafters=("$drafter35")
+      if has "$drafter35_prev" && [ -f "$dir/$drafter35_prev" ] && [ ! -L "$dir/$drafter35_prev" ]; then drafters+=("$drafter35_prev"); fi
+    elif has "$drafter35_prev"; then drafters=("$drafter35_prev")
+    fi
   else
     ck_vision="$vision"
     # Draft head files the repository ships beside the checkpoint (a third party's drafter). They

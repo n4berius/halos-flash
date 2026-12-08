@@ -2049,6 +2049,20 @@ pipeline, console); the notes below are the history per Halogen version. When th
   engine binaries, `qwen4a3-tune.plan`, `serve_api.py`, the entrypoint; `models.txt` and
   `halogen-bench.py` are 0.22.2's layers (read anonymously from ghcr.io). Host-setup changes only
   image tags; the weights revision and both pins are unchanged.
+- **Halogen 0.22.4** (#227, the update workflow's PR, finished by hand): a new Qwen4-35B-A3B draft
+  head, `qwen4-35b-a3b-drafter-v2.hgn` (510 MB). The image's entrypoint (again ahead of the public
+  `deploy/entrypoint.sh` at 39e1a82, which still names `-v1`) sets `Q4_DRAFTER_NAME` to `-v2` and
+  `Q4_DRAFTER_PREV` to `-v1`, so `drafter_head` uses `-v1` only when `-v2` isn't beside the
+  checkpoint. Only two layers changed from 0.22.3's (the entrypoint and `/opt/halogen/bin/halogen`;
+  `models.txt` unchanged). `HALOGEN_35B_REVISION` moved to `b49f2a5`, which adds `-v2` to
+  `HALOGEN_35B_SHA256` (every other hash unchanged). `flash-checkpoint`'s `drafter35` is `-v2`,
+  `drafter35_prev` `-v1`: a pull takes `-v2` when the repository has it, else `-v1`, and keeps (re-hashes,
+  lists as `drafter=`) a plain `-v1` an older pull left beside `-v2`, for a rollback to 0.22.3
+  (code review); the selftest's `draft-head` PASSes on `-v2` and says INFO on `-v1`. FLAGS.md
+  added or removed no option and host-setup changed only image tags; the
+  weights revision and the 27B pin are unchanged. The update workflow's run failed only because
+  shellcheck 0.9.0 on GitHub's runners flagged #216's `A && B || C` lines (#228). Not checked: the
+  `-v2` head's speed and start (freyja).
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at
   `/srv/models/adapters` or `/srv/models/flash/*/adapters` (0.21.0's `adapters_setup` runs
   `lora_to_hgn.py --scan` on the folder beside the checkpoint at every start, 27B only today;

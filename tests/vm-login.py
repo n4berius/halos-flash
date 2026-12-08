@@ -360,7 +360,7 @@ UPSFSD = ("setsid journalctl -f -n 0 -o cat -u nut-monitor > /dev/ttyS0 2>&1 < /
 # On the NPU run (one install test since December 2026) the forced shutdown ends the fourth boot,
 # after the tang checks: the stand-in again, upsmon turned on, then "on battery, low battery".
 UPSFSD_TANG = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/null & sleep 2; "
-    "printf 'vmtest.Pw1\\n' | halos ups on ups@127.0.0.1 --yes > /tmp/ups 2>halosctl ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; rc=1; rc=$?; echo UPSON-RC=$rc > /dev/ttyS0; "
+    "printf 'vmtest.Pw1\\n' | halos ups on ups@127.0.0.1 --yes > /tmp/ups 2>&1; rc=$?; echo UPSON-RC=$rc > /dev/ttyS0; "
     "[ $rc = 0 ] || sed 's/^/UPSON: /' /tmp/ups > /dev/ttyS0; sleep 15; "
     + UPSFSD)
 

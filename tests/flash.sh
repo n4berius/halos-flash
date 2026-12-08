@@ -461,7 +461,7 @@ ok "Qwen3.8-27B checkpoints pull with their own vision tower, no table or draft 
 q4_repo() {
   rm -rf "$work/repo"; mkdir -p "$work/repo"
   hdr qwen4-35b-a3b-ht4 > "$work/repo/qwen4-35b-a3b-ht4.hgn"; put qwen4-35b-a3b-ht4-ngram.hgn table4
-  put qwen4-35b-a3b-drafter-v1.hgn drafter4; put qwen38-flash-next-vision.hgn eyes; put qwen4-35b-a3b-vision.hgn eyes4
+  put qwen4-35b-a3b-drafter-v2.hgn drafter4; put qwen4-35b-a3b-drafter-v1.hgn drafter4old; put qwen38-flash-next-vision.hgn eyes; put qwen4-35b-a3b-vision.hgn eyes4
   put tokenizer/tokenizer.json '{"qwen4": true}'; put tokenizer/chat_template.jinja '<|im_start|>tool'
   put tokenizer/generation_config.json '{"eos_token_id": [248046, 248044]}'
 }
@@ -469,7 +469,8 @@ q4_repo; pin35 peonist-ai/halogen-qwen4-35b-a3b-ht4; : > "$work/podman.log"
 pull 35b-a3b || fail "Peonist's 35B-A3B wasn't pulled"
 { grep -q 'from peonist-ai/halogen-qwen4-35b-a3b-ht4' "$work/out" && grep -qx 'name=qwen4-35b-a3b' "$work/out"; } || fail "35b-a3b didn't name Peonist's repository"
 d4="$work/models/flash/qwen4-35b-a3b"
-{ [ "$(cat "$d4/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ] && [ "$(cat "$d4/qwen4-35b-a3b-drafter-v1.hgn")" = drafter4 ] \
+{ [ "$(cat "$d4/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ] && [ "$(cat "$d4/qwen4-35b-a3b-drafter-v2.hgn")" = drafter4 ] \
+  && [ ! -e "$d4/qwen4-35b-a3b-drafter-v1.hgn" ] \
   && [ "$(cat "$d4/qwen4-35b-a3b-vision.hgn")" = eyes4 ] \
   && [ ! -e "$d4/qwen38-flash-next-vision.hgn" ] && [ ! -e "$d4/qwen38-flash-next-ngram.hgn" ] \
   && [ "$(cat "$d4/tokenizer/tokenizer.json")" = '{"qwen4": true}' ]; } || fail "the 35B-A3B didn't get its own companions and tokenizer: $(ls "$d4")"
@@ -485,12 +486,30 @@ if "$tool" drafter qwen4-35b-a3b off > "$work/out" 2>&1; then fail "a draft head
 if "$tool" check-prepare qwen4-35b-a3b > "$work/out" 2>&1; then fail "flash check took the 35B-A3B"; fi
 grep -q 'Qwen4-35B-A3B' "$work/out" || fail "the check refusal wasn't explained"
 # A third party's build that ships Peonist's lookup table gets a copy of qwen4-35b-a3b's, not a download.
-q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn"; hdr qwen4-35b-a3b-ht4-tuned > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn" "$work/repo/qwen4-35b-a3b-drafter-v2.hgn"; hdr qwen4-35b-a3b-ht4-tuned > "$work/repo/qwen4-35b-a3b-ht4.hgn"
 pull someone/Q4-Tuned --as q4t || fail "a third party's 35B-A3B wasn't pulled"
 { grep -q 'copied rather than downloaded' "$work/out" && ! grep -q ngram "$work/hf.log" && [ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-ht4-ngram.hgn")" = table4 ]; } \
   || fail "the shared table was downloaded again: $(cat "$work/hf.log")"
 [ "$(info q4t model)" = qwen4-35b-a3b ] || fail "a 35B-A3B by header wasn't recorded as one"
 [ "$(cat "$work/models/flash/q4t/qwen4-35b-a3b-vision.hgn")" = eyes4 ] || fail "a third party's 35B-A3B didn't get its vision tower"
+# A 35B-A3B pulled with -v1 (before Halogen 0.22.4) and pulled again from a repository with -v2
+# gets -v2 and keeps -v1 for a rollback; both are listed as draft heads, so verify skips them.
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v2.hgn"; hdr qwen4-35b-a3b-ht4-up > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+pull someone/Q4-Up --as q4up || fail "a 35B-A3B with only the -v1 draft head wasn't pulled"
+put qwen4-35b-a3b-drafter-v2.hgn drafter4
+pull someone/Q4-Up --as q4up || fail "a 35B-A3B wasn't pulled again with the -v2 draft head"
+dup="$work/models/flash/q4up"
+{ [ "$(cat "$dup/qwen4-35b-a3b-drafter-v2.hgn" 2>/dev/null)" = drafter4 ] && [ "$(cat "$dup/qwen4-35b-a3b-drafter-v1.hgn" 2>/dev/null)" = drafter4old ] \
+  && grep -qx 'drafter=qwen4-35b-a3b-drafter-v2.hgn' "$dup/halos.info" && grep -qx 'drafter=qwen4-35b-a3b-drafter-v1.hgn' "$dup/halos.info" \
+  && [ "$(info q4up verified)" = pass ]; } || fail "a pull again didn't add -v2 and keep -v1: $(ls "$dup"; cat "$dup/halos.info")"
+rm -rf "$dup"
+# A repository that ships only Halogen 0.22.0's -v1 draft head gets it: the entrypoint drafts with
+# -v1 when -v2 isn't there.
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v2.hgn"; hdr qwen4-35b-a3b-ht4-old > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+pull someone/Q4-Old --as q4v1 || fail "a 35B-A3B with the -v1 draft head wasn't pulled"
+{ [ "$(cat "$work/models/flash/q4v1/qwen4-35b-a3b-drafter-v1.hgn" 2>/dev/null)" = drafter4old ] && [ ! -e "$work/models/flash/q4v1/qwen4-35b-a3b-drafter-v2.hgn" ]; } \
+  || fail "a 35B-A3B shipping only the -v1 draft head didn't get it: $(ls "$work/models/flash/q4v1")"
+rm -rf "$work/models/flash/q4v1"
 # A 35B-A3B under a name that guesses Flash-Next gets its own tower once the header decides, never
 # Flash-Next's; one with no tower of its own says it answers text only.
 q4_repo; mv "$work/repo/qwen4-35b-a3b-ht4.hgn" "$work/repo/model.hgn"
@@ -503,7 +522,7 @@ pull someone/Q4-No-Eyes --as q4ne || fail "a 35B-A3B without a tower wasn't pull
 # A third party's 35B-A3B with Peonist's tokenizer but no generation_config.json gets Peonist's:
 # copied from qwen4-35b-a3b when it is there, else downloaded from the pinned repository and commit.
 gen='{"eos_token_id": [248046, 248044]}'
-q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn" "$work/repo/tokenizer/generation_config.json"; hdr qwen4-35b-a3b-ht4-abl > "$work/repo/qwen4-35b-a3b-ht4.hgn"
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn" "$work/repo/qwen4-35b-a3b-drafter-v2.hgn" "$work/repo/tokenizer/generation_config.json"; hdr qwen4-35b-a3b-ht4-abl > "$work/repo/qwen4-35b-a3b-ht4.hgn"
 pull someone/Q4-Abl --as q4g || fail "a 35B-A3B without generation_config.json wasn't pulled"
 { [ "$(cat "$work/models/flash/q4g/tokenizer/generation_config.json")" = "$gen" ] && grep -q 'was copied in' "$work/out" \
   && ! grep -q generation_config "$work/hf.log" && [ "$(info q4g generation_config)" = peonist ]; } || fail "Peonist's generation_config.json wasn't copied in: $(cat "$work/out")"
@@ -524,7 +543,7 @@ put tokenizer/tokenizer.json '{"qwen4": "own"}'
 pull someone/Q4-Own-Tok --as q4o || fail "a 35B-A3B with its own tokenizer wasn't pulled"
 { [ ! -e "$work/models/flash/q4o/tokenizer/generation_config.json" ] && grep -q "tokenizer isn't Peonist's" "$work/out"; } || fail "Peonist's generation_config.json was added beside another tokenizer"
 # A repository's own generation_config.json stays, and a staging folder a stopped pull left goes.
-q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn"; put tokenizer/generation_config.json '{"own": 1}'
+q4_repo; rm "$work/repo/qwen4-35b-a3b-drafter-v1.hgn" "$work/repo/qwen4-35b-a3b-drafter-v2.hgn"; put tokenizer/generation_config.json '{"own": 1}'
 mkdir -p "$work/models/flash/q4s/.gen35"
 pull someone/Q4-Own-Gen --as q4s || fail "a 35B-A3B with its own generation_config.json wasn't pulled"
 { [ "$(cat "$work/models/flash/q4s/tokenizer/generation_config.json")" = '{"own": 1}' ] && [ -z "$(info q4s generation_config)" ] \
