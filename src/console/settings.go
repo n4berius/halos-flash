@@ -451,7 +451,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		"sudo halos api-key on|off", onOffKind)
 	add(hg, "Request records", onOff(exists(filepath.Join(c.Etc, "containers/systemd/users/970/halogen.container.d/20-records.conf"))),
 		"a Quadlet drop-in", "off", "Halogen's own record of each request in /srv/logs/halogen (text off unless HALOGEN_RECORD_TEXT says).",
-		"sudo halogenctl records on|off", onOffKind)
+		"sudo halos records on|off", onOffKind)
 	cache := !exists(filepath.Join(c.Etc, "containers/systemd/users/halogen.container.d/15-prompt-cache.conf"))
 	if cache {
 		if t, err := readHalogenFile(ctx, c, filepath.Join(c.Configs, "prompt-cache")); err == nil && strings.TrimSpace(firstLine(t)) == "off" {
@@ -460,7 +460,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	}
 	add(hg, "Prompt cache on disk", onOff(cache), "/srv/configs/prompt-cache", "on",
 		"Keeps prompts Halogen has read in /srv/models/.prompt-cache, so a repeat is answered without reading it again.",
-		"sudo halogenctl cache on|off|clear", onOffKind)
+		"sudo halos cache on|off|clear", onOffKind)
 	ws := "off"
 	if exists(filepath.Join(c.Etc, "containers/systemd/users/970/halogen.container.d/30-web-search.conf")) {
 		e := envFile(filepath.Join(c.Etc, "halos/web-search.env"))
@@ -474,7 +474,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		}
 	}
 	add(hg, "Web search", ws, "/etc/halos/web-search.env", "off", "The web_search tool for /v1/messages, through SearXNG on this machine or your own.",
-		"sudo halogenctl web-search bundled|external <url>|off",
+		"sudo halos web-search bundled|external <url>|off",
 		&Kind{Kind: "choice", Choices: []Choice{{"off", ""}, {"bundled", ""}, {"external", "your SearXNG"}}})
 	return out
 }

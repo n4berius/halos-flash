@@ -1,6 +1,6 @@
-# SearXNG's settings for halOS's bundled web search (sudo halogenctl web-search bundled).
+# SearXNG's settings for halOS's bundled web search (sudo halos web-search bundled).
 # Made once, from halOS's template, with a secret of its own; halOS never changes it after that.
-# Edit it (sudo halogenctl web-search edit), then: sudo halogenctl web-search restart
+# Edit it (sudo halos web-search edit), then: sudo halos web-search restart
 # Every setting: https://docs.searxng.org/admin/settings/ (use_default_settings keeps SearXNG's
 # own defaults for everything not named here).
 use_default_settings: true

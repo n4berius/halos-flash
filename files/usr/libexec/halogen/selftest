@@ -132,25 +132,25 @@ while IFS= read -r f; do
   cmp -s "$etc/$f" "$usretc/$f" || cchanged+=" /etc/$f"
 done < <(cd "$usretc" 2>/dev/null && find audit containers/systemd ! -type d 2>/dev/null | head -n 200)
 # Anything halOS's image doesn't have, in /etc/audit or among the Quadlet files, changes them too.
-# Excused by full path, not by name: only the one drop-in "halogenctl records on" writes, and it
+# Excused by full path, not by name: only the one drop-in "halos records on" writes, and it
 # must hold exactly that mount.
 rec="containers/systemd/users/970/halogen.container.d/20-records.conf"
-# The same for the drop-in "halogenctl cache off" writes, which mounts the cache folder read-only.
+# The same for the drop-in "halos cache off" writes, which mounts the cache folder read-only.
 pcoff="containers/systemd/users/halogen.container.d/15-prompt-cache.conf"
-# And the one "halogenctl web-search" writes, which puts Halogen on the search network.
+# And the one "halos web-search" writes, which puts Halogen on the search network.
 wsd="containers/systemd/users/970/halogen.container.d/30-web-search.conf"
 extra=""
 while IFS= read -r f; do
   [ -e "$usretc/$f" ] || [ "$f" = "$rec" ] || [ "$f" = "$pcoff" ] || [ "$f" = "$wsd" ] || extra+="/etc/$f "
 done < <(cd "$etc" 2>/dev/null && find audit containers/systemd ! -type d 2>/dev/null | head -n 200 | tr -cd '[:print:]\n')
-if [ -e "$etc/$rec" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$rec")" != 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' ]; then extra+="/etc/$rec (not what halogenctl records on writes now; if an older version wrote it: sudo halogenctl records off, then sudo halogenctl records on) "; fi
-if [ -e "$etc/$pcoff" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$pcoff")" != 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' ]; then extra+="/etc/$pcoff (not what halogenctl cache off writes) "; fi
+if [ -e "$etc/$rec" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$rec")" != 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' ]; then extra+="/etc/$rec (not what halos records on writes now; if an older version wrote it: sudo halos records off, then sudo halos records on) "; fi
+if [ -e "$etc/$pcoff" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$pcoff")" != 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' ]; then extra+="/etc/$pcoff (not what halos cache off writes) "; fi
 if [ -e "$etc/$wsd" ]; then
   wsl="$(grep -v -e '^#' -e '^$' "$etc/$wsd" | tr '\n' '|')"
   case "$wsl" in
     '[Unit]|Wants=halos-search.service|After=halos-search.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|') ;;
     '[Unit]|Wants=halos-search-relay.service|After=halos-search-relay.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|') ;;
-    *) extra+="/etc/$wsd (not what halogenctl web-search writes: sudo halogenctl web-search off, then on again) " ;;
+    *) extra+="/etc/$wsd (not what halos web-search writes: sudo halos web-search off, then on again) " ;;
   esac
 fi
 if [ ! -e "$usretc/audit/rules.d/50-halos.rules" ]; then
@@ -479,7 +479,7 @@ if have curl; then
   if [ "${running:-0}" = 1 ]; then
     code="$(curl -q -sS -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$local_port/v1/models" 2>/dev/null)"
     if [ -f "$api_key_off" ] && [ -f "$search_dropin" ]; then
-      if [ "$code" = 200 ]; then say FAIL api-key "off while web search is on: its container reaches the API with no key. sudo halogenctl web-search off, or sudo halos api-key on"
+      if [ "$code" = 200 ]; then say FAIL api-key "off while web search is on: its container reaches the API with no key. sudo halos web-search off, or sudo halos api-key on"
       else say WARN api-key "off was asked, but web search is on, so the key stays on: sudo halos api-key on (or web search off, then api-key off)"; fi
     elif [ -f "$api_key_off" ]; then
       if [ "$code" = 401 ]; then say WARN api-key "off, but Halogen still asks for the key: sudo halos restart"
@@ -872,7 +872,7 @@ print(" ".join(r))'
     podman inspect halogen --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | tr -cd '[:print:]\n' | tail -n 1)
 $(run_alone setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR="/run/user/$huid" \
     podman network inspect halogen-internal --format '{{.Internal}} {{.DNSEnabled}} {{.IPv6Enabled}} {{len .Routes}} gw:{{range .Subnets}}{{.Gateway}}{{end}}' | tr -cd '[:print:]\n' | tail -n 1)"
-  # With web search on (halogenctl web-search), also on halos-search, made the same way.
+  # With web search on (halos web-search), also on halos-search, made the same way.
   want_nets="halogen-internal "; [ ! -f "$search_dropin" ] || want_nets="halogen-internal halos-search "
   [ ! -f "$search_dropin" ] || netcfg+=$'\n'"$(run_alone setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR="/run/user/$huid" \
     podman network inspect halos-search --format '{{.Internal}} {{.DNSEnabled}} {{.IPv6Enabled}} {{len .Routes}} gw:{{range .Subnets}}{{.Gateway}}{{end}}' | tr -cd '[:print:]\n' | tail -n 1)"
@@ -919,27 +919,27 @@ fi
 # Halogen's own counts (written, dropped, size), when it answers; nothing when it doesn't record.
 rr="$(curl -q -sS -m 5 "http://127.0.0.1:$local_port/health" 2>/dev/null | jq -c '.request_records // empty' 2>/dev/null | tr -cd '[:print:]' | cut -c1-200)"
 if [ ! -f "$records_dropin" ]; then
-  if [ -n "$rr" ]; then say WARN records "off, but Halogen still keeps records (an off cut short?): sudo halogenctl records off"
-  else say INFO records "off (sudo halogenctl records on keeps a line per request, counts only)"; fi
+  if [ -n "$rr" ]; then say WARN records "off, but Halogen still keeps records (an off cut short?): sudo halos records off"
+  else say INFO records "off (sudo halos records on keeps a line per request, counts only)"; fi
 else
   used="$(as_owner timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" du -sh "$d" | cut -f1 | tr -cd '[:print:]')"
   # The mount must be in halogen's generated unit; without it Halogen would write inside its container.
-  # Asked over halogen's own socket, as halogenctl records does: systemctl cat refuses
+  # Asked over halogen's own socket, as halos records does: systemctl cat refuses
   # --machine=halogen@.host ("Cannot remotely cat units"), so that reading always came back empty
   # and the line warned about a mount that was there (freyja).
   huid="$(id -u halogen 2> /dev/null || echo 970)"
   unit_text="$(run_alone setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / XDG_RUNTIME_DIR="/run/user/$huid" systemctl --user cat halogen.service)"
   mounted="$(grep -c -F 'srv/logs/halogen:/records' <<< "$unit_text")"
-  if [ "${mounted:-0}" = 0 ]; then say WARN records "on, but Halogen's service doesn't mount $d: sudo halogenctl records off, then on"
+  if [ "${mounted:-0}" = 0 ]; then say WARN records "on, but Halogen's service doesn't mount $d: sudo halos records off, then on"
   elif [ -n "$rr" ]; then say PASS records "on, ${used:-?} in $d; Halogen reports $rr"
   elif [ "${running:-0}" = 1 ]; then say WARN records "on, but Halogen's /health has no request_records: is the mount in place? sudo halos restart"
   else say INFO records "on, ${used:-?} in $d (Halogen isn't running)"; fi
 fi
-# Web search (sudo halogenctl web-search, Halogen's HALOGEN_WEB_SEARCH_URL): off, or the search
+# Web search (sudo halos web-search, Halogen's HALOGEN_WEB_SEARCH_URL): off, or the search
 # container (bundled SearXNG or the relay to yours), its health page from here, Halogen's service
 # on the search network, and the search as Halogen's own container reaches it. No address printed.
 if [ ! -f "$search_dropin" ]; then
-  say INFO web-search "off (sudo halogenctl web-search bundled runs SearXNG for Claude Code's WebSearch)"
+  say INFO web-search "off (sudo halos web-search bundled runs SearXNG for Claude Code's WebSearch)"
 else
   huid="$(id -u halogen 2> /dev/null || echo 970)"
   smode="$(sed -n 's/^HALOS_WEB_SEARCH=//p' "$search_conf" 2>/dev/null | tail -n 1 | tr -cd '[:lower:]')"
@@ -972,24 +972,24 @@ except Exception as e:
       podman exec halogen python3 -I -c "$sprobe" | tr -cd '[:alnum:]\n' | tail -n 1)"
   fi
   if [ "$smode" != bundled ] && [ "$smode" != external ]; then
-    say WARN web-search "Halogen's drop-in is there, but $search_conf names no mode, so Halogen isn't told: sudo halogenctl web-search off, then on again"
+    say WARN web-search "Halogen's drop-in is there, but $search_conf names no mode, so Halogen isn't told: sudo halos web-search off, then on again"
   elif ! grep -qE -- ' --network[= ]halos-search:ip=10\.89\.250\.3( |$)' <<< "$sunit_text"; then
-    say WARN web-search "on ($swhat), but Halogen's service isn't on the search network: sudo halogenctl web-search $smode again"
+    say WARN web-search "on ($swhat), but Halogen's service isn't on the search network: sudo halos web-search $smode again"
   elif [ "$sstate" != active ]; then
-    say WARN web-search "on ($swhat), but $sunit is ${sstate:-unknown}: sudo halogenctl web-search restart (log: sudo journalctl _SYSTEMD_USER_UNIT=$sunit)"
+    say WARN web-search "on ($swhat), but $sunit is ${sstate:-unknown}: sudo halos web-search restart (log: sudo journalctl _SYSTEMD_USER_UNIT=$sunit)"
   elif [ "$siso" != strict ]; then
-    say WARN web-search "on ($swhat), but its network halos-search-out isn't isolate=strict (${siso:-no answer}): sudo halogenctl web-search off; sudo -u halogen env -C / XDG_RUNTIME_DIR=/run/user/$huid podman network rm halos-search-out; then turn web search on again"
+    say WARN web-search "on ($swhat), but its network halos-search-out isn't isolate=strict (${siso:-no answer}): sudo halos web-search off; sudo -u halogen env -C / XDG_RUNTIME_DIR=/run/user/$huid podman network rm halos-search-out; then turn web search on again"
   elif [ -n "$sv6" ] && [ "$sv6" != 11 ]; then
-    say WARN web-search "on ($swhat), but SearXNG's container keeps IPv6 on a network link ($sv6): sudo halogenctl web-search restart"
+    say WARN web-search "on ($swhat), but SearXNG's container keeps IPv6 on a network link ($sv6): sudo halos web-search restart"
   elif [ "$shealth" != OK ]; then
-    say WARN web-search "on ($swhat), but SearXNG doesn't answer its health page: sudo halogenctl web-search status"
+    say WARN web-search "on ($swhat), but SearXNG doesn't answer its health page: sudo halos web-search status"
   elif [ "${running:-0}" = 1 ] && [ "$sinside" != 200 ]; then
     say WARN web-search "on ($swhat) and answering, but not from Halogen's container (${sinside:-no answer}): sudo halos restart"
   elif [ "${running:-0}" = 1 ]; then
     say PASS web-search "on ($swhat): it answers, also from Halogen's container"
   else say INFO web-search "on ($swhat) and answering (Halogen isn't running)"; fi
 fi
-# The prompt cache on disk (Halogen's HALOGEN_CACHE_DIR): on unless sudo halogenctl cache off.
+# The prompt cache on disk (Halogen's HALOGEN_CACHE_DIR): on unless sudo halos cache off.
 # Halogen refuses a folder on tmpfs or an overlay and then keeps the cache in memory only.
 pc="$models/.prompt-cache"
 pcchoice="$(as_owner head -n 1 "$configs/prompt-cache" | tr -cd '[:lower:]')"
@@ -1013,11 +1013,11 @@ elif [ "$(as_owner stat -c %a "$pc")" != 700 ]; then
 elif [ "${pcn:-0}" -gt 1 ]; then
   say FAIL prompt-cache "Halogen's service has $pcn mounts for the cache folder, and podman refuses two at one place: look for a copy of the .prompt-cache line (sudo halos selftest's config-files line, and halogen's own Quadlet folders)"
 elif [ "$pcro" = 1 ] && [ -n "$pcunit" ] && ! { [ "${pcn:-0}" = 1 ] && grep -q -E -- '-v /srv/models/\.prompt-cache:/models/\.prompt-cache:ro,' <<< "$pcunit"; }; then
-  say WARN prompt-cache "off, but Halogen's service doesn't mount the cache folder read-only (it has ${pcn:-0} mount(s) there, writable or from elsewhere): sudo halogenctl cache off, and look at the halogen-autostart line"
+  say WARN prompt-cache "off, but Halogen's service doesn't mount the cache folder read-only (it has ${pcn:-0} mount(s) there, writable or from elsewhere): sudo halos cache off, and look at the halogen-autostart line"
 elif [ "$pcchoice" = off ] && [ "$pcro" = 1 ]; then
-  say INFO prompt-cache "off, and Halogen can only read the folder: conversations are read again in full after a restart (sudo halogenctl cache on)"
+  say INFO prompt-cache "off, and Halogen can only read the folder: conversations are read again in full after a restart (sudo halos cache on)"
 elif [ "$pcchoice" = off ] || [ "$pcro" = 1 ]; then
-  say WARN prompt-cache "off, but only half: Halogen isn't told about the folder yet can still write it, or the reverse (turned off before this version, or a switch cut short). Finish it with sudo halogenctl cache off, or sudo halogenctl cache on"
+  say WARN prompt-cache "off, but only half: Halogen isn't told about the folder yet can still write it, or the reverse (turned off before this version, or a switch cut short). Finish it with sudo halos cache off, or sudo halos cache on"
 else
   pcfs="$(as_owner stat -f -c %T "$pc" | tr -cd '[:alnum:]')"; pcused="$(run runuser -u halogen -- du -sh "$pc" 2>/dev/null | cut -f1 | tr -cd '[:alnum:].,')"
   case "$pcfs" in

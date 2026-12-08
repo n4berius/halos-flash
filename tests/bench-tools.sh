@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halogenctl bench tools' script against a fake tool-eval-bench, curl and render-config.
+# halos bench tools' script against a fake tool-eval-bench, curl and render-config.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT

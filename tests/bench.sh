@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halogenctl bench's script against fake podman, curl and render-config.
+# halos bench's script against fake podman, curl and render-config.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -160,7 +160,7 @@ ok "bench-cold.py gives each run new prompts and counts the prompt cache's share
 
 has '--network=host --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges -e HALOGEN_API_KEY ' "$work/podman.log"
 has '-p 512,2048,8192,32768 -n 128 -r 3 --json' "$work/podman.log"
-has 'ghcr\.io/peonist-ai/halogen-flash-server@sha256:1 -I -c # halogenctl bench runs' "$work/podman.log"
+has 'ghcr\.io/peonist-ai/halogen-flash-server@sha256:1 -I -c # halos bench runs' "$work/podman.log"
 has '^sys\.exit\(rc\) /halogen/tools/halogen-bench\.py --api http://127\.0\.0\.1:18731 -p ' "$work/podman.log"
 has '^key=secret-key-123$' "$work/podman.log"
 grep -v '^key=' "$work/podman.log" > "$work/args" || true

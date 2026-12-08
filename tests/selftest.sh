@@ -204,7 +204,7 @@ expect '^PASS prompt-cache: on, '
 # Off is two halves: the choice file, and root's drop-in that mounts the folder read-only.
 pcoff="$work/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf"
 echo off > "$work/configs/prompt-cache"; "$selftest" > "$work/out" 2>&1 || true; expect '^WARN prompt-cache: off, but only half'
-mkdir -p "${pcoff%/*}"; printf '%s\n' '# Written by sudo halogenctl cache off; removed by cache on.' '[Container]' \
+mkdir -p "${pcoff%/*}"; printf '%s\n' '# Written by sudo halos cache off; removed by cache on.' '[Container]' \
   'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' > "$pcoff"
 FAKE_UNIT='ExecStart=podman run -v /srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev x' "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO prompt-cache: off, and Halogen can only read'
@@ -212,12 +212,12 @@ expect '^INFO prompt-cache: off, and Halogen can only read'
 # Two cache mounts in Halogen's unit (podman refuses them), and a read-only drop-in the unit doesn't follow.
 two='ExecStart=podman run -v /srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec -v /srv/models/.prompt-cache:/models/.prompt-cache:noexec x'
 FAKE_UNIT="$two" "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL prompt-cache: .* has 2 mounts'
-echo off > "$work/configs/prompt-cache"; mkdir -p "${pcoff%/*}"; printf '%s\n' '# Written by sudo halogenctl cache off; removed by cache on.' '[Container]' \
+echo off > "$work/configs/prompt-cache"; mkdir -p "${pcoff%/*}"; printf '%s\n' '# Written by sudo halos cache off; removed by cache on.' '[Container]' \
   'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' > "$pcoff"
 FAKE_UNIT='ExecStart=podman run -v /srv/models/.prompt-cache:/models/.prompt-cache:noexec,nosuid,nodev x' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN prompt-cache: off, but Halogen's service doesn't mount the cache folder read-only"; /usr/bin/rm "$pcoff"
 # With the off drop-in there, a mount without options or from another source isn't "can only read".
-printf '%s\n' '# Written by sudo halogenctl cache off; removed by cache on.' '[Container]' 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' > "$pcoff"
+printf '%s\n' '# Written by sudo halos cache off; removed by cache on.' '[Container]' 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' > "$pcoff"
 for u in 'ExecStart=podman run -v /srv/models/.prompt-cache:/models/.prompt-cache x' 'ExecStart=podman run -v /srv/configs:/models/.prompt-cache:noexec x'; do
   FAKE_UNIT="$u" "$selftest" > "$work/out" 2>&1 || true; expect "^WARN prompt-cache: off, but Halogen's service doesn't mount the cache folder read-only"
 done
@@ -281,7 +281,7 @@ mkdir -p "$work/run-user/systemd/user.control"; : > "$work/run-user/systemd/user
 expect '^SKIP config-files:'
 for d in etc usretc; do mkdir -p "$work/$d/audit/rules.d" "$work/$d/containers/systemd/users/970/halogen.container.d"
   echo rules > "$work/$d/audit/rules.d/50-halos.rules"; echo unit > "$work/$d/containers/systemd/users/970/halogen.container"; done
-printf '%s\n' '# Written by sudo halogenctl records on; removed by records off.' '[Container]' 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' \
+printf '%s\n' '# Written by sudo halos records on; removed by records off.' '[Container]' 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' \
   > "$work/etc/containers/systemd/users/970/halogen.container.d/20-records.conf"
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS config-files:'
 echo Privileged > "$work/etc/containers/systemd/users/970/halogen.container"
@@ -289,26 +289,26 @@ echo Privileged > "$work/etc/containers/systemd/users/970/halogen.container"
 echo unit > "$work/etc/containers/systemd/users/970/halogen.container"; : > "$work/etc/audit/rules.d/99-off.rules"
 "$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: files halOS didn't put there .*99-off.rules"
 /usr/bin/rm "$work/etc/audit/rules.d/99-off.rules"; echo 'Volume=/:/host' >> "$work/etc/containers/systemd/users/970/halogen.container.d/20-records.conf"
-"$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: .*20-records.conf \\(not what halogenctl records on writes now"
+"$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: .*20-records.conf \\(not what halos records on writes now"
 # The drop-in cache off writes is excused with exactly its content, and flagged with any other.
 mkdir -p "$work/etc/containers/systemd/users/halogen.container.d"
-printf '%s\n' '# Written by sudo halogenctl cache off; removed by cache on.' '[Container]' 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' \
+printf '%s\n' '# Written by sudo halos cache off; removed by cache on.' '[Container]' 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' \
   > "$work/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf"
 echo off > "$work/configs/prompt-cache"
 /usr/bin/rm -f "$work/etc/containers/systemd/users/970/halogen.container.d/20-records.conf"
 "$selftest" > "$work/out" 2>&1 || true; expect '^PASS config-files:'
 echo 'Volume=/srv/configs:/models/.prompt-cache' > "$work/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf"
-"$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: .*15-prompt-cache.conf \\(not what halogenctl cache off writes\\)"
+"$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: .*15-prompt-cache.conf \\(not what halos cache off writes\\)"
 /usr/bin/rm "$work/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf" "$work/configs/prompt-cache"
 # The drop-in web-search writes, bundled or external: exactly its content, else flagged.
 wsd="$work/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf"
 for u in halos-search.service halos-search-relay.service; do
-  printf '%s\n' '# Written by sudo halogenctl web-search; removed by web-search off.' '[Unit]' "Wants=$u" "After=$u" '[Container]' \
+  printf '%s\n' '# Written by sudo halos web-search; removed by web-search off.' '[Unit]' "Wants=$u" "After=$u" '[Container]' \
     'Network=halos-search.network:ip=10.89.250.3' 'Sysctl=net.ipv6.conf.eth1.disable_ipv6=1' > "$wsd"
   "$selftest" > "$work/out" 2>&1 || true; expect '^PASS config-files:'
 done
 echo 'Volume=/:/host' >> "$wsd"
-"$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: .*30-web-search.conf \\(not what halogenctl web-search writes"
+"$selftest" > "$work/out" 2>&1 || true; expect "^WARN config-files: .*30-web-search.conf \\(not what halos web-search writes"
 /usr/bin/rm "$wsd"
 # A file is excused by its full path only: the same name elsewhere, and auditd plugins, are flagged.
 /usr/bin/rm -f "$work/etc/containers/systemd/users/970/halogen.container.d/20-records.conf"
@@ -359,7 +359,7 @@ rm "$work/20-records.conf"
 FAKE_HEALTH='{"request_records":{"written":3}}' "$selftest" > "$work/out" 2>&1 || true; expect '^WARN records: off, but Halogen still keeps records'
 ok "request records: off, on with Halogen's counts, and a mount or state that doesn't match"
 
-# Web search (halogenctl web-search): off; on, with the search answering here and from Halogen's
+# Web search (halos web-search): off; on, with the search answering here and from Halogen's
 # container, and Halogen's networks as made; then each half missing.
 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO web-search: off'
 su='ExecStart=podman run --network halogen-internal --network halos-search:ip=10.89.250.3 x'

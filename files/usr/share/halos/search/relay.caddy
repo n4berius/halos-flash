@@ -1,7 +1,7 @@
 # The relay from Halogen to your own SearXNG (halos-search-relay.container): halOS's Caddy in a tiny
 # image, listening on 10.89.250.2:8080 on halos-search, where Halogen looks for web search. It
 # passes GET (and HEAD) requests to HALOS_SEARCH_UPSTREAM, the scheme, host and port of the URL
-# given to sudo halogenctl web-search external (checked there), and to nothing else. Only the two
+# given to sudo halos web-search external (checked there), and to nothing else. Only the two
 # pages Halogen and halOS use pass: the search and the health page under HALOS_SEARCH_PATH, the URL's
 # path (render-config gives Halogen the same prefix). Every other page of your server gets 404, so
 # port 8730 can't be used to reach the rest of it (security audit of #184). Checked with caddy adapt

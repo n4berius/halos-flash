@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- Request records, the prompt cache, web search and the benchmarks are part of `halos` too:
+  `sudo halos records`, `cache`, `web-search` and `bench` (#231). They work as before, but each one
+  now needs `sudo`. `sudo halogenctl records` and the other old names still work.
 - Halogen's everyday commands are part of `halos` now, with the same names: `sudo halos status`,
   `start`, `stop`, `restart`, `logs`, `fetch-logs`, `doctor`, `config`, `options`, `selftest`,
   `api-key` and `hf-token` (#229). They work as before, but each one now needs `sudo` (as the guide

@@ -1,4 +1,4 @@
-# Web search through your own SearXNG (sudo halogenctl web-search external <url>): Halogen's
+# Web search through your own SearXNG (sudo halos web-search external <url>): Halogen's
 # container has no way out (#120), so this relay stands at Halogen's search address
 # (10.89.250.2:8080 on halos-search) and passes GET requests to that one URL and nowhere else.
 # It is halOS's own Caddy (the front door's binary) in a tiny image made from this machine's files

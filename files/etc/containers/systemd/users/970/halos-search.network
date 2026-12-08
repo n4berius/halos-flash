@@ -1,4 +1,4 @@
-# Web search's own link (halogenctl web-search): Halogen and the search container meet here, and
+# Web search's own link (halos web-search): Halogen and the search container meet here, and
 # nowhere else. Like halogen-internal: internal (no route out, no gateway) and no DNS, so joining it
 # gives Halogen one more neighbour, never a way out. Fixed addresses: 10.89.250.2 is the search
 # container (bundled SearXNG or the relay to your own), 10.89.250.3 is Halogen.

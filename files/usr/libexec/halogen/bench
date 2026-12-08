@@ -1,12 +1,12 @@
 #!/bin/bash
-# halogenctl bench: measure the running server with Halogen's own sweep tool (the one its
+# halos bench: measure the running server with Halogen's own sweep tool (the one its
 # published numbers come from), and save a report with what the numbers depend on.
 # Runs as halogen. Usage: bench [--quick]
 # The sweep is an HTTP client, so it needs no GPU, no restart and no models mounted: it runs in
 # the pinned Halogen image with host networking only, to reach Halogen itself at 127.0.0.1:18731
 # (behind halos-proxy: the numbers are Halogen's own, and the proxy's access log stays quiet).
 set -euo pipefail
-die() { echo "halogenctl bench: $*" >&2; exit 1; }
+die() { echo "halos bench: $*" >&2; exit 1; }
 unset HALOS_RELEASE HALOGEN_VERSION HALOGEN_VARIANT HALOGEN_IMAGE
 # shellcheck source=/dev/null
 . "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
@@ -21,7 +21,7 @@ pp=512,2048,8192,32768; tg=128; reps=3; kind=full
 case "${1:-}" in
   '') ;;
   --quick) pp=2048; reps=1; kind=quick ;;
-  *) die "usage: halogenctl bench [--quick]" ;;
+  *) die "usage: halos bench [--quick]" ;;
 esac
 
 [ -n "${HALOGEN_IMAGE:-}" ] || die "no Halogen image named in the release file"

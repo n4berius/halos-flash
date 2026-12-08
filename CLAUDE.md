@@ -643,6 +643,19 @@ name, but allows saying halOS runs Halogen.
   without a binary) and fakes `id`; Go test `TestHalogenctlScript`. Machine messages name `sudo
   halos <command>` for these; setup and halosd still run `halogenctl hf-token|restart|api-key`
   (which hands over) until the final removal.
+  Group 6 (#231): `halos records|cache|web-search|bench` (`src/console/featurecmd.go`, added to
+  `engineCommands` in `init`; `featureEnv` hooks as halogenctl's: `HALOGEN_RECORDS_DROPIN`,
+  `HALOGEN_LOGS_DIR`, `HALOS_API_LOCAL_PORT`, `HALOGEN_CACHE_OFF_DROPIN`, `HALOS_SEARCH_CONF`,
+  `HALOS_SEARCH_LOCAL_PORT`, `HALOS_SEARCH_WAIT`, `HALOS_FETCH_AS_ROOT`). `manager` is halogen's
+  own service manager over its socket (`setpriv … setsid -w systemctl --user`), `managerActive`
+  fails on any answer but running or stopped, `generated` reads `systemctl cat halogen.service`
+  whole; root's drop-ins and `web-search.env` go through `writeDropin` (`.new`, 0644, rename);
+  their comment lines now say `sudo halos …` (the selftest ignores comments). `cache clear`
+  notes INT/TERM/HUP and acts on them between steps (exit 130), and a deferred start brings a
+  stopped Halogen back whatever happens. `web-search edit` reads the settings as halogen with
+  `timeout -k 1 5 head` (a FIFO can't hang it), edits root's private copy, and writes back only
+  if the file didn't change. Every one needs root (halogenctl's `records` status and `stats` didn't).
+  halosd's actions still run `halogenctl records|cache|web-search` (which hands over).
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the
