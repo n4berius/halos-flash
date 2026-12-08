@@ -42,8 +42,10 @@ case "${1:-}" in
     # shellcheck source=tests/ovmf.sh
     ( . "$(dirname "$0")/../tests/ovmf.sh"; ovmf_setup /dev/null ) > /dev/null 2>&1 || missing+=("UEFI firmware (ovmf or edk2-ovmf)")
     # Fedora ships QEMU's display devices as modules of their own (qemu-device-display-virtio-vga).
-    if command -v qemu-system-x86_64 > /dev/null && ! qemu-system-x86_64 -device help 2> /dev/null | grep -q '"virtio-vga"'; then
-      missing+=("QEMU's virtio-vga device (Fedora: qemu-device-display-virtio-vga)")
+    # (Read whole first: grep -q under pipefail can kill qemu with SIGPIPE and read as missing.)
+    if command -v qemu-system-x86_64 > /dev/null; then
+      devs="$(qemu-system-x86_64 -device help 2> /dev/null || true)"
+      grep -q '"virtio-vga"' <<< "$devs" || missing+=("QEMU's virtio-vga device (Fedora: qemu-device-display-virtio-vga)")
     fi
     bad=0
     if [ "${#missing[@]}" -gt 0 ]; then
@@ -110,8 +112,14 @@ case "${1:-}" in
       sudo -n chown -R "$me" "$d" 2> /dev/null || warn "couldn't take back $d"
       chmod -R u+rwX "$d" 2> /dev/null || true
     done
-    [ -z "${GITHUB_WORKSPACE:-}" ] || rm -rf "$GITHUB_WORKSPACE/output"
+    # The image, ISO and the install test's VM disks (sparse, but whole installs), which would
+    # otherwise wait for the next checkout's git clean.
+    if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+      rm -rf "$GITHUB_WORKSPACE"/{output,install-test,boot-test,package-test,size-report.txt}
+    fi
+    # setup-go keeps its Go in the runner's tool cache; no cache crosses runs (#122).
+    [ -z "${RUNNER_TOOL_CACHE:-}" ] || rm -rf "$RUNNER_TOOL_CACHE/go"
     df -h / | tail -1
     ;;
-  *) echo "usage: $0 free-disk|vm-tools|cleanup" >&2; exit 2 ;;
+  *) echo "usage: $0 free-disk|vm-tools|start|cleanup" >&2; exit 2 ;;
 esac

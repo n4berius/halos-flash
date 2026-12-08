@@ -55,9 +55,12 @@ else
   echo "warning: no runner folder given: add XDG_RUNTIME_DIR=/run/user/$uid to its .env file yourself" >&2
 fi
 # The jobs call sudo without a terminal.
-printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > /etc/sudoers.d/90-halos-runner
-chmod 0440 /etc/sudoers.d/90-halos-runner
-visudo -cf /etc/sudoers.d/90-halos-runner
+# (Checked before it goes in place: a bad line in /etc/sudoers.d would break sudo for everyone.)
+tmp="$(mktemp)"
+printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > "$tmp"
+visudo -cf "$tmp" || { rm -f "$tmp"; echo "the sudoers line didn't pass visudo" >&2; exit 1; }
+install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/90-halos-runner
+rm -f "$tmp"
 
 echo "Done. Restart the runner service so its user joins the kvm group, for example:"
 echo "  sudo systemctl restart 'actions.runner.*'"

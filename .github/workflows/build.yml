@@ -46,7 +46,7 @@ env:
 jobs:
   # What changed, whether this run publishes, and the Fedora base by digest. Read-only.
   prepare:
-    runs-on: ${{ fromJSON(github.actor == 'dependabot[bot]' && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -145,7 +145,7 @@ jobs:
   # The quick checks, once (#123): the script suite and the Go tests of halOS's Caddy modules.
   # Read-only, no environment. The images don't wait for it; signing and publishing do.
   check:
-    runs-on: ${{ fromJSON(github.actor == 'dependabot[bot]' && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     # A hung step stops the job after this, not after GitHub's six hours (each limit is several times the usual run).
     timeout-minutes: 20
     permissions:
@@ -195,7 +195,7 @@ jobs:
     name: helper (${{ matrix.helper }})
     needs: prepare
     if: needs.prepare.outputs.build == 'true'
-    runs-on: ${{ fromJSON(github.actor == 'dependabot[bot]' && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -248,7 +248,7 @@ jobs:
     name: helpers (whole)
     needs: [prepare, helper]
     if: ${{ !cancelled() && needs.prepare.outputs.whole == 'true' && needs.helper.result == 'success' }}
-    runs-on: ${{ fromJSON(github.actor == 'dependabot[bot]' && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -319,7 +319,7 @@ jobs:
     # and only check and the build jobs are required checks, so a failed helper must fail
     # "build (npu)".
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON(github.actor == 'dependabot[bot]' && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -354,7 +354,8 @@ jobs:
       # A self-hosted runner keeps its machine: start from a clean one too, since an earlier
       # job may not have cleaned up (scripts/ci-runner.sh; nothing happens on GitHub's runners).
       - name: Clean the runner before starting
-        if: runner.environment == 'self-hosted'
+        # Without a build there is no checkout, and the workspace may hold another branch's script.
+        if: runner.environment == 'self-hosted' && needs.prepare.outputs.build == 'true'
         run: scripts/ci-runner.sh start
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.prepare.outputs.build == 'true'
@@ -416,7 +417,7 @@ jobs:
     needs: [prepare, build]
     # Each leg goes on if its own image was built (checked below), whatever the other legs did.
     if: ${{ !cancelled() && needs.prepare.outputs.iso == 'true' }}
-    runs-on: ${{ fromJSON(github.actor == 'dependabot[bot]' && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -456,7 +457,13 @@ jobs:
           # On GitHub's runners these install and delete; on a self-hosted one they only check
           # the one-time setup (scripts/ci-runner.sh, docs/RUNNER.md).
           scripts/ci-background.sh start free-disk scripts/ci-runner.sh free-disk
-          scripts/ci-background.sh start tools scripts/ci-runner.sh vm-tools
+          # Self-hosted, it is a quick check: run it now, so a missing tool stops the job at once.
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            scripts/ci-runner.sh vm-tools
+            scripts/ci-background.sh start tools true
+          else
+            scripts/ci-background.sh start tools scripts/ci-runner.sh vm-tools
+          fi
           scripts/ci-background.sh start builder bash -c '. ./versions.env && sudo podman pull -q "$IMAGE_BUILDER"'
           scripts/ci-background.sh start installer sudo -E scripts/build-iso.sh installer
       - name: Read version
@@ -561,7 +568,7 @@ jobs:
   push:
     name: push (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [prepare, build]
-    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' }}
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') }}
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     permissions:
@@ -571,15 +578,17 @@ jobs:
       fail-fast: false
       matrix:
         variant: [npu, no-npu]
-        kernel: ${{ fromJSON(needs.prepare.outputs.kernels) }}
+        # From the ref, like the channel: these jobs trust nothing the runner's jobs say about where
+        # an image goes, only which digest it is.
+        kernel: ${{ fromJSON(github.ref == 'refs/heads/kernel-next' && '["next"]' || '["fedora"]') }}
     env: &registry-env
       HALOGEN_VARIANT: ${{ matrix.variant }}
       KERNEL_TRACK: ${{ matrix.kernel }}
-      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || github.ref == 'refs/heads/linux-next' && 'linux-next' || '' }}
       # The channel it publishes: the line (edge or linux-next), and kernel-next for the test kernel.
-      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || (github.ref == 'refs/heads/linux-next' && 'linux-next' || github.ref == 'refs/heads/kernel-next' && 'kernel-next' || 'edge') }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
       # Where it waits until it is signed and tested: edge-pending, kernel-next-pending-no-npu...
-      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || (github.ref == 'refs/heads/linux-next' && 'linux-next' || github.ref == 'refs/heads/kernel-next' && 'kernel-next' || 'edge') }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
       # The digest the build job saved this image as (empty if its build failed).
       DIGEST: ${{ needs.build.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}
       # Whether this leg is install-tested (every one but the NPU-less kernel-next image).
@@ -625,7 +634,7 @@ jobs:
   sign:
     name: sign (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [prepare, check, build, push, iso]
-    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success' }}
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') }}
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     # The signing key lives in the "signing" environment, which only main and v* tags may use (#46).
@@ -682,7 +691,7 @@ jobs:
   publish:
     name: publish (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [prepare, build, sign]
-    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' }}
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') }}
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 15
     permissions:

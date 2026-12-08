@@ -15,8 +15,10 @@ the runner, why the jobs are split, and how to move them.
   GitHub gives these three labels to every Linux x64 self-hosted runner.
 - `HALOS_TRUSTED_RUNNER` not set: the jobs use `ubuntu-24.04` (GitHub's runners). They are short,
   and GitHub's standard runners are free for a public repository.
-- Pull requests from Dependabot always use GitHub's runners. Dependabot's pull requests start
-  without your approval, and they bring code from other projects.
+- Pull requests from Dependabot (its `dependabot/` branches, also after someone else pushes to
+  one) and pull requests from forks use GitHub's runners. Dependabot's pull requests start without
+  your approval, and they bring code from other projects. A fork's pull request can change this
+  rule in its own copy of the workflow, so also keep the approval setting below.
 - To change a setting, go to **Settings > Secrets and variables > Actions > Variables**. The value
   is JSON: a list of labels such as `["self-hosted","linux","x64","halos"]`, or one name in quotes
   such as `"ubuntu-24.04"`. You do not need a pull request.
@@ -28,6 +30,17 @@ self-hosted runner keeps its machine between jobs, and the build jobs run code f
 with `sudo`. Such code could leave a program behind that reads the key during the next `sign` job.
 The cleanup step cannot stop this, because the code had root. On GitHub's runners each job gets a
 new machine, so nothing from a pull request reaches the key.
+
+The split protects the key, not what it signs. Your runner builds and tests the images that the
+`sign` job signs and `publish` moves to `edge`, `linux-next` and `kernel-next`. Code that once ran
+on the runner could change a later image before it is signed. So let only your own code run there
+(the settings below), and keep nothing else on that machine. Which channel an image goes to is
+taken from the branch in the signing jobs, never from a job on your runner, so the runner can't
+move `stable`: releases are built on GitHub's runners only (`release.yml`).
+
+If you think the runner was misused: remove it under **Settings > Actions > Runners** (its
+registration files on the machine can stand in for it), install the machine again, and register
+a new runner.
 
 If you move these jobs to your runner (`HALOS_TRUSTED_RUNNER`), use a runner that is made new for
 every job (`--ephemeral`, in a virtual machine that goes back to a clean copy after each job), and
@@ -57,15 +70,17 @@ that never runs pull request jobs.
    ```
 
    Change `/srv/runner` if the runner is installed somewhere else. The script also keeps the
-   user's runtime folder up (`loginctl enable-linger`) and names it in the runner's `.env` file,
-   which rootless Podman and skopeo need.
+   user's runtime folder up (`loginctl enable-linger`), which rootless Podman and skopeo need,
+   and names it in the runner's `.env` file. Each job sets it again in its first step
+   (`scripts/ci-runner.sh start`), with a registry login file of its own, because the runner
+   doesn't always pass `.env` on to jobs.
 
    It installs the packages (`gh` too), adds the user to the `kvm` group, gives the user `sudo`
    without a password, gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
    profile for `swtpm`.
 6. Restart the runner service, so that the user's new group applies.
 
-If a tool is missing, the install test stops at its first step and names it.
+If a tool is missing, the install test stops in its first steps and names it.
 
 ## What each job does on the runner
 

@@ -251,13 +251,13 @@ assert "kernel-next" in open(".github/workflows/build.yml").read() and "HALOS_EX
 ruleset = json.load(open(".github/rulesets/protect-main.json"))
 required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
 assert {"build (npu)", "build (no-npu)"} <= required and "name: build (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})" in open(".github/workflows/build.yml").read(), "the build jobs no longer report the check names main requires"
-for job in ("build", "iso", "push"):
+for job in ("build", "iso"):
     assert yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"][job]["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || needs.prepare.outputs.line == 'linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: the test-kernel image must be tagged kernel-next, linux-next's linux-next, the tags that are pushed"
 # Self-hosted runner (owner's choice, December 2026, docs/RUNNER.md): the jobs that only read and
 # build run where vars.HALOS_RUNNER says (Dependabot's on GitHub's runners), clean the runner first
 # and last; every job that holds a secret or a write token runs where vars.HALOS_TRUSTED_RUNNER
 # says, GitHub's runners by default, so pull request code never shares a machine with the key.
-untrusted_runs = "${{ fromJSON(github.actor == 'dependabot[bot]' && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
+untrusted_runs = "${{ fromJSON((github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
 trusted_runs = "${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '\"ubuntu-24.04\"') }}"
 for wf in glob.glob(".github/workflows/*.yml"):
     for name, job in yaml.safe_load(open(wf))["jobs"].items():
@@ -270,6 +270,15 @@ for wf in glob.glob(".github/workflows/*.yml"):
             assert any(s.get("name") == "Clean the runner before starting" for s in steps), f"{wf} {name}: clean the runner before starting"
         else:
             assert job["runs-on"] == trusted_runs, f"{wf} {name}: a job with secrets or write tokens must follow vars.HALOS_TRUSTED_RUNNER"
+# The registry jobs take the channel, the kernel and the branch from the event, never from a job on
+# the shared runner (security audit of #216: prepare's outputs could name stable); they trust
+# only the digest it built.
+bw = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
+for job in ("push", "sign", "publish"):
+    j = bw[job]
+    assert "needs.prepare.outputs.line" not in str(j.get("env")) and "needs.prepare.outputs" not in str(j["strategy"]["matrix"]), f"build.yml's {job} job: channel or kernel from prepare"
+    assert "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next')" in j["if"], f"build.yml's {job} job: runs on a pull request or another branch"
+    assert j["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || github.ref == 'refs/heads/linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: IMAGE_TAG"
 for wf in glob.glob(".github/workflows/*.yml"):
     assert "apt-get" not in open(wf).read() and "/usr/share/dotnet" not in open(wf).read(), f"{wf}: install or delete through scripts/ci-runner.sh, which skips it on a self-hosted runner"
 assert "container-check" in open("files/usr/libexec/halogen/selftest").read() and "'PASS container-start:'" in open("tests/iso-install.sh").read(), "the selftest or the VM test no longer starts a container set up like Halogen's"
