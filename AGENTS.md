@@ -97,6 +97,16 @@ One staged pipeline for pull requests, `main`, `linux-next`, `kernel-next` and a
    `sign` (cosign, keyless and halOS's key), `publish` (copies the tested, signed digest to the
    channel). Every leg gates on its own digest.
 
+The build and test jobs (`prepare`, `check`, `helper`, `helpers (whole)`, `build`, `install
+test`) run on the owner's self-hosted runner (`vars.HALOS_RUNNER`, default labels `self-hosted`,
+`linux`, `x64`; Dependabot's runs on GitHub's). Every job that holds a secret or a write token
+(`push`, `sign`, `publish`, release, refresh, the update bots) runs on GitHub's runners
+(`vars.HALOS_TRUSTED_RUNNER`, default `ubuntu-24.04`), so pull request code never shares a machine
+with the signing key (security audit of #216). Build jobs clean the runner after checkout, every
+job at its end. Jobs never install or delete anything on that machine themselves:
+`scripts/ci-runner.sh` does it only on GitHub's runners. `tests/static.sh` checks the split.
+Setup: `docs/RUNNER.md`.
+
 Other workflows: `release.yml`, `refresh.yml` (weekly stable rebuild), and the update bots
 `halogen-update.yml` (daily: a PR for a new Halogen release), `kernel-next-update.yml`,
 `searxng-update.yml`, `flash-catalog-update.yml`.
