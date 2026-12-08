@@ -55,7 +55,7 @@ func TestOSHooksUnderSudo(t *testing.T) {
 	for _, k := range []string{"HALOGEN_RELEASE_FILE", "HALOS_HISTORY", "HALOS_POLICY", "HALOS_KEY", "HALOS_IMAGE_KEY",
 		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS",
 		"HALOS_SSH_UNLOCK", "HALOS_TANG_UNLOCK", "HALOGEN_DEV", "HALOS_SSHD_DROPIN", "HALOGEN_STATE_DIR", "HALOGEN_CONFIGS_DIR",
-		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS"} {
+		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS", "HALOS_LOCK_DIR"} {
 		t.Setenv(k, "/tmp/hook")
 	}
 	t.Setenv("HALOS_FAKE_UID", "4242")
@@ -68,7 +68,8 @@ func TestOSHooksUnderSudo(t *testing.T) {
 	if e.release != "/usr/share/halogen/release.env" || e.history != "/var/lib/halos/history" || e.policy != "/etc/containers/policy.json" ||
 		e.key != "/etc/pki/containers/halos-flash.pub" || e.imageKey != "/usr/etc/pki/containers/halos-flash.pub" || e.sys != "/sys" ||
 		e.profile != "/etc/halos/platform-profile" || e.platformProfile != "/usr/libexec/halogen/platform-profile" ||
-		e.upsHelper != "/usr/libexec/halogen/ups" || e.upsConf != "/etc/ups/upsmon.conf" || e.nap != time.Second || e.uid != os.Geteuid() {
+		e.upsHelper != "/usr/libexec/halogen/ups" || e.upsConf != "/etc/ups/upsmon.conf" || e.nap != time.Second || e.uid != os.Geteuid() ||
+		e.lockDir != "/run/halos-locks" {
 		t.Fatalf("a hook was taken under sudo: %+v", e)
 	}
 	if e.u != (unlockEnv{sshUnlock: "/usr/libexec/halogen/ssh-unlock", tang: "/usr/libexec/halogen/tang-unlock", dev: "/dev",

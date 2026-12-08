@@ -511,23 +511,13 @@ func (r *osRun) readSecret() (string, bool) {
 	f, ok := r.inFile.(*os.File)
 	if ok {
 		if t, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS); err == nil {
-			sigs := make(chan os.Signal, 1)
-			signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-			done := make(chan struct{})
 			restore := func() { unix.IoctlSetTermios(int(f.Fd()), unix.TCSETS, t) }
-			go func() {
-				select {
-				case <-sigs:
-					restore()
-					fmt.Fprintln(r.err)
-					os.Exit(130) // nothing has changed yet
-				case <-done:
-				}
-			}()
+			// Echo comes back on a signal; nothing has changed yet.
+			g := guardRead(func() { restore(); fmt.Fprintln(r.err) })
 			quietT := *t
 			quietT.Lflag &^= unix.ECHO
 			unix.IoctlSetTermios(int(f.Fd()), unix.TCSETS, &quietT)
-			defer func() { signal.Stop(sigs); close(done); restore() }()
+			defer func() { g.end(); restore() }()
 		}
 	}
 	return r.readLine()

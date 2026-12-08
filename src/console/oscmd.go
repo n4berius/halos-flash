@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -100,7 +101,7 @@ var (
 type osEnv struct {
 	release, history, policy, key, imageKey, sys, profile, platformProfile string
 	upsHelper, upsConf                                                     string
-	httpsEtc, endpoint                                                     string        // https.env's folder; the endpoint helper
+	httpsEtc, endpoint, lockDir                                            string        // https.env's folder; the endpoint helper; root's lock folder
 	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
 	nap                                                                    time.Duration // ups on's waits: 2 naps for the start, one per login try
@@ -164,6 +165,7 @@ func osHooks() osEnv {
 	}
 	e.httpsEtc = hook("HALOS_HTTPS_ETC", "/etc/halos")
 	e.endpoint = hook("HALOS_ENDPOINT_HELPER", "/usr/libexec/halogen/endpoint")
+	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // halogenctl's gpu_lock folder
 	e.acmeWait, e.httpsNap = 300*time.Second, time.Second
 	if n, err := strconv.Atoi(hook("HALOS_ACME_WAIT", "")); err == nil && n >= 0 {
 		e.acmeWait = time.Duration(n) * time.Second
@@ -186,6 +188,7 @@ type osRun struct {
 	yes, reboot, check, skip, json bool
 	to, question, upsUser, email   string
 	staging                        bool
+	locks                          []*os.File  // held open until halos ends (flock)
 	src                            []keySource // ssh-unlock on's --github/--gitlab/--codeberg/--key
 	thps                           []string    // tang-unlock's --thp, in the servers' order
 	trapping                       bool        // a command's own signal handling is on (see wait)
@@ -658,6 +661,45 @@ func (r *osRun) confirm(q string) {
 	}
 	r.say("Nothing changed.")
 	panic(osExit{1})
+}
+
+// readGuard covers a wait for the person's answer: INT, TERM or HUP then run cleanup and end
+// halos with 128+n, as bash's default action ended it at a read. Once the answer is in, end()
+// claims the guard first, under the same lock, so a signal that comes just then never runs
+// cleanup or exits behind the main goroutine's back (a goroutine with os.Exit raced the success
+// path once): it is raised again with the default action, as if no guard had been there.
+type readGuard struct {
+	mu   sync.Mutex
+	sigs chan os.Signal
+	done bool
+}
+
+func guardRead(cleanup func()) *readGuard {
+	g := &readGuard{sigs: make(chan os.Signal, 1)}
+	signal.Notify(g.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		s, ok := <-g.sigs
+		if !ok {
+			return
+		}
+		g.mu.Lock()
+		if g.done {
+			g.mu.Unlock()
+			syscall.Kill(os.Getpid(), s.(syscall.Signal))
+			return
+		}
+		cleanup() // the main goroutine is still in the read; the lock is never given back
+		os.Exit(128 + int(s.(syscall.Signal)))
+	}()
+	return g
+}
+
+func (g *readGuard) end() {
+	g.mu.Lock()
+	g.done = true
+	signal.Stop(g.sigs)
+	close(g.sigs)
+	g.mu.Unlock()
 }
 
 // run runs a command with this terminal, so bootc's progress shows.
