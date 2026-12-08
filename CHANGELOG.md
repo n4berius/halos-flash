@@ -19,7 +19,7 @@ it promotes.
 - First-boot setup and the disk unlock and SSH commands are part of `halos` now: `sudo halos setup`,
   `ssh-unlock`, `tang-unlock` and `ssh-passwords` (#221). They work as before, and the `halosctl`
   names still work. Messages on the machine now name `sudo halos …` for them.
-- HTTPS is part of `halos` now too: `sudo halos https` (#NNN). It works as before, and
+- HTTPS is part of `halos` now too: `sudo halos https` (#222). It works as before, and
   `sudo halosctl https` still works. Every halosctl command is now in `halos`; halosctl only hands
   them over, until it goes.
 - The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.

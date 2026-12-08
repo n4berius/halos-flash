@@ -609,7 +609,7 @@ name, but allows saying halOS runs Halogen.
   hands over); Go tests `TestSSHUnlockScript`, `TestTangUnlockScript`, `TestSetupScript`. The
   ssh-passwords tests moved to `tests/os-commands.sh`. Messages on the machine (helpers, selftest,
   login-status, installer) now name `sudo halos <command>` for these.
-  Group 4 (#NNN): `halos https` (`src/console/httpscmd.go`; hooks `HALOS_HTTPS_ETC`,
+  Group 4 (#222): `halos https` (`src/console/httpscmd.go`; hooks `HALOS_HTTPS_ETC`,
   `HALOS_ENDPOINT_HELPER`, `HALOS_ACME_WAIT`, `HALOS_HTTPS_NAP_MS` (pause between tries; 0 in the
   tests, which then count the pauses' time instead of waiting)). The switch's INT/TERM/HUP revert
   is checked between steps (`r.trapping` while it runs; `tests/halosctl.sh` stops one). Caddy's
