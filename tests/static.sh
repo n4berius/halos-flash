@@ -184,7 +184,7 @@ assert "(HALT|SINGLE)" in cf and "disk_full_action = SUSPEND" in cf, "auditd.con
 assert "'max_log_file = 50' 'num_logs = 20'" in cf, "the audit log may outgrow a 2 GiB volume, where auditd then stops recording"
 # set -e ignores failures inside "a && b" and "! cmd": the build's rule checks are plain statements.
 assert "augenrules &&" not in cf and "&& ! grep" not in cf, "the build's audit rule check can't fail"
-assert len(re.findall(r"^-a always,exit -F path=\S+ -F perm=x -F auid!=unset -k \S+$", rules, re.M)) == 6 and not re.search(r"^-w .* -p x ", rules, re.M), "program rules must leave out the system's own runs (the status timer)"
+assert len(re.findall(r"^-a always,exit -F path=\S+ -F perm=x -F auid!=unset (-F euid=0 )?-k \S+$", rules, re.M)) == 7 and "-F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos\n" in rules and not re.search(r"^-w .* -p x ", rules, re.M), "program rules must leave out the system's own runs (the status timer)"
 # Hardening: the paths that decide how Halogen and the machine start are watched, the specific
 # signature-policy rules come before the wider /etc/containers one, and the rules are locked.
 for w in ("/etc/environment", "/etc/fstab", "/etc/nsswitch.conf", "/etc/authselect", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.cache", "/etc/sysctl.conf", "/etc/containers/systemd", "/etc/audit", "/etc/systemd", "/etc/ssh", "/etc/pam.d", "/etc/crypttab", "/etc/ld.so.preload"):
