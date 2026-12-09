@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- Your own Flash checkpoints are managed by `halos` too: `sudo halos flash list|pull|use|...`
+  (#239). They work as before. `sudo halogenctl flash` still works.
 - The settings screen is part of `halos` too: `sudo halos settings` (#238). It works as before.
   `sudo halogenctl settings` still works.
 - Request records, the prompt cache, web search and the benchmarks are part of `halos` too:

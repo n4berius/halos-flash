@@ -670,6 +670,13 @@ name, but allows saying halOS runs Halogen.
   it; `wait` drains what came while a child ran). The marker line `# Set with sudo halogenctl settings` stays as it is: settings-tui and
   halosd's `editEnv` find their block in existing files by it. setup still runs `halogenctl
   settings --no-restart` (which hands over) until the final removal.
+  Group 8 (#239): `halos flash pull|verify|check|list|use|drafter|convert-stop|remove`
+  (`src/console/flashcmd.go`, on `flashcat.go`'s readers; `flash-checkpoint` still runs as halogen
+  through `halogenRun`). `flash check` notes INT/TERM/HUP (`noteSigs`) and SIGPIPE (Go otherwise
+  dies of a write to a closed stdout and runs no defer) from the moment it may stop Halogen; the
+  deferred clean-up stops `halogen-flash-check` and starts a Halogen that was running.
+  `tests/completion.sh` reads flash's subcommands from `flashCmd`'s cases. halosd's `flash-use`
+  still runs `halogenctl flash use` (which hands over) until the final removal.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the
