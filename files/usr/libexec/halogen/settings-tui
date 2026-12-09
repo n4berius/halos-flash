@@ -1314,9 +1314,9 @@ class Screen:
                     (self.m.npu_on + [it.ident]) if not on else self.m.npu_on),
                 "  Apps call it by its name (%s) on the same port as the Flash model." % it.ident]
         if it.ident.startswith("/models/"):
-            out.append("  Remove it: sudo halogenctl model remove %s" % it.ident.rsplit("/", 1)[-1])
+            out.append("  Remove it: sudo halos model remove %s" % it.ident.rsplit("/", 1)[-1])
         else:
-            out.append("  Your own NPU checkpoints: sudo halogenctl model pull <Hugging Face repo>")
+            out.append("  Your own NPU checkpoints: sudo halos model pull <Hugging Face repo>")
         out += ["", ("Halogen's docs: " + NPU_URL, curses.A_DIM)]
         return it.ident, out
 

@@ -679,6 +679,11 @@ name, but allows saying halOS runs Halogen.
   stops `halogen-flash-check` and starts a Halogen that was running, with no terminal.
   `tests/completion.sh` reads flash's subcommands from `flashCmd`'s cases. halosd's `flash-use`
   still runs `halogenctl flash use` (which hands over) until the final removal.
+  Group 9 (#240): `halos model pull|list|remove` (`src/console/modelcmd.go`; `model-pull` still runs
+  as halogen through `halogenRun`; the `HALOGEN_NPU_MODELS` edit after a pull is halogenctl's awk
+  script, run as halogen with `NEW` in its environment; `own-bases` is read with `readAsOwner`,
+  folders listed as halogen with `ownerNames`). halogenctl is now only a shim that execs halos for
+  every command (unknown ones get the usage, exit 2), like halosctl since group 4.
 - Updates are manual, since a reboot stops inference. `halosctl` (`files/usr/bin/halosctl`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

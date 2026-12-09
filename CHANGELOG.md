@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- Your own NPU checkpoints are managed by `halos` too: `sudo halos model pull|list|remove`
+  (#240). They work as before. `sudo halogenctl model` still works.
 - Your own Flash checkpoints are managed by `halos` too: `sudo halos flash list|pull|use|...`
   (#239). They work as before. `sudo halogenctl flash` still works.
 - The settings screen is part of `halos` too: `sudo halos settings` (#238). It works as before.

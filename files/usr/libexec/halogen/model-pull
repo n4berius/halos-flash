@@ -1,6 +1,6 @@
 #!/bin/bash
 # Download your own NPU checkpoint from Hugging Face into /srv/models, with hf inside the
-# pinned Halogen image. Runs as the halogen user; halogenctl model pull starts it.
+# pinned Halogen image. Runs as the halogen user; halos model pull starts it.
 # Usage: model-pull <hf-repo> [--revision <rev>] [--as <name>] [--qad]
 # Prints "path=/models/<folder>/<name>", "fast=1" (when a :fast format exists) and "qad=1" (when
 # --qad fetched Liquid's 4-bit file and Halogen accepts it) last.
@@ -13,7 +13,7 @@ state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 # shellcheck disable=SC1090
 . "$release"
 
-# One command on a name at a time (#119): a pull, or a removal (halogenctl model remove, after it
+# One command on a name at a time (#119): a pull, or a removal (halos model remove, after it
 # asked). A second pull would replace the first's container, and the first's end would remove the
 # second's; a removal must not delete what a pull is writing. Taken before anything is removed,
 # and held until this ends; a busy one is a message (exit 75), never a wait.
@@ -38,7 +38,7 @@ take_lock() {
 }
 plain_dir() { [ -d "$1" ] && [ "$(realpath -e -- "$1" 2>/dev/null)" = "$(realpath -e -- "$models")/${1#"$models"/}" ]; }
 
-# model-pull --remove <kind> <name>: halogenctl model remove, after it asked about
+# model-pull --remove <kind> <name>: halos model remove, after it asked about
 # /srv/models/<kind>/<name>. Under the name's lock, the checks it made before asking are made
 # again on that folder only: still there and plain, and not in HALOGEN_NPU_MODELS (it may have
 # been added meanwhile). Never another folder of the same name. As halogen, so a link can't
@@ -47,11 +47,11 @@ if [ "${1:-}" = --remove ]; then
   kind="${2:-}"; name="${3:-}"
   case "$kind" in decider|LFM|custom) ;; *) echo "usage: model-pull --remove decider|LFM|custom <name>" >&2; exit 2 ;; esac
   case "$name" in
-    *[!A-Za-z0-9._-]*|.*|'') echo "usage: halogenctl model remove <name>, as sudo halogenctl model list shows it" >&2; exit 2 ;;
+    *[!A-Za-z0-9._-]*|.*|'') echo "usage: halos model remove <name>, as sudo halos model list shows it" >&2; exit 2 ;;
   esac
   take_lock
   dir="$models/$kind/$name"
-  plain_dir "$dir" || { echo "$dir changed while you were asked (it is gone, or no longer a plain folder), so nothing was deleted. See: sudo halogenctl model list" >&2; exit 1; }
+  plain_dir "$dir" || { echo "$dir changed while you were asked (it is gone, or no longer a plain folder), so nothing was deleted. See: sudo halos model list" >&2; exit 1; }
   if ! settings="$("${HALOGEN_RENDER:-/usr/libexec/halogen/render-config}" --show 2> /dev/null)"; then
     echo "Couldn't read the settings, so $name is kept (it may be in use)." >&2; exit 1
   fi
@@ -80,7 +80,7 @@ while [ $# -gt 0 ]; do
 done
 case "$repo" in
   */*) ;;
-  *) echo "usage: halogenctl model pull <hf-repo, such as LiquidAI/LFM3-1.7B> [--revision <rev>] [--as <name>] [--qad]" >&2; exit 2 ;;
+  *) echo "usage: halos model pull <hf-repo, such as LiquidAI/LFM3-1.7B> [--revision <rev>] [--as <name>] [--qad]" >&2; exit 2 ;;
 esac
 if [ "${HALOGEN_VARIANT:-}" != npu ]; then
   echo "Your own NPU checkpoints need the NPU edition." >&2
@@ -185,7 +185,7 @@ args=(-v "$dir:/models/$rel:ro")
 # The probe reads an untrusted config.json, so its words reach your screen without control codes.
 info="$(NET=none in_image /usr/local/bin/halogen-npu probe "/models/$rel" 2>&1)" || {
   printf '%s\n' "$info" | tr -cd '[:print:]\n' >&2
-  echo "Halogen can't run this checkpoint on the NPU (above). Remove it with: sudo halogenctl model remove $name" >&2
+  echo "Halogen can't run this checkpoint on the NPU (above). Remove it with: sudo halos model remove $name" >&2
   [ "${dir#"$models"/.pull/}" = "$dir" ] || { mk_plain "$models/custom" && mv "$dir" "$models/custom/$name"; }
   exit 1
 }
@@ -250,7 +250,7 @@ if NET=none in_image awk -v id="$base-fast" '$1 == "model" && $2 == id { found =
 fi
 if [ "$qad" = 0 ]; then
   # The repository and revision are what you typed: quoted, so the line is safe to paste.
-  [ -z "$qsrc" ] || echo "Halogen also runs Liquid's own 4-bit file for a $base, its fastest form. To fetch it: sudo halogenctl model pull $(printf '%q' "$repo")${revision:+ --revision $(printf '%q' "$revision")} --as $name --qad"
+  [ -z "$qsrc" ] || echo "Halogen also runs Liquid's own 4-bit file for a $base, its fastest form. To fetch it: sudo halos model pull $(printf '%q' "$repo")${revision:+ --revision $(printf '%q' "$revision")} --as $name --qad"
   exit 0
 fi
 if [ "$qad_ok" = 1 ]; then

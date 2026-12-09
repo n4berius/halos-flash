@@ -14,17 +14,12 @@ offers() {
   [ "${#COMPREPLY[@]}" = 0 ] || printf '%s\n' "${COMPREPLY[@]}" | sort
 }
 expect() { local want="$1"; shift; [ "$(offers "$@" | tr '\n' ' ')" = "${want:+$want }" ] || fail "'${*:2}' offered '$(offers "$@" | tr '\n' ' ')', not '$want'"; }
-# A tool's case labels at one indent: top-level commands at 2 spaces, subcommands at 6.
+# A tool's case labels at one indent (top-level commands at 2 spaces).
 labels() { sed -n "s/^$(printf '%*s' "$2" '')\\([a-z][a-z0-9|-]*\\))\\( .*\\)\\{0,1\\}\$/\\1/p" "$1" | tr '|' '\n' | grep -v '^-' | sort -u; }
-# Inside one top-level command's block (from '  name)' to its ';;' at 2 spaces).
-block() { sed -n "/^  $2)\$/,/^    ;;\$/p" "$1"; }
-# A halogenctl command's subcommands: flash's are halos's now (flashCmd's cases in flashcmd.go).
+# A halogenctl command's subcommands: halos's now (the cases of flashCmd in flashcmd.go, modelCmd
+# in modelcmd.go).
 sub_labels() {
-  if [ "$1" = flash ]; then
-    sed -n '/^func (r \*osRun) flashCmd(/,/^}/s/^\tcase \(.*\):$/\1/p' "$repo/src/console/flashcmd.go" | tr -d '" ' | tr ',' '\n' | sort -u
-  else
-    block "$repo/files/usr/bin/halogenctl" "$1" > "$work/block"; labels "$work/block" 6
-  fi
+  sed -n "/^func (r \\*osRun) $1Cmd(/,/^}/s/^\\tcase \\(.*\\):\$/\\1/p" "$repo/src/console/$1cmd.go" | tr -d '" ' | tr ',' '\n' | sort -u
 }
 check_offered() {
   local what="$1" min="$2" got="$3" n=0 c
