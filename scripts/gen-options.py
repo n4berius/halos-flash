@@ -20,7 +20,7 @@ DEFAULTS = {"RECORD_TEXT": "none on halOS (counts only; recording is off until: 
             # Halogen takes a path here; halOS (render-config) accepts only none, the way back to the
             # checkpoint's own draft head (0.20.6). A path would reach files halOS doesn't check.
             # render-config sets it from the checkpoint served (#194); a value here keeps one name.
-            "MODEL_ID": "follows the checkpoint served on halOS (halogen-qwen3.8-flash-next for the official one, Halogen's own name for Peonist's Qwen4-35B-A3B and Qwen3.8-27B, the checkpoint's name for a third party's; sudo halogenctl status shows it). Set it to keep one name whatever is served",
+            "MODEL_ID": "follows the checkpoint served on halOS (halogen-qwen3.8-flash-next for the official one, Halogen's own name for Peonist's Qwen4-35B-A3B and Qwen3.8-27B, the checkpoint's name for a third party's; sudo halos status shows it). Set it to keep one name whatever is served",
             "CONC_MODE": "unset (the concurrency mode wherever it can run); 0 starts the previous default mode",
             "CK_OVERLAY": "unset (the draft head beside the checkpoint). On halOS only none is accepted: the checkpoint's own head; with a checkpoint that uses a quality sidecar (.overlay.hgn), none also runs it without the sidecar (lower quality). halOS gives your own Flash checkpoints the official draft head itself; choose per checkpoint with: sudo halos flash drafter <name>"}
 NPU_ONLY = re.compile(r"^(NPU_|GUARD_|AGENT_GUARD$)")
@@ -32,10 +32,10 @@ ACTIVE = {
     "no-npu": {},
 }
 HEADER = """# Halogen settings for this machine. Copied once to /srv/configs/halogen.env, then it is yours.
-# After an update, sudo halogenctl options --new lists options your file doesn't mention yet.
+# After an update, sudo halos options --new lists options your file doesn't mention yet.
 #
-# Uncomment a line and set its value, then run: sudo halogenctl restart
-# Check what is in effect with: sudo halogenctl config
+# Uncomment a line and set its value, then run: sudo halos restart
+# Check what is in effect with: sudo halos config
 # Only the options listed here are used. Anything else is ignored and logged.
 # Locked settings are in /usr/share/halogen/locked.env.
 # The full reference is docs/FLAGS.md in Halogen's repository.

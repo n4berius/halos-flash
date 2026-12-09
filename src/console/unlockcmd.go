@@ -1,7 +1,7 @@
 package main
 
-// ssh-unlock, tang-unlock, ssh-passwords and setup, ported from halosctl (group 3 of the Go
-// rewrite; oscmd.go has the frame). halosctl hands these to halos until it goes.
+// ssh-unlock, tang-unlock, ssh-passwords and setup, ported from the old bash script
+// (group 3 of the Go rewrite; oscmd.go has the frame).
 //
 // The helpers do the work, as before: /usr/libexec/halogen/ssh-unlock keeps the unlock keys on
 // the EFI partition (#13), /usr/libexec/halogen/tang-unlock the clevis bindings in the LUKS header
@@ -852,7 +852,7 @@ func (r *osRun) setupCmd() {
 	if r.asHalogen("test", "-s", token) {
 		r.say("   A token is saved. Change it with: sudo halos hf-token")
 	} else if r.ask("   Add one now? Create it at huggingface.co/settings/tokens (read access is enough). [y/N]", "n") {
-		hf := exec.Command("halogenctl", "hf-token")
+		hf := exec.Command(r.u.ctl, "hf-token")
 		hf.Stdin, hf.Stderr = r.inFile, r.err
 		r.wait(hf)
 		if r.asHalogen("test", "-s", token) {
@@ -873,7 +873,7 @@ func (r *osRun) setupCmd() {
 	}
 	if r.ask("   Open it now? "+setYN, setDef) {
 		// It saves without restarting: this command asks once, at its end (or starts the download).
-		if r.pass("halogenctl", "settings", "--no-restart") != 0 {
+		if r.pass(r.u.ctl, "settings", "--no-restart") != 0 {
 			r.say("   Something there didn't work (above). Later: sudo halos settings, or --editor for the file")
 		}
 	} else {
@@ -886,7 +886,7 @@ func (r *osRun) setupCmd() {
 	// been answered once; an upgrade stays on plain HTTP until its owner says yes here or runs sudo
 	// halos https. "New" is root's own marker, which prepare leaves beside the first-boot one
 	// (halogen's setup-pending goes after 30 minutes or with --skip, and halogen could make or
-	// remove it). Done by halosctl's https self-signed (it restarts only the front door and puts
+	// remove it). Done by halos's https self-signed (it restarts only the front door and puts
 	// the old setting back if Caddy doesn't come up).
 	newinst := filepath.Dir(r.history) + "/new-install"
 	httpsDef, httpsYN := "n", "[y/N]"
@@ -941,7 +941,7 @@ func (r *osRun) setupCmd() {
 	if pending {
 		releaseFetch()
 	} else if r.ask("Restart Halogen now, so the changes apply? It stops answering for a few minutes. [y/N]", "n") {
-		must(r.pass("halogenctl", "restart"))
+		must(r.pass(r.u.ctl, "restart"))
 		r.say("Restarting. The login screen shows when it is ready.")
 	} else {
 		r.say("Apply changes later with: sudo halos restart")

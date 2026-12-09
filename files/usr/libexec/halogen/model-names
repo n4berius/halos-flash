@@ -1,8 +1,8 @@
 #!/bin/bash
-# The names of the models and checkpoints on this machine, for tab completion of halogenctl
+# The names of the models and checkpoints on this machine, for tab completion of halos
 # under sudo. sudo runs completion as you, not as root, and /srv/models is the halogen user's
 # (0750), so completion can't look there itself. login-status (root, every 30 s) runs this, and
-# halogenctl starts that service after a pull or a removal. It writes one file:
+# halos starts that service after a pull or a removal. It writes one file:
 #   /run/halos/model-names, root's, mode 0640, group wheel (the admins sudo lets in)
 # one name per line:
 #   flash <name>            your Flash checkpoints (flash use, check, remove, pull --as)

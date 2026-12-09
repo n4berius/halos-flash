@@ -21,9 +21,9 @@
 #   https stage <cert> <key>   reads a certificate (chain) and key once, checks the copies, and
 #                              keeps them in /etc/halos/https/.pending/ until commit or discard
 #   https commit | discard     puts the staged pair in place (the previous one kept as .prev) or drops it
-#   https restore              puts the previous pair back (halosctl, when Caddy won't start)
+#   https restore              puts the previous pair back (halos, when Caddy won't start)
 #   https ca                   the self-signed authority's root certificate (PEM), to trust it
-#   https describe             one line per fact, for halosctl and the selftest
+#   https describe             one line per fact, for halos and the selftest
 #   https public               the Let's Encrypt names (nothing in other modes)
 #   https refresh              halos-https-refresh.timer, every minute: in self-signed (and
 #                              letsencrypt) mode,
@@ -115,7 +115,7 @@ uncovered() {
   done < <(addrs; n="$(full_name)"; if [ -n "$n" ] && grep -qxF -- "$n" <<< "$(names)"; then echo "$n"; fi)
 }
 # This machine's full name when its host name has none: the host name plus DHCP's domain (the
-# endpoint helper), which halosctl and the login screen tell apps to use.
+# endpoint helper), which halos and the login screen tell apps to use.
 full_name() { "${HALOS_ENDPOINT_HELPER:-/usr/libexec/halogen/endpoint}" fqdn 2> /dev/null || true; }
 names() {
   local h n seen=" " public=""
@@ -249,7 +249,7 @@ case "${1:-}" in
     mv -fT "$tmp" "$run/proxy.env"
     ;;
   set)
-    # set --check ...: only checks what set would refuse (halosctl, before asking for any secret).
+    # set --check ...: only checks what set would refuse (halos, before asking for any secret).
     check=0; if [ "${2:-}" = --check ]; then check=1; shift; fi
     m="${2:-}"; shift 2 || true
     p="" email="" staging=0

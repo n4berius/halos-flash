@@ -1,7 +1,7 @@
 package main
 
 // halos model: your own NPU checkpoints under /srv/models/{decider,LFM,custom}. A line-by-line
-// port of halogenctl's model command. The work on halogen's folders is done by model-pull, run as
+// port of the old bash script's model command. The work on halogen's folders is done by model-pull, run as
 // halogen under its own service manager (halogenRun); root only asks, lists and edits halogen.env
 // as halogen.
 

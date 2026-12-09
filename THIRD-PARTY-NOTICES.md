@@ -56,7 +56,7 @@ source for Fedora packages from [Fedora](https://src.fedoraproject.org/).
 
 ## Benchmark in the OS image
 
-`halogenctl bench tools` runs [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench)
+`halos bench tools` runs [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench)
 by SeraphimSerapis. halOS ships its Python source unmodified from the commit in `versions.env`,
 without its optional web page. Thank you to its author. The libraries it uses (httpx, PyYAML,
 rich, python-dotenv) are Fedora packages.

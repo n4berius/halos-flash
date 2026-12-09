@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halos https (through halosctl, which hands it over) against fake systemctl and curl (the other commands are halos's now:
+# halos https against fake systemctl and curl (the other OS commands:
 # tests/os-commands.sh, ups.sh, ssh-unlock.sh, tang-unlock.sh, setup.sh).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,12 +44,12 @@ host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
 printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
 export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner
-# The release workflow sets HALOS_RELEASE for its build; halosctl must read only the image's file.
+# The release workflow sets HALOS_RELEASE for its build; halos must read only the image's file.
 export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
 export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
 f nmcli 'exit 0'  # no DHCP domain (tests/endpoint.sh covers it)
-ctl="$repo/files/usr/bin/halosctl"
 source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
+ctl="$HALOS_BIN"
 export HALOS_HTTPS_NAP_MS=0   # no real pauses between tries
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }

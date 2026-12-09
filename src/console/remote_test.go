@@ -233,7 +233,7 @@ func TestRemote(t *testing.T) {
 	cs[0].Role = "admin"
 	saveJSON(filepath.Join(c.apiDir(), "clients.json"), cs)
 	out, errs, rc = run("127.0.0.1", "power", "balanced")
-	if rc != 0 || !strings.Contains(out, "halosctl power balanced") {
+	if rc != 0 || !strings.Contains(out, "halos power balanced") {
 		t.Errorf("power as admin: %q %q", out, errs)
 	}
 	_, errs, rc = run("127.0.0.1", "client-invite", "other", "admin", "--yes")

@@ -91,7 +91,7 @@ for m in ("27B", "35B"):
 # Older Halogen images have no XRT of their own and need the host's.
 assert tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", pins["HALOGEN_VERSION"]).groups())) >= (0, 19, 1), "Halogen before 0.19.1 needs the host's XRT"
 assert "DEBIAN_IMAGE" not in pins and "XRT_MIN_VERSION" not in pins
-# bf16-to-hgn (halogenctl flash convert) is gone, owner's choice: GGUF pulls convert with Halogen's own tool.
+# bf16-to-hgn (the old flash convert) is gone, owner's choice: GGUF pulls convert with Halogen's own tool.
 assert "BF16_TO_HGN_COMMIT" not in pins, "versions.env still pins bf16-to-hgn"
 cf = open("Containerfile").read()
 # The helper programs are built in Containerfile.helpers, once per CI run, and reach the OS image
@@ -184,18 +184,18 @@ assert "(HALT|SINGLE)" in cf and "disk_full_action = SUSPEND" in cf, "auditd.con
 assert "'max_log_file = 50' 'num_logs = 20'" in cf, "the audit log may outgrow a 2 GiB volume, where auditd then stops recording"
 # set -e ignores failures inside "a && b" and "! cmd": the build's rule checks are plain statements.
 assert "augenrules &&" not in cf and "&& ! grep" not in cf, "the build's audit rule check can't fail"
-assert len(re.findall(r"^-a always,exit -F path=\S+ -F perm=x -F auid!=unset (-F euid=0 )?-k \S+$", rules, re.M)) == 7 and "-F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos\n" in rules and not re.search(r"^-w .* -p x ", rules, re.M), "program rules must leave out the system's own runs (the status timer)"
+assert len(re.findall(r"^-a always,exit -F path=\S+ -F perm=x -F auid!=unset (-F euid=0 )?-k \S+$", rules, re.M)) == 5 and "-F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos\n" in rules and not re.search(r"^-w .* -p x ", rules, re.M), "program rules must leave out the system's own runs (the status timer)"
 # Hardening: the paths that decide how Halogen and the machine start are watched, the specific
 # signature-policy rules come before the wider /etc/containers one, and the rules are locked.
 for w in ("/etc/environment", "/etc/fstab", "/etc/nsswitch.conf", "/etc/authselect", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.cache", "/etc/sysctl.conf", "/etc/containers/systemd", "/etc/audit", "/etc/systemd", "/etc/ssh", "/etc/pam.d", "/etc/crypttab", "/etc/ld.so.preload"):
     assert re.search(rf"^-w {re.escape(w)} -p wa -k ", rules, re.M), f"no audit watch on {w}"
 assert rules.index("-w /etc/containers/policy.json") < rules.index("-w /etc/containers/systemd") < rules.index("-w /etc/containers -p"), "the wider /etc/containers watch must come last"
 assert "\n-a always,exit -F path=/usr/bin/kmod -F perm=x -k modules\n" in rules, "runs of modprobe/insmod aren't recorded"
-ctl = open("files/usr/bin/halogenctl").read()
-for tool in ("files/usr/bin/halosctl", "files/usr/bin/halogen-enroll-tpm"):
+for tool in ("files/usr/bin/halogen-enroll-tpm",):
     assert open(tool).read().startswith("#!/bin/bash -p\n"), f"{tool} reads BASH_ENV or imported functions (needs #!/bin/bash -p)"
 eng = open("src/console/enginecmd.go").read()
-assert ctl.startswith("#!/bin/bash -p\n") and '"/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8", r.eng.selftest}' in eng and 'selftest:   "/usr/libexec/halogen/selftest", // never a hook' in eng, "the selftest's test variables work for root in production"
+assert not glob.glob("files/usr/bin/halo*ctl"), "the old bash tools are halos now (src/console)"
+assert '"/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8", r.eng.selftest}' in eng and 'selftest:   "/usr/libexec/halogen/selftest", // never a hook' in eng, "the selftest's test variables work for root in production"
 # Cache hardening: the cache mount lives in a drop-in (so cache off can replace it), and every
 # container that mounts all of /srv/models hides the cache folder behind an empty tmpfs.
 assert ".prompt-cache" not in "\n".join(l for l in open("files/etc/containers/systemd/users/970/halogen.container").read().splitlines() if not l.startswith("#")), "the cache mount is back in halogen.container: cache off can't make it read-only"
@@ -215,8 +215,7 @@ for path in glob.glob("files/usr/libexec/halogen/*"):
 # session of its own: halogen's podman and systemd settings decide what those run, and code that
 # shares root's terminal could read keystrokes or fake a prompt (security audit of #137). In the
 # selftest through run_alone (setsid before timeout, so the time limit reaches what it starts).
-for path, ok in (("files/usr/libexec/halogen/selftest", r"\brun_alone\s+(\S+\s+)*setpriv\b"),
-                 ("files/usr/bin/halogenctl", r"\bsetpriv\b.*\benv\b.*\bsetsid\s+-w\s+(podman|systemctl)\b")):
+for path, ok in (("files/usr/libexec/halogen/selftest", r"\brun_alone\s+(\S+\s+)*setpriv\b"),):
     text = open(path).read().replace("\\\n", " ")
     for line in text.splitlines():
         code = line.split(" #", 1)[0]
@@ -491,10 +490,8 @@ if grep -rhE '^\s*-?\s*uses:' .github/workflows | grep -vE 'uses: [^@ ]+@[0-9a-f
 fi
 echo "ok: actions are pinned to commits"
 grep -qx 'dev.tty.legacy_tiocsti = 0' files/usr/lib/sysctl.d/60-halos.conf || { echo "60-halos.conf lost dev.tty.legacy_tiocsti = 0" >&2; exit 1; }
-# journalctl escapes control characters unless told not to; halogenctl must never tell it so.
-if grep -nE 'journalctl.*( -a\b| --all\b| -o +cat| --output[= ]cat)' files/usr/bin/halogenctl; then echo "halogenctl runs journalctl in a mode that prints control characters" >&2; exit 1; fi
 # shellcheck disable=SC2016 # the literal text in build.sh
-grep -q -- '--label "io.github.n4berius.halos.edition=$VARIANT"' scripts/build.sh || { echo "build.sh lost the edition label halosctl reads" >&2; exit 1; }
+grep -q -- '--label "io.github.n4berius.halos.edition=$VARIANT"' scripts/build.sh || { echo "build.sh lost the edition label halos reads" >&2; exit 1; }
 # Every system unit halOS installs to start on its own is enabled in the image.
 for unit in files/usr/lib/systemd/system/*.service; do
   grep -q '^\[Install\]' "$unit" || continue
@@ -502,8 +499,8 @@ for unit in files/usr/lib/systemd/system/*.service; do
     || { echo "$unit has an [Install] section but the Containerfile doesn't enable it" >&2; exit 1; }
 done
 # Every root unit halOS ships keeps its sandbox: a read-only system and no new privileges.
-# Except halosd: it runs halosctl and halogenctl for the console (bootc writes /sysroot and /etc,
-# power writes /sys, halogenctl /etc/containers/systemd), and NoNewPrivileges would stop
+# Except halosd: it runs halos's commands for the console (bootc writes /sysroot and /etc,
+# power writes /sys, the engine commands /etc/containers/systemd), and NoNewPrivileges would stop
 # SELinux's domain changes for the programs they run. Its socket is root's alone (0600).
 u=files/usr/lib/systemd/system/halosd.service
 if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
@@ -564,10 +561,7 @@ if ! grep -qx 'ProtectKernelTunables=yes' "$u" || ! grep -qx 'CapabilityBounding
   echo "$u may write more than the platform profile" >&2; exit 1
 fi
 # Every bootc switch halOS runs asks bootc to check the signature (#46): halos's release commands
-# (src/console/oscmd.go) do the switching, and halosctl none.
-if grep -E '\bbootc switch\b' files/usr/bin/halosctl | grep -qv '^ *#'; then
-  echo "halosctl runs bootc switch itself; halos does that" >&2; exit 1
-fi
+# (src/console/oscmd.go) do the switching.
 switches="$(grep -hE '"bootc", "switch"' src/console/*.go | grep -v '^\s*//' || true)"
 unflagged="$(grep -cvF '"bootc", "switch", sigFlag,' <<< "$switches" || true)"
 if [ -z "$switches" ] || [ "$unflagged" != 0 ] \

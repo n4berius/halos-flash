@@ -86,7 +86,7 @@ sed -i 's|, https://100.101.102.103:8731||' "$work/run/proxy.env"
 "$h" set self-signed tailscale-box freyja.example 192.168.1.20
 ok "self-signed alone keeps the extra names, and a new address gets Caddy restarted, only then"
 
-# The full name halosctl and the login screen show (host name plus DHCP's domain) gets a
+# The full name halos and the login screen show (host name plus DHCP's domain) gets a
 # certificate too, and refresh restarts Caddy once DHCP has given it after Caddy started.
 "$h" env; : > "$FAKE_LOG"
 [ -z "$("$h" uncovered)" ] || fail "uncovered names with no DHCP domain: $("$h" uncovered)"
@@ -211,7 +211,7 @@ ok "Let's Encrypt: credentials only from stdin, checked, root's, never copied fo
 
 "$h" set letsencrypt cloudflare halos.example.com --staging
 if ! { "$h" env; grep -qx 'HALOS_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory' "$work/run/proxy.env" && grep -qx 'HALOS_ACME_EMAIL_SET=no' "$work/run/proxy.env"; }; then fail "staging, without email: $(env_of)"; fi
-# A second provider's credentials replace the first; restore puts them back (halosctl, on failure).
+# A second provider's credentials replace the first; restore puts them back (halos, on failure).
 printf 'api_key=pk1_a\napi_secret_key=sk1_b\n' | "$h" dns-stage porkbun
 "$h" dns-commit
 if ! { [ "$(cat "$work/etc/https/dns/provider")" = porkbun ] && [ ! -e "$work/etc/https/dns/api_token" ]; }; then fail "the old provider's token stayed"; fi

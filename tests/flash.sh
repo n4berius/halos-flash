@@ -261,7 +261,7 @@ grep ' convert ' "$work/podman.log" > "$work/conv.line"
   && [ "$(grep -o -- ' -v ' "$work/conv.line" | wc -l)" = 6 ] && [ "$(stat -c %a "$g/model.hgn")" = 640 ]; } || fail "convert didn't run offline, unprivileged, read-only, seeing only its own work folder, with the head: $(cat "$work/conv.line")"
 { [ ! -e "$g/stray.txt" ] && [ ! -e "$work/models/flash/.convert/gg" ] && grep -q official "$g/tokenizer/tokenizer.json"; } || fail "strays, the download or a missing tokenizer"
 grep -qx "verify /models/flash/gg/model.hgn" "$work/verify.log" || fail "verify didn't check the result"
-grep -qx 'name=gg' "$work/out" || fail "no name= line for halogenctl"
+grep -qx 'name=gg' "$work/out" || fail "no name= line for halos"
 ok "a GGUF repository is downloaded, converted with the official draft head, verified, and the download removed"
 
 if pull someone/Flash-GGUF --as gg; then fail "a pull over an existing checkpoint was accepted"; fi

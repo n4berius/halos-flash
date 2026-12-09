@@ -3,7 +3,7 @@ package main
 // halosd (phase 3): `halos daemon`, root, started by halosd.socket on /run/halosd/api.sock. It
 // runs a fixed list of actions, each with its arguments checked here, so the console (and, in
 // phase 4, the laptop client) can change the machine without a shell. Most actions still run
-// halosctl or halogenctl with fixed arguments and --yes: their checks, locks and reverts stay
+// halos's own commands with fixed arguments and --yes: their checks, locks and reverts stay
 // where they are. Halogen's options are written here directly, as the settings screen writes
 // them (as the halogen user, only if the file didn't change meanwhile).
 //
@@ -77,17 +77,17 @@ var (
 	selftestMu sync.Mutex
 )
 
-// halosctl takes the command first and its options after it; power and fail2ban
-// ask nothing and refuse --yes, so only the commands that ask get it.
-func halosctl(c Config, a ...string) []string {
-	argv := append([]string{c.Halosctl}, a...)
+// halosArgv: halos takes the command first and its options after it; power and fail2ban
+// ask nothing and refuse --yes, so of these only the commands that ask get it here (the engine
+// actions name their --yes themselves).
+func halosArgv(c Config, a ...string) []string {
+	argv := append([]string{c.Halos}, a...)
 	switch a[0] {
 	case "switch", "npu", "upgrade", "https":
 		argv = append(argv, "--yes")
 	}
 	return argv
 }
-func halogenctl(c Config, a ...string) []string { return append([]string{c.Halogenct}, a...) }
 
 // flashOnDisk: halosd switches only to a checkpoint already downloaded. halos flash use
 // would download a listed one first (up to about 68 GB), past halosd's time limit and holding
@@ -114,29 +114,29 @@ func actions() map[string]action {
 	}
 	m := map[string]action{
 		"power": simple("Set the firmware's power profile (sudo halos power)", []string{"low-power", "balanced", "performance"},
-			func(c Config, v string) []string { return halosctl(c, "power", v) }),
+			func(c Config, v string) []string { return halosArgv(c, "power", v) }),
 		"fail2ban": simple("Turn fail2ban on or off (sudo halos fail2ban)", onOffArgs,
-			func(c Config, v string) []string { return halosctl(c, "fail2ban", v) }),
+			func(c Config, v string) []string { return halosArgv(c, "fail2ban", v) }),
 		"https": simple("HTTPS off or with a self-signed authority; your own certificate and Let's Encrypt need sudo halos https", []string{"off", "self-signed"},
-			func(c Config, v string) []string { return halosctl(c, "https", v) }),
+			func(c Config, v string) []string { return halosArgv(c, "https", v) }),
 		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "rc", "stable", "edge", "kernel-next", "linux-next"},
-			func(c Config, v string) []string { return halosctl(c, "switch", v) }),
+			func(c Config, v string) []string { return halosArgv(c, "switch", v) }),
 		"npu": simple("Stage the NPU or no-NPU edition (sudo halos npu); it boots at the next restart", onOffArgs,
-			func(c Config, v string) []string { return halosctl(c, "npu", v) }),
+			func(c Config, v string) []string { return halosArgv(c, "npu", v) }),
 		"upgrade": {about: "Download and stage the newest release of this channel (sudo halos upgrade); it boots at the next restart",
-			argv: func(c Config, a []string) []string { return halosctl(c, "upgrade") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "upgrade") }},
 		"api-key": {about: "Turn the API key check on or off (sudo halos api-key); restarts a running Halogen", args: [][]string{onOffArgs}, restart: true,
-			argv: func(c Config, a []string) []string { return halogenctl(c, "api-key", a[0], "--yes") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "api-key", a[0], "--yes") }},
 		"records": {about: "Turn Halogen's request records on or off (sudo halos records); restarts a running Halogen", args: [][]string{onOffArgs}, restart: true,
-			argv: func(c Config, a []string) []string { return halogenctl(c, "records", a[0], "--yes") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "records", a[0], "--yes") }},
 		"cache": {about: "Turn the prompt cache on disk on or off (sudo halos cache); restarts a running Halogen", args: [][]string{onOffArgs}, restart: true,
-			argv: func(c Config, a []string) []string { return halogenctl(c, "cache", a[0], "--yes") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "cache", a[0], "--yes") }},
 		"web-search": {about: "Web search off or with SearXNG on this machine (sudo halos web-search); your own SearXNG needs sudo halos web-search external", args: [][]string{{"off", "bundled"}}, restart: true,
-			argv: func(c Config, a []string) []string { return halogenctl(c, "web-search", a[0], "--yes") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "web-search", a[0], "--yes") }},
 		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halos flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
-			argv: func(c Config, a []string) []string { return halogenctl(c, "flash", "use", a[0], "--yes") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "flash", "use", a[0], "--yes") }},
 		"halogen-restart": {about: "Restart Halogen, so saved settings take effect (sudo halos restart)", restart: true,
-			argv: func(c Config, a []string) []string { return halogenctl(c, "restart") }},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "restart") }},
 		"set": {about: "Set one Halogen option in halogen.env (as the settings screen does); takes effect at Halogen's next restart",
 			args: [][]string{nil, nil}, native: setOption},
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
@@ -247,10 +247,10 @@ func editEnv(text, key, value string, remove bool) string {
 	case len(commented) > 0:
 		lines[commented[len(commented)-1]] = nl
 	default:
-		const marker = "# Set with sudo halogenctl settings"
+		const marker = "# Set with sudo halos settings"
 		has := false
 		for _, l := range lines {
-			has = has || l == marker
+			has = has || l == marker || l == "# Set with sudo halogenctl settings" // older releases' wording
 		}
 		if !has {
 			if len(lines) > 0 && lines[len(lines)-1] != "" {
@@ -558,8 +558,8 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		}
 		argv := a.argv(d.c, req.Args)
 		if d.needLogin && who.loginUID != "" {
-			// halos _as-login sets the command's login uid to the admin's, so the audit rules
-			// on halosctl and halogenctl (auid set) record it under the admin's name.
+			// halos _as-login sets the command's login uid to the admin's, so the audit rule
+			// on halos (auid set) records it under the admin's name.
 			argv = append([]string{d.c.Self, "_as-login", who.loginUID}, argv...)
 		}
 		r.Output, r.Exit = runAction(ctx, limit, argv, who.user)
@@ -571,9 +571,9 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 
 // runAction runs one command with no terminal (its own session), a plain environment, a time
 // limit, and its output (both streams) cut to printable text, at most 256 KiB. At the limit the
-// whole group gets SIGTERM, so halosctl's and halogenctl's traps put things back (Halogen
+// whole group gets SIGTERM, so the commands' own clean-ups put things back (Halogen
 // started again, a switch undone), and SIGKILL 30 s later. user (the caller's login name) is
-// SUDO_USER, which halosctl's history records.
+// SUDO_USER, which halos history records.
 func runAction(ctx context.Context, limit time.Duration, argv []string, user string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -617,7 +617,7 @@ func cleanLines(s string) string {
 	return strings.Join(ls, "\n")
 }
 
-// peer is who connected: for the journal, and the login name for halosctl's history.
+// peer is who connected: for the journal, and the login name for halos history.
 type peer struct {
 	text string // uid, pid and login uid; or the laptop and its address
 	user string // the login uid's name, if it is a plain name; remote-<laptop>
@@ -633,7 +633,7 @@ type peer struct {
 var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // peerUID gives the caller's uid and who logged in: halosd runs from systemd, so the audit
-// rules on halosctl and halogenctl (auid set) don't record what it runs for them.
+// rule on halos (auid set) doesn't record what it runs for them.
 func peerUID(conn net.Conn) (uint32, peer, bool) {
 	var p peer
 	uc, ok := conn.(*net.UnixConn)

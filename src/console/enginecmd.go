@@ -1,10 +1,10 @@
 package main
 
-// The engine commands that were halogenctl's (group 5 of the Go rewrite): status, start, restart,
+// The engine commands (group 5 of the Go rewrite of the old bash tools): status, start, restart,
 // stop, logs, fetch-logs, doctor, config, options, selftest, api-key and hf-token. A line-by-line
-// port of files/usr/bin/halogenctl; halogenctl hands these over to halos. Halogen's files under
+// port of the old bash script. Halogen's files under
 // /srv are read and written only as halogen (runuser), its scripts run under halogen's own user
-// manager with no input and their output cleaned (halogenRun), as halogenctl did.
+// manager with no input and their output cleaned (halogenRun), as the script did.
 
 import (
 	"bufio"
@@ -27,7 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const engineUsage = `usage: sudo halos <command>   (the Halogen server: the commands that were halogenctl's)
+const engineUsage = `usage: sudo halos <command>   (the Halogen server and its models)
   status [--json]             Halogen's services, the Flash checkpoint served, the model id
   start | restart | stop      start, restart or stop Halogen
   logs [<lines>]              Halogen's log (follows on a terminal)
@@ -52,7 +52,7 @@ const (
 	defaultID     = "halogen-qwen3.8-flash-next"
 )
 
-// engineEnv is where the engine commands look; test hooks as halogenctl's, ignored under sudo.
+// engineEnv is where the engine commands look; test hooks as halos's, ignored under sudo.
 type engineEnv struct {
 	configs, models, state, meminfo, keyOff, searchDrop string
 	allowed, locked, template, selftest                 string
@@ -201,7 +201,7 @@ func (r *osRun) readAsOwner(file string, limit int) (string, bool) {
 }
 
 // cleanText drops control characters other than tab and line breaks; a carriage return becomes
-// a line break; invalid UTF-8 goes (halogenctl's clean: sed in C.UTF-8 keeping [:print:]).
+// a line break; invalid UTF-8 goes (halos's clean: sed in C.UTF-8 keeping [:print:]).
 func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -283,7 +283,7 @@ func (r *osRun) halogenOut(extra ...string) (string, error) {
 }
 
 // gpuLock is root's lock for what needs the GPU while Halogen is stopped or restarted (#119),
-// the same file halogenctl's gpu_lock takes, held until halos ends.
+// held until halos ends (the old bash tool's gpu_lock took the same file).
 func (r *osRun) gpuLock(extra string) {
 	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/gpu.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)

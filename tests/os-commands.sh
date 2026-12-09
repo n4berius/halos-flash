@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 # halos version, upgrade, switch, rollback, npu, power, history (src/console/oscmd.go) and fail2ban
-# (netcmd.go) and ssh-passwords (unlockcmd.go), through
-# halosctl, which hands them over, against fake bootc, skopeo, systemctl, fail2ban-client and id. It needs a halos
+# (netcmd.go) and ssh-passwords (unlockcmd.go),
+# against fake bootc, skopeo, systemctl, fail2ban-client and id. It needs a halos
 # binary: HALOS_BIN (scripts/go-test.sh runs it with the console's test binary), else one built
 # here with go, else it is skipped.
 set -euo pipefail
@@ -53,11 +53,11 @@ host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
 printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
 export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner
-# The release workflow sets HALOS_RELEASE for its build; halosctl must read only the image's file.
+# The release workflow sets HALOS_RELEASE for its build; halos must read only the image's file.
 export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
 export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
 f nmcli 'exit 0'  # no DHCP domain (tests/endpoint.sh covers it)
-ctl="$repo/files/usr/bin/halosctl"
+ctl="$HALOS_BIN"
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
 hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
@@ -81,7 +81,7 @@ host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
 ok "version --json gives the release, channel and images as JSON, printable only"
 echo HALOS_RELEASE=0.19.0-alpha.1 >> "$work/release.env"
-"$ctl" > "$work/out"; has '^halOS 0\.19\.0-alpha\.1,' "$work/out"
+"$ctl" version > "$work/out"; has '^halOS 0\.19\.0-alpha\.1,' "$work/out"
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 '0.19.0\u001b[2J' sha256:aaa)" > "$work/s.json"
 cp "$work/status.json" "$work/keep.json"; cp "$work/s.json" "$work/status.json"
 sed -i '/^HALOS_RELEASE/d' "$work/release.env"; "$ctl" version > "$work/out"
@@ -90,7 +90,7 @@ has '^halOS 0\.19\.0\[2J,' "$work/out"
 echo HALOS_RELEASE=0.19.0-alpha.1 >> "$work/release.env"; cp "$work/keep.json" "$work/status.json"
 ok "version shows the release, edition, channel and rollback image"
 
-if FAKE_UID=1000 "$ctl" version > "$work/out" 2>&1; then echo "ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" version > "$work/out" 2>&1; then echo "ran without root" >&2; exit 1; fi
 has 'sudo' "$work/out"
 : > "$work/log"
 if "$ctl" switch beta < /dev/null > "$work/out" 2>&1; then echo "switched without confirming" >&2; exit 1; fi
@@ -102,7 +102,7 @@ if "$ctl" switch edge --yes > "$work/out" 2>&1; then echo "switched past a regis
 has '403 Forbidden' "$work/out"
 if "$ctl" rollback --to '0.19; reboot' --yes > "$work/out" 2>&1; then echo "took a bad version" >&2; exit 1; fi
 [ ! -e "$work/history" ] || { echo "history written for refused changes" >&2; exit 1; }
-FAKE_UID=1000 "$ctl" --help > "$work/out"; has '^usage: sudo halos version' "$work/out"
+HALOS_FAKE_UID=1000 "$ctl" version --help > "$work/out"; has '^usage: sudo halos version' "$work/out"
 : > "$work/log"; "$ctl" version > /dev/null
 [ "$(grep -c '^bootc status' "$work/log")" = 1 ] || { echo "bootc status was read more than once" >&2; exit 1; }
 for extra in "rollback 0.19.0-alpha.1 --yes" "upgrade now --yes" "version beta"; do
@@ -242,7 +242,7 @@ ok "upgrade stages the channel's newest release and records it; history lists ev
 # Under sudo the test hooks are ignored: the history the test points at is never read.
 echo "TESTHOOK-HISTORY" > "$work/hook-history"
 HALOS_HISTORY="$work/hook-history" SUDO_COMMAND=/usr/bin/halos "$HALOS_BIN" history > "$work/out" 2>&1 || true
-if grep -q TESTHOOK-HISTORY "$work/out"; then echo "halosctl took a test hook under sudo" >&2; exit 1; fi
+if grep -q TESTHOOK-HISTORY "$work/out"; then echo "halos took a test hook under sudo" >&2; exit 1; fi
 HALOS_HISTORY="$work/hook-history" "$ctl" history > "$work/out" 2>&1; grep -q TESTHOOK-HISTORY "$work/out" || { echo "the hook check itself didn't work" >&2; exit 1; }
 ok "under sudo halos ignores its test hooks"
 
@@ -267,7 +267,7 @@ has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:be
 FAKE_SIG=insecure host "$(dep ghcr.io/n4berius/halos-flash@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd 0.19.0-beta.1 sha256:ddd)" > "$work/status.json"
 FAKE_STAGED_EDITION=no-npu "$ctl" upgrade --yes > "$work/out" || { cat "$work/out" >&2; exit 1; }
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash@sha256:d{64}$' "$work/log"
-# A removed or changed policy: bootc would refuse; halosctl says how to restore it, and changes nothing.
+# A removed or changed policy: bootc would refuse; halos says how to restore it, and changes nothing.
 host "$(dep ghcr.io/n4berius/halos-flash:stable 0.20.0 sha256:aaa)" > "$work/status.json"
 : > "$work/log"; echo '{"default":[{"type":"insecureAcceptAnything"}]}' > "$work/policy.json"
 for cmd in "switch beta" "upgrade"; do
@@ -428,7 +428,7 @@ if "$ctl" power 'quiet;reboot' > "$work/out" 2>&1; then echo "took an unknown pr
 if "$ctl" power balanced extra > "$work/out" 2>&1; then echo "took two profiles" >&2; exit 1; fi
 if "$ctl" power balanced --reboot > "$work/out" 2>&1; then echo "took --reboot, which power ignores" >&2; exit 1; fi
 [ "$(cat "$HALOS_PROFILE_FILE")" = low-power ] || { echo "a refused change was saved" >&2; exit 1; }
-if FAKE_UID=1000 "$ctl" power balanced > "$work/out" 2>&1; then echo "ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" power balanced > "$work/out" 2>&1; then echo "ran without root" >&2; exit 1; fi
 # At boot: the saved choice, performance when none, and a choice the firmware lacks fails loudly.
 "$HALOS_PLATFORM_PROFILE" apply 2> "$work/out" && { echo "applied a profile the firmware lacks" >&2; exit 1; }
 has 'not a profile this firmware offers' "$work/out"; [ "$(cat "$acpi/platform_profile")" = low-power ]

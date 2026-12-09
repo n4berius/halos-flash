@@ -1,6 +1,6 @@
 #!/bin/bash
 # sudo halos settings: the settings screen (settings-tui) and how halos applies its answer
-# (halogenctl hands it over). The screen edits a private copy and keeps the file's own lines; halos writes it
+# The screen edits a private copy and keeps the file's own lines; halos writes it
 # back as halogen, switches the checkpoint and draft heads through flash-checkpoint, and restarts
 # Halogen once, only when asked. Fake runuser, systemctl, systemd-run and the editor.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
@@ -65,10 +65,18 @@ restart no'
 diff "$d/env.new" - <<'EOF' || fail "reset or append went wrong"
 HALOGEN_KV_POOL_POSITIONS=262144
 
-# Set with sudo halogenctl settings
+# Set with sudo halos settings
 HALOGEN_KV8=1
 EOF
 grep -qx 'restart no' "$d/choices" || fail "restart no wasn't kept"
+# A file an older release wrote keeps its heading: a new value goes under it, with no second one.
+printf 'HALOGEN_KV8=1\n\n# Set with sudo halogenctl settings\nHALOGEN_MTP=1\n' > "$work/env3"
+batch "$work/env3" "" 'set HALOGEN_KV_SLOTS 4
+restart no'
+[ "$rc" = 0 ] || fail "old heading: exit $rc"
+if [ "$(grep -c '^# Set with sudo' "$d/env.new")" != 1 ] || [ "$(tail -n 1 "$d/env.new")" != HALOGEN_KV_SLOTS=4 ]; then
+  cat "$d/env.new" >&2; fail "a value next to an older release's heading went wrong"
+fi
 # A name the file has that halOS's list doesn't know stays, in its place.
 printf 'HALOGEN_NPU_MODELS=future-model,qwen3.5-2b\n' > "$work/env3"
 batch "$work/env3" "" 'npu on decider-0.8b'
@@ -106,7 +114,7 @@ done
 batch "$work/env" "$state" ''
 [ "$rc" = 3 ] || fail "no change didn't exit 3"
 ok "control characters, unmatched quotes, unknown options, unusable checkpoints and unknown draft heads are refused; no change writes nothing"
-# A Qwen3.8-27B checkpoint (halogenctl's flash-27b line) offers no draft head choice but official.
+# A Qwen3.8-27B checkpoint (halos's flash-27b line) offers no draft head choice but official.
 state27=$'flash-chosen official\nflash q27 pass their-drafter.hgn\nflash-27b q27\n'
 for c in 'drafter q27 off' 'drafter q27 their-drafter.hgn'; do
   batch "$work/env" "$state27" "$c"
@@ -115,7 +123,7 @@ done
 ok "a Qwen3.8-27B checkpoint is offered no draft head"
 
 # halOS's list of Flash checkpoints: each one is offered, on disk or not; one not on disk is
-# chosen for download (halogenctl pulls it first), a name the list doesn't have is refused.
+# chosen for download (halos pulls it first), a name the list doesn't have is refused.
 fc="$repo/files/usr/share/halogen/flash-catalog"
 batchf() { cp "$1" "$d/env"; printf '%s' "$2" > "$d/state"; rc=0
   printf '%s\n' "$3" | python3 -I "$tui" --dir "$d" --template "$tmpl" --allowed "$allowed" --catalog "$catalog" --kinds "$kinds" \
@@ -381,7 +389,7 @@ for id in $(sed -n 's/^HALOGEN_NPU_MODELS=//p' "$tmpl" | tr ',' ' '); do
 done
 ok "npu-models.list has every model the template turns on"
 
-# --- sudo halos settings (halogenctl hands it over): applying the answer
+# --- sudo halos settings: applying the answer
 # shellcheck source=tests/halos-bin.sh
 . "$repo/tests/halos-bin.sh"
 halos_bin || exit 0
@@ -401,7 +409,7 @@ export PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_MODELS
   HALOS_LOCK_DIR="$work/locks" HALOGEN_STATE_DIR="$work/hstate" HALOGEN_SETTINGS_TUI="$work/bin/tui" \
   HALOGEN_ENV_TEMPLATE="$tmpl" HALOGEN_ALLOWED_FILE="$allowed" HALOGEN_NPU_CATALOG="$catalog" HALOGEN_OPTION_KINDS="$kinds" \
   HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
-ctl="$repo/files/usr/bin/halogenctl"
+ctl="$HALOS_BIN"
 cp "$tmpl" "$work/configs/halogen.env"; chmod 0640 "$work/configs/halogen.env"
 # halos's private copies go under TMPDIR, which must be empty again after every run.
 mkdir -p "$work/tmp"

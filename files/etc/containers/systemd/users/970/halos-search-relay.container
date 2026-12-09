@@ -16,7 +16,7 @@ Pull=never
 ContainerName=halos-search-relay
 Network=halos-search.network:ip=10.89.250.2
 Network=halos-search-out.network
-# The same as the bundled one: the selftest and halogenctl check it here, and port 8730 shows your
+# The same as the bundled one: the selftest and halos check it here, and port 8730 shows your
 # SearXNG's page too.
 PublishPort=127.0.0.1:18730:8080
 EnvironmentFile=/etc/halos/web-search.env

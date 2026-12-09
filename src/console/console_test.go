@@ -253,7 +253,7 @@ exec cat -- "$2"`)
 	c.Release, c.Configs, c.Models, c.Etc, c.Usr, c.VarLib = d+"/release.env", d+"/configs", d+"/models", d+"/etc", d+"/usr", d+"/varlib"
 	write(t, c.Release, "HALOS_RELEASE=0.22.2-1-alpha\nHALOGEN_VARIANT=npu\nHALOGEN_VERSION=0.22.2\nHALOGEN_IMAGE=\"x\"\n")
 	write(t, c.Configs+"/halogen.env", "HALOGEN_SLOTS=8\n#HALOGEN_MTP=1\nHALOGEN_SLOTS=4\nHALOGEN_X=1\nHALOGEN_X=2\nHALOGEN_ACCESS_LOG=all\n")
-	write(t, c.Etc+"/ups/upsmon.conf", "# halOS: written by sudo halosctl ups on (halOS).\nMONITOR ups@nas.lan:3493 1 upsmon s3cr3t-pw secondary\n")
+	write(t, c.Etc+"/ups/upsmon.conf", "# halOS: written by sudo halos ups on (halOS).\nMONITOR ups@nas.lan:3493 1 upsmon s3cr3t-pw secondary\n")
 	write(t, c.Etc+"/halos/https.env", "HALOS_HTTPS=self-signed\nHALOS_HTTPS_NAMES=freyja.lan\n")
 	write(t, c.Etc+"/halos/platform-profile", "balanced\n")
 	write(t, d+"/sys/firmware/acpi/platform_profile_choices", "low-power cool balanced performance\n")
@@ -263,7 +263,7 @@ exec cat -- "$2"`)
 		"../../files/usr/share/halogen/option-kinds": "option-kinds", "../../files/usr/share/halogen/locked.env": "locked.env"} {
 		write(t, filepath.Join(c.Usr, to), repoFile(t, from))
 	}
-	c.Halogenct = bin("halogenctl", `case "$*" in
+	c.Halos = bin("halos-cmd", `case "$*" in
 "selftest --json") echo '{"type":"header","edition":"npu","halogen":"0.22.2","kernel":"7.3","board":"AMD board","bios":"1.0"}'
   echo 'stray text the selftest printed'
   echo '{"type":"check","status":"PASS","name":"gpu","message":"found"}'

@@ -87,7 +87,7 @@ if FAKE_QAD_BASE=d3-lite "$pull" LiquidAI/LFM3-1.7B --qad > "$work/out" 2>&1; th
 grep -q "not lfm3-1.7b-qad" "$work/out" || { cat "$work/out" >&2; exit 1; }
 if FAKE_BASE=d1-2b "$pull" LiquidAI/d1-2B --qad > "$work/out" 2>&1; then echo "--qad without a 4-bit form succeeded" >&2; exit 1; fi
 grep -q "no 4-bit (QAD) form for a d1-2b" "$work/out" || { cat "$work/out" >&2; exit 1; }
-# The checkpoint itself is still ready (moved and named), so halogenctl can offer its other forms.
+# The checkpoint itself is still ready (moved and named), so halos can offer its other forms.
 { grep -qx 'path=/models/decider/d1-2B' "$work/out" && [ -f "$work/models/decider/d1-2B/config.json" ]; } \
   || { cat "$work/out" >&2; echo "a failed 4-bit step left the checkpoint unready" >&2; exit 1; }
 rm -rf "$work/models/decider"

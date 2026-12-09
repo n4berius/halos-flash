@@ -1,5 +1,5 @@
 #!/bin/bash
-# halogenctl's root-side handling of files the halogen user owns (security audit P1/P2):
+# halos's root-side handling of files the halogen user owns (security audit P1/P2):
 # every read and write in /srv/configs goes through runuser, and a crafted HALOGEN_NPU_MODELS
 # value in halogen.env can't make root run anything. Fake runuser, systemctl and systemd-run.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
@@ -19,7 +19,7 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quie
 f systemd-run 'case "$*" in
   *flash-checkpoint\ use\ *|*flash-checkpoint\ remove\ *|*model-pull\ --remove\ *)
     # The real helper, as it runs under the lock; FAKE_BEFORE is what another terminal does
-    # while halogenctl was asking.
+    # while halos was asking.
     echo "systemd-run $*" >> "$FAKE/log"; [ -z "${FAKE_BEFORE:-}" ] || bash -c "$FAKE_BEFORE"
     while [ $# -gt 0 ] && [ "${1#/}" = "$1" ]; do shift; done
     s="$1"; shift; exec "$FAKE_REPO/files/usr/libexec/halogen/${s##*/}" "$@" ;;
@@ -35,12 +35,12 @@ f render-show 'grep -E "^HALOGEN_NPU_MODELS=" "$FAKE/configs/halogen.env" || tru
 export HALOGEN_ALLOWED_FILE="$repo/variants/npu/usr/share/halogen/options.allowed"
 export HALOGEN_LOCKED_FILE="$repo/files/usr/share/halogen/locked.env"
 export HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
-ctl="$repo/files/usr/bin/halogenctl"
-# halogenctl hands its engine commands (status, start, api-key...) to halos: a binary is needed.
+# The engine commands (status, start, api-key...) are halos's: a binary is needed.
 # shellcheck source=tests/halos-bin.sh
 . "$repo/tests/halos-bin.sh"
 halos_bin || exit 0
-# root by default; a test says otherwise with FAKE_UID (halogenctl) or HALOS_FAKE_UID (halos).
+ctl="$HALOS_BIN"
+# root by default; a test says otherwise with HALOS_FAKE_UID (halos itself) or FAKE_UID (the fake id).
 f id 'if [ "$1" = -u ] && [ $# = 1 ]; then echo "${FAKE_UID:-0}"; else exec /usr/bin/id "$@"; fi'
 # Enough memory for the Flash model unless a test says otherwise.
 printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; export HALOGEN_MEMINFO="$work/meminfo"
@@ -258,7 +258,7 @@ ok "model list still works with no NPU folder and no readable settings"
 f systemd-run 'case "$*" in
   *flash-checkpoint\ use\ *|*flash-checkpoint\ drafter\ *|*flash-checkpoint\ remove\ *|*model-pull\ --remove\ *)
     # The real helper, as it runs under the lock; FAKE_BEFORE is what another terminal does
-    # while halogenctl was asking.
+    # while halos was asking.
     echo "systemd-run $*" >> "$FAKE/log"; [ -z "${FAKE_BEFORE:-}" ] || bash -c "$FAKE_BEFORE"
     while [ $# -gt 0 ] && [ "${1#/}" = "$1" ]; do shift; done
     s="$1"; shift; exec "$FAKE_REPO/files/usr/libexec/halogen/${s##*/}" "$@" ;;
@@ -311,7 +311,7 @@ if [ -e "$fm/flash/broken" ] || ! grep -q "systemd-run .*flash-checkpoint remove
 fi
 "$ctl" flash use official --yes > /dev/null
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || exit 1
-# auto: by memory (render-config decides; halogenctl says what it picks).
+# auto: by memory (render-config decides; halos says what it picks).
 "$ctl" flash use auto --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 if [ "$(cat "$work/configs/flash-checkpoint")" != auto ] || ! grep -q 'systemd-run .*flash-checkpoint use auto' "$work/log" || ! grep -q 'enough for the Flash model' "$work/out"; then
   cat "$work/out" >&2; echo "flash use auto didn't save auto as halogen" >&2; exit 1
@@ -679,7 +679,7 @@ if grep -q 'podman exec' "$work/log"; then echo "prune after off ran in the serv
 grep -q 'restart halogen.service' "$work/log" || { echo "a server still recording wasn't restarted" >&2; exit 1; }
 : > "$work/log"; "$ctl" records off --yes > /dev/null
 if grep -q 'restart halogen.service' "$work/log"; then echo "off restarted a server that doesn't record" >&2; exit 1; fi
-if FAKE_UID=1000 "$ctl" records on --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "records on ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" records on --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "records on ran without root" >&2; exit 1; fi
 "$ctl" records prune --session ab_C-12 --yes > /dev/null || { echo "a base64url hash was refused" >&2; exit 1; }
 # A manager that doesn't answer is an error, never "not running" (which would skip the restart).
 if FAKE_NOANSWER=1 "$ctl" records on --yes > "$work/out" 2>&1 || ! grep -q "Couldn't ask" "$work/out"; then cat "$work/out" >&2; echo "no answer was taken for stopped" >&2; exit 1; fi
@@ -763,8 +763,8 @@ rmdir "$HALOGEN_MODELS_DIR/.prompt-cache"; mkdir "$work/elsewhere"; echo keep > 
 if "$ctl" cache clear --yes > /dev/null 2>&1; then echo "cache clear accepted a link in place of the folder" >&2; exit 1; fi
 [ -e "$work/elsewhere/file" ] || { echo "cache clear deleted through a link" >&2; exit 1; }
 rm "$HALOGEN_MODELS_DIR/.prompt-cache"; mkdir "$HALOGEN_MODELS_DIR/.prompt-cache"
-if FAKE_UID=1000 "$ctl" cache > /dev/null 2>&1; then echo "cache status answered without root (it would always say on)" >&2; exit 1; fi
-if FAKE_UID=1000 "$ctl" cache clear --yes > /dev/null 2>&1; then echo "cache clear ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" cache > /dev/null 2>&1; then echo "cache status answered without root (it would always say on)" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" cache clear --yes > /dev/null 2>&1; then echo "cache clear ran without root" >&2; exit 1; fi
 if "$ctl" cache wipe > /dev/null 2>&1; then echo "an unknown cache command was accepted" >&2; exit 1; fi
 # A stop that fails deletes nothing (Halogen may still be writing its last turn), and Halogen is
 # started again.
@@ -797,7 +797,7 @@ f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active haloge
 "$ctl" api-key status > "$work/out"; grep -q '^API key: on' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if "$ctl" api-key off < /dev/null > /dev/null 2>&1; then echo "api-key off ran without --yes or a terminal" >&2; exit 1; fi
 [ ! -e "$HALOS_API_KEY_OFF_FILE" ] || { echo "api-key off changed something before asking" >&2; exit 1; }
-if FAKE_UID=1000 "$ctl" api-key off --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "api-key off ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" api-key off --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "api-key off ran without root" >&2; exit 1; fi
 if HALOS_FAKE_UID=1000 "$HALOS_BIN" api-key off --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "halos api-key off ran without root" >&2; exit 1; fi
 : > "$work/log"; "$ctl" api-key off --yes > /dev/null
 [ -f "$HALOS_API_KEY_OFF_FILE" ] || { echo "api-key off wrote no off file" >&2; exit 1; }
@@ -816,7 +816,7 @@ rm -rf "$HALOS_API_KEY_OFF_FILE"
 if "$ctl" api-key open > /dev/null 2>&1; then echo "api-key took an unknown word" >&2; exit 1; fi
 ok "api-key on/off writes root's off file after asking and restarts a running Halogen; the bare command prints the key"
 
-# Web search (halogenctl web-search): root's drop-in puts Halogen on the search network and wants
+# Web search (halos web-search): root's drop-in puts Halogen on the search network and wants
 # the search unit; root's web-search.env says which search. An external URL is checked (shape, then
 # a JSON search from this machine) before anything changes. All ask first.
 mkdir -p "$work/etc-halos"
@@ -836,11 +836,11 @@ touch "$HALOS_API_KEY_OFF_FILE"
 if "$ctl" web-search bundled --yes > "$work/out" 2>&1 || ! grep -q 'api-key on' "$work/out"; then cat "$work/out" >&2; echo "web search went on with the API key off" >&2; exit 1; fi
 rm -f "$HALOS_API_KEY_OFF_FILE"
 if [ -e "$HALOGEN_SEARCH_DROPIN" ] || [ -e "$HALOS_SEARCH_CONF" ]; then echo "web-search bundled changed something before asking" >&2; exit 1; fi
-if FAKE_UID=1000 "$ctl" web-search bundled --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "web-search ran without root" >&2; exit 1; fi
+if HALOS_FAKE_UID=1000 "$ctl" web-search bundled --yes > "$work/out" 2>&1 || ! grep -q 'Run it with sudo' "$work/out"; then echo "web-search ran without root" >&2; exit 1; fi
 "$ctl" web-search bundled --yes > "$work/out" || { cat "$work/out" "$work/log" >&2; exit 1; }
 want_dropin='[Unit]|Wants=halos-search.service|After=halos-search.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|'
 [ "$(grep -v '^#' "$HALOGEN_SEARCH_DROPIN" | tr '\n' '|')" = "$want_dropin" ] || { cat "$HALOGEN_SEARCH_DROPIN" >&2; echo "bundled wrote another drop-in" >&2; exit 1; }
-# The selftest's config-files line excuses exactly what halogenctl writes.
+# The selftest's config-files line excuses exactly what halos writes.
 grep -qF "'$want_dropin'" "$repo/files/usr/libexec/halogen/selftest" || { echo "the selftest doesn't know the bundled drop-in" >&2; exit 1; }
 grep -qx 'HALOS_WEB_SEARCH=bundled' "$HALOS_SEARCH_CONF" || { echo "bundled wrote no mode" >&2; exit 1; }
 if "$ctl" api-key off --yes > "$work/out" 2>&1 || [ -e "$HALOS_API_KEY_OFF_FILE" ] || ! grep -q 'web-search off' "$work/out"; then

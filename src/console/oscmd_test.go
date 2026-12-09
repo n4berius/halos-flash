@@ -3,13 +3,14 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// The release commands' behaviour is checked by tests/os-commands.sh (halosctl's old tests, with
+// The release commands' behaviour is checked by tests/os-commands.sh (the old bash tool's tests, with
 // fake bootc and skopeo), run here with this test binary standing in for halos.
 func TestOSCommandsScript(t *testing.T) { runShellTest(t, "os-commands.sh", "bash", "jq") }
 
@@ -17,22 +18,22 @@ func TestOSCommandsScript(t *testing.T) { runShellTest(t, "os-commands.sh", "bas
 func TestUPSScript(t *testing.T) { runShellTest(t, "ups.sh", "bash", "python3") }
 
 // tests/ssh-unlock.sh, tang-unlock.sh and setup.sh: halos ssh-unlock, tang-unlock and setup
-// (unlockcmd.go) through halosctl, against the helpers and fakes.
+// (unlockcmd.go), against the helpers and fakes.
 func TestSSHUnlockScript(t *testing.T) {
 	runShellTest(t, "ssh-unlock.sh", "bash", "ssh-keygen", "python3")
 }
 func TestTangUnlockScript(t *testing.T) { runShellTest(t, "tang-unlock.sh", "bash", "jq") }
 func TestSetupScript(t *testing.T)      { runShellTest(t, "setup.sh", "bash", "script") }
 
-// tests/halosctl.sh: halos https (httpscmd.go) through halosctl, against the real https helper.
-func TestHTTPSScript(t *testing.T) { runShellTest(t, "halosctl.sh", "bash", "openssl", "jq") }
+// tests/https-command.sh: halos https (httpscmd.go), against the real https helper.
+func TestHTTPSScript(t *testing.T) { runShellTest(t, "https-command.sh", "bash", "openssl", "jq") }
 
-// halogenctl hands its engine commands (status, start, api-key, options...) to halos.
-func TestHalogenctlScript(t *testing.T) {
-	runShellTest(t, "halogenctl.sh", "bash", "script", "jq", "flock")
+// tests/engine-commands.sh: the engine commands (status, start, api-key, flash, model...).
+func TestEngineCommandsScript(t *testing.T) {
+	runShellTest(t, "engine-commands.sh", "bash", "script", "jq", "flock")
 }
 
-// halogenctl hands its settings screen to halos (the screen itself stays settings-tui).
+// tests/settings.sh: halos settings (the screen itself stays settings-tui).
 func TestSettingsScript(t *testing.T) {
 	runShellTest(t, "settings.sh", "bash", "script", "python3", "flock")
 }
@@ -148,6 +149,61 @@ func TestReleaseNames(t *testing.T) {
 		"0.20.7-r2": false, "0.20.7-0-alpha": false, "0.20.7-2-beta": false, "0.20.7-2": false, "0.19; reboot": false} {
 		if releaseRe.MatchString(s) != want {
 			t.Errorf("%s: want %v", s, want)
+		}
+	}
+}
+
+// Tab completion (files/usr/share/bash-completion/completions/halos) offers every command halos
+// takes at the top and nothing else; tests/completion.sh checks the subcommands and names.
+func TestCompletionTopLevel(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash isn't installed")
+	}
+	if os.Getenv("HALOS_TEST_NO_REPO") == "1" {
+		t.Skip("no repository here (the image build)")
+	}
+	want := map[string]bool{"console": true, "api": true, "mcp": true, "do": true, "remote": true, "recovery": true}
+	for c := range osCommands {
+		want[c] = true
+	}
+	for c := range engineCommands {
+		want[c] = true
+	}
+	cmd := exec.Command("bash", "-c", `. "$1"; COMP_WORDS=(halos ''); COMP_CWORD=1; COMPREPLY=(); _halos; printf '%s\n' "${COMPREPLY[@]}"`,
+		"bash", "../../files/usr/share/bash-completion/completions/halos")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, w := range strings.Fields(string(out)) {
+		got[w] = true
+		if !want[w] {
+			t.Errorf("completion offers %q, which halos doesn't take", w)
+		}
+	}
+	for w := range want {
+		if !got[w] {
+			t.Errorf("completion doesn't offer %q", w)
+		}
+	}
+}
+
+// upsTarget finds halOS's upsmon.conf by its first line, in this release's wording and in the
+// older releases' (an upgraded machine keeps its file), and nothing else.
+func TestUPSTargetMarkers(t *testing.T) {
+	d := t.TempDir()
+	for first, want := range map[string]string{
+		"# halOS: written by sudo halos ups on (halOS).":    "ups@nas.lan:3493",
+		"# halOS: written by sudo halosctl ups on (halOS).": "ups@nas.lan:3493",
+		"# someone else's file":                             "",
+	} {
+		p := filepath.Join(d, "upsmon.conf")
+		if err := os.WriteFile(p, []byte(first+"\nMONITOR ups@nas.lan:3493 1 upsmon pw secondary\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := upsTarget(p); got != want {
+			t.Errorf("%q: %q, want %q", first, got, want)
 		}
 	}
 }

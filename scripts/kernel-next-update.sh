@@ -104,7 +104,7 @@ the base image's shim.
 - [ ] \`tests/run.sh\` passes
 - [ ] CI builds both editions, and the kernel-next install test passes
 - [ ] Tested on real hardware, or noted here that it was not: not yet. On freyja after merge:
-  \`sudo halos upgrade\` (on kernel-next), reboot, \`sudo halogenctl selftest\`
+  \`sudo halos upgrade\` (on kernel-next), reboot, \`sudo halos selftest\`
 
 ## Halogen version change
 

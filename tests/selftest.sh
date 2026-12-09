@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halogenctl selftest against fake hardware and fake system tools.
+# halos selftest against fake hardware and fake system tools.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 # /var/tmp, not /tmp: the selftest checks the prompt cache is not on tmpfs, and Fedora's /tmp is.
@@ -49,7 +49,7 @@ f journalctl 'case "$*" in *nut-monitor*) echo "journalctl $*" >> "$FAKE/journal
 f nft '[ -n "${FAKE_FW_LAX:-}" ] || { [ "$*" = "list chain inet firewalld filter_INPUT_dnat" ] && echo "    reject with icmpx admin-prohibited"; }; true'
 # auditd's loaded rules: halOS's watches unless FAKE_AUDIT says otherwise.
 f auditctl 'if [ "$1" = -s ]; then echo "enabled ${FAKE_AUDIT_ENABLED:-2}"; echo "lost ${FAKE_AUDIT_LOST:-0}"; exit 0; fi
-ex="-a never,task -F uid=970 -F auid=970"; w="-w /etc/passwd -p wa -k accounts"; x="-a always,exit -S all -F path=/usr/bin/env -F perm=x -F auid!=-1 -F key=halosctl"
+ex="-a never,task -F uid=970 -F auid=970"; w="-w /etc/passwd -p wa -k accounts"; x="-a always,exit -S all -F path=/usr/bin/env -F perm=x -F auid!=-1 -F key=halos"
 case "${FAKE_AUDIT:-halos}" in
   halos) printf "%s\n" "$ex" "$w" "$x" ;;
   wide) printf "%s\n" "$ex" "-a never,task -F uid=0" "$w" "$x" ;;
@@ -101,7 +101,7 @@ mkdir -p "$work/audit"
 mkdir -p "$work/audit" "$work/proc/4711" "$work/home/.config"
 # The rules halOS ships, as the selftest reads them: two paths that exist, one that doesn't.
 printf '%s\n' '-w /etc/passwd -p wa -k accounts' '-w /nonexistent/preload -p wa -k preload' \
-  '-a always,exit -F path=/usr/bin/env -F perm=x -F auid!=unset -k halosctl' > "$work/halos.rules"
+  '-a always,exit -F path=/usr/bin/env -F perm=x -F auid!=unset -k halos' > "$work/halos.rules"
 # A container set up like Halogen's starts, unless FAKE_CC says it doesn't (1) or can't be checked (2).
 f container-check '[ "$PWD" = / ] || exit 9; case "${FAKE_CC:-0}" in 0) echo "container-check: starts" ;; 1) echo "Error: crun: open /run/secrets/x: No such file or directory" >&2; exit 1 ;; 3) echo "container-check: the port published from an internal network does not answer" >&2; exit 3 ;; *) exit 2 ;; esac'
 export HALOS_CONTAINER_CHECK="$fake/container-check"
@@ -503,7 +503,7 @@ if ! { grep -q "runuser -u halogen -- cat $work/configs/api-key" "$work/runuser.
 fi
 ok "a healthy NPU machine passes every check, reading the halogen user's files as halogen"
 
-# The API key switch (sudo halogenctl api-key on|off): on and refused without the key passes; on
+# The API key switch (sudo halos api-key on|off): on and refused without the key passes; on
 # and answered without it fails; off warns, and says so when Halogen didn't restart yet.
 FAKE_NOKEY_CODE=200 "$selftest" > "$work/out" 2>&1 || true; expect '^FAIL api-key: on, but Halogen answers without the key'
 /usr/bin/touch "$work/api-key-off"

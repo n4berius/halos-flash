@@ -1,6 +1,6 @@
 name: SearXNG update
 # Opens a pull request when SearXNG has a newer dated release than the one the bundled web search
-# pins (halogenctl web-search bundled): SearXNG parses pages from the internet, and its fixes reach
+# pins (halos web-search bundled): SearXNG parses pages from the internet, and its fixes reach
 # machines only when the pin moves. Merging stays a person's decision.
 on:
   schedule:

@@ -1,0 +1,169 @@
+# bash completion for halos (halOS): the console, the OS and Halogen's commands. The names of your models and checkpoints complete
+# under sudo too: sudo runs completion as you, and /srv/models is the halogen user's, so they come
+# from /run/halos/model-names (written by root every 30 s and after a pull or a removal; readable
+# by the wheel group). Where /srv/models can be read (a root shell), it is read directly.
+# Those folders can be written by the halogen user and its containers, so their names are never
+# put through compgen -W (which expands $(...) in its words): only plain names, matched by hand.
+_halos_offer() { mapfile -t COMPREPLY < <(compgen -W "$1" -- "$cur"); }
+# Add one word to the offers if it is plain and starts with what was typed.
+_halos_add() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 0
+  [[ "$1" == "$cur"* ]] && COMPREPLY+=("$1")
+  return 0
+}
+# The names of one kind, as /run/halos/model-names lists them (see model-names):
+#   flash | convert | own [<kind>] | drafter <checkpoint>
+_halos_names() {
+  local kind="$1" sel="${2:-}" d n k a b c
+  if [ -r "$models" ] && [ -x "$models" ]; then
+    local dirs=()
+    case "$kind" in
+      flash) dirs=("$models/flash") ;;
+      convert) dirs=("$models/flash/.convert") ;;
+      own) if [ -n "$sel" ]; then dirs=("$models/$sel"); else dirs=("$models/decider" "$models/LFM" "$models/custom"); fi ;;
+      drafter)
+        [[ "$sel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 0
+        while IFS= read -r -d '' n; do _halos_add "$n"; done \
+          < <(find "$models/flash/$sel" -mindepth 1 -maxdepth 1 -type f -name '*drafter*.hgn' -printf '%f\0' 2>/dev/null | head -z -n 500)
+        return 0 ;;
+    esac
+    for d in "${dirs[@]}"; do
+      [ -d "$d" ] || continue
+      while IFS= read -r -d '' n; do _halos_add "$n"; done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -printf '%f\0' 2>/dev/null | head -z -n 500)
+    done
+    return 0
+  fi
+  [ -r "$names" ] || return 0
+  while read -r k a b c; do
+    [ "$k" = "$kind" ] || continue
+    case "$kind" in
+      flash|convert) [ -z "$b" ] && _halos_add "$a" ;;
+      own) [ -z "$c" ] && { [ -z "$sel" ] || [ "$a" = "$sel" ]; } && _halos_add "$b" ;;
+      drafter) [ -z "$c" ] && [ "$a" = "$sel" ] && _halos_add "$b" ;;
+    esac
+  done < "$names"
+  return 0
+}
+# The checkpoints halOS knows (its list in the image), plain names only.
+_halos_listed() {
+  local n
+  [ -r "$catalog" ] || return 0
+  while IFS=$'\t' read -r n _; do
+    case "$n" in '#'*|'') continue ;; esac
+    _halos_add "$n"
+  done < "$catalog"
+  return 0
+}
+_halos() {
+  # shellcheck disable=SC2034 # prev is set by _init_completion
+  local cur prev words cword
+  if declare -F _init_completion > /dev/null; then _init_completion || return
+  else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
+  local models=/srv/models names=/run/halos/model-names catalog=/usr/share/halogen/flash-catalog
+  if [ "$cword" -eq 1 ]; then
+    _halos_offer "console api mcp do remote recovery version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
+    return
+  fi
+  [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
+  # After --as of a pull, the names you already have: pulling one again updates it.
+  if [ "${words[cword-1]}" = --as ] && [ "${words[2]:-}" = pull ]; then
+    case "${words[1]}" in flash) _halos_names flash ;; model) _halos_names own ;; esac
+    return
+  fi
+  # After an option that takes a value, there is nothing to offer.
+  case "${words[cword-1]}" in --revision|--as|--file|--days|--gib|--session|--unit|--threads) return ;; esac
+  case "${words[1]}" in
+    console) [ "$cword" -eq 2 ] && _halos_offer "--kiosk" ;;
+    api) [ "$cword" -eq 2 ] && _halos_offer "status engine settings history logs selftest" ;;
+    recovery) [ "$cword" -eq 2 ] && _halos_offer "status password off next-boot" ;;
+    remote) [ "$cword" -eq 2 ] && _halos_offer "enroll machines" ;;
+    do) [ "$cword" -eq 2 ] && _halos_offer "list" ;;
+    upgrade) mapfile -t COMPREPLY < <(compgen -W "--check --reboot --yes" -- "$cur") ;;
+    switch)
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "alpha release edge kernel-next linux-next" -- "$cur")
+      else mapfile -t COMPREPLY < <(compgen -W "--reboot --yes" -- "$cur"); fi ;;
+    npu)
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
+      else mapfile -t COMPREPLY < <(compgen -W "--reboot --yes" -- "$cur"); fi ;;
+    power) [ "$cword" -ne 2 ] || mapfile -t COMPREPLY < <(compgen -W "low-power balanced performance" -- "$cur") ;;
+    fail2ban) [ "$cword" -ne 2 ] || mapfile -t COMPREPLY < <(compgen -W "on off unban" -- "$cur") ;;
+    https)
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "self-signed custom letsencrypt off ca forget-dns" -- "$cur")
+      elif [ "${COMP_WORDS[2]}" = custom ] && [ "$cword" -le 4 ]; then mapfile -t COMPREPLY < <(compgen -f -- "$cur")
+      elif [ "${COMP_WORDS[2]}" = letsencrypt ] && [ "$cword" -eq 3 ]; then mapfile -t COMPREPLY < <(compgen -W "cloudflare duckdns porkbun namecheap" -- "$cur")
+      elif [ "${COMP_WORDS[2]}" = letsencrypt ] && [ "$prev" != --email ]; then mapfile -t COMPREPLY < <(compgen -W "--email --staging --yes" -- "$cur")
+      fi ;;
+    ups)
+      [ "$prev" != --user ] || return 0   # the NUT server's user name
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
+      elif [ "${words[2]}" = on ] && [ "$cword" -ge 4 ]; then mapfile -t COMPREPLY < <(compgen -W "--user --yes" -- "$cur"); fi ;;
+    rollback) mapfile -t COMPREPLY < <(compgen -W "--to --reboot --yes" -- "$cur") ;;
+    setup) mapfile -t COMPREPLY < <(compgen -W "--skip" -- "$cur") ;;
+    ssh-passwords)
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
+      else mapfile -t COMPREPLY < <(compgen -W "--yes" -- "$cur"); fi ;;
+    tang-unlock)
+      case "$prev" in --thp) return 0 ;; --tpm) mapfile -t COMPREPLY < <(compgen -W "and or off" -- "$cur"); return ;; esac
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on renew off" -- "$cur")
+      elif [ "${words[2]}" = on ]; then mapfile -t COMPREPLY < <(compgen -W "--tpm --thp --yes" -- "$cur")
+      elif [ "${words[2]}" = renew ]; then mapfile -t COMPREPLY < <(compgen -W "--thp --yes" -- "$cur")
+      else mapfile -t COMPREPLY < <(compgen -W "--yes" -- "$cur"); fi ;;
+    ssh-unlock)
+      case "$prev" in --github|--gitlab|--codeberg|--key) return 0 ;; esac   # a user name or a key
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off record" -- "$cur")
+      elif [ "${words[2]}" = on ]; then mapfile -t COMPREPLY < <(compgen -W "--github --gitlab --codeberg --key --yes" -- "$cur")
+      else mapfile -t COMPREPLY < <(compgen -W "--yes" -- "$cur"); fi ;;
+    options) [ "$cword" -eq 2 ] && _halos_offer "--new" ;;
+    settings) _halos_offer "--editor --no-restart" ;;
+    bench)
+      if [ "$cword" -eq 2 ]; then _halos_offer "--quick tools"
+      elif [ "$cword" -eq 3 ] && [ "${words[2]}" = tools ]; then _halos_offer "--quick"
+      fi ;;
+    hf-token) [ "$cword" -eq 2 ] && _halos_offer "--remove" ;;
+    api-key)
+      if [ "$cword" -eq 2 ]; then _halos_offer "status on off"
+      elif [ "$cword" -eq 3 ] && [ "${words[2]}" = off ]; then _halos_offer "--yes"
+      fi ;;
+    cache)
+      if [ "$cword" -eq 2 ]; then _halos_offer "status on off clear"
+      elif [ "$cword" -eq 3 ] && [[ "${words[2]}" =~ ^(on|off|clear)$ ]]; then _halos_offer "--yes"
+      fi ;;
+    web-search)
+      if [ "$cword" -eq 2 ]; then _halos_offer "status bundled external off restart edit"
+      elif [ "$cword" -eq 3 ] && [[ "${words[2]}" =~ ^(bundled|off)$ ]]; then _halos_offer "--yes"
+      elif [ "$cword" -eq 4 ] && [ "${words[2]}" = external ]; then _halos_offer "--yes"
+      fi ;;
+    records)
+      if [ "$cword" -eq 2 ]; then _halos_offer "on off stats prune"
+      elif [ "${words[2]}" = prune ]; then _halos_offer "--days --gib --session --unit --all --yes"
+      elif [ "$cword" -eq 3 ] && [[ "${words[2]}" =~ ^(on|off)$ ]]; then _halos_offer "--yes"
+      fi ;;
+    model)
+      if [ "$cword" -eq 2 ]; then _halos_offer "pull list remove"
+      elif [ "${words[2]}" = remove ] && [ "$cword" -eq 3 ]; then _halos_names own
+      elif [ "${words[2]}" = pull ] && [ "$cword" -ge 4 ]; then _halos_offer "--revision --as --qad"
+      fi ;;
+    flash)
+      if [ "$cword" -eq 2 ]; then _halos_offer "pull convert-stop list use drafter verify check remove"
+      elif [ "$cword" -eq 3 ]; then
+        case "${words[2]}" in
+          use) _halos_names flash; _halos_add official; _halos_add auto
+               _halos_add flash-next; _halos_add 27b; _halos_add 35b-a3b; _halos_listed ;;
+          pull) _halos_offer "27b 35b-a3b"; _halos_listed ;;
+          drafter) _halos_names flash; _halos_add official; _halos_add official-r2; _halos_add off ;;
+          verify|check|remove) _halos_names flash ;;
+          convert-stop) _halos_names convert ;;
+        esac
+      else
+        case "${words[2]}" in
+          pull) _halos_offer "--revision --as --file --keep-gguf" ;;
+          drafter)
+            if [ "$cword" -eq 4 ]; then _halos_offer "official official-r2 off"; _halos_names drafter "${words[3]}"
+            else _halos_offer "--yes"; fi ;;
+          convert-stop) _halos_offer "--yes" ;;
+          use|check|remove) _halos_offer "--yes" ;;
+        esac
+      fi ;;
+  esac
+}
+complete -F _halos halos

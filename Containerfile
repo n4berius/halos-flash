@@ -40,7 +40,7 @@ ARG HALOGEN_35B_SHA256
 # nut-client: upsmon and NUT's small client tools (no UPS hardware drivers, no NUT server), off until
 # halos ups on: it watches a UPS that a NUT server on the network shares, and powers this
 # machine off when the server says so.
-# httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halogenctl bench tools).
+# httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halos bench tools).
 # No btop, nvtop, htop, amd-smi, rocm-smi, tmux or vim (owner's choice, image-slimming report): the
 # console (halos console) shows CPU, memory, GPU, disks and network, reading the GPU from sysfs, and
 # Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
@@ -185,7 +185,7 @@ RUN set -eu; \
       echo "$HALOGEN_LICENSE_SHA256  /usr/share/licenses/halogen/LICENSE.md"; \
       echo "$HALOGEN_NOTICES_SHA256  /usr/share/licenses/halogen/THIRD-PARTY-NOTICES.md"; } | sha256sum -c -
 
-# The halOS release (0.19.0-alpha.2, or 0.19.0-dev.<commit> for builds of main), for halosctl.
+# The halOS release (0.19.0-alpha.2, or 0.19.0-dev.<commit> for builds of main), for halos.
 ARG HALOS_RELEASE
 ARG TOOL_EVAL_BENCH_COMMIT
 ARG TOOL_EVAL_BENCH_VERSION
@@ -213,11 +213,11 @@ RUN set -eu; \
         HALOS_SEARCH_SITES="https://localhost:8730" \
         /usr/libexec/halogen/caddy adapt --config /usr/share/halos/proxy/Caddyfile.letsencrypt --adapter caddyfile > /dev/null; \
     done; done; \
-    # The relay to your own SearXNG (halogenctl web-search external): its Caddyfile, with an upstream.
+    # The relay to your own SearXNG (halos web-search external): its Caddyfile, with an upstream.
     HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp HALOS_SEARCH_UPSTREAM=https://search.example.com HALOS_SEARCH_PATH=/searx \
       /usr/libexec/halogen/caddy adapt --config /usr/share/halos/search/relay.caddy --adapter caddyfile > /dev/null; \
     grep -q '@SECRET@' /usr/share/halos/search/settings.yml; \
-    chmod 0755 /usr/bin/halosctl /usr/bin/halogenctl /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
+    chmod 0755 /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
     # The console (built and tested in Containerfile.helpers) runs here too, and wants root.
     /usr/bin/halos --help | grep -q 'sudo halos console'; \
     if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
@@ -256,9 +256,9 @@ RUN set -eu; \
       || { echo "Halogen's container isn't on halogen-internal" >&2; exit 1; }; \
     grep -E '^ExecStart=/usr/bin/podman run ' /tmp/quadlet.txt | grep -qF -- ' --sysctl net.ipv6.conf.eth0.disable_ipv6=1' \
       || { echo "Halogen's container keeps IPv6 on its network link" >&2; exit 1; }; \
-    # Web search (halogenctl web-search): its link to Halogen is internal, without DNS, at the
+    # Web search (halos web-search): its link to Halogen is internal, without DNS, at the
     # addresses render-config names; only the search container is on the network with a way out,
-    # and Halogen isn't on either until the drop-in halogenctl writes (Podman 5's Quadlet reads it).
+    # and Halogen isn't on either until the drop-in halos writes (Podman 5's Quadlet reads it).
     netline="$(grep -E '^ExecStart=/usr/bin/podman network create .* halos-search$' /tmp/quadlet.txt)"; \
     for want in ' --internal ' ' --disable-dns ' ' --subnet[= ]10\.89\.250\.0/29 '; do \
       printf '%s \n' "$netline" | grep -qE -- "$want" \
@@ -276,7 +276,7 @@ RUN set -eu; \
     done; \
     sed -n '/^---halogen.service---/,/^---/p' /tmp/quadlet.txt | grep -E '^ExecStart=/usr/bin/podman run ' > /tmp/q-run.txt; \
     if grep -qF 'halos-search' /tmp/q-run.txt; then echo "Halogen joins web search's network without the drop-in" >&2; exit 1; fi; \
-    # With the drop-in halogenctl writes (the same lines as write_dropin), Halogen joins at its address
+    # With the drop-in halos writes (the same lines as write_dropin), Halogen joins at its address
     # with IPv6 off on that link too; the drop-in is removed again, as web search starts off.
     dd=/etc/containers/systemd/users/970/halogen.container.d; install -d -m 0755 "$dd"; \
     printf '%s\n' '[Unit]' 'Wants=halos-search.service' 'After=halos-search.service' '[Container]' \
@@ -323,7 +323,7 @@ RUN set -eu; \
     echo 'halogen:524288:65536' >> /etc/subgid; \
     firewall-offline-cmd --add-service=halogen; \
     # Web search's page (8730): open; Caddy answers it only from private networks,
-    # and says "off" until sudo halogenctl web-search bundled.
+    # and says "off" until sudo halos web-search bundled.
     firewall-offline-cmd --add-service=halos-search; \
     # Remote access for laptops (8733, phase 4): open; halosd closes every
     # connection until the first laptop is invited, then answers only private networks and

@@ -33,7 +33,7 @@ Never change these. They are data, not prose, and `check.py` fails if one change
   date, keep it and list it in your report for the owner.
 
 Technical names are allowed as they are: halOS, Halogen, Fedora, bootc, LUKS, TPM, NPU, GPU,
-Caddy, fail2ban, `halogenctl`, `halosctl`, and every other product, command and file name.
+Caddy, fail2ban, `halos`, and every other product, command and file name.
 
 ## The writing rules
 

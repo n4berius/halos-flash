@@ -1,8 +1,8 @@
 package main
 
-// Halogen's optional features that were halogenctl's (group 6 of the Go rewrite): request
+// Halogen's optional features (group 6 of the Go rewrite): request
 // records, the prompt cache on disk, web search, and the benchmarks. A line-by-line port of
-// files/usr/bin/halogenctl; halogenctl hands these over to halos. As there, root writes only its
+// the old bash script. As there, root writes only its
 // own Quadlet drop-ins and files under /etc; Halogen's files are read and written as halogen,
 // its user units are driven through halogen's own service manager (over its private socket), and
 // Halogen's tools run as halogen with their output cleaned.
@@ -45,7 +45,7 @@ func init() {
 	}
 }
 
-// featureEnv is where these commands look; test hooks as halogenctl's, ignored under sudo.
+// featureEnv is where these commands look; test hooks as halos's, ignored under sudo.
 type featureEnv struct {
 	recordsDrop, logs, apiPort, cacheOff, searchConf, searchPort string
 	searchWait                                                   int
@@ -82,7 +82,7 @@ func (r *osRun) splitYes(words []string) []string {
 	return args
 }
 
-// askYes asks unless --yes, in halogenctl's words; without a terminal it needs --yes.
+// askYes asks unless --yes, in halos's words; without a terminal it needs --yes.
 func (r *osRun) askYes(q string) {
 	if r.yes {
 		return

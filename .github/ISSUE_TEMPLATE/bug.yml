@@ -33,7 +33,7 @@ body:
     id: output
     attributes:
       label: Diagnostics
-      description: Output of `sudo halogenctl doctor`, `status` and `config`. Do not paste your API key.
+      description: Output of `sudo halos doctor`, `status` and `config`. Do not paste your API key.
       render: text
     validations:
       required: true

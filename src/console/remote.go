@@ -127,7 +127,7 @@ func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 			return
 		}
 		who.text = "laptop " + who.client + " at " + cut(clean(conn.RemoteAddr().String()), 60)
-		who.user = "remote-" + who.client // halosctl's history
+		who.user = "remote-" + who.client // halos history
 	}
 	d.loop(ctx, tc, who)
 }

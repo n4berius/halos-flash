@@ -36,7 +36,7 @@ body:
       options:
         - label: Installed from USB with Secure Boot on
         - label: First boot downloaded the models
-        - label: "`sudo halogenctl doctor` passed"
+        - label: "`sudo halos doctor` passed"
         - label: Flash model answered requests
         - label: NPU models answered requests
         - label: LUKS with TPM unlock
@@ -45,5 +45,5 @@ body:
     id: output
     attributes:
       label: Diagnostics
-      description: Output of `sudo halogenctl doctor`, plus anything that failed. Do not paste your API key.
+      description: Output of `sudo halos doctor`, plus anything that failed. Do not paste your API key.
       render: text

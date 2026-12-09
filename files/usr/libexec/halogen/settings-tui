@@ -3,10 +3,10 @@
 models and Halogen's settings, each shown with its default, changed in one place and applied with
 one restart.
 
-It runs as root on root's terminal but touches nothing of halogen's: halogenctl reads
+It runs as root on root's terminal but touches nothing of halogen's: halos reads
 /srv/configs/halogen.env and the model folders as halogen and hands this a private folder of
 copies. This writes its answer into that folder (env.new: the whole new halogen.env; choices: the
-checkpoint, draft heads and restart), and halogenctl writes it back as halogen. Everything read
+checkpoint, draft heads and restart), and halos writes it back as halogen. Everything read
 from the copies is halogen's to write, so it is shown with control characters removed, and only
 plain names are taken as model or checkpoint names.
 
@@ -267,8 +267,9 @@ class EnvFile:
         if com:
             self.lines[com[-1]] = new
             return
-        marker = "# Set with sudo halogenctl settings"
-        if marker not in self.lines:
+        marker = "# Set with sudo halos settings"
+        # Older releases wrote halogenctl in it: values go under either.
+        if marker not in self.lines and "# Set with sudo halogenctl settings" not in self.lines:
             if self.lines and self.lines[-1] != "":
                 self.lines.append("")
             self.lines.append(marker)
@@ -399,7 +400,7 @@ class Model:
         self.values = {o.key: self.env.get(o.key) for o in self.options}
         self.orig_values = dict(self.values)
         self.restart = not no_restart
-        # Saved settings: name -> the file's text, as halogenctl copied them (plain names only).
+        # Saved settings: name -> the file's text, as halos copied them (plain names only).
         self.profiles = {}
         self.profile_saves = {}      # name -> text to write
         self.profile_deletes = set()
@@ -584,7 +585,7 @@ class Model:
         return False, "incomplete pull"
 
     def pull_blocked(self, x):
-        """Why a listed checkpoint can't be downloaded now, or None (as halogenctl's pull_blocked)."""
+        """Why a listed checkpoint can't be downloaded now, or None (as halos's pull_blocked)."""
         if not self.pull_ready:
             return "can be downloaded once Halogen's first download has finished"
         if x.fam == "flash-next" and not self.pull_tokenizer:

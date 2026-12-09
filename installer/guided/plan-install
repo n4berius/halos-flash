@@ -119,7 +119,7 @@ yn() { # prompt default
     say "Please answer yes or no."
   done
 }
-# Unlocking over SSH (#13): keys are fetched and checked by the same helper halosctl uses.
+# Unlocking over SSH (#13): keys are fetched and checked by the same helper halos uses.
 keys_tool="${HALOS_KEYS_TOOL:-/usr/libexec/halos/ssh-unlock}"
 unlock_dir="${HALOS_UNLOCK_DIR:-/tmp}"   # only for the fetch's error text
 unlock=none; keys=""; admin_keys=""; keys_from=""

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tab completion for halogenctl, halosctl and halogen-enroll-tpm: every command the tools take
+# Tab completion for halos and halogen-enroll-tpm: every command the tools take
 # is offered, and the arguments after it; a folder name never runs as a command.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,9 +14,7 @@ offers() {
   [ "${#COMPREPLY[@]}" = 0 ] || printf '%s\n' "${COMPREPLY[@]}" | sort
 }
 expect() { local want="$1"; shift; [ "$(offers "$@" | tr '\n' ' ')" = "${want:+$want }" ] || fail "'${*:2}' offered '$(offers "$@" | tr '\n' ' ')', not '$want'"; }
-# A tool's case labels at one indent (top-level commands at 2 spaces).
-labels() { sed -n "s/^$(printf '%*s' "$2" '')\\([a-z][a-z0-9|-]*\\))\\( .*\\)\\{0,1\\}\$/\\1/p" "$1" | tr '|' '\n' | grep -v '^-' | sort -u; }
-# A halogenctl command's subcommands: halos's now (the cases of flashCmd in flashcmd.go, modelCmd
+# A halos command's subcommands (the cases of flashCmd in flashcmd.go, modelCmd
 # in modelcmd.go).
 sub_labels() {
   sed -n "/^func (r \\*osRun) $1Cmd(/,/^}/s/^\\tcase \\(.*\\):\$/\\1/p" "$repo/src/console/$1cmd.go" | tr -d '" ' | tr ',' '\n' | sort -u
@@ -31,33 +29,25 @@ check_offered() {
 }
 
 # shellcheck source=/dev/null
-. "$dir/halogenctl"
-# shellcheck source=/dev/null
-. "$dir/halosctl"
-check_offered halogenctl 12 "$(offers _halogenctl halogenctl '')" < <(labels "$repo/files/usr/bin/halogenctl" 2)
-check_offered halosctl 6 "$(offers _halosctl halosctl '')" < <(labels "$repo/files/usr/bin/halosctl" 2 | grep -vx help)
+. "$dir/halos"
+# The top-level commands are checked against halos's own list by the Go test
+# TestCompletionTopLevel; here each subcommand list read from the Go source.
 for sub in flash model; do
-  check_offered "halogenctl $sub" 3 "$(offers _halogenctl halogenctl "$sub" '')" < <(sub_labels "$sub")
+  check_offered "halos $sub" 3 "$(offers _halos halos "$sub" '')" < <(sub_labels "$sub")
 done
-# And the other way: every word offered at the top is a command the tool takes.
-for tool in halogenctl halosctl; do
-  labels "$repo/files/usr/bin/$tool" 2 > "$work/real"
-  while IFS= read -r w; do
-    grep -qx -- "$w" "$work/real" || fail "$tool completion offers '$w', which $tool doesn't take"
-  done < <(offers "_$tool" "$tool" '')
-done
+# And the other way: every word offered is a subcommand it takes.
 for sub in flash model; do
   sub_labels "$sub" > "$work/real"
   while IFS= read -r w; do
-    grep -qx -- "$w" "$work/real" || fail "halogenctl $sub completion offers '$w', which it doesn't take"
-  done < <(offers _halogenctl halogenctl "$sub" '')
+    grep -qx -- "$w" "$work/real" || fail "halos $sub completion offers '$w', which it doesn't take"
+  done < <(offers _halos halos "$sub" '')
 done
-echo "ok: every command and subcommand of halogenctl and halosctl is offered, and nothing else"
+echo "ok: every subcommand of halos flash and halos model is offered, and nothing else"
 
-expect "flash" _halogenctl halogenctl fl
-expect "--quick tools" _halogenctl halogenctl bench ''
-expect "--quick" _halogenctl halogenctl bench tools ''
-sed "s|local models=/srv/models names=/run/halos/model-names|local models=$work names=$work/none|" "$dir/halogenctl" > "$work/c"
+expect "flash" _halos halos fl
+expect "--quick tools" _halos halos bench ''
+expect "--quick" _halos halos bench tools ''
+sed "s|local models=/srv/models names=/run/halos/model-names|local models=$work names=$work/none|" "$dir/halos" > "$work/c"
 grep -q "local models=$work names=" "$work/c" || fail "the test couldn't point completion at its folder"
 # Names a container could create: run in $work, they would leave pwned files there.
 mkdir -p "$work/flash/mine" "$work/flash/.check" "$work/LFM/LFM3-1.7B" "$work/flash/\$(touch\${IFS}pwned)" \
@@ -66,19 +56,19 @@ mkdir -p "$work/flash/mine" "$work/flash/.check" "$work/LFM/LFM3-1.7B" "$work/fl
 # shellcheck source=/dev/null
 . "$work/c"
 cd "$work"
-offers _halogenctl halogenctl flash use '' > /dev/null; offers _halogenctl halogenctl model remove '' > /dev/null
+offers _halos halos flash use '' > /dev/null; offers _halos halos model remove '' > /dev/null
 if [ -e "$work/pwned" ] || [ -e "$work/pwned2" ]; then fail "a folder name ran as a command during completion"; fi
-expect "27b 35b-a3b auto flash-next mine official" _halogenctl halogenctl flash use ''
-expect "mine" _halogenctl halogenctl flash check ''
-expect "mine" _halogenctl halogenctl flash remove m
-expect "LFM3-1.7B" _halogenctl halogenctl model remove ''
-expect "--yes" _halogenctl halogenctl flash check mine ''
-expect "" _halogenctl halogenctl flash pull x --revision ''
+expect "27b 35b-a3b auto flash-next mine official" _halos halos flash use ''
+expect "mine" _halos halos flash check ''
+expect "mine" _halos halos flash remove m
+expect "LFM3-1.7B" _halos halos model remove ''
+expect "--yes" _halos halos flash check mine ''
+expect "" _halos halos flash pull x --revision ''
 mkdir -p "$work/custom/OvisOCR3"; : > "$work/flash/mine/their-drafter.hgn"; : > "$work/flash/mine/model.hgn"
-expect "LFM3-1.7B OvisOCR3" _halogenctl halogenctl model pull x --as ''
-expect "mine" _halogenctl halogenctl flash pull x --as m
-expect "off official official-r2 their-drafter.hgn" _halogenctl halogenctl flash drafter mine ''
-echo "ok: halogenctl offers options and the plain names of your own checkpoints; a crafted folder name never runs"
+expect "LFM3-1.7B OvisOCR3" _halos halos model pull x --as ''
+expect "mine" _halos halos flash pull x --as m
+expect "off official official-r2 their-drafter.hgn" _halos halos flash drafter mine ''
+echo "ok: halos offers options and the plain names of your own checkpoints; a crafted folder name never runs"
 # halOS's list of Flash checkpoints completes for flash pull and flash use; only plain names.
 cp "$repo/files/usr/share/halogen/flash-catalog" "$work/catalog"
 # shellcheck disable=SC2016 # meant literally
@@ -86,9 +76,9 @@ printf '%s\t%s\n' '$(touch${IFS}pwned3)' x 'Signal-3.8-Fake' x >> "$work/catalog
 sed "s|catalog=/usr/share/halogen/flash-catalog|catalog=$work/catalog|" "$work/c" > "$work/c3"
 # shellcheck source=/dev/null
 . "$work/c3"
-expect "Signal-3.8-Fake Signal-3.8-Flash-Next-HGN-v2 Signal-3.8-Flash-Next-HGN-v2-abliterated" _halogenctl halogenctl flash pull Sig
-expect "qwen3.8-27b qwen3.8-flash-next-ht43" _halogenctl halogenctl flash use qwen3.8
-expect "27b" _halogenctl halogenctl flash pull 27
+expect "Signal-3.8-Fake Signal-3.8-Flash-Next-HGN-v2 Signal-3.8-Flash-Next-HGN-v2-abliterated" _halos halos flash pull Sig
+expect "qwen3.8-27b qwen3.8-flash-next-ht43" _halos halos flash use qwen3.8
+expect "27b" _halos halos flash pull 27
 [ ! -e "$work/pwned3" ] || fail "a name in the list ran as a command during completion"
 # shellcheck source=/dev/null
 . "$work/c"
@@ -120,28 +110,28 @@ PATH="$work/bin:$PATH" HALOGEN_MODELS_DIR="$work/flood" HALOS_NAMES_GROUP="$(id 
 if grep -q secret "$work/flood.names"; then fail "model-names followed a link at flash"; fi
 n="$(grep -c '^own custom ' "$work/flood.names")"; [ "$n" -le 1000 ] || fail "model-names kept $n names from one folder"
 grep -qx 'own decider keep' "$work/flood.names" || fail "a flood in one folder pushed out another's names"
-sed "s|local models=/srv/models names=/run/halos/model-names|local models=$work/unreadable names=$work/names|" "$dir/halogenctl" > "$work/c2"
+sed "s|local models=/srv/models names=/run/halos/model-names|local models=$work/unreadable names=$work/names|" "$dir/halos" > "$work/c2"
 # A crafted line in the list (the folders are halogen's) still never runs.
 # shellcheck disable=SC2016 # meant literally
 printf '%s\n' 'flash $(touch${IFS}pwned4)' 'own custom `touch pwned5`' >> "$work/names"
 # shellcheck source=/dev/null
 . "$work/c2"
-expect "27b 35b-a3b auto flash-next mine official" _halogenctl halogenctl flash use ''
-expect "bigone" _halogenctl halogenctl flash convert-stop ''
-expect "LFM3-1.7B OvisOCR3" _halogenctl halogenctl model remove ''
-expect "OvisOCR3" _halogenctl halogenctl model pull x --as O
-expect "off official official-r2 their-drafter.hgn" _halogenctl halogenctl flash drafter mine ''
-expect "off official official-r2" _halogenctl halogenctl flash drafter other ''
+expect "27b 35b-a3b auto flash-next mine official" _halos halos flash use ''
+expect "bigone" _halos halos flash convert-stop ''
+expect "LFM3-1.7B OvisOCR3" _halos halos model remove ''
+expect "OvisOCR3" _halos halos model pull x --as O
+expect "off official official-r2 their-drafter.hgn" _halos halos flash drafter mine ''
+expect "off official official-r2" _halos halos flash drafter other ''
 if [ -e "$work/pwned4" ] || [ -e "$work/pwned5" ]; then fail "a listed name ran as a command during completion"; fi
 echo "ok: under sudo the names come from root's list, which keeps only plain names"
 
-expect "alpha edge kernel-next linux-next release" _halosctl halosctl switch ''
-expect "--reboot --to --yes" _halosctl halosctl rollback ''
-expect "" _halosctl halosctl rollback --to ''
-expect "--check --reboot --yes" _halosctl halosctl upgrade ''
-expect "balanced low-power performance" _halosctl halosctl power ''
-expect "" _halosctl halosctl power balanced ''
-echo "ok: halosctl offers channels and each command's options"
+expect "alpha edge kernel-next linux-next release" _halos halos switch ''
+expect "--reboot --to --yes" _halos halos rollback ''
+expect "" _halos halos rollback --to ''
+expect "--check --reboot --yes" _halos halos upgrade ''
+expect "balanced low-power performance" _halos halos power ''
+expect "" _halos halos power balanced ''
+echo "ok: halos offers channels and each command's options"
 # shellcheck source=/dev/null
 . "$dir/halogen-enroll-tpm"
 # shellcheck disable=SC2016 # the $(...) is the crafted name, meant literally

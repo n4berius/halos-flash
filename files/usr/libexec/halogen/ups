@@ -27,7 +27,8 @@ usr_etc="${HALOS_UPS_USR_ETC:-/usr/etc/ups}"
 group="${HALOS_UPS_GROUP:-nut}"
 owner="${HALOS_UPS_OWNER:-root}"
 conf="$etc/upsmon.conf"
-marker="# halOS: written by sudo halosctl ups on" # kept: target, the selftest and the console find halOS's file by it
+marker="# halOS: written by sudo halos ups on" # target, the selftest and the console find halOS's file by it
+old_marker="# halOS: written by sudo halosctl ups on" # what releases before halos ups wrote
 
 die() { echo "ups: $*" >&2; exit 1; }
 
@@ -213,7 +214,7 @@ EOF
     else rm -f "$conf"; fi ;;
   target)
     [ $# = 1 ] || die "target takes nothing more"
-    [ -f "$conf" ] && [ ! -L "$conf" ] && head -n 1 "$conf" | grep -qxF "$marker (halOS)." || exit 0
+    [ -f "$conf" ] && [ ! -L "$conf" ] && head -n 1 "$conf" | grep -qxF -e "$marker (halOS)." -e "$old_marker (halOS)." || exit 0
     sed -n 's/^MONITOR \([^ ]*\) .*/\1/p' "$conf" | head -n 1 | tr -cd 'A-Za-z0-9_.@:[]-' ;;
   status)
     [ $# = 2 ] || die "status <ups>@<host>[:<port>]"

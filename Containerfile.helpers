@@ -114,7 +114,7 @@ RUN --mount=type=cache,id=halos-console-go-build,target=/go-build set -eu; \
     done; \
     { echo "console stage:"; rpm -q golang gcc pam-devel | sed 's/^/  /'; echo "  $(go env GOVERSION)"; } > /toolchain.txt
 
-# tool-eval-bench (SeraphimSerapis, MIT): the tool-calling benchmark behind `halogenctl bench tools`.
+# tool-eval-bench (SeraphimSerapis, MIT): the tool-calling benchmark behind `halos bench tools`.
 # Pure Python, so nothing is compiled: this stage only takes the package from its pinned release
 # commit, without its optional web page (it needs Starlette, which the image lacks), and records the
 # version that setuptools-scm would have written. The OS image installs its four libraries from

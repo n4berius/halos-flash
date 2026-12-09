@@ -43,11 +43,12 @@ func TestEditEnv(t *testing.T) {
 		{"A=1\nB=2\nA=3\n", "A", "9", false, "#A=1\nB=2\nA=9\n"},
 		{"  A=1\n", "A", "9", false, "A=9\n"},
 		{"#A=1\n# A=2\nB=2", "A", "9", false, "#A=1\nA=9\nB=2\n"},
-		{"B=2\n", "A", "9", false, "B=2\n\n# Set with sudo halogenctl settings\nA=9\n"},
+		{"B=2\n", "A", "9", false, "B=2\n\n# Set with sudo halos settings\nA=9\n"},
+		{"B=2\n\n# Set with sudo halos settings\nA=9\n", "C", "1", false, "B=2\n\n# Set with sudo halos settings\nA=9\nC=1\n"},
 		{"B=2\n\n# Set with sudo halogenctl settings\nA=9\n", "C", "1", false, "B=2\n\n# Set with sudo halogenctl settings\nA=9\nC=1\n"},
-		{"", "A", "9", false, "# Set with sudo halogenctl settings\nA=9\n"},
+		{"", "A", "9", false, "# Set with sudo halos settings\nA=9\n"},
 		{"A=1\n\tA=2\nAB=3\n", "A", "", true, "#A=1\n#A=2\nAB=3\n"},
-		{"AB=1\n", "A", "9", false, "AB=1\n\n# Set with sudo halogenctl settings\nA=9\n"},
+		{"AB=1\n", "A", "9", false, "AB=1\n\n# Set with sudo halos settings\nA=9\n"},
 	} {
 		if got := editEnv(tc.in, tc.key, tc.value, tc.remove); got != tc.want {
 			t.Errorf("editEnv(%q, %s, %q, %v) = %q, want %q", tc.in, tc.key, tc.value, tc.remove, got, tc.want)
@@ -122,9 +123,11 @@ func daemonConfig(t *testing.T) Config {
 	c := fakeConfig(t)
 	c.Self, _ = filepath.Abs(os.Args[0])
 	d := t.TempDir()
-	c.Halosctl = filepath.Join(d, "halosctl")
-	write(t, c.Halosctl, "#!/bin/sh\necho \"halosctl $*\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$2\" = performance ] && exit 4\nexit 0\n")
-	os.Chmod(c.Halosctl, 0o755)
+	// The selftest still answers as fakeConfig's halos; every other command is echoed.
+	self := c.Halos
+	c.Halos = filepath.Join(d, "halos")
+	write(t, c.Halos, "#!/bin/sh\n[ \"$1\" = selftest ] && exec "+self+" \"$@\"\necho \"halos $*\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$2\" = performance ] && exit 4\nexit 0\n")
+	os.Chmod(c.Halos, 0o755)
 	return c
 }
 
@@ -202,7 +205,7 @@ func TestDaemon(t *testing.T) {
 		t.Errorf("list: %+v", r)
 	}
 	r = ask(Request{ID: 2, Action: "power", Args: []string{"balanced"}})
-	if !r.OK || r.Exit != 0 || !strings.Contains(r.Output, "halosctl power balanced") || strings.Contains(r.Output, "\x1b") {
+	if !r.OK || r.Exit != 0 || !strings.Contains(r.Output, "halos power balanced") || strings.Contains(r.Output, "\x1b") {
 		t.Errorf("power: %+v", r)
 	}
 	r = ask(Request{ID: 3, Action: "power", Args: []string{"performance"}})
@@ -290,16 +293,12 @@ func TestDaemonIdle(t *testing.T) {
 // The Settings screen applies a value through halosd after asking, and R restarts Halogen.
 func TestApply(t *testing.T) {
 	c := daemonConfig(t)
-	write(t, c.Halogenct+"2", "#!/bin/sh\necho \"halogenctl $*\"\n")
-	os.Chmod(c.Halogenct+"2", 0o755)
 	c.Socket = filepath.Join(t.TempDir(), "api.sock")
 	l, err := net.Listen("unix", c.Socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dc := c
-	dc.Halogenct = c.Halogenct + "2"
-	d := &daemon{c: dc, acts: actions(), allowed: func(uint32) bool { return true }, logf: func(string, ...any) {}}
+	d := &daemon{c: c, acts: actions(), allowed: func(uint32) bool { return true }, logf: func(string, ...any) {}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go d.serve(ctx, l, 0)
@@ -344,10 +343,10 @@ func TestApply(t *testing.T) {
 
 	m.setSel = find("Power profile")
 	m.key("enter")
-	m.key("end") // performance: the fake halosctl fails it
+	m.key("end") // performance: the fake halos fails it
 	m.key("enter")
 	run(m, m.key("enter"))
-	if !strings.HasPrefix(m.notice, "Not applied (power performance)") || !strings.Contains(m.notice, "halosctl power performance") {
+	if !strings.HasPrefix(m.notice, "Not applied (power performance)") || !strings.Contains(m.notice, "halos power performance") {
 		t.Fatalf("a failure: %q", m.notice)
 	}
 
@@ -356,7 +355,7 @@ func TestApply(t *testing.T) {
 		t.Fatal("R doesn't ask")
 	}
 	run(m, m.key("y"))
-	if !strings.Contains(m.notice, "halogenctl restart") {
+	if !strings.Contains(m.notice, "halos restart") {
 		t.Fatalf("restart: %q", m.notice)
 	}
 	m.key("R")
@@ -377,7 +376,7 @@ func TestApply(t *testing.T) {
 	}
 }
 
-// Each action's command line as halosctl and halogenctl take it: the command first, --yes last,
+// Each action's command line as halos takes it: the command first, --yes last,
 // and only for commands that ask (power and fail2ban refuse it).
 func TestActionArgv(t *testing.T) {
 	c := defaultConfig()
@@ -387,18 +386,18 @@ func TestActionArgv(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"power", []string{"balanced"}, "/usr/bin/halosctl power balanced"},
-		{"fail2ban", []string{"on"}, "/usr/bin/halosctl fail2ban on"},
-		{"https", []string{"self-signed"}, "/usr/bin/halosctl https self-signed --yes"},
-		{"switch", []string{"edge"}, "/usr/bin/halosctl switch edge --yes"},
-		{"npu", []string{"off"}, "/usr/bin/halosctl npu off --yes"},
-		{"upgrade", nil, "/usr/bin/halosctl upgrade --yes"},
-		{"api-key", []string{"off"}, "/usr/bin/halogenctl api-key off --yes"},
-		{"records", []string{"on"}, "/usr/bin/halogenctl records on --yes"},
-		{"cache", []string{"off"}, "/usr/bin/halogenctl cache off --yes"},
-		{"web-search", []string{"bundled"}, "/usr/bin/halogenctl web-search bundled --yes"},
-		{"flash-use", []string{"auto"}, "/usr/bin/halogenctl flash use auto --yes"},
-		{"halogen-restart", nil, "/usr/bin/halogenctl restart"},
+		{"power", []string{"balanced"}, "/usr/bin/halos power balanced"},
+		{"fail2ban", []string{"on"}, "/usr/bin/halos fail2ban on"},
+		{"https", []string{"self-signed"}, "/usr/bin/halos https self-signed --yes"},
+		{"switch", []string{"edge"}, "/usr/bin/halos switch edge --yes"},
+		{"npu", []string{"off"}, "/usr/bin/halos npu off --yes"},
+		{"upgrade", nil, "/usr/bin/halos upgrade --yes"},
+		{"api-key", []string{"off"}, "/usr/bin/halos api-key off --yes"},
+		{"records", []string{"on"}, "/usr/bin/halos records on --yes"},
+		{"cache", []string{"off"}, "/usr/bin/halos cache off --yes"},
+		{"web-search", []string{"bundled"}, "/usr/bin/halos web-search bundled --yes"},
+		{"flash-use", []string{"auto"}, "/usr/bin/halos flash use auto --yes"},
+		{"halogen-restart", nil, "/usr/bin/halos restart"},
 	} {
 		if got := strings.Join(acts[tc.name].argv(c, tc.args), " "); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
@@ -406,7 +405,7 @@ func TestActionArgv(t *testing.T) {
 	}
 }
 
-// flash-use refuses a checkpoint that isn't downloaded (halogenctl would download it first).
+// flash-use refuses a checkpoint that isn't downloaded (halos would download it first).
 func TestFlashOnDisk(t *testing.T) {
 	c := daemonConfig(t)
 	ctx := context.Background()
@@ -454,7 +453,7 @@ func TestDaemonNeedsLogin(t *testing.T) {
 	}
 	req.For = ""
 	r = d.handle(ctx, peer{pid: 8, user: "admin", loginUID: "1000"}, req)
-	if !r.OK || !strings.Contains(r.Output, "login uid 1000\nhalosctl power balanced") {
+	if !r.OK || !strings.Contains(r.Output, "login uid 1000\nhalos power balanced") {
 		t.Errorf("a login: %+v", r)
 	}
 	want := "op=halosd-action acct=" + hex.EncodeToString([]byte("admin")) + " via=local cmd=" +
