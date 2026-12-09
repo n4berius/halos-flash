@@ -364,8 +364,7 @@ gh attestation verify halos-client-<release>-linux-amd64.tar.gz -R n4berius/halo
   --signer-workflow n4berius/halos-flash/.github/workflows/release.yml
 ```
 
- Releases from before
-this change have no provenance.
+Releases from before this change have no provenance.
 
 On an ARM64 laptop, use the `arm64` files. Make sure that `~/.local/bin` is in your `PATH`. To
 install it for all users of the laptop, use `sudo install -m 0755 <folder>/halos
