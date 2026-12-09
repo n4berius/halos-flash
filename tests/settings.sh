@@ -486,7 +486,8 @@ ok "a file changed meanwhile isn't overwritten (and nothing else changes then), 
 
 # --editor: root edits a private copy; the result goes back as halogen.
 run --editor
-if ! grep -qE "^nano /tmp/.*/env$" "$work/log"; then cat "$work/log" >&2; fail "the editor didn't open a private copy"; fi
+# (mktemp's folder: $TMPDIR, which CI points at the job's own temporary folder, else /tmp.)
+if ! grep -q "^nano ${TMPDIR:-/tmp}/.*/env$" "$work/log"; then cat "$work/log" >&2; fail "the editor didn't open a private copy"; fi
 if grep -q "nano $work/configs" "$work/log"; then fail "the editor opened halogen's file directly"; fi
 grep -qx 'HALOGEN_KV_SLOTS=2' "$work/configs/halogen.env" || fail "the editor's change wasn't saved"
 ok "--editor edits a private copy and writes it back as halogen"
