@@ -16,6 +16,8 @@ import (
 // file in a folder of its own. CHPASSWD_FAILS makes chpasswd fail.
 func fakeAccounts(t *testing.T, c *Config, wheel string) string {
 	d := t.TempDir()
+	c.Homes = d + "/home"
+	write(t, c.VarLib+"/first-admin", "") // the installer's marker
 	write(t, d+"/group", "root:x:0:\nwheel:x:10:"+wheel+"\n")
 	write(t, d+"/passwd", "root:x:0:0:root:/root:/bin/bash\nhalogen:x:970:970::/var/lib/halogen:/sbin/nologin\n")
 	script := func(name, body string) string {
@@ -33,6 +35,8 @@ esac
 n=${@: -1}
 echo "$n:x:1000:1000::/var/home/$n:/bin/bash" >> $D/passwd
 sed -i "s/^wheel:x:10:\(.*\)/wheel:x:10:\1$n/" $D/group
+[ -e $D/USERADD_FAILS ] && { echo "useradd: cannot create directory" >&2; exit 12; }
+exit 0
 `)
 	c.Chpasswd = script("chpasswd", `cat >> $D/chpasswd.in
 [ -e $D/CHPASSWD_FAILS ] && { echo "chpasswd: BAD PASSWORD: too simple" >&2; exit 1; }
@@ -47,7 +51,7 @@ sed -i "s/^wheel:x:10:$n\$/wheel:x:10:/" $D/group
 }
 
 func TestAdminChecks(t *testing.T) {
-	for n, ok := range map[string]bool{"ann": true, "_ops": true, "a-b_9": true, "root": false, "halogen": false,
+	for n, ok := range map[string]bool{"halos-proxy": false, "ann": true, "_ops": true, "a-b_9": true, "root": false, "halogen": false,
 		"systemd-x": false, "Ann": false, "9a": false, "": false, strings.Repeat("a", 33): false} {
 		if (adminNameOK(n) == nil) != ok {
 			t.Errorf("name %q", n)
@@ -71,6 +75,17 @@ func TestAdmins(t *testing.T) {
 	if a, err := admins(ctx, c); err != nil || len(a) != 0 || !needsSetup(ctx, c) {
 		t.Fatalf("root only: %v %v", a, err)
 	}
+	// Without the installer's marker (an upgrade, or the admins removed later) no setup.
+	os.Rename(c.VarLib+"/first-admin", c.VarLib+"/x")
+	if needsSetup(ctx, c) {
+		t.Fatal("setup without the marker")
+	}
+	os.Symlink(c.VarLib+"/x", c.VarLib+"/first-admin")
+	if needsSetup(ctx, c) {
+		t.Fatal("setup with a link as the marker")
+	}
+	os.Remove(c.VarLib + "/first-admin")
+	os.Rename(c.VarLib+"/x", c.VarLib+"/first-admin")
 	// An account whose own group is wheel counts too.
 	write(t, d+"/passwd", "root:x:0:0::/root:/bin/bash\nops:x:1001:10::/var/home/ops:/bin/bash\n")
 	if a, _ := admins(ctx, c); len(a) != 1 || a[0] != "ops" || needsSetup(ctx, c) {
@@ -110,6 +125,16 @@ func TestFirstAdmin(t *testing.T) {
 	if r := dm.handle(ctx, peer{pid: 7}, bad); r.OK || !strings.Contains(r.Error, "name the system uses") {
 		t.Fatalf("root: %+v", r)
 	}
+	write(t, d+"/USERADD_FAILS", "")
+	if r := dm.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "cannot create directory; the account was removed again") {
+		t.Fatalf("useradd failing after it added the account: %+v", r)
+	}
+	os.Remove(d + "/USERADD_FAILS")
+	os.MkdirAll(c.Homes+"/ann", 0o700)
+	if r := dm.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "/home/ann exists already") {
+		t.Fatalf("an old home folder: %+v", r)
+	}
+	os.Remove(c.Homes + "/ann")
 	write(t, d+"/CHPASSWD_FAILS", "")
 	if r := dm.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "too simple") || !strings.Contains(r.Error, "removed again") {
 		t.Fatalf("chpasswd failing: %+v", r)
@@ -126,15 +151,19 @@ func TestFirstAdmin(t *testing.T) {
 	if b, _ := os.ReadFile(d + "/chpasswd.in"); string(b) != "ann:secret pass 1\n" {
 		t.Errorf("chpasswd read %q", b)
 	}
-	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --create-home --user-group --groups wheel --comment halOS admin -- ann") {
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --create-home --home-dir "+c.Homes+"/ann --shell /bin/bash --user-group --groups wheel --comment halOS admin -- ann") {
 		t.Errorf("useradd: %q", b)
+	}
+	if armed(c) {
+		t.Error("the marker stayed after the admin was made")
 	}
 	for _, l := range append(log, records...) {
 		if strings.Contains(l, "secret") || strings.Contains(l, "7365637265") { // also hex, as audit records are
 			t.Errorf("the password was logged: %q", l)
 		}
 	}
-	// Once an admin exists: refused, also from the display.
+	// Once an admin exists: refused, also from the display (marker or not).
+	write(t, c.VarLib+"/first-admin", "")
 	req.Args[0] = "bob"
 	if r := dm.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "an admin exists already (ann)") {
 		t.Fatalf("second admin: %+v", r)
@@ -171,6 +200,19 @@ func TestBootPasswordAction(t *testing.T) {
 	if r := dm.handle(ctx, peer{remote: true, role: "admin"}, Request{Action: "boot-password", Args: []string{"Boot-pw-123"}}); r.OK {
 		t.Error("from a laptop")
 	}
+	// halos do and halos remote refuse a password on the command line, before sending.
+	var out, errw strings.Builder
+	sent := false
+	for _, args := range [][]string{{"boot-password", "Boot-pw-123", "--yes"}, {"first-admin", "ann", "pw-pw-pw-1"}} {
+		code := runRequest(args, strings.NewReader("y\n"), &out, &errw, "this machine",
+			func(context.Context, Request) (Response, error) { sent = true; return Response{OK: true}, nil })
+		if code != 2 || sent || strings.Contains(out.String()+errw.String(), "pw-") || !strings.Contains(errw.String(), "must not go on a command line") {
+			t.Errorf("%v: %d %v %q %q", args, code, sent, out.String(), errw.String())
+		}
+	}
+	if d := describe(Request{Action: "first-admin", Args: []string{"ann", "pw-pw-pw-1"}}); d != "first-admin ann (password)" {
+		t.Errorf("describe: %q", d)
+	}
 }
 
 // The display walks through setup while no admin exists: the account, then the rest as that
@@ -178,6 +220,9 @@ func TestBootPasswordAction(t *testing.T) {
 func TestSetupFlow(t *testing.T) {
 	c := daemonConfig(t)
 	d := fakeAccounts(t, &c, "")
+	c.Auth = filepath.Join(t.TempDir(), "halos-auth")
+	write(t, c.Auth, "#!/bin/bash\nIFS= read -r -d '' u; IFS= read -r -d '' p\n[ \"$u:$p\" = 'ann:pass word 1' ]\n")
+	os.Chmod(c.Auth, 0o755)
 	c.Socket = filepath.Join(t.TempDir(), "api.sock")
 	l, err := net.Listen("unix", c.Socket)
 	if err != nil {
@@ -237,16 +282,56 @@ func TestSetupFlow(t *testing.T) {
 	}
 	m.key("ctrl+u")
 	typ("pass word 1")
-	run(m, m.key("enter"))
+	cmd := m.key("enter")
+	if out := ansi.Strip(m.render()); strings.Contains(out, "pass word") || !strings.Contains(out, "applying first-admin ann (password)") {
+		t.Fatalf("while applying:\n%s", out)
+	}
+	run(m, cmd)
 	if m.setup.step != stepBoot || m.signedIn != "ann" || !m.unlocked() {
 		t.Fatalf("after the account: step %d, %q, %q", m.setup.step, m.signedIn, m.setup.err)
 	}
 	if b, _ := os.ReadFile(d + "/chpasswd.in"); string(b) != "ann:pass word 1\n" {
 		t.Fatalf("chpasswd: %q", b)
 	}
-	m.key("esc") // no boot menu password now
+	// The sign-in ends while the boot menu password is typed: the sign-in box asks, without
+	// showing the password, and the step waits for the answer to the question after it.
+	now = now.Add(6 * time.Minute)
+	typ("Boot-pw-123")
+	m.key("enter")
+	typ("Boot-pw-123")
+	m.key("enter")
+	if m.login == nil || m.setup.busy {
+		t.Fatalf("no sign-in asked: %+v", m.setup)
+	}
+	if out := ansi.Strip(m.render()); strings.Contains(out, "Boot-pw") || !strings.Contains(out, "Then: boot-password (password)") {
+		t.Fatalf("sign-in box:\n%s", out)
+	}
+	typ("ann")
+	m.key("enter")
+	typ("pass word 1")
+	run(m, m.key("enter"))
+	if out := ansi.Strip(m.render()); m.pending == nil || !strings.Contains(out, "Enter or y applies this step") || strings.Contains(out, "Boot-pw") {
+		t.Fatalf("after the sign-in:\n%s", out)
+	}
+	m.key("n")
+	if m.setup.step != stepBoot || !strings.Contains(m.setup.err, "Not applied") || strings.Contains(m.notice, "Boot-pw") {
+		t.Fatalf("declined: %+v %q", m.setup, m.notice)
+	}
+	cmd = m.key("enter")
+	if !m.setup.busy || m.key("esc") != nil || m.setup.step != stepBoot {
+		t.Fatal("a running step could be skipped")
+	}
+	if out := ansi.Strip(m.render()); strings.Contains(out, "Boot-pw") {
+		t.Fatalf("while applying:\n%s", out)
+	}
+	run(m, cmd)
+	if m.setup.step != stepHost || !strings.Contains(log.String(), "boot-password") || strings.Contains(log.String(), "Boot-pw") {
+		t.Fatalf("boot password: %d %q %q", m.setup.step, m.setup.err, log.String())
+	}
+	// An answer for a step no longer showing moves nothing.
+	m.setupApplied(applyMsg{name: "setup", req: Request{Action: "timezone", Args: []string{"UTC"}}, r: Response{OK: true}})
 	if m.setup.step != stepHost {
-		t.Fatal("boot step not skipped")
+		t.Fatal("a stale answer moved the step")
 	}
 	m.key("ctrl+u")
 	typ("Freyja")
@@ -271,7 +356,7 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatalf("network: %d %q %q", m.setup.step, m.setup.err, log.String())
 	}
 	out = ansi.Strip(m.render())
-	for _, want := range []string{"Admin account: ann", "Boot menu password: skipped", "Host name: freyja",
+	for _, want := range []string{"Admin account: ann", "Boot menu password: set", "Host name: freyja",
 		"Time zone: kept (UTC)", "Network (IPv4): static 10.0.0.9/24 10.0.0.1", "halos setup)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
@@ -287,5 +372,19 @@ func TestSetupFlow(t *testing.T) {
 	run(m2, m2.checkSetup())
 	if m2.setup != nil {
 		t.Fatal("setup again with an admin")
+	}
+}
+
+// An admin made another way while the display shows setup: setup closes and the sign-in opens,
+// so the display never stays on a step that can only be refused.
+func TestSetupClosed(t *testing.T) {
+	m := newModel(context.Background(), fakeConfig(t))
+	m.kiosk = true
+	m.setupBegin(setupMsg{need: true})
+	m.setup.busy = true
+	m.setupApplied(applyMsg{name: "first-admin", req: Request{Action: "first-admin", Args: []string{"ann", "x"}},
+		r: Response{Error: "an admin exists already (bob): sign in as one; more accounts come later"}})
+	if m.setup != nil || m.login == nil || !strings.Contains(m.notice, "Setup is closed") {
+		t.Fatalf("%+v %q", m.setup, m.notice)
 	}
 }

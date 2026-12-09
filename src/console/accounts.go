@@ -2,16 +2,20 @@ package main
 
 // First-boot setup's accounts (owner's end state: the installer asks one question, and the
 // admin account, passwords and host settings are set on the machine's own display). While no
-// admin exists, the display's console shows the setup screens instead of the dashboard, and
-// halosd takes one change from it with no sign-in: first-admin, which makes the first account
-// in wheel. Once any admin exists, first-admin is refused and the display asks for a sign-in
-// as always.
+// admin exists and the installer left root's marker /var/lib/halos/first-admin, the display's
+// console shows the setup screens instead of the dashboard, and halosd takes one change from it
+// with no sign-in: first-admin, which makes the first account in wheel and deletes the marker.
+// Without the marker (an upgraded machine, or one whose admins were all removed later) nothing
+// is offered: a person at the keyboard must never become root just because no admin exists
+// (security audit). Once any admin exists, first-admin is refused too.
 
 import (
 	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,7 +37,9 @@ func adminNameOK(n string) error {
 	if !loginName.MatchString(n) {
 		return errors.New("use 1 to 32 of a-z, 0-9, dash and underscore, starting with a letter or underscore")
 	}
-	if reservedNames[n] || strings.HasPrefix(n, "systemd-") {
+	// halos-*: DynamicUser services (halos-proxy, -engine, -history) would run as a static
+	// account of their name.
+	if reservedNames[n] || strings.HasPrefix(n, "systemd-") || strings.HasPrefix(n, "halos-") {
 		return fmt.Errorf("%s is a name the system uses; pick another", n)
 	}
 	return nil
@@ -92,9 +98,20 @@ func admins(ctx context.Context, c Config) ([]string, error) {
 	return out, nil
 }
 
-// needsSetup: no admin yet. An error counts as "an admin may exist": the display then asks
-// for a sign-in as always, and halosd refuses first-admin.
+func (c Config) firstAdminMarker() string { return filepath.Join(c.VarLib, "first-admin") }
+
+// armed: the installer's marker is a plain file of root's (in tests, the test user's).
+func armed(c Config) bool {
+	fi, err := os.Lstat(c.firstAdminMarker())
+	return err == nil && fi.Mode().IsRegular() && ownedByMe(fi)
+}
+
+// needsSetup: the marker, and no admin yet. An error counts as "an admin may exist": the
+// display then asks for a sign-in as always, and halosd refuses first-admin.
 func needsSetup(ctx context.Context, c Config) bool {
+	if !armed(c) {
+		return false
+	}
 	a, err := admins(ctx, c)
 	return err == nil && len(a) == 0
 }
@@ -111,6 +128,9 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 	if err := adminPasswordOK(name, pw); err != nil {
 		return "", err
 	}
+	if !armed(c) {
+		return "", errors.New("first-boot setup isn't open on this machine (no installer marker): an admin makes accounts")
+	}
 	list, err := admins(ctx, c)
 	if err != nil {
 		return "", err
@@ -123,8 +143,14 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 	if err := command(tctx, c.Getent, "passwd", name).Run(); err == nil {
 		return "", fmt.Errorf("an account named %s exists already; pick another name", name)
 	}
-	run := func(stdin string, argv ...string) error {
-		cmd := command(tctx, argv[0], argv[1:]...)
+	// A home folder left from an earlier account is never taken over (its owner could hold the
+	// new admin's dotfiles), nor removed if the password step fails.
+	home := filepath.Join(c.Homes, name)
+	if _, err := os.Lstat(home); err == nil {
+		return "", fmt.Errorf("%s exists already; pick another name, or remove it from the recovery shell", home)
+	}
+	run := func(ctx context.Context, stdin string, argv ...string) error {
+		cmd := command(ctx, argv[0], argv[1:]...)
 		cmd.Dir = "/"
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}
 		cmd.Stdin = strings.NewReader(stdin)
@@ -139,14 +165,28 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 		}
 		return nil
 	}
-	if err := run("", c.Useradd, "--create-home", "--user-group", "--groups", "wheel", "--comment", "halOS admin", "--", name); err != nil {
-		return "", err
-	}
-	if err := run(name+":"+pw+"\n", c.Chpasswd); err != nil {
-		if uerr := run("", c.Userdel, "--remove", "--", name); uerr != nil {
-			return "", fmt.Errorf("%v; and the account couldn't be removed again (%v)", err, uerr)
+	// undo removes a half-made account, on a context of its own (tctx may be what ran out), so
+	// a password-less account in wheel never closes setup.
+	undo := func(err error) error {
+		uctx, ucancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer ucancel()
+		if command(uctx, c.Getent, "passwd", name).Run() != nil {
+			return err
 		}
-		return "", fmt.Errorf("%v; the account was removed again", err)
+		if uerr := run(uctx, "", c.Userdel, "--remove", "--", name); uerr != nil {
+			return fmt.Errorf("%v; and the account couldn't be removed again (%v)", err, uerr)
+		}
+		return fmt.Errorf("%v; the account was removed again", err)
+	}
+	if err := run(tctx, "", c.Useradd, "--create-home", "--home-dir", home, "--shell", "/bin/bash", "--user-group",
+		"--groups", "wheel", "--comment", "halOS admin", "--", name); err != nil {
+		return "", undo(err)
+	}
+	if err := run(tctx, name+":"+pw+"\n", c.Chpasswd); err != nil {
+		return "", undo(err)
+	}
+	if err := os.Remove(c.firstAdminMarker()); err != nil && !os.IsNotExist(err) {
+		return "", undo(fmt.Errorf("couldn't remove %s (%v)", c.firstAdminMarker(), err))
 	}
 	return "Made the admin account " + name + " (in the wheel group). It signs in on this display, and over SSH while SSH is on.", nil
 }

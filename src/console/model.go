@@ -421,9 +421,16 @@ func (m *model) key(k string) tea.Cmd {
 			// chosen by someone else before the admin came.
 			m.pending = nil
 			if k == "enter" || k == "y" {
-				return m.apply(p.name, p.req)
+				cmd := m.apply(p.name, p.req)
+				if m.setup != nil {
+					m.setup.busy = cmd != nil
+				}
+				return cmd
 			}
 			m.notice = "Not applied: " + describe(p.req) + "."
+			if m.setup != nil {
+				m.setup.err = "Not applied. Enter tries again, Esc skips this step."
+			}
 			return nil
 		}
 		m.expire()

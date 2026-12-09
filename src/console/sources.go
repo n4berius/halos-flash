@@ -53,6 +53,7 @@ type Config struct {
 	Useradd    string // useradd, chpasswd, userdel: the first admin account
 	Chpasswd   string
 	Userdel    string
+	Homes      string // where the first admin's home folder goes (/var/home)
 }
 
 func defaultConfig() Config {
@@ -74,6 +75,7 @@ func defaultConfig() Config {
 		Useradd:    "/usr/sbin/useradd",
 		Chpasswd:   "/usr/sbin/chpasswd",
 		Userdel:    "/usr/sbin/userdel",
+		Homes:      "/var/home",
 	}
 }
 

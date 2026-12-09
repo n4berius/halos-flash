@@ -729,18 +729,26 @@ name, but allows saying halOS runs Halogen.
   `/etc/hostname`, `/etc/localtime` and NetworkManager's connections, LLMNR off. Not run on a real NetworkManager, systemd or
   freyja yet: the VM test doesn't change them.
 - First-boot setup on the display (owner's end state: the installer asks one question; linux-next,
-  #245, stacked on #244): while `admins()` (`src/console/accounts.go`: `getent group wheel`
+  #245, stacked on #244): while root's marker `/var/lib/halos/first-admin` is a plain file
+  (`armed`; written by the installer only when it makes no admin, from the one-question
+  installer on; nothing writes it yet; `firstAdmin` deletes it, so removing every admin later
+  never reopens setup: security audit) and `admins()` (`src/console/accounts.go`: `getent group wheel`
   members plus `getent passwd` entries whose group is wheel's gid, root left out; an error counts
   as "an admin may exist") finds none, the kiosk (`setup.go`, `checkSetup` at start) shows five
   steps instead of the console: admin account (halosd `first-admin <name> <password>`, the only
   action that runs with no sign-in: `setup` actions pass the login rule from the kiosk's unit or a
   login uid, never a laptop; `firstAdmin` checks again under halosd's lock, `useradd
-  --create-home --user-group --groups wheel`, `chpasswd` on stdin, `userdel --remove` if that
-  fails; reserved names refused), after which the new admin counts as signed in; boot menu
+  --create-home --home-dir /var/home/<name> --user-group --groups wheel` (an existing home folder
+  is refused), `chpasswd` on stdin, `userdel --remove` on a fresh context if either fails after
+  the account exists; reserved names and `halos-*` refused; "an admin exists already" closes
+  setup and opens the sign-in), after which the new admin counts as signed in; boot menu
   password (`boot-password`, local: `halos recovery password` with the password on stdin through
   `runActionIn`, so `sameAsOther` checks it against SUDO_USER's); host name, time zone, network
   (#244's actions, through `m.apply`, so an ended sign-in opens the box). Esc skips steps 2-5,
-  unchanged values aren't sent. Actions with `secret` never log or audit their last argument.
+  unchanged values aren't sent. Actions with `secret` never log or audit their last argument,
+  `describe` shows it as `(password)` (footer, sign-in box, notices), and `runRequest` (`halos
+  do`, `halos remote`) refuses them. A step's answer counts only for its own step (`stepSends`);
+  after a sign-in mid-setup the panel asks the pending question.
   `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
   Not yet in setup: disk unlock (owner's encryption choice pending), HF token, HTTPS. Not run on
   freyja or in the VM test (the installer still makes the admin).

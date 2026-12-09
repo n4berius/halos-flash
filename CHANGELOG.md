@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- First-boot setup on the machine's display: if no admin account exists, the display asks for
+- First-boot setup on the machine's display: if the installer made no admin account, the display asks for
   one, then for the boot menu password, the host name, the time zone and the network, before it
   shows the console (#245).
 

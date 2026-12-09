@@ -71,9 +71,15 @@ func (m *model) checkSetup() tea.Cmd {
 		if !needsSetup(ctx, c) {
 			return setupMsg{}
 		}
-		msg := setupMsg{need: true, host: host, zone: zoneNow(c), net: "dhcp"}
+		// The network step starts with what it is now when that reads plainly, else empty
+		// (Enter then keeps it as it is).
+		msg := setupMsg{need: true, host: host, zone: zoneNow(c)}
 		msg.netNow = hostNetwork(ctx, c)
-		if f := strings.Fields(msg.netNow); len(f) >= 6 && f[0] == "static" && f[2] == "on" && f[4] == "via" {
+		f := strings.Fields(msg.netNow)
+		switch {
+		case len(f) >= 1 && f[0] == "dhcp":
+			msg.net = "dhcp"
+		case len(f) == 6 && f[0] == "static" && f[2] == "on" && f[4] == "via" && !strings.Contains(f[1], ","):
 			msg.net = "static " + f[1] + " " + f[5]
 		}
 		return msg
@@ -129,6 +135,8 @@ func (m *model) setupStep(step int) {
 	}
 }
 
+// wipe zeroes a field's runes. Only a courtesy: the strings made from them for the request,
+// and older arrays append left behind, stay until the garbage collector reuses them.
 func wipe(r []rune) {
 	for i := range r {
 		r[i] = 0
@@ -222,7 +230,7 @@ func (m *model) setupSubmit() tea.Cmd {
 			val = strings.ToLower(val)
 		}
 		if val == s.start[0] {
-			s.done = append(s.done, setupTitle(s.step)+": kept ("+cut(val, 50)+")")
+			s.done = append(s.done, setupTitle(s.step)+": kept ("+cut(or(val, "as it is"), 50)+")")
 			m.setupStep(s.step + 1)
 			return nil
 		}
@@ -262,6 +270,9 @@ func (m *model) setupSubmit() tea.Cmd {
 	}
 	cmd := m.apply("setup", req) // nil when it opened the sign-in box (the admin's sign-in ended)
 	s.busy = cmd != nil
+	if cmd == nil && m.login == nil {
+		s.err = m.notice // still applying the last one
+	}
 	return cmd
 }
 
@@ -286,6 +297,9 @@ func (m *model) setupApplied(msg applyMsg) bool {
 		return false
 	}
 	m.applying = ""
+	if !stepSends(s.step, msg.req.Action) {
+		return true // an answer for a step no longer showing: it was skipped meanwhile
+	}
 	s.busy = false
 	if msg.err != nil || !msg.r.OK {
 		why := msg.r.Error
@@ -296,6 +310,11 @@ func (m *model) setupApplied(msg applyMsg) bool {
 			why = lastLine(msg.r.Output)
 		}
 		s.err = "Not done: " + cut(or(why, "it ended with an error"), 300)
+		if s.step == stepAdmin && strings.Contains(why, "an admin exists already") || strings.Contains(why, "isn't open on this machine") {
+			// Made another way meanwhile: the display asks for a sign-in as always.
+			m.setup, m.notice = nil, "Setup is closed: "+cut(why, 200)
+			m.openLogin(nil, "")
+		}
 		return true
 	}
 	switch s.step {
@@ -310,6 +329,23 @@ func (m *model) setupApplied(msg applyMsg) bool {
 	}
 	m.setupStep(s.step + 1)
 	return true
+}
+
+// stepSends: the actions a step sends.
+func stepSends(step int, action string) bool {
+	switch step {
+	case stepAdmin:
+		return action == "first-admin"
+	case stepBoot:
+		return action == "boot-password"
+	case stepHost:
+		return action == "hostname"
+	case stepZone:
+		return action == "timezone"
+	case stepNet:
+		return action == "network-dhcp" || action == "network-static"
+	}
+	return false
 }
 
 func lastLine(s string) string {
@@ -337,7 +373,7 @@ func (m *model) viewSetup(h int) string {
 	case stepZone:
 		add("The time zone for the logs and the history, such as Europe/Berlin, America/New_York or UTC.")
 	case stepNet:
-		add("Now: " + or(s.netNow, "unknown") + ".")
+		add("Now: " + or(s.netNow, "unknown") + ". Left empty, it stays as it is.")
 		add("Type dhcp to get an address from the network, or static <address>/<prefix> <gateway> [<dns>,...], such as static 192.168.1.20/24 192.168.1.1 192.168.1.1.")
 	case stepDone:
 		add("Setup is done:")
@@ -368,6 +404,8 @@ func (m *model) viewSetup(h int) string {
 	}
 	b = append(b, "")
 	switch {
+	case m.pending != nil:
+		b = append(b, sWarn.Render(cut("Signed in as "+m.signedIn+". Enter or y applies this step, any other key doesn't.", w)))
 	case s.busy:
 		b = append(b, sWarn.Render("Applying…"))
 	case s.err != "":
