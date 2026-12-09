@@ -88,8 +88,7 @@ case "${1:-}" in
     if [ -n "${RUNNER_TEMP:-}" ] && mkdir -p "$tmp"; then
       kept="$(TMPDIR="$tmp" sudo -n sh -c 'echo "${TMPDIR:-}"' 2> /dev/null || true)"
       if [ "$kept" != "$tmp" ]; then
-        echo "::error::sudo doesn't keep TMPDIR, so root's image copies would fill /var/tmp: run scripts/runner-setup.sh on the runner again (docs/RUNNER.md)"
-        exit 1
+        echo "::warning::sudo doesn't keep TMPDIR, so root's image copies still go to /var/tmp: run scripts/runner-setup.sh on the runner again (docs/RUNNER.md)"
       fi
       [ -z "${GITHUB_ENV:-}" ] || echo "TMPDIR=$tmp" >> "$GITHUB_ENV"
     fi

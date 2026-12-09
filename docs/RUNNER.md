@@ -193,8 +193,8 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
   the job's own temporary folder, on the runner's disk, not to `/var/tmp`. On odin `/var/tmp` is
   a volume of 8 GB, too small for several builds at once. The first step sets `TMPDIR` for the
   job, and the runner deletes the folder after the job. `sudo` must keep `TMPDIR`, so that root's
-  builds use the folder too. If it doesn't, the first step stops and tells you to run
-  `runner-setup.sh` again. A runner set up before December 2026 needs that once.
+  builds use the folder too. If it doesn't, the first step shows a warning that tells you to
+  run `runner-setup.sh` again. A runner set up before December 2026 needs that once.
 - The cleanup keeps the machine tidy. It is not a security wall: code with root can change
   anything on the machine.
 - `build and test` is one job, so one runner is enough. Two runs (for example two pull requests)
