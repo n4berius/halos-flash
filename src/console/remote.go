@@ -462,7 +462,7 @@ func hostConfig(dir, alias string) (*tls.Config, string, error) {
 		strings.TrimSpace(string(ab)), nil
 }
 
-const remoteUsage = `usage: halos remote enroll <address> [--replace]   enrol this computer with a code from the machine (asked)
+const remoteUsage = `usage: halos remote enroll <address> [--replace] enrol this computer (asks for the machine's code)
        halos remote <machine> list               what the machine lets this computer do
        halos remote <machine> <action> [<arg>...] [--yes]
        halos remote machines                     the machines enrolled here
@@ -475,6 +475,7 @@ func readCode(in io.Reader, errw io.Writer) (string, error) {
 	if f, ok := in.(*os.File); ok && isTerminal(f) {
 		fmt.Fprint(errw, "Code from the machine: ")
 	}
+	// The bufio reader may take more than the first line: nothing reads stdin after this.
 	line, err := bufio.NewReader(io.LimitReader(in, 200)).ReadString('\n')
 	line = strings.TrimSpace(line)
 	if err != nil && err != io.EOF || line == "" {
@@ -494,7 +495,7 @@ func remoteMain(args []string, in io.Reader, out, errw io.Writer) int {
 	switch {
 	case len(args) >= 1 && args[0] == "enroll":
 		if !(len(args) == 2 || len(args) == 3 && args[2] == "--replace") {
-			if len(args) > 2 && args[2] != "--replace" {
+			if len(args) > 2 && (args[2] != "--replace" || len(args) > 3) {
 				fmt.Fprintln(errw, "halos remote: the code is not an argument any more (ps and the shell's history would keep it): run halos remote enroll <address> and type it when asked")
 			} else {
 				fmt.Fprint(errw, remoteUsage)

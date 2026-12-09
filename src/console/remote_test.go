@@ -208,6 +208,9 @@ func TestRemote(t *testing.T) {
 	if _, errs, rc := run("enroll", addr, strings.ToLower(code)); rc != 2 || !strings.Contains(errs, "not an argument") {
 		t.Errorf("code as an argument: %d %q", rc, errs)
 	}
+	if _, errs, rc := run("enroll", addr, "--replace", strings.ToLower(code)); rc != 2 || !strings.Contains(errs, "not an argument") {
+		t.Errorf("code after --replace: %d %q", rc, errs)
+	}
 	if _, errs, rc := enrol(""); rc != 1 || !strings.Contains(errs, "no code") {
 		t.Errorf("empty stdin: %d %q", rc, errs)
 	}

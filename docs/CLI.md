@@ -311,7 +311,8 @@ certificate (mTLS). The machine makes its own certificate authority in `/var/lib
    a shell: `sudo halos do client-invite <name> admin|read`. The machine shows a one-time code.
    The code works once, for 15 minutes. Inviting turns remote access on.
 2. On the laptop, run `halos remote enroll <machine's address>` and type the code when it asks
-   (or give it on standard input: `halos remote enroll <address> < code.txt`). The code is not
+   (or give it on standard input: `printf '%s\n' <code> | halos remote enroll <address>`;
+   `printf` is part of the shell, so `ps` does not show the code). The code is not
    an argument, so `ps` and the shell history do not show it. The laptop makes its
    own key, and the key does not leave the laptop. It keeps the certificate and the machine's
    authority in `~/.config/halos/hosts/<machine>`.
