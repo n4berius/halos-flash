@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- The laptop client's downloads have build provenance (#PRNUM): `gh attestation verify <file>
+- The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash` shows they were built by the release workflow from the release's tag.
 - The laptop download is a client-only build (#250): it has `halos remote` and `halos version`
   and none of the machine's commands, and is about a quarter smaller.
