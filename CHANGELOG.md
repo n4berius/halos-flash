@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Set the machine's name, time zone and wired network from the console's Settings screen, or with
+  `sudo halos hostname`, `sudo halos timezone` and `sudo halos network dhcp|static` (#244). If the
+  gateway does not answer within 30 seconds after a network change, the old settings come back.
+  The name and the network can be changed only at the machine, not from a laptop.
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
   drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
   smaller start-up image (initramfs).

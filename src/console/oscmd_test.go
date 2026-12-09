@@ -15,6 +15,9 @@ import (
 func TestOSCommandsScript(t *testing.T) { runShellTest(t, "os-commands.sh", "bash", "jq") }
 
 // tests/ups.sh: halos ups against a stand-in NUT server (netcmd.go).
+// hostname, timezone and network (hostcmd.go): tests/host-commands.sh.
+func TestHostCommandsScript(t *testing.T) { runShellTest(t, "host-commands.sh", "bash") }
+
 func TestUPSScript(t *testing.T) { runShellTest(t, "ups.sh", "bash", "python3") }
 
 // tests/ssh-unlock.sh, tang-unlock.sh and setup.sh: halos ssh-unlock, tang-unlock and setup
@@ -66,7 +69,8 @@ func TestOSHooksUnderSudo(t *testing.T) {
 	for _, k := range []string{"HALOGEN_RELEASE_FILE", "HALOS_HISTORY", "HALOS_POLICY", "HALOS_KEY", "HALOS_IMAGE_KEY",
 		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS",
 		"HALOS_SSH_UNLOCK", "HALOS_TANG_UNLOCK", "HALOGEN_DEV", "HALOS_SSHD_DROPIN", "HALOGEN_STATE_DIR", "HALOGEN_CONFIGS_DIR",
-		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS", "HALOS_LOCK_DIR"} {
+		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS", "HALOS_LOCK_DIR",
+		"HALOS_HOSTNAMECTL", "HALOS_TIMEDATECTL", "HALOS_NMCLI", "HALOS_HOSTNAME_FILE", "HALOS_ZONEINFO", "HALOS_PROC_NET", "HALOS_NET_WAIT_MS"} {
 		t.Setenv(k, "/tmp/hook")
 	}
 	t.Setenv("HALOS_FAKE_UID", "4242")
@@ -90,6 +94,10 @@ func TestOSHooksUnderSudo(t *testing.T) {
 	}
 	if e.httpsEtc != "/etc/halos" || e.endpoint != "/usr/libexec/halogen/endpoint" || e.acmeWait != 300*time.Second || e.httpsNap != time.Second {
 		t.Fatalf("an https hook was taken under sudo: %+v", e)
+	}
+	if e.hostnamectl != "hostnamectl" || e.timedatectl != "timedatectl" || e.nmcli != "nmcli" || e.hostFile != "/etc/hostname" ||
+		e.zoneinfo != "/usr/share/zoneinfo" || e.procNet != "/proc/net" || e.netWait != 30*time.Second {
+		t.Fatalf("a host-settings hook was taken under sudo: %+v", e)
 	}
 }
 

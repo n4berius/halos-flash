@@ -697,6 +697,37 @@ name, but allows saying halOS runs Halogen.
   (an upgraded machine's files). `tests/halosctl.sh` became `tests/https-command.sh`,
   `tests/halogenctl.sh` `tests/engine-commands.sh`; every test drives `$HALOS_BIN`
   (`tests/halos-bin.sh`). Docs name `sudo halos <command>`; CLI.md says once what the old names were.
+- Host settings (owner's end state: everything from the console; linux-next): `halos hostname
+  [<name>]` (`hostnamectl hostname`, lower-cased; labels of a-z0-9 and dashes, 63 characters, not
+  digits only, not localhost), `halos timezone [<Area/City>|list [<start>]]` (`timedatectl
+  set-timezone`, the name must be a file under `/usr/share/zoneinfo`) and `halos network
+  [dhcp|static <addr>/<prefix> <gateway> [<dns>,...]] [--device <dev>] [--yes]`
+  (`src/console/hostcmd.go`; hooks `HALOS_HOSTNAMECTL`, `_TIMEDATECTL`, `_NMCLI`, `_HOSTNAME_FILE`,
+  `_ZONEINFO`, `_PROC_NET`, `_NET_WAIT_MS`). network changes the IPv4 settings of the active
+  NetworkManager connection on the default route's device (else the only ethernet one, else
+  `--device`), `802-3-ethernet`, DHCP or fixed only, under `$HALOS_LOCK_DIR/network.lock`; the
+  type and the five `ipv4.*` values are read in one `nmcli -g` call (fewer lines or an error:
+  nothing changes); static checks the gateway is another host address of the prefix (8 to 30),
+  takes IPv4 name servers only (NetworkManager's `ipv4.dns` refuses IPv6), keeps the link's
+  when none are given, sets `ipv4.ignore-auto-dns yes`. It applies with `connection modify
+  --temporary` + `up`, needs the gateway's ARP entry complete in `/proc/net/arp` within 30 s (a
+  UDP byte to port 9 makes the kernel ask: no ping needed; DHCP's gateway is the default route on
+  that device), and only then saves (`modify` without `--temporary`), so a halos killed midway
+  leaves the old settings on disk; a failure puts the old values back (temporary) and brings the
+  connection up again, with nmcli's stderr in the message; INT/TERM/HUP are noted and acted on
+  between steps (`netStop`), as `ups on`; one before the first change ends with 128+n, nothing
+  changed. IPv6 is left alone. halosd actions `hostname`, `timezone`, `network-dhcp`,
+  `network-static <addr> <gw> <dns|->` (`hostname` and both network ones `local`: halOS shows a
+  dotted name as the API's address, so a laptop could point apps and their key elsewhere,
+  security audit; a laptop could cut itself off); Settings group "This machine" (Host name, Time
+  zone, Network (IPv4): `dhcp` or `static <addr>/<prefix> <gw> [<dns>,...]`). Tests:
+  `tests/host-commands.sh` (fake hostnamectl/timedatectl/nmcli and `/proc/net`),
+  `TestHostCommandsScript`, `TestHostRequests`, `hostcmd_test.go`. Left for the owner (security
+  audit of #244): `endpoint`'s `fqdn` to check a dotted host name resolves here (DNS only),
+  refusing names of the UPS/tang/search servers and `wpad`/`isatap`, `ipv4.dad-timeout`, a fresh
+  neighbour entry before the gateway check (a STALE one reads as complete), audit watches on
+  `/etc/hostname`, `/etc/localtime` and NetworkManager's connections, LLMNR off. Not run on a real NetworkManager, systemd or
+  freyja yet: the VM test doesn't change them.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

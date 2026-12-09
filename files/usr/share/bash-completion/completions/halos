@@ -61,7 +61,7 @@ _halos() {
   else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
   local models=/srv/models names=/run/halos/model-names catalog=/usr/share/halogen/flash-catalog
   if [ "$cword" -eq 1 ]; then
-    _halos_offer "console api mcp do remote recovery version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
+    _halos_offer "console api mcp do remote recovery version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
     return
   fi
   [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
@@ -97,6 +97,13 @@ _halos() {
       [ "$prev" != --user ] || return 0   # the NUT server's user name
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
       elif [ "${words[2]}" = on ] && [ "$cword" -ge 4 ]; then mapfile -t COMPREPLY < <(compgen -W "--user --yes" -- "$cur"); fi ;;
+    timezone)
+      # Zone names come from timedatectl (systemd's own list: plain Area/City words).
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "list $(timedatectl list-timezones --no-pager 2> /dev/null | grep -E '^[A-Za-z0-9_+/-]+$')" -- "$cur"); fi ;;
+    network)
+      [ "$prev" != --device ] || return 0   # a device name
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "dhcp static --device" -- "$cur")
+      else mapfile -t COMPREPLY < <(compgen -W "--device --yes" -- "$cur"); fi ;;
     rollback) mapfile -t COMPREPLY < <(compgen -W "--to --reboot --yes" -- "$cur") ;;
     setup) mapfile -t COMPREPLY < <(compgen -W "--skip" -- "$cur") ;;
     ssh-passwords)
