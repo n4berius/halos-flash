@@ -13,7 +13,7 @@ information about how Halogen itself works, see its
 
 | Machine | Memory | Disk | Release | Edition |
 |---|---|---|---|---|
-| [AMD Ryzen AI Halo Developer Platform](https://www.microcenter.com/product/711961/amd-ryzen-ai-halo-developer-platform-linux-os) (Micro Center) | 128 GB | 2 TB NVMe | `v0.18.23-alpha.2` to `v0.20.6`, and the `kernel-next` test kernel | With NPU, and without NPU through `halosctl npu off` |
+| [AMD Ryzen AI Halo Developer Platform](https://www.microcenter.com/product/711961/amd-ryzen-ai-halo-developer-platform-linux-os) (Micro Center) | 128 GB | 2 TB NVMe | `v0.18.23-alpha.2` to `v0.20.6`, and the `kernel-next` test kernel | With NPU, and without NPU through `halos npu off` |
 
 On that machine, these items work:
 
@@ -26,7 +26,7 @@ On that machine, these items work:
 Since `v0.20.0`, these items also work:
 
 - The selftest, the benchmark and `flash check`
-- The change between the two editions with `halosctl npu off` and `on`
+- The change between the two editions with `halos npu off` and `on`
 - Tab completion and restarts
 - A `model pull` of OvisOCR3
 - LUKS with TPM unlock, and the fabric clock with Secure Boot on
@@ -65,8 +65,8 @@ the same ISO. Then change the edition at the first login, before setup (see
 IOMMU off, a device in a USB4/Thunderbolt port or a PCIe slot can read all the memory of the
 machine. While the machine runs, this memory includes the disk encryption key.
 
-You can change the edition at any time after the installation. `sudo halosctl npu off` moves to
-the no-NPU edition, and `sudo halosctl npu on` moves back. The change keeps the same channel or
+You can change the edition at any time after the installation. `sudo halos npu off` moves to
+the no-NPU edition, and `sudo halos npu on` moves back. The change keeps the same channel or
 release, and applies at the next reboot. `/srv` does not change. The NPU models and your own
 checkpoints stay on disk, so a return to the NPU edition downloads nothing. While the NPU is off,
 the `HALOGEN_NPU_*` settings have no effect. For each one, the log shows "ignored
@@ -169,7 +169,7 @@ answer all the questions and say yes at the end.
    back to the unlock choice. Then the installer asks if the same keys can also log the admin user
    in over SSH (Enter: no).
 
-   The first boot still asks for the passphrase at the keyboard. Then `sudo halosctl setup` sets
+   The first boot still asks for the passphrase at the keyboard. Then `sudo halos setup` sets
    up the TPM. It also shows two lines to add on the computer that you unlock from (see
    [Unlock over SSH at boot](#unlock-over-ssh-at-boot)). From the next boot, SSH unlock works.
 8. The installer shows a summary and asks one more time:
@@ -225,7 +225,7 @@ note about DMA protection in [section 1](#1-choose-an-edition)). The command dow
 no-NPU image and restarts the machine. Then log in again:
 
 ```bash
-sudo halosctl npu off --reboot
+sudo halos npu off --reboot
 ```
 
 The first boot starts to download the models before you log in. So the NPU models can already be
@@ -234,7 +234,7 @@ on the disk. They stay there for a later `npu on`.
 Then run:
 
 ```bash
-sudo halosctl setup
+sudo halos setup
 ```
 
 It asks four groups of questions. You can skip each one:
@@ -251,32 +251,32 @@ It asks four groups of questions. You can skip each one:
 2. **A Hugging Face token.** This is optional. Downloads work without an account, but a free read
    token increases the rate limits, and usually makes the downloads faster. Make a read token at
    [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).
-3. **Models and settings.** Open the settings screen (`sudo halogenctl settings`), or keep the
+3. **Models and settings.** Open the settings screen (`sudo halos settings`), or keep the
    defaults. On a new install, Enter opens it. The defaults are correct for most people. See
    [the settings screen](docs/GUIDE.md#the-settings-screen).
 4. **HTTPS.** On a new install, Enter turns HTTPS on, with the halOS authority (self-signed). Then
    apps that use `https://` don't send prompts, replies and the API key across the network as
-   plain text. Each app must trust the authority one time: `sudo halosctl https ca` prints it (see
+   plain text. Each app must trust the authority one time: `sudo halos https ca` prints it (see
    [HTTPS](docs/GUIDE.md#https)). Enter means yes until you answer this question one time, even
    if you run setup days later. A machine that you upgrade from an earlier release stays on plain
-   HTTP until you say yes here or run `sudo halosctl https self-signed`. If HTTPS is already on,
+   HTTP until you say yes here or run `sudo halos https self-signed`. If HTTPS is already on,
    setup doesn't change it.
 
 The first 130 GB download waits for setup, so your token and settings apply from the start. If
 nobody runs setup in 30 minutes, the download starts with the defaults. So a machine that nobody
-logs in to still starts its work automatically. `sudo halosctl setup --skip` starts the download
+logs in to still starts its work automatically. `sudo halos setup --skip` starts the download
 immediately. Machines that you upgrade from an earlier release never wait.
 
-You can run `sudo halosctl setup` again at any time. It then offers to restart Halogen to apply
+You can run `sudo halos setup` again at any time. It then offers to restart Halogen to apply
 your changes. To add or change only the token later, run:
 
 ```bash
-sudo halogenctl hf-token     # paste the token; it isn't shown or printed
-sudo halogenctl restart      # the download resumes with the token
+sudo halos hf-token     # paste the token; it isn't shown or printed
+sudo halos restart      # the download resumes with the token
 ```
 
 halOS keeps the token in `/srv/configs/hf-token`. Only the `halogen` service can read it, and it
-uses the token only for downloads. To remove the token, run `sudo halogenctl hf-token --remove`.
+uses the token only for downloads. To remove the token, run `sudo halos hf-token --remove`.
 
 After setup, the first boot does these steps in this order:
 
@@ -296,7 +296,7 @@ Later boots skip the download, unless the model list or the Halogen version chan
 
 You can monitor the progress without a login. Above the login prompt, the screen of the machine
 shows one line. This line updates automatically every 30 seconds. Before setup, it shows
-`waiting for setup: sudo halosctl setup`. Then it shows:
+`waiting for setup: sudo halos setup`. Then it shows:
 
 ```
 halOS 0.20.7-1-stable (npu edition) - downloading models 45%
@@ -312,7 +312,7 @@ message.
 To see the details, log in and run:
 
 ```bash
-sudo halogenctl fetch-logs
+sudo halos fetch-logs
 ```
 
 It shows the downloaded size every minute. Press Ctrl+C to stop the display. The download
@@ -325,7 +325,7 @@ nothing private (no keys, serial numbers or network addresses). So you can share
 you ask for help:
 
 ```bash
-sudo halogenctl selftest | tee selftest.txt
+sudo halos selftest | tee selftest.txt
 ```
 
 Each line starts with PASS, WARN, FAIL, SKIP or INFO. For a problem, the line tells you what to
@@ -334,14 +334,14 @@ do. While the first boot still downloads, `server` and `models` show as not read
 You can also run the individual commands:
 
 ```bash
-sudo halogenctl doctor
-sudo halogenctl status
-sudo halogenctl config
-sudo halosctl https ca > halos-ca.crt
-curl --cacert halos-ca.crt -H "Authorization: Bearer $(sudo halogenctl api-key)" https://127.0.0.1:8731/v1/models
+sudo halos doctor
+sudo halos status
+sudo halos config
+sudo halos https ca > halos-ca.crt
+curl --cacert halos-ca.crt -H "Authorization: Bearer $(sudo halos api-key)" https://127.0.0.1:8731/v1/models
 ```
 
-With HTTPS off, the last line is `curl -H "Authorization: Bearer $(sudo halogenctl api-key)"
+With HTTPS off, the last line is `curl -H "Authorization: Bearer $(sudo halos api-key)"
 http://127.0.0.1:8731/v1/models`, and you don't need the `https ca` line. The API shows the Flash
 model, and on the NPU edition also the NPU models. Clients connect to `https://<host>:8731/v1`
 (`http://` with HTTPS off) with the same key. [Connecting apps](docs/CLIENTS.md) has the settings
@@ -377,7 +377,7 @@ ways to unlock the disk:
   itself, only while the machine is on that network.
 
 SSH unlock works beside either of the others. The TPM and tang work together only as one of
-the `--tpm` modes of the tang unlock (see its section). `sudo halosctl setup` offers each of them.
+the `--tpm` modes of the tang unlock (see its section). `sudo halos setup` offers each of them.
 The passphrase always works too: keep it as your recovery key.
 
 ### Unlock with the TPM
@@ -454,15 +454,15 @@ disk after a BIOS update, or you didn't set up the TPM.) Turn this on one time w
 of your GitHub, GitLab or Codeberg account, or with a key that you give:
 
 ```bash
-sudo halosctl ssh-unlock on --github <your-user-name>
+sudo halos ssh-unlock on --github <your-user-name>
 ```
 
 `--gitlab`, `--codeberg` and `--key 'ssh-ed25519 AAAA... you@computer'` work the same way. You can
-use them together. Without any of them, the command asks. `sudo halosctl setup` also offers SSH
+use them together. Without any of them, the command asks. `sudo halos setup` also offers SSH
 unlock. It shows each key before it uses it, and replaces all keys from before.
-`sudo halosctl ssh-unlock` shows the current setup, and `sudo halosctl ssh-unlock off` turns it off.
+`sudo halos ssh-unlock` shows the current setup, and `sudo halos ssh-unlock off` turns it off.
 
-Then `halosctl ssh-unlock` shows two items for the computer that you unlock from. Add both one
+Then `halos ssh-unlock` shows two items for the computer that you unlock from. Add both one
 time:
 
 - An entry for `~/.ssh/config`. Set its `HostName` to the name or address that you use for the
@@ -497,15 +497,15 @@ The TPM still unlocks the disk automatically when it can. SSH is the way in when
 **Warning:** If ssh ever says that this host key changed, don't type the passphrase. A different
 machine can be the one that asks for it.
 
-`halosctl ssh-unlock` (and `setup`) also keeps the fingerprints of these keys and of the early-boot
+`halos ssh-unlock` (and `setup`) also keeps the fingerprints of these keys and of the early-boot
 host key on the encrypted disk. If the copies on the EFI partition change without your knowledge,
-the `ssh-unlock` line of the selftest and `sudo halosctl ssh-unlock` warn you. Then the person who
+the `ssh-unlock` line of the selftest and `sudo halos ssh-unlock` warn you. Then the person who
 changed them had the disk, and could have copied the host key. So set it up again: run
-`sudo halosctl ssh-unlock off`, then `on`. This makes a new early-boot host key. Replace its
+`sudo halos ssh-unlock off`, then `on`. This makes a new early-boot host key. Replace its
 `known_hosts` line on your computer.
 
 A machine that the installer set up records the fingerprints at first-boot setup, or with
-`sudo halosctl ssh-unlock record`. This command only makes a first record.
+`sudo halos ssh-unlock record`. This command only makes a first record.
 
 What it can and can't protect: halOS keeps the keys and that host key on the small unencrypted EFI
 partition of the disk. (It reads only the disks of the machine, never a USB stick.) It must do this
@@ -542,13 +542,13 @@ sudo tang-show-keys
 Then, on the halOS machine:
 
 ```bash
-sudo halosctl tang-unlock on http://192.168.1.5
+sudo halos tang-unlock on http://192.168.1.5
 ```
 
 The command shows the key of the server. Compare it with the output of `tang-show-keys`. Continue
 only if they are the same. Then type the passphrase of the disk. `--thp <key>` gives the key in the
 command. Then `--yes` asks no other questions, but you still type the passphrase.
-`sudo halosctl setup` also offers this.
+`sudo halos setup` also offers this.
 
 Use the IP address of the server. A name can fail at boot, and a `.local` name always fails, so
 halOS refuses it. The
@@ -565,7 +565,7 @@ unlock does):
   person who can boot the machine itself on your network can unlock it, as with the TPM alone (see
   "What TPM unlock protects, and what it doesn't" above, and its BIOS and boot menu passwords).
   After a BIOS or Secure Boot change, the boot asks for the passphrase. Type it, then run
-  `sudo halosctl tang-unlock renew`. Do this only after a change that you made yourself.
+  `sudo halos tang-unlock renew`. Do this only after a change that you made yourself.
   `--tpm and` and `--tpm off` remove all TPM unlocks of systemd, also one with a PIN that you
   made yourself.
 - `--tpm off` (the default without a TPM): the tang server alone unlocks the disk. halOS removes the
@@ -578,11 +578,11 @@ With `and` and `off`, `halogen-enroll-tpm` refuses to add a TPM-only unlock, bec
 would then unlock away from your network.
 
 The passphrase always works too: at the keyboard, or over SSH (see above). halOS never removes the
-passphrase slot. `sudo halosctl tang-unlock` shows the current setup. `sudo halosctl tang-unlock
+passphrase slot. `sudo halos tang-unlock` shows the current setup. `sudo halos tang-unlock
 renew` binds again to the same servers, with the keys they had (halOS records them). If a server
 now signs with another key, `renew` stops. If you changed the key yourself, set it up again with the
-new key and the same `--tpm` mode: `sudo halosctl tang-unlock on <server> --tpm <mode> --thp <key>`.
-`sudo halosctl tang-unlock off` removes it. The `luks-tang` line of the selftest tells if the
+new key and the same `--tpm` mode: `sudo halos tang-unlock on <server> --tpm <mode> --thp <key>`.
+`sudo halos tang-unlock off` removes it. The `luks-tang` line of the selftest tells if the
 servers answer now.
 
 At boot, halOS starts the network before the disk unlocks only on a machine with a tang binding (or
@@ -602,10 +602,10 @@ for the passphrase without the server. Nobody has tested this on real hardware y
 | `curl localhost:8731` gets "connection reset" | Only releases before `v0.18.23-alpha.3`. Use `127.0.0.1` instead of `localhost` |
 | `/dev/accel/accel0` is missing | Use the NPU edition, and check the IOMMU and the firmware |
 | The fabric clock is not held | `systemctl status halogen-fabric-clock` |
-| The selftest warns about the power profile | `sudo halosctl power` shows the profile. `systemctl status halos-platform-profile` tells what occurred at boot |
-| Halogen does not start after a change to the config | Run `sudo halogenctl status`, then check the NPU model names |
-| "start of the service was attempted too often" | Halogen crashed 3 times in 15 minutes. This is its guard against a crash loop. To see why, run `sudo halogenctl logs`. If the GPU is stuck, reboot. If not, `sudo halogenctl restart` tries again. On releases before `v0.19.1-alpha.4`, first run `sudo systemctl --user -M halogen@ reset-failed halogen.service`, then `sudo halogenctl restart` |
-| Halogen does not start after `flash use` | `sudo halogenctl logs` tells why. `sudo halogenctl flash use official` goes back |
+| The selftest warns about the power profile | `sudo halos power` shows the profile. `systemctl status halos-platform-profile` tells what occurred at boot |
+| Halogen does not start after a change to the config | Run `sudo halos status`, then check the NPU model names |
+| "start of the service was attempted too often" | Halogen crashed 3 times in 15 minutes. This is its guard against a crash loop. To see why, run `sudo halos logs`. If the GPU is stuck, reboot. If not, `sudo halos restart` tries again. On releases before `v0.19.1-alpha.4`, first run `sudo systemctl --user -M halogen@ reset-failed halogen.service`, then `sudo halos restart` |
+| Halogen does not start after `flash use` | `sudo halos logs` tells why. `sudo halos flash use official` goes back |
 | Halogen's start does not finish, or GTT stays in use after a crash | Reboot, as Halogen's troubleshooting guide tells |
 
 For all other problems, see Halogen's

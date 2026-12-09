@@ -44,7 +44,7 @@ mkdir -p "$work/efivars"; printf '\x06\x00\x00\x00\x01' > "$work/efivars/SecureB
 export HALOS_EFIVARS="$work/efivars" HALOS_TANG_RECORD="$work/tang.keys" HALOS_FETCH_AS_ROOT=1
 export PATH="$work/bin:$PATH" HALOS_CRYPTTAB="$work/crypttab" HALOS_TANG_UNLOCK="$repo/files/usr/libexec/halogen/tang-unlock" \
   HALOS_HISTORY="$work/history" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_DEV="$work/dev" SUDO_USER=owner
-tang="$HALOS_TANG_UNLOCK" ctl="$repo/files/usr/bin/halosctl" dev=/dev/disk/by-uuid/1234
+tang="$HALOS_TANG_UNLOCK" ctl="$HALOS_BIN" dev=/dev/disk/by-uuid/1234
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
 hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
@@ -125,7 +125,7 @@ printf '\x06\x00\x00\x00\x01' > "$work/efivars/SecureBoot-8be4df61-93ca-11d2-aa0
 "$tang" secure-boot
 # Under sudo the test hooks are ignored: the efivars folder the test made is never read.
 if [ ! -e /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c ]; then
-  if SUDO_COMMAND=/usr/bin/halosctl "$tang" secure-boot; then echo "tang-unlock took a test hook under sudo" >&2; exit 1; fi
+  if SUDO_COMMAND=/usr/bin/halos "$tang" secure-boot; then echo "tang-unlock took a test hook under sudo" >&2; exit 1; fi
 fi
 ok "with Secure Boot off only tang alone can be bound"
 
@@ -146,7 +146,7 @@ printf 'luks-1 UUID=1234 none discard\n' > "$work/crypttab"
 ok "tang alone, a missing thumbprint or a bad one is refused, remove takes every binding away, and an unencrypted disk is off"
 
 source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
-# halos (through halosctl): the key must be confirmed (or given), TPM and tang is the default with a TPM, tang
+# halos tang-unlock: the key must be confirmed (or given), TPM and tang is the default with a TPM, tang
 # alone without one; renew keeps the servers and the mode.
 fresh; touch "$work/dev/tpmrm0"
 if "$ctl" tang-unlock on http://10.0.0.5:7500 --yes > "$work/out" 2>&1; then echo "--yes without --thp trusted a key" >&2; exit 1; fi
@@ -185,7 +185,7 @@ PASSWORD=halogentest "$ctl" tang-unlock on http://10.0.0.5 --thp "$K" --yes > "$
 [ "$("$tang" mode)" = off ] || { echo "without a TPM the default isn't tang alone" >&2; exit 1; }
 "$ctl" tang-unlock off --yes > "$work/out"; [ "$("$tang" status --short)" = off ]; has 'tang-unlock +on off -> off' "$work/history"
 "$ctl" tang-unlock off --yes > "$work/out"; has 'already off' "$work/out"
-ok "halosctl trusts only a key given or confirmed, defaults to TPM and tang with a TPM and tang alone without, renews with the same servers and mode, and turns it off"
+ok "halos trusts only a key given or confirmed, defaults to TPM and tang with a TPM and tang alone without, renews with the same servers and mode, and turns it off"
 
 # halogen-enroll-tpm adds no TPM-only unlock beside a binding made to need the network.
 for m in and off; do
@@ -206,7 +206,7 @@ rc=0; "$tang" mode > "$work/out" || rc=$?; [ "$rc" = 3 ] && has '^unknown$' "$wo
 : > "$work/log"
 if PASSWORD=halogentest "$repo/files/usr/bin/halogen-enroll-tpm" > "$work/out" 2>&1; then echo "enrolled beside unreadable clevis tokens" >&2; exit 1; fi
 hasnt cryptenroll "$work/log"; has "Couldn't read whether a tang server" "$work/out"
-# status and halosctl say so too, and off removes nothing (before, both stopped with no word).
+# status and halos say so too, and off removes nothing (before, both stopped with no word).
 "$tang" status > "$work/out"; has "^Unknown: $dev has a clevis binding halOS can't read" "$work/out"
 [ "$("$tang" status --short)" = unknown ] || { echo "status --short isn't 'unknown'" >&2; exit 1; }
 "$ctl" tang-unlock > "$work/out"; has '^Unknown:' "$work/out"

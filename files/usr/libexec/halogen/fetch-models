@@ -118,7 +118,7 @@ done
 
 # Your own Flash checkpoint was checked by the Halogen it was pulled with. After a Halogen
 # update, check it again with this one before it is served; if it fails, render-config serves
-# the official checkpoint and halogenctl status says why.
+# the official checkpoint and halos status says why.
 choice="$(head -n 1 "$flash_choice" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
 # No choice (or flash use auto) with less memory than the Flash model needs: render-config
 # serves Qwen3.8-27B (the same rule and name as there), so it is pulled here when it isn't
@@ -259,7 +259,7 @@ if [ "$progress_s" -gt 0 ]; then
   trap 'kill "$reporter" 2>/dev/null' EXIT
 fi
 
-# An optional Hugging Face token (halogenctl hf-token) gives faster, less limited downloads.
+# An optional Hugging Face token (halos hf-token) gives faster, less limited downloads.
 # It reaches the downloader as a read-only file, so it never shows in process lists.
 token_args=()
 if [ -s "$hf_token" ]; then

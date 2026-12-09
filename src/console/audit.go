@@ -1,7 +1,7 @@
 package main
 
-// Audit records for halosd: halosd runs from systemd with no login uid, so the audit rules on
-// halosctl and halogenctl (auid set) can't name who asked. halosd writes one AUDIT_USER_CMD
+// Audit records for halosd: halosd runs from systemd with no login uid, so the audit rule on
+// halos (auid set) can't name who asked. halosd writes one AUDIT_USER_CMD
 // record per change, naming the admin or the laptop, and runs each command with the admin's
 // login uid (halos _as-login), so the existing rules record it under the admin's name.
 

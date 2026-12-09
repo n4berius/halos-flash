@@ -339,7 +339,7 @@ if grep -q '^HALOGEN_CACHE_DIR' "$work/out"; then echo "Halogen is told about a 
 rm -f "$work/config" "$work/prompt-cache" "$work/cache-off.conf"
 echo "ok: the prompt cache on disk is on by default, off on request, and only a valid limit reaches Halogen"
 
-# The API key (sudo halogenctl api-key on|off): required unless root's off file is there, and
+# The API key (sudo halos api-key on|off): required unless root's off file is there, and
 # halogen.env can never set it or point it elsewhere.
 printf 'HALOGEN_API_KEY=open\nHALOGEN_API_KEY_FILE=/models/x\n' > "$work/config"
 rm -f "$work/api-key-off"
@@ -380,4 +380,4 @@ done
 printf 'HALOS_WEB_SEARCH=other\n' > "$work/web-search.env"
 if ! { [ -z "$(ws)" ] && grep -q 'names no mode' "$work/log"; }; then echo "an unknown mode turned web search on" >&2; exit 1; fi
 rm -f "$work/30-web-search.conf" "$work/web-search.env"
-echo "ok: web search reaches Halogen only through halogenctl's drop-in, at the search container's address"
+echo "ok: web search reaches Halogen only through halos's drop-in, at the search container's address"

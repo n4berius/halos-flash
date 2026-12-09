@@ -317,7 +317,7 @@ func mcpTools() []mcpTool {
 			InputSchema: obj(map[string]any{}), Annotations: readOnly},
 		{Name: "engine", Title: "Halogen engine", Description: "Halogen's live numbers from halos-engine.service: speeds, slots, queue, KV pool, prompt cache, draft acceptance, NPU models loaded and recent events. Read-only.",
 			InputSchema: obj(map[string]any{}), Annotations: readOnly},
-		{Name: "settings", Title: "Settings", Description: "halOS's switches and every Halogen option: value, where it comes from, default, what it takes and the command that changes it. Optional filter on name or group. Read-only: changes go through the console or halosctl/halogenctl.",
+		{Name: "settings", Title: "Settings", Description: "halOS's switches and every Halogen option: value, where it comes from, default, what it takes and the command that changes it. Optional filter on name or group. Read-only: changes go through the console or halos/halos.",
 			InputSchema: obj(map[string]any{"filter": map[string]any{"type": "string", "maxLength": 80, "description": "Only settings whose name or group contains this text"}}), Annotations: readOnly},
 		{Name: "history", Title: "History", Description: "The machine's saved numbers over a span (CPU, memory, swap, disk and network bytes per second, GPU, GTT, temperatures, power, load), averaged into points. Read-only.",
 			InputSchema: obj(map[string]any{"span": map[string]any{"type": "string", "enum": []string{"1h", "6h", "24h", "7d", "30d"}},

@@ -30,7 +30,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "lsblk -f | grep -i crypto; sysctl kernel.dmesg_restrict kernel.kptr_restrict kernel.yama.ptrace_scope; sshd -T | grep -i x11forwarding; "
     "for d in $(lsblk -rno PATH,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1}'); do cryptsetup luksDump $d | grep -i systemd-tpm2; done; vgs --noheadings -o vg_name; findmnt -rn -o TARGET,SOURCE -t xfs; sestatus | head -3; id halogen; loginctl show-user halogen -p Linger; "
     "systemctl status user@970.service --no-pager | head -4; journalctl --no-pager -n 8 -o cat _SYSTEMD_USER_UNIT=halogen-fetch.service; systemctl --failed --no-legend --no-pager; "
-    "systemctl is-active firewalld halogen-prepare; halosctl version; ls /etc/ssh/sshd_config.d; sshd -T | grep -i permitrootlogin; journalctl -b -o cat -u bootc-fstab-edit; echo FSTABMARK $(grep -c Updated.by.bootc-fstab-edit /etc/fstab); echo BOOTSZ $(findmnt -bno SIZE,USED /boot) $(findmnt -bno SIZE /boot/efi); fwupdtool esp-list --json > /tmp/esp 2>&1; echo ESPRC $? $(grep -c /boot/efi /tmp/esp) $(systemctl is-enabled udisks2); echo UDLOOP $(runuser -u admin -- udisksctl loop-setup -r --no-user-interaction -f /etc/os-release 2>&1 | grep -c Error.NotAuthorized:); runuser -u halogen -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager > /tmp/udbus 2>&1; echo UDBUS $(grep -c -i access.denied /tmp/udbus); echo UDBUSOUT $(head -c 200 /tmp/udbus | tr -cd [:print:]); echo UDBUSLOG $(journalctl -b -u dbus-broker --no-pager -o cat | grep -i -e halogen -e udisks | tail -n 3 | tr -cd [:print:]); echo UDBUSADMIN $(runuser -u admin -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager 2>&1 | grep -c -F a{sv}); "
+    "systemctl is-active firewalld halogen-prepare; halos version; ls /etc/ssh/sshd_config.d; sshd -T | grep -i permitrootlogin; journalctl -b -o cat -u bootc-fstab-edit; echo FSTABMARK $(grep -c Updated.by.bootc-fstab-edit /etc/fstab); echo BOOTSZ $(findmnt -bno SIZE,USED /boot) $(findmnt -bno SIZE /boot/efi); fwupdtool esp-list --json > /tmp/esp 2>&1; echo ESPRC $? $(grep -c /boot/efi /tmp/esp) $(systemctl is-enabled udisks2); echo UDLOOP $(runuser -u admin -- udisksctl loop-setup -r --no-user-interaction -f /etc/os-release 2>&1 | grep -c Error.NotAuthorized:); runuser -u halogen -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager > /tmp/udbus 2>&1; echo UDBUS $(grep -c -i access.denied /tmp/udbus); echo UDBUSOUT $(head -c 200 /tmp/udbus | tr -cd [:print:]); echo UDBUSLOG $(journalctl -b -u dbus-broker --no-pager -o cat | grep -i -e halogen -e udisks | tail -n 3 | tr -cd [:print:]); echo UDBUSADMIN $(runuser -u admin -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager 2>&1 | grep -c -F a{sv}); "
     # Security audit P1: a link planted in /srv/models must not let root hand its target to halogen.
     # Only the NPU edition makes model folders, so on no-NPU this passes without testing much.
     "mkdir -p -m 755 /var/tmp/victim; mv /var/srv/models/custom /var/srv/models/custom.x; ln -s /var/tmp/victim /var/srv/models/custom; "
@@ -38,28 +38,28 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "systemctl restart halogen-prepare; "
     # Request records (#107): on adds the mount and counts only reach Halogen; off removes it.
     # Halogen doesn't run in the VM, so nothing is recorded: that part is checked on freyja.
-    "halogenctl records on --yes 2>&1 | cat > /tmp/rec; "
-    "echo RECCONF $(halogenctl config 2>/dev/null | grep -c -x -e HALOGEN_RECORD_DIR=/records -e HALOGEN_RECORD_TEXT=none) "
+    "halos records on --yes 2>&1 | cat > /tmp/rec; "
+    "echo RECCONF $(halos config 2>/dev/null | grep -c -x -e HALOGEN_RECORD_DIR=/records -e HALOGEN_RECORD_TEXT=none) "
     "$(setpriv --reuid=halogen --regid=halogen --init-groups env XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -c -F srv/logs/halogen:/records); "
     # With recording on, the selftest sees the mount (it warned wrongly on freyja).
-    # It runs with a variable its own tests use set: through halogenctl that must change nothing
+    # It runs with a variable its own tests use set: through halos that must change nothing
     # (STENV 0: the path never shows in a message; RECST proves there was output).
-    "HALOS_USR_ETC=/none halogenctl selftest > /tmp/stfull 2>&1; grep records: /tmp/stfull > /tmp/recst; echo STENV $(grep -c -e /none /tmp/stfull); echo RECST $(grep -c -e mount /tmp/recst) $(grep -c -e 'INFO records: on' /tmp/recst); cat /tmp/recst >> /tmp/rec; "
-    "halogenctl records off --yes 2>&1 | cat >> /tmp/rec; echo RECOFF $(ls /etc/containers/systemd/users/970/halogen.container.d | grep -c records); "
+    "HALOS_USR_ETC=/none halos selftest > /tmp/stfull 2>&1; grep records: /tmp/stfull > /tmp/recst; echo STENV $(grep -c -e /none /tmp/stfull); echo RECST $(grep -c -e mount /tmp/recst) $(grep -c -e 'INFO records: on' /tmp/recst); cat /tmp/recst >> /tmp/rec; "
+    "halos records off --yes 2>&1 | cat >> /tmp/rec; echo RECOFF $(ls /etc/containers/systemd/users/970/halogen.container.d | grep -c records); "
     "stat -c 'RECDIR %U %a' /var/srv/logs/halogen; cat /tmp/rec; "
     # The prompt cache on disk: its private folder, the mount in Halogen's unit, on by default.
     "stat -c 'PCDIR %U %a' /var/srv/models/.prompt-cache; "
-    "echo PCACHE $(halogenctl config 2>/dev/null | grep -c -x -e HALOGEN_CACHE_DIR=/models/.prompt-cache -e HALOGEN_CACHE_PRUNE_OLD=1) "
+    "echo PCACHE $(halos config 2>/dev/null | grep -c -x -e HALOGEN_CACHE_DIR=/models/.prompt-cache -e HALOGEN_CACHE_PRUNE_OLD=1) "
     "$(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -c -F .prompt-cache:/models/.prompt-cache:noexec); "
     # Off mounts the folder read-only and stops telling Halogen about it; on puts both back and
     # leaves no file behind.
-    "halogenctl cache off --yes > /tmp/pc 2>&1; "
+    "halos cache off --yes > /tmp/pc 2>&1; "
     "echo PCOFF $(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -c -F .prompt-cache:/models/.prompt-cache:ro,noexec) "
-    "$(halogenctl config 2>/dev/null | grep -c -e HALOGEN_CACHE_DIR) "
+    "$(halos config 2>/dev/null | grep -c -e HALOGEN_CACHE_DIR) "
     "$(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -e ExecStart= | grep -o -F .prompt-cache:/models/.prompt-cache: | grep -c -e prompt); "
-    "halogenctl cache on --yes >> /tmp/pc 2>&1; "
+    "halos cache on --yes >> /tmp/pc 2>&1; "
     "echo PCON $(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -c -F .prompt-cache:/models/.prompt-cache:noexec) "
-    "$(halogenctl config 2>/dev/null | grep -c -x -e HALOGEN_CACHE_DIR=/models/.prompt-cache) $(ls /etc/containers/systemd/users/halogen.container.d | grep -c prompt); cat /tmp/pc; "
+    "$(halos config 2>/dev/null | grep -c -x -e HALOGEN_CACHE_DIR=/models/.prompt-cache) $(ls /etc/containers/systemd/users/halogen.container.d | grep -c prompt); cat /tmp/pc; "
     # Web search: bundled SearXNG joins Halogen's unit and settings, answers JSON on its own address
     # and through the front door on 8730; off undoes both. This boot has no network, so SearXNG's
     # pinned image comes from the probe disk (iso-install.sh copied it there with its index), and
@@ -68,25 +68,25 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "skopeo copy -q dir:/run/halos-probe/searxng containers-storage:docker.io/searxng/searxng:halos-vmtest > /tmp/ws 2>&1; "
     "echo WSIMG $? $(setpriv --reuid=halogen --regid=halogen --init-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR=/run/user/970 "
     "podman image exists $(sed -n s/^SEARXNG_IMAGE=//p /usr/share/halogen/release.env) 2>> /tmp/ws; echo $?); "
-    "halogenctl web-search bundled --yes >> /tmp/ws 2>&1; "
-    "echo WSON $(grep -c 'SearXNG answers' /tmp/ws) $(halogenctl config 2>/dev/null | grep -c -x -e HALOGEN_WEB_SEARCH_URL=http://10.89.250.2:8080) "
+    "halos web-search bundled --yes >> /tmp/ws 2>&1; "
+    "echo WSON $(grep -c 'SearXNG answers' /tmp/ws) $(halos config 2>/dev/null | grep -c -x -e HALOGEN_WEB_SEARCH_URL=http://10.89.250.2:8080) "
     "$(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -c -E -e '^ExecStart=.* --network[= ]halos-search:ip=10[.]89[.]250[.]3( |$)'); "
     "echo WSJSON $(curl -s -m 60 'http://127.0.0.1:18730/search?q=fedora&format=json' | jq -e '.results|type==\"array\"' 2>/dev/null | grep -c true) "
     "$({ curl -s -m 10 http://127.0.0.1:8730/healthz; echo; curl -sk -m 10 https://127.0.0.1:8730/healthz; echo; } | grep -c -x OK); "
-    "halogenctl selftest 2>&1 | grep -e web-search: -e network-config: >> /tmp/ws; "
+    "halos selftest 2>&1 | grep -e web-search: -e network-config: >> /tmp/ws; "
     # What the search container said, and its user ID map (UserNS=auto: no line maps 970).
     "journalctl -q --no-pager -n 25 _SYSTEMD_USER_UNIT=halos-search.service >> /tmp/ws 2>&1; "
     "echo WSUIDMAP $(setpriv --reuid=halogen --regid=halogen --init-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR=/run/user/970 "
     "podman exec halos-search cat /proc/self/uid_map 2>/dev/null | tr -s ' ' | tr '\\n' ,) >> /tmp/ws; "
-    "halogenctl web-search off --yes >> /tmp/ws 2>&1; "
-    "echo WSOFF $(ls /etc/containers/systemd/users/970/halogen.container.d | grep -c -e web-search) $(halogenctl config 2>/dev/null | grep -c -e WEB_SEARCH) "
+    "halos web-search off --yes >> /tmp/ws 2>&1; "
+    "echo WSOFF $(ls /etc/containers/systemd/users/970/halogen.container.d | grep -c -e web-search) $(halos config 2>/dev/null | grep -c -e WEB_SEARCH) "
     "$(setpriv --reuid=halogen --regid=halogen --init-groups env -C / XDG_RUNTIME_DIR=/run/user/970 systemctl --user is-active halos-search.service 2>/dev/null); cat /tmp/ws; "
     # Hardening: the logs volume can't hold programs, and Halogen's container is read-only.
     "echo RECMNT $(findmnt -n -o OPTIONS /var/srv/logs | tr , ' ' | xargs -n 1 | grep -c -x -e nodev -e nosuid -e noexec) "
     "$(setpriv --reuid=halogen --regid=halogen --init-groups env XDG_RUNTIME_DIR=/run/user/970 systemctl --user cat halogen.service 2>/dev/null | grep -c -e --read-only); "
     # Logs (#107): auditd runs with halOS's watches, a change in /etc/halos is recorded, and the
     # journal has halOS's cap.
-    # The rule leaving Halogen out is loaded (-i would hide it failing), and a run of halosctl
+    # The rule leaving Halogen out is loaded (-i would hide it failing), and a run of halos
     # from this login is found too (an exec rule on /usr, which is composefs here).
     "echo AUDIT $(systemctl is-active auditd) $(auditctl -l | grep -c -E -e 'key=|-k ') "
     "$(auditctl -l | grep -c -x -e '-a never,task -F uid=970 -F auid=970') "
@@ -104,9 +104,8 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "touch /etc/containers/systemd/audit-q; rm -f /etc/containers/systemd/audit-q; "
     "auditctl -e 0 > /dev/null 2>&1; echo AUDITLOCK $? $(auditctl -s | grep -c -x -e 'enabled 2'); "
     "echo HCONF $(runuser -u halogen -- env -C / find /var/lib/halogen/.config -maxdepth 3 | xargs); "
-    "touch /etc/halos/audit-probe; rm -f /etc/halos/audit-probe; halosctl version > /dev/null 2>&1; sleep 2; "
+    "touch /etc/halos/audit-probe; rm -f /etc/halos/audit-probe; halos version > /dev/null 2>&1; sleep 2; "
     "echo AUDITHIT $(ausearch -i -k halos-config 2>/dev/null | grep -c audit-probe) "
-    "$(ausearch -i -k halosctl 2>/dev/null | grep -c -e halosctl) "
     "$(ausearch -i -w -k halos 2>/dev/null | grep -c -e type=SYSCALL); "
     "echo AUDITEX $(ausearch -i -k halogen-config 2>/dev/null | grep -c -e 'audit-a.*nametype=CREATE') "
     "$(ausearch -i -k halogen-config 2>/dev/null | grep -c -e 'audit-b.*nametype=CREATE') "
@@ -122,7 +121,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "$(setpriv --reuid=970 --regid=970 --clear-groups env -C / XDG_RUNTIME_DIR=/run/user/970 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/970/bus systemctl --user start halogen-internal-network.service > /dev/null 2>&1; echo $?) "
     "$(setpriv --reuid=970 --regid=970 --clear-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR=/run/user/970 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/970/bus podman network inspect halogen-internal --format '{{.Internal}}-{{.DNSEnabled}}-{{.IPv6Enabled}}-{{len .Routes}}-{{range .Subnets}}{{.Gateway}}{{end}}' 2>/dev/null); "
     "echo JOURNALCAP $(systemd-analyze cat-config systemd/journald.conf | grep -c -x SystemMaxUse=4G); "
-    # fail2ban (#92): running with both jails; a ban becomes an entry in its nftables set and halosctl lifts
+    # fail2ban (#92): running with both jails; a ban becomes an entry in its nftables set and halos lifts
     # it; and the API filter matches the front door's real log line (a 503 here, Halogen being
     # down, with its status set to 401: the line's shape is what the filter depends on).
     "echo F2B $(systemctl is-active fail2ban) $(fail2ban-client status | grep -c -e 'halos-api, sshd'); "
@@ -130,7 +129,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     # domain (NoNewPrivileges did, for this policy) would leave it unable to write its database.
     "echo F2BDOM $(ps -o label= -C fail2ban-server | grep -c -e fail2ban_t); "
     # A ban is an entry in fail2ban's own nftables set (under its low CPU share, so it is waited
-    # for), in a chain asked before firewalld's; it survives a firewalld reload; halosctl lifts it.
+    # for), in a chain asked before firewalld's; it survives a firewalld reload; halos lifts it.
     "fail2ban-client set halos-api banip 203.0.113.9 > /dev/null 2>&1; "
     "for i in 1 2 3 4 5 6 7 8 9 10; do nft list set inet f2b-table addr-set-halos-api 2>/dev/null | grep -c -F 203.0.113.9 > /dev/null && break; sleep 2; done; "
     "echo F2BBAN $(nft list set inet f2b-table addr-set-halos-api 2>&1 | grep -c -F 203.0.113.9) "
@@ -196,7 +195,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     # and RECCONF lines in the test-kernel job).
     "echo RESULT-END; } > /tmp/report.out 2>&1; cat /tmp/report.out > /dev/ttyS0\n")
 
-SELFTEST = ("halogenctl selftest > /tmp/st 2>&1; rc=$?; cat /tmp/st > /dev/ttyS0; "
+SELFTEST = ("halos selftest > /tmp/st 2>&1; rc=$?; cat /tmp/st > /dev/ttyS0; "
     "grep -qF -f /srv/configs/api-key /tmp/st && echo SELFTEST-LEAK > /dev/ttyS0; "
     "cat /tmp/skip > /dev/ttyS0; echo SKIP-END > /dev/ttyS0; "
     "cat /run/issue.d/50-halos.issue > /dev/ttyS0; echo ISSUE-END > /dev/ttyS0; "
@@ -211,11 +210,11 @@ RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
     "halos recovery status; echo RECLOGIN $(cat /proc/self/loginuid) $TMOUT; "
     "halos do fail2ban on --yes > /dev/null 2>&1; echo ASLOGIN $? "
     "$(ausearch -m USER_CMD 2> /dev/null | grep -c halosd-action) "
-    "$(ausearch -k halosctl --loginuid 0 2> /dev/null | grep -c type=SYSCALL); "
+    "$(ausearch -i -w -k halos --loginuid 0 2> /dev/null | grep -c -e 'a1=fail2ban'); "
     "halos do lockdown on --yes; echo LOCKON-RC=$?; systemctl start getty@tty3.service autovt@tty4.service kmsconvt@tty5.service; "
     "echo LOCKDOWN $(systemctl is-active sshd.service) $(systemctl is-active getty@tty3.service) "
     "$(systemctl is-active autovt@tty4.service) $(systemctl is-active kmsconvt@tty5.service) $(cat /etc/halos/lockdown); "
-    "halogenctl selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|recovery-switch|lockdown|kiosk|debug-shell):' /tmp/rst; "
+    "halos selftest > /tmp/rst 2>&1; grep -E '^(PASS|WARN|FAIL|INFO) (recovery|recovery-switch|lockdown|kiosk|debug-shell):' /tmp/rst; "
     "halos do lockdown off --yes; echo LOCKOFF-RC=$?; "
     "echo UNLOCK $(systemctl is-active sshd.service) $(test -e /etc/halos/lockdown && echo flag || echo noflag); "
     "echo RECOVERY-END; } > /tmp/rec.out 2>&1; cat /tmp/rec.out > /dev/ttyS0\n")
@@ -224,7 +223,7 @@ RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
 # given, what listens, its status and log come at the end.
 step = lambda n: "echo HTTPS-STEP-" + n + " $(date +%s) > /dev/ttyS0; "
 # No --retry: curl retries a 503 and obeys its Retry-After (30 s), and a 503 is the answer
-# expected here; halosctl has already waited for Caddy to answer.
+# expected here; halos has already waited for Caddy to answer.
 c = "curl -sS -m 10 -o /dev/null "
 HTTPS = (step("on") + "halos https self-signed --yes > /tmp/https 2>&1; echo HTTPS-RC=$? >> /tmp/https; "
     + step("ca") + "/usr/libexec/halogen/https ca > /tmp/ca.pem; "
@@ -232,7 +231,7 @@ HTTPS = (step("on") + "halos https self-signed --yes > /tmp/https 2>&1; echo HTT
     + "{ cat /run/halos-https/proxy.env; ss -tlnp; systemctl show halos-proxy -p ActiveState -p SubState -p NRestarts; } > /tmp/https-diag 2>&1; "
     + step("curl") + c + "-w 'CURL %{http_code}' --cacert /tmp/ca.pem https://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
     + c + "-w 'REDIRECT %{http_code}' http://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
-    + step("selftest") + "halogenctl selftest 2>&1 | grep -E 'https|proxy:|engine:|api-ipv6' >> /tmp/https; "
+    + step("selftest") + "halos selftest 2>&1 | grep -E 'https|proxy:|engine:|api-ipv6' >> /tmp/https; "
     + "systemctl status halos-proxy --no-pager -n 0 >> /tmp/https-diag 2>&1; journalctl -b -u halos-proxy --no-pager -o cat -n 25 >> /tmp/https-diag 2>&1; "
     + step("off") + "halos https off --yes >> /tmp/https 2>&1; echo OFF-RC=$? >> /tmp/https; "
     + step("back") + c + "-w 'BACK %{http_code}' http://127.0.0.1:8731/health >> /tmp/https 2>&1; echo >> /tmp/https; "
@@ -255,7 +254,7 @@ HTTPS = (step("on") + "halos https self-signed --yes > /tmp/https 2>&1; echo HTT
 SSHU = ("halos ssh-unlock > /tmp/sshu 2>&1; echo SSHU-RC=$? >> /tmp/sshu; "
     "echo CHOICE $(/usr/libexec/halogen/ssh-unlock choice) >> /tmp/sshu; "
     "echo ADMINKEYS $(grep -c halostest /var/home/admin/.ssh/authorized_keys) >> /tmp/sshu; "
-    "halogenctl selftest 2>&1 | grep ssh-unlock >> /tmp/sshu; "
+    "halos selftest 2>&1 | grep ssh-unlock >> /tmp/sshu; "
     # What the installer's save-unlock said (/var/log/anaconda keeps the %post output).
     "grep -h halOS /var/log/anaconda/ks-script-*.log >> /tmp/sshu; "
     "cat /tmp/sshu > /dev/ttyS0; echo SSHU-END > /dev/ttyS0\n")
@@ -274,7 +273,7 @@ TANGBIND = (f"PASSWORD=halogentest halos tang-unlock on http://10.0.2.100 --thp 
     "cat /tmp/tb > /dev/ttyS0; echo TANGBIND-END > /dev/ttyS0\n")
 # The boot the server unlocked: what the initramfs's units said, the selftest's lines, and no
 # early-boot network settings left in the running system.
-TANG = ("halos tang-unlock > /tmp/tg 2>&1; halogenctl selftest 2>&1 | grep -e luks >> /tmp/tg; "
+TANG = ("halos tang-unlock > /tmp/tg 2>&1; halos selftest 2>&1 | grep -e luks >> /tmp/tg; "
     "journalctl -b -o cat -u halos-tang-unlock -u clevis-luks-askpass -u halos-initrd-net-teardown >> /tmp/tg 2>&1; "
     "echo TANGJ $(journalctl -b -o cat -u halos-tang-unlock | grep -c -e 'asking the tang server') "
     "$(journalctl -b -o cat -u clevis-luks-askpass | grep -c -e 'Unlocked .* successfully') "
@@ -344,7 +343,7 @@ UPS = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 < /dev/n
     "echo UPSKILLED $(ausearch -m SECCOMP -ts boot 2>/dev/null | grep -c -e upsmon -e nut_upsmon_t) "
     "$(systemctl show -P NRestarts nut-monitor.service) $(systemctl show -P Restart nut-monitor.service) >> /tmp/ups; "
     "echo UPSAVC $(ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -c nut_upsmon_t) >> /tmp/ups; "
-    "halogenctl selftest 2>&1 | grep -E '^[A-Z]+ ups' >> /tmp/ups; "
+    "halos selftest 2>&1 | grep -E '^[A-Z]+ ups' >> /tmp/ups; "
     "{ ausearch -m AVC,SECCOMP -ts boot 2>/dev/null | grep -e upsmon -e nut_upsmon_t | tail -n 5; "
     "journalctl -b -u nut-monitor --no-pager -o cat -n 30; cat /tmp/upsd.err; } >> /tmp/ups-diag 2>&1; "
     # Each switch can change the login screen's line, and agetty's reload on the serial console

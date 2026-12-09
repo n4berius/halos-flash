@@ -1,5 +1,5 @@
 #!/bin/bash
-# Where other machines reach Halogen: the name or address apps should use, as login-status, halosctl
+# Where other machines reach Halogen: the name or address apps should use, as login-status, halos
 # and the console show it (port 8731, through Caddy), never Halogen's own 127.0.0.1:18731.
 #
 #   endpoint            the host: Let's Encrypt's public name, else this machine's full name (its

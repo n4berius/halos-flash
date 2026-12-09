@@ -2,7 +2,7 @@
 # Unlock the disk from a tang server on the network (#44), with clevis. The binding lives in the
 # LUKS header: a key slot whose key clevis can get back only by asking the tang server (and, in
 # "and" mode, this machine's TPM too). The initramfs module 90halos-tang-unlock looks for it at
-# boot, starts the network only then, and lets clevis answer the passphrase prompt. Run by halosctl.
+# boot, starts the network only then, and lets clevis answer the passphrase prompt. Run by halos.
 #   tang-unlock device            the encrypted volume (crypttab's first, as halogen-enroll-tpm)
 #   tang-unlock thumbprints <url> the server's signing keys, their SHA-256 thumbprints, one a line
 #   tang-unlock bound             "<url> <thumbprint>" for each server bound now, as recorded at bind

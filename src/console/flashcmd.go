@@ -2,7 +2,7 @@ package main
 
 // sudo halos flash: your own Flash checkpoints under /srv/models/flash, beside the official one,
 // which is always kept so going back needs no download (group 8 of the Go rewrite). A
-// line-by-line port of halogenctl's flash command. As there, Halogen's files are read as halogen,
+// line-by-line port of the old bash script's flash command. As there, Halogen's files are read as halogen,
 // and every change runs as halogen through flash-checkpoint, which checks again under the
 // checkpoint's lock.
 
@@ -75,7 +75,7 @@ func (r *osRun) restartNow(q string) {
 	}
 }
 
-// askDelete asks before deleting (unless --yes); no answer ends halos with 0, as halogenctl did.
+// askDelete asks before deleting (unless --yes); no answer ends halos with 0, as the old script did.
 func (r *osRun) askDelete(q, noTerminal string) {
 	if r.yes {
 		return

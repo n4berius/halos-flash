@@ -14,7 +14,7 @@
 ## Halogen's own processes (everything its user manager starts as uid 970: the server, its
 ## containers, downloads, benchmarks) are left out of system-call auditing. They are the busy
 ## ones: this keeps the cost of auditing off the engine. It also means the watches below record
-## root's and admins' changes (halogenctl run with sudo included), not what Halogen's own
+## root's and admins' changes (sudo halos included), not what Halogen's own
 ## services write in /var/srv/configs. The selftest checks this rule is loaded (-i would hide it failing).
 ## auid=970: only Halogen's own login session (its user manager, started by PAM with login uid
 ## 970). Root acting as uid 970 from an admin's login or a system service stays audited, so
@@ -78,15 +78,13 @@
 -a always,exit -F path=/usr/bin/kmod -F perm=x -k modules
 ## Disk encryption and the TPM, OS updates and halOS's own tools: each run by someone logged in
 ## (auid is the login the process came from; "unset" is the system's own services, such as the
-## status timer that runs "halosctl version" every ten minutes, which would bury the rest).
+## status timer that runs "halos version" every ten minutes, which would bury the rest).
 -a always,exit -F path=/usr/bin/halogen-enroll-tpm -F perm=x -F auid!=unset -k luks-tpm
 -a always,exit -F path=/usr/bin/systemd-cryptenroll -F perm=x -F auid!=unset -k luks-tpm
 -a always,exit -F path=/usr/sbin/cryptsetup -F perm=x -F auid!=unset -k luks-tpm
 -a always,exit -F path=/usr/bin/bootc -F perm=x -F auid!=unset -k os-update
--a always,exit -F path=/usr/bin/halosctl -F perm=x -F auid!=unset -k halosctl
--a always,exit -F path=/usr/bin/halogenctl -F perm=x -F auid!=unset -k halogenctl
-## halos (the console, its CLI and API) run as root by someone logged in: halosctl and halogenctl
-## move into it, so "sudo halos ..." is recorded like them. euid=0 leaves out the copies of
+## halos (the console, its commands and API) run as root by someone logged in, also what halosd
+## runs for a signed-in admin (it sets their login id first). euid=0 leaves out the copies of
 ## itself the console starts as the halogen user every 30 s to read Halogen's files (halos _read).
 -a always,exit -F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos
 ## Logins, sudo and account changes need no rule: PAM and the tools report them themselves.

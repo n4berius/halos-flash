@@ -25,8 +25,7 @@ type Config struct {
 	Proc       string // /proc
 	Sys        string // /sys
 	Dev        string // /dev
-	Halogenct  string // halogenctl, for the selftest and halosd's actions
-	Halosctl   string // halosctl, for halosd's actions
+	Halos      string // this program as installed (/usr/bin/halos): the selftest and halosd's actions
 	Bootc      string // bootc
 	Systemctl  string // systemctl
 	Release    string // the image's release.env
@@ -55,7 +54,7 @@ type Config struct {
 func defaultConfig() Config {
 	return Config{
 		Proc: "/proc", Sys: "/sys", Dev: "/dev",
-		Halogenct: "/usr/bin/halogenctl", Halosctl: "/usr/bin/halosctl", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
+		Halos: "/usr/bin/halos", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
 		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock", Auth: "/usr/libexec/halos/halos-auth", Cryptsetup: "/usr/sbin/cryptsetup",
 		Endpoint:   "/usr/libexec/halogen/endpoint",
@@ -876,7 +875,7 @@ func eachLine(r io.Reader, max int, f func([]byte)) {
 	}
 }
 
-// --- Selftest: halogenctl selftest --json --------------------------------------------------
+// --- Selftest: halos selftest --json --------------------------------------------------
 
 type Check struct {
 	Type     string `json:"type"`
@@ -910,7 +909,7 @@ func parseCheck(line []byte) (Check, bool) {
 func runSelftest(ctx context.Context, c Config, out chan<- Check) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	cmd := command(ctx, c.Halogenct, "selftest", "--json")
+	cmd := command(ctx, c.Halos, "selftest", "--json")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

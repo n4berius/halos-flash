@@ -1,7 +1,7 @@
 package main
 
-// fail2ban and ups, ported from halosctl (group 2 of the Go rewrite; oscmd.go has the frame).
-// halosctl hands these to halos until it goes.
+// fail2ban and ups, ported from the old bash script (group 2 of the Go rewrite; oscmd.go has
+// the frame).
 
 import (
 	"context"

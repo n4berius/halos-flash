@@ -3,7 +3,7 @@ package main
 // Applying a setting through halosd (phase 3). The Settings screen still tries a value as a
 // preview first; for the settings halosd can change it then asks once, says what will happen
 // (a Halogen restart, a reboot to take effect), and only on Enter sends the one request. The
-// rest (SSH, unlock, UPS, HTTPS with a certificate) still show their halosctl command.
+// rest (SSH, unlock, UPS, HTTPS with a certificate) still show their halos command.
 
 import (
 	"context"

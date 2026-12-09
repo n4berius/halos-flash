@@ -6,7 +6,7 @@
 #   flash-checkpoint use <name>|official    (halos flash use, after it asked; writes the choice)
 #   flash-checkpoint remove <name>          (halos flash remove, after it asked)
 #   flash-checkpoint check-prepare <name>   (checks the name, downloads the test text)
-#   flash-checkpoint check <name>           (halogenctl stops Halogen first: ppl needs the GPU)
+#   flash-checkpoint check <name>           (halos stops Halogen first: ppl needs the GPU)
 #   flash-checkpoint convert-clear <name>   (halos flash convert-stop: a GGUF pull's leftovers)
 # Everything runs in the pinned Halogen image: hf and Python list and download, and Halogen's
 # own tools read the checkpoint back. Only the files Halogen loads are downloaded.
@@ -41,9 +41,9 @@ die() { echo "$*" >&2; exit 1; }
 # long as a leftover container runs: every podman call closes it.
 podman() { command podman "$@" 9>&- 6>&-; }
 # GPU work run as halogen: a GGUF conversion and a flash check's measurement must not overlap
-# (both use the GPU; halogenctl's own GPU lock is root's and covers only its own commands). Held
+# (both use the GPU; halos's own GPU lock is root's and covers only its own commands). Held
 # on fd 6 until this ends (7 is the drafter list's lock). A conversion waits for a check; a check refuses (75) while a
-# conversion runs, since halogenctl has stopped Halogen for it.
+# conversion runs, since halos has stopped Halogen for it.
 gpu_work() {
   exec 6>> "$state/gpu-work.lock" || die "Can't open the GPU lock in $state."
   if [ "$1" = wait ]; then
@@ -741,7 +741,7 @@ case "${1:-}" in
     else die "$name failed Halogen's verify (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"; fi
     exit 0 ;;
   use)
-    # Under the name's lock, after halogenctl asked: the checks it made before asking are made
+    # Under the name's lock, after halos asked: the checks it made before asking are made
     # again, since a pull, a removal or a failed verify may have come in between (#119).
     name="${2:-}"
     if [ "$name" != official ] && [ "$name" != auto ]; then
@@ -800,7 +800,7 @@ case "${1:-}" in
     if [ "$want" = official ]; then drafter_set "$name" ""; else drafter_set "$name" "$want"; fi
     exit 0 ;;
   remove)
-    # Under the name's lock, after halogenctl asked: still there, still a plain folder, and not
+    # Under the name's lock, after halos asked: still there, still a plain folder, and not
     # the one chosen meanwhile (#119). As halogen, so a link can't steer the removal.
     name="${2:-}"
     # auto and the family names: a folder pulled under that name before it became flash use's word.

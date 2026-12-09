@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks the host before Halogen starts. Also run by: halogenctl doctor
+# Checks the host before Halogen starts. Also run by: halos doctor
 set -uo pipefail
 sysfs="${HALOGEN_SYSFS:-/sys}"
 effective="${HALOGEN_EFFECTIVE_FILE:-${XDG_RUNTIME_DIR:-/run/user/970}/halogen/effective.env}"

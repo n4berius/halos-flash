@@ -46,7 +46,7 @@ S
 genisoimage -quiet -V HALOS_ANSWERS -o "$out/answers.iso" "$out/answers/answers"
 # The tang server for the LUKS install (#44): Debian's tangd, run by QEMU for each connection the
 # VM makes to 10.0.2.100:80 (guestfwd), with keys made here. Its signing key's thumbprint is what
-# halosctl is given, as a person would read it with tang-show-keys.
+# halos is given, as a person would read it with tang-show-keys.
 tang_nic=""
 if [ -n "$luks" ]; then
   # Debian and Ubuntu put the programs in tang-common (tang itself holds the systemd units).
@@ -138,7 +138,7 @@ recovery_checks() {
   rec_has '^RECBOOT active inactive 0$'
   rec_has '^Recovery boot: this is a recovery boot$'
   rec_has '^RECLOGIN 0 900$' # the shell has an audit login id (root), and it ends when idle
-  rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and halosctl run with that login id
+  rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and the action's halos run with that login id
   rec_has '^PASS recovery-switch: not set'; rec_has '^PASS debug-shell: off'
   rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
   rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
@@ -176,8 +176,8 @@ if [ "$variant" = npu ]; then want=290; else want=1650; fi
 grep -qF "$target" "$out/report.txt" || { echo "the installed system doesn't follow $target" >&2; exit 1; }
 grep -qx halostest "$out/report.txt" || { echo "the hostname was not set" >&2; exit 1; }
 # Logs (#107): auditd with halOS's watches (Fedora's default turns them off), a change in /etc/halos
-# and a run of halosctl found by their keys, the rule that leaves Halogen out, and the journal's cap.
-for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
+# and a run of halos found by their keys, the rule that leaves Halogen out, and the journal's cap.
+for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
   grep -qxE "$l" "$out/report.txt" || { echo "logs: expected '$l'" >&2; grep -E '^(AUDIT|JOURNAL|HLOGIN|HCONF|STENV|SSHDENY|HNET|NPUMNT|F2B|FWSTRICT|HDRCAP|-a never)' "$out/report.txt" >&2; exit 1; }
 done
 # Request records (#107): on mounts /srv/logs/halogen and sends counts only; off removes the mount.
@@ -225,9 +225,9 @@ grep -qx 'KIOSK active masked 1' "$out/report.txt" \
   || { grep KIOSK "$out/report.txt" >&2; echo "the console isn't on the display's tty1" >&2; exit 1; }
 if [ -n "$luks" ]; then grep -q 'crypto_LUKS' "$out/report.txt"; fi
 grep -q 'halogen-fetch:' "$out/report.txt"
-# halosctl reads bootc's status and the image's release file on a real install.
-grep -qE "^halOS [0-9]+\.[0-9]+\.[0-9]+.*, $variant edition" "$out/report.txt" || { echo "halosctl version failed" >&2; exit 1; }
-grep -qE '^Image: +[a-z]' "$out/report.txt" || { echo "halosctl did not read bootc status" >&2; exit 1; }
+# halos version reads bootc's status and the image's release file on a real install.
+grep -qE "^halOS [0-9]+\.[0-9]+\.[0-9]+.*, $variant edition" "$out/report.txt" || { echo "halos version failed" >&2; exit 1; }
+grep -qE '^Image: +[a-z]' "$out/report.txt" || { echo "halos version did not read bootc status" >&2; exit 1; }
 # Root never logs in over SSH (files/etc/ssh/sshd_config.d/00-halos.conf), as sshd itself reports,
 # even with the installer's "allow root SSH" (rootpw --allow-ssh above) also written.
 grep -q '01-permitrootlogin.conf' "$out/report.txt" || { echo "the installer did not write its allow-root file" >&2; exit 1; }
@@ -242,7 +242,7 @@ done
 grep -qix 'x11forwarding no' "$out/report.txt" || { echo "sshd still allows X11 forwarding" >&2; exit 1; }
 echo "installed system verified"
 
-# halogenctl selftest, as people run it on hardware. Only what a VM can pass is required.
+# halos selftest, as people run it on hardware. Only what a VM can pass is required.
 cat "$out/selftest.txt"
 selftest_has() { grep -qE "^$1" "$out/selftest.txt" || { echo "selftest: expected '$1'" >&2; exit 1; }; }
 selftest_has 'Summary: '
@@ -362,7 +362,7 @@ if [ -n "$luks" ]; then
   # rather than PASS (sudo halos ssh-unlock record makes one).
   grep -q '^INFO ssh-unlock: unlocks over SSH at boot (1 key' "$out/ssh-unlock.txt" || { echo "the selftest doesn't see unlocking over SSH" >&2; exit 1; }
   grep -q '^Record: none on the encrypted disk yet' "$out/ssh-unlock.txt" || { echo "status doesn't say there is no record yet" >&2; exit 1; }
-  # The known_hosts line halosctl prints, as people add it: under the unlock name (HostKeyAlias).
+  # The known_hosts line halos ssh-unlock prints, as people add it: under the unlock name (HostKeyAlias).
   sed -n 's/^ *known_hosts line: //p' "$out/ssh-unlock.txt" | tr -d '\r' | head -n 1 > "$out/known_hosts"
   grep -q '^halostest-unlock ssh-ed25519 ' "$out/known_hosts" || { echo "no known_hosts line for halostest-unlock" >&2; exit 1; }
 

@@ -321,7 +321,7 @@ var (
 	nameRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`)
 )
 
-// halosSettings: halOS's own switches, read where halosctl and halogenctl keep them.
+// halosSettings: halOS's own switches, read where the halos commands keep them.
 func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []Setting {
 	const g = "halOS"
 	var out []Setting
@@ -491,7 +491,8 @@ func upsTarget(path string) string {
 		return ""
 	}
 	lines := strings.Split(string(b), "\n")
-	if len(lines) == 0 || lines[0] != "# halOS: written by sudo halosctl ups on (halOS)." {
+	// The ups helper's first line; older releases wrote halosctl in it.
+	if len(lines) == 0 || (lines[0] != "# halOS: written by sudo halos ups on (halOS)." && lines[0] != "# halOS: written by sudo halosctl ups on (halOS).") {
 		return ""
 	}
 	for _, l := range lines {

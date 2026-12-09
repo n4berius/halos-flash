@@ -23,25 +23,25 @@ documentation for your version.
 
 ## Everyday commands
 
-Run the commands with `sudo`. `halogenctl`, `halosctl` and `halogen-enroll-tpm` complete with
+Run the commands with `sudo`. `halos` and `halogen-enroll-tpm` complete with
 Tab: commands, options, channels and the names of your own checkpoints. They complete the names
 only when you can read `/srv/models`, because `sudo` completes as you.
 
 ```bash
-sudo halosctl setup          # first-boot questions: TPM unlock, HF token, settings, HTTPS (again any time)
-sudo halogenctl status       # service state
-sudo halogenctl fetch-logs   # first-boot download progress
-sudo halogenctl logs         # server and fetch logs; add a number for more lines
-sudo halogenctl doctor       # BIOS, kernel, NPU, clock and memlock checks
-sudo halogenctl restart      # after editing /srv/configs/halogen.env
-sudo halogenctl config       # show the settings in effect, and any set twice
-sudo halogenctl api-key      # print the API key
-sudo halogenctl hf-token     # save a Hugging Face token for faster model downloads
-sudo halogenctl selftest     # the hardware checklist; prints nothing private
-sudo halogenctl bench        # measure speed (--quick: under a minute); reports in /srv/configs/bench
-sudo halogenctl bench tools  # measure tool calls (--quick: 15 scenarios); reports in /srv/configs/bench/tools
-sudo halogenctl model list   # your own NPU checkpoints (NPU edition)
-sudo halogenctl flash list   # the official Flash checkpoint and your own; flash use switches
+sudo halos setup          # first-boot questions: TPM unlock, HF token, settings, HTTPS (again any time)
+sudo halos status       # service state
+sudo halos fetch-logs   # first-boot download progress
+sudo halos logs         # server and fetch logs; add a number for more lines
+sudo halos doctor       # BIOS, kernel, NPU, clock and memlock checks
+sudo halos restart      # after editing /srv/configs/halogen.env
+sudo halos config       # show the settings in effect, and any set twice
+sudo halos api-key      # print the API key
+sudo halos hf-token     # save a Hugging Face token for faster model downloads
+sudo halos selftest     # the hardware checklist; prints nothing private
+sudo halos bench        # measure speed (--quick: under a minute); reports in /srv/configs/bench
+sudo halos bench tools  # measure tool calls (--quick: 15 scenarios); reports in /srv/configs/bench/tools
+sudo halos model list   # your own NPU checkpoints (NPU edition)
+sudo halos flash list   # the official Flash checkpoint and your own; flash use switches
 ```
 
 In a terminal, `logs` and `fetch-logs` show new lines until you push Ctrl+C. If you send their
@@ -58,14 +58,14 @@ Claude Code, Codex, Pi and other agents.
 
 ## Settings
 
-`sudo halogenctl settings` opens [the settings screen](#the-settings-screen). You can also edit
+`sudo halos settings` opens [the settings screen](#the-settings-screen). You can also edit
 `/srv/configs/halogen.env` yourself. The file lists each option that halOS lets Halogen use, as a
 comment. To use an option, remove the comment mark, set the value and apply it:
 
 ```bash
 sudo nano /srv/configs/halogen.env
-sudo halogenctl restart
-sudo halogenctl config    # what is in effect, and the locked settings
+sudo halos restart
+sudo halos config    # what is in effect, and the locked settings
 ```
 
 Only the listed options get to Halogen. halOS ignores typing errors and locked settings, and
@@ -75,8 +75,8 @@ plain settings and never runs it as a script. The locked values are in
 To see what a newer Halogen added:
 
 ```bash
-sudo halogenctl options --new   # options your halogen.env doesn't mention yet, with what they do
-sudo halogenctl options         # every option: set, commented, or new
+sudo halos options --new   # options your halogen.env doesn't mention yet, with what they do
+sudo halos options         # every option: set, commented, or new
 ```
 
 `/srv/configs/halogen.env.example` always has the full list for the release that you run. halOS
@@ -86,7 +86,7 @@ also has the list for each edition attached (`halos-flash-<version>-<edition>-ha
 For what each option does, see
 [`docs/FLAGS.md`](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md).
 You don't set the Flash checkpoint (`HALOGEN_CHECKPOINT`) in this file:
-`sudo halogenctl flash use` chooses it.
+`sudo halos flash use` chooses it.
 
 To change what is allowed or locked:
 
@@ -96,7 +96,7 @@ To change what is allowed or locked:
 
 ### The settings screen
 
-`sudo halogenctl settings` shows one screen for the models and the settings. Use it instead of
+`sudo halos settings` shows one screen for the models and the settings. Use it instead of
 editing `/srv/configs/halogen.env`. Each item shows its default. Nothing changes until you save.
 On each line, press `?` to open a help box with all the information about the line and examples.
 Press any other key to close it. If a message (such as "Halogen is ready") writes over the screen,
@@ -146,22 +146,22 @@ the screen draws itself again after a short time. `Ctrl-L` draws it again at onc
   this machine is shown, and the screen tells you. Saving only names does not restart Halogen. The
   files are `/srv/configs/profiles/<name>.env` (64 KiB each; the screen shows the first 50 names).
 - **Review and save.** Shows all changes. Then save and restart Halogen one time, or save and
-  restart later with `sudo halogenctl restart`.
+  restart later with `sudo halos restart`.
 
 The screen changes only the lines that you change, and keeps your comments. If somebody else
 changes `halogen.env` while the screen is open, your changes are not saved. Then run the command
-again. `sudo halogenctl settings --editor` opens the file in an editor instead.
+again. `sudo halos settings --editor` opens the file in an editor instead.
 
 ## Where things are
 
 | Location | Contents | How to change it |
 |---|---|---|
 | OS image | Kernel arguments, services, firewall, Halogen digest | Rebuild, then `bootc upgrade` |
-| `/srv/configs` | `halogen.env` (yours), `halogen.env.example` (every option, written again at each boot), `api-key`, `flash-checkpoint` (the Flash checkpoint that Halogen serves) | Edit `halogen.env`. For `flash-checkpoint`, use `sudo halogenctl flash use` |
+| `/srv/configs` | `halogen.env` (yours), `halogen.env.example` (every option, written again at each boot), `api-key`, `flash-checkpoint` (the Flash checkpoint that Halogen serves) | Edit `halogen.env`. For `flash-checkpoint`, use `sudo halos flash use` |
 | `/usr/share/halogen` | Locked settings and the list of allowed options | Rebuild only (read-only) |
 | `/srv/models` | Flash weights and NPU models, about 130 GB (about 120 GB without the NPU), on their own volume | The first boot downloads them |
-| `/srv/logs/halogen` | Halogen's request records, when they are on: only counts, unless you choose text | `sudo halogenctl records` ([how](#request-records)) |
-| `/srv/models/flash` | Your own Flash checkpoints, about 60 to 110 GB each | `sudo halogenctl flash pull` ([how](#your-own-flash-checkpoint)) |
+| `/srv/logs/halogen` | Halogen's request records, when they are on: only counts, unless you choose text | `sudo halos records` ([how](#request-records)) |
+| `/srv/models/flash` | Your own Flash checkpoints, about 60 to 110 GB each | `sudo halos flash pull` ([how](#your-own-flash-checkpoint)) |
 | BIOS | UMA frame buffer at its explicit minimum, not Auto; the newest firmware | Set it by hand |
 
 The [command reference](CLI.md#files) lists every file that the commands write.
@@ -169,39 +169,39 @@ The [command reference](CLI.md#files) lists every file that the commands write.
 ## Updates and rollback
 
 Automatic updates are off, because a reboot stops inference and Halogen must load the models
-again. `halosctl` controls the OS, and `halogenctl` controls Halogen. OS changes apply at the next
+again. `halos` controls the OS, and `halos` controls Halogen. OS changes apply at the next
 reboot, or immediately with `--reboot`. Each command asks before it changes something:
 
 ```bash
-sudo halosctl version            # release, edition, channel, Halogen version, staged update, rollback image
-sudo halosctl switch release     # follow a channel: alpha, release (stable), edge, kernel-next or linux-next
-sudo halosctl upgrade            # stage the newest release on your channel (--check only looks)
-sudo halosctl rollback           # back to the previous image (--to 0.20.5 for an older one)
-sudo halosctl history            # every change made with halosctl
-sudo halosctl npu off            # the no-NPU edition (faster prefill, IOMMU off); npu on goes back
+sudo halos version            # release, edition, channel, Halogen version, staged update, rollback image
+sudo halos switch release     # follow a channel: alpha, release (stable), edge, kernel-next or linux-next
+sudo halos upgrade            # stage the newest release on your channel (--check only looks)
+sudo halos rollback           # back to the previous image (--to 0.20.5 for an older one)
+sudo halos history            # every change made with halos
+sudo halos npu off            # the no-NPU edition (faster prefill, IOMMU off); npu on goes back
 ```
 
 A machine that you install from a release stays on that exact build, so an upgrade finds nothing
-new. To get new releases, select a channel one time (`sudo halosctl switch alpha`, for example)
-and reboot. Then `sudo halosctl upgrade` stages the newest release on that channel.
+new. To get new releases, select a channel one time (`sudo halos switch alpha`, for example)
+and reboot. Then `sudo halos upgrade` stages the newest release on that channel.
 
 - Each channel also gets newer releases of the more stable channels. For example, `alpha` gets a
   stable release when it is newer than the newest alpha.
 - There are no more beta or RC releases. A machine that follows `beta` or `rc` gets the stable
   releases.
-- `halosctl` keeps your edition, and adds `-no-npu` for you.
+- `halos` keeps your edition, and adds `-no-npu` for you.
 - `sudo bootc status` shows the same data from bootc itself.
 - If the GHCR package is private, the machine needs a read-only token in `/etc/ostree/auth.json`.
 - [RELEASING.md](../RELEASING.md) defines the channels and the release names.
 
 If you use `bootc` directly: a `bootc switch` to the name that the machine already follows does
 nothing ("Image specification is unchanged"), even when that tag now points to a newer build. To
-get the newest build of the current name, use `sudo bootc upgrade` (or `sudo halosctl upgrade`).
+get the newest build of the current name, use `sudo bootc upgrade` (or `sudo halos upgrade`).
 
-Machines from before `halosctl` (`v0.19.0-alpha.1` and older, also those on the old image name
+Machines from before `halos` (`v0.19.0-alpha.1` and older, also those on the old image name
 `ghcr.io/n4berius/halogen-flash-bootc`, which gets no new builds) must switch one time by hand.
 Run `sudo bootc switch ghcr.io/n4berius/halos-flash:alpha` (or `stable`; on the no-NPU
-edition, add `-no-npu`). Files, settings and models do not change. Then use `halosctl`.
+edition, add `-no-npu`). Files, settings and models do not change. Then use `halos`.
 
 halOS keeps the NPU models in one folder, `/srv/models/npu/<model>`. It checks each file against
 the record of the new version, so a new version downloads only the NPU files that changed. A
@@ -212,38 +212,38 @@ all its NPU models again, about 15 GB.
 ### Signed images
 
 halOS signs every halOS image with its key. A machine accepts an update only when that signature
-is correct. So nobody can give you a different image as a halOS image. `sudo halogenctl
+is correct. So nobody can give you a different image as a halOS image. `sudo halos
 selftest` shows this check as `image-signatures`. Machines that you install from `v0.20.0-alpha.4`
 or later do the check from the start.
 
-Older installs turn the check on at their next `sudo halosctl upgrade`, after a reboot into
-`v0.20.0-alpha.4` or later. `halosctl` tells you about the check and asks. Then it stages the newest
+Older installs turn the check on at their next `sudo halos upgrade`, after a reboot into
+`v0.20.0-alpha.4` or later. `halos` tells you about the check and asks. Then it stages the newest
 image of the name that the machine follows, with the check on. So the first upgrade to such a
 release installs without the check, and the next upgrade turns it on. Each upgrade needs a reboot.
 
-- Releases before `0.19.1-alpha.3` don't have the key signature. So `halosctl rollback --to`
-  can't go back to them. `halosctl rollback` to the previous image on the disk still works.
+- Releases before `0.19.1-alpha.3` don't have the key signature. So `halos rollback --to`
+  can't go back to them. `halos rollback` to the previous image on the disk still works.
 - The rules are in `/etc/containers/policy.json`. halOS images need the halOS signature. The
   machine accepts images from other registries (Halogen's own, or containers that you run with
-  podman) as before. If somebody changes or removes that file, `halosctl` refuses to switch. It
+  podman) as before. If somebody changes or removes that file, `halos` refuses to switch. It
   tells you how to put back the halOS copy
   (`sudo cp /usr/etc/containers/policy.json /etc/containers/policy.json`).
-- `halosctl` also refuses to switch if `/etc/pki/containers/halos-flash.pub` isn't the copy from
+- `halos` also refuses to switch if `/etc/pki/containers/halos-flash.pub` isn't the copy from
   the image.
 - If you use `bootc switch` manually, add `--enforce-container-sigpolicy`. If you don't, the
-  machine stops the check. `halosctl` always adds it. `sudo halosctl version` tells you if the
+  machine stops the check. `halos` always adds it. `sudo halos version` tells you if the
   machine checks updates. When it doesn't check them, the SSH login message also tells you.
 - The `signature-files` line of the selftest compares the policy, the registry setting and the
   halOS public key with the copies of the image in `/usr/etc`. It also warns about a policy file
   in the home folder of root, because that file replaces the system file.
-- If the name that you follow ever points back to an older build, `halosctl upgrade` tells you.
+- If the name that you follow ever points back to an older build, `halos upgrade` tells you.
   It then does not reboot automatically, so you can examine the build first. (The other channels
   and the other edition have different build times, so `switch` and `npu` don't compare them.)
 
 ## Power profile
 
 ```bash
-sudo halosctl power performance  # firmware power profile: low-power, balanced or performance (the default)
+sudo halos power performance  # firmware power profile: low-power, balanced or performance (the default)
 ```
 
 `power` applies immediately and needs no reboot. halOS sets `performance` at each boot, unless
@@ -271,10 +271,10 @@ On TrueNAS, open the UPS service and do these steps:
 Then, on this machine:
 
 ```bash
-sudo halosctl ups on ups@truenas.lan        # <Identifier>@<NAS address>; it asks for the password
-sudo halosctl ups on ups@truenas.lan --user upsmon   # if the Monitor User isn't upsmon
-sudo halosctl ups                           # the state of the UPS: on mains or battery, charge, time left
-sudo halosctl ups off
+sudo halos ups on ups@truenas.lan        # <Identifier>@<NAS address>; it asks for the password
+sudo halos ups on ups@truenas.lan --user upsmon   # if the Monitor User isn't upsmon
+sudo halos ups                           # the state of the UPS: on mains or battery, charge, time left
+sudo halos ups off
 ```
 
 `ups on` asks the server for the UPS and logs in with the password before it saves something.
@@ -313,7 +313,7 @@ can read the password and can power this machine off.
 With `--yes`, `ups on` reads the password from standard input. Give it from a file
 (`< password-file`), not with `echo`, which keeps it in your shell history.
 
-`sudo halogenctl selftest` shows the UPS on three lines:
+`sudo halos selftest` shows the UPS on three lines:
 
 - `ups`: the state of the UPS. WARN when the UPS is on battery or the server doesn't answer.
 - `ups-login`: the NUT client is logged in on the server. Only a logged-in client gets the order to
@@ -364,8 +364,8 @@ computer goes through Caddy, over plain HTTP or [HTTPS](#https).
   the time, the address of the client, the path and the status. It writes no request headers and
   no query string. So the API key never goes into the journal, however an app sends it.
 - Caddy runs as its own user, with no access to your files and with no admin interface.
-  `sudo halogenctl selftest` checks that Caddy answers (`proxy`). Its other API checks and
-  `halogenctl bench` talk to Halogen directly, so their numbers are Halogen's own.
+  `sudo halos selftest` checks that Caddy answers (`proxy`). Its other API checks and
+  `halos bench` talk to Halogen directly, so their numbers are Halogen's own.
 - Halogen's own [docs](https://github.com/peonist-ai/halogen-flash-server/tree/main/docs) show no
   setting that depends on the address of the client. So Halogen works the same behind Caddy.
 - Halogen's container can't open connections out (#120).
@@ -381,9 +381,9 @@ key at the first boot. Halogen's `/health` page stays open without the key.
 If you trust every device that can reach port 8731, you can turn the key off:
 
 ```bash
-sudo halogenctl api-key status   # on or off
-sudo halogenctl api-key off      # asks first, then restarts Halogen
-sudo halogenctl api-key on       # the same key as before
+sudo halos api-key status   # on or off
+sudo halos api-key off      # asks first, then restarts Halogen
+sudo halos api-key on       # the same key as before
 ```
 
 **Warning:** Do not turn the key off on a network that you do not control. Without the key,
@@ -396,7 +396,7 @@ and port forwards on your router. A home network with IPv6 can be reachable from
 - The key stays in `/srv/configs/api-key`. When you turn it on again, apps use the same key.
 - Apps that send the key are expected to work while it is off: Halogen's documentation says
   that without a key it checks no key. This is not confirmed on the test machine yet.
-- The engine collector, `sudo halogenctl bench` and the selftest work in both states.
+- The engine collector, `sudo halos bench` and the selftest work in both states.
 - fail2ban gives no protection to the API while the key is off. It counts wrong keys, and no
   request has a wrong key.
 - While the key is off, anybody can read Halogen's `/metrics`. Each read resets two values that
@@ -405,37 +405,37 @@ and port forwards on your router. A home network with IPv6 can be reachable from
   while the key is off. The search container can reach Halogen's API directly, without the front
   door, so the key must stop it. If the file `/etc/halos/api-key-off` is there while web search is
   on, Halogen still asks for the key, and the selftest shows WARN.
-- `sudo halogenctl selftest` shows `api-key`. It sends a request without the key. While the key is
+- `sudo halos selftest` shows `api-key`. It sends a request without the key. While the key is
   on, it shows FAIL if Halogen answers the request, and WARN for an unexpected answer.
 - The setting is the file `/etc/halos/api-key-off`, which only root can write. A rollback to a
   release from before this switch turns the key on again. The file stays, so the next upgrade
-  turns the key off again. To keep the key on, run `sudo halogenctl api-key on` after the upgrade.
+  turns the key off again. To keep the key on, run `sudo halos api-key on` after the upgrade.
 
 The API key has 64 random characters, so nobody can guess it.
 
 ## HTTPS
 
 Plain HTTP sends prompts, replies and the API key across your network without encryption. HTTPS
-encrypts them. On a new install, `sudo halosctl setup` offers HTTPS with the halOS authority
+encrypts them. On a new install, `sudo halos setup` offers HTTPS with the halOS authority
 (Enter: yes). Machines that upgrade stay on HTTP until you turn it on, so no app stops working
 unexpectedly.
 
 ```bash
-sudo halosctl https                        # the state, and what apps use
-sudo halosctl https self-signed            # on, with halOS's own authority
-sudo halosctl https custom cert.pem key.pem   # on, with your certificate (PEM, key without a passphrase)
-sudo halosctl https letsencrypt cloudflare halos.example.com   # on, with Let's Encrypt (see below)
-sudo halosctl https off                    # back to plain HTTP
+sudo halos https                        # the state, and what apps use
+sudo halos https self-signed            # on, with halOS's own authority
+sudo halos https custom cert.pem key.pem   # on, with your certificate (PEM, key without a passphrase)
+sudo halos https letsencrypt cloudflare halos.example.com   # on, with Let's Encrypt (see below)
+sudo halos https off                    # back to plain HTTP
 ```
 
 With HTTPS on, both ports use it. Apps use `https://<address>:8731/v1`. On each port, Caddy redirects a plain `http://` request to `https://`.
 Apps that send the key over `http://` still send it one time before they follow the redirect.
 So change their address to `https://`.
 
-If Caddy doesn't answer with a new setting, `halosctl` puts back the previous setting, including
-the certificate. The halOS tools (`halogenctl bench`, the API checks of the selftest, the check of
+If Caddy doesn't answer with a new setting, `halos` puts back the previous setting, including
+the certificate. The halOS tools (`halos bench`, the API checks of the selftest, the check of
 the login line) connect to Halogen directly on the machine, so they work the same in each mode.
-halOS releases before `v0.20.1-alpha.3` have no HTTPS and no Caddy. After `sudo halosctl rollback`
+halOS releases before `v0.20.1-alpha.3` have no HTTPS and no Caddy. After `sudo halos rollback`
 to one of them, the API uses plain HTTP again.
 
 ### Self-signed
@@ -447,7 +447,7 @@ every address that it has, including Tailscale's. Apps and browsers must trust
 the authority one time:
 
 ```bash
-sudo halosctl https ca > halos-ca.crt
+sudo halos https ca > halos-ca.crt
 ```
 
 Give `halos-ca.crt` to each app that connects to the machine. [Connecting apps](CLIENTS.md)
@@ -457,10 +457,10 @@ anyone who stole it from this machine could act as any site on that computer.
 
 - For a browser (the web search page), it is sufficient to accept the warning one time for
   `https://<address>:8730`.
-- `sudo halosctl https` shows the fingerprint of the authority. Compare it with the file that you
+- `sudo halos https` shows the fingerprint of the authority. Compare it with the file that you
   copied.
 - For other names (for example, a DNS name that you gave the machine), add them to the command:
-  `sudo halosctl https self-signed freyja.example`.
+  `sudo halos https self-signed freyja.example`.
 - If the address of the machine changes, `sudo systemctl restart halos-proxy` adds it. Until then,
   the selftest warns.
 
@@ -469,7 +469,7 @@ anyone who stole it from this machine could act as any site on that computer.
 Your certificate must name the address that apps use (usually a DNS name). halOS checks that the
 key belongs to the certificate and that the certificate is not expired. It shows you whose
 certificate it is, and asks before it uses it. It keeps both files in `/etc/halos/https/` (root
-only, with the previous pair). `sudo halogenctl selftest` warns 2 weeks before the certificate
+only, with the previous pair). `sudo halos selftest` warns 2 weeks before the certificate
 ends. To renew, run `https custom` again with the new files.
 
 ### Let's Encrypt
@@ -489,7 +489,7 @@ protection"). If the name doesn't resolve on your network, allow the name in the
    gets into the machine. A domain (or a DuckDNS name) that you use only for halOS decreases that
    risk:
 
-   | Provider | What `halosctl` asks for | Where |
+   | Provider | What `halos` asks for | Where |
    |---|---|---|
    | `cloudflare` | `api_token` | My Profile > API Tokens > Create Token, template "Edit zone DNS", for that zone only |
    | `duckdns` | `api_token` | The token at the top of duckdns.org after you sign in. The name is `<yours>.duckdns.org` |
@@ -504,17 +504,17 @@ protection"). If the name doesn't resolve on your network, allow the name in the
    its certificates, so they will still warn.)
 
    ```bash
-   sudo halosctl https letsencrypt cloudflare halos.example.com --staging
+   sudo halos https letsencrypt cloudflare halos.example.com --staging
    ```
 
-   `halosctl` asks for the credential (it doesn't show it while you type). Then it waits for the
+   `halos` asks for the credential (it doesn't show it while you type). Then it waits for the
    certificate, usually less than a minute. If no certificate comes in 5 minutes, it shows the
    answer from Let's Encrypt and puts back the previous setting.
 
-3. Do it for real. `halosctl` offers to use the credential that you gave again:
+3. Do it for real. `halos` offers to use the credential that you gave again:
 
    ```bash
-   sudo halosctl https letsencrypt cloudflare halos.example.com --email you@example.com
+   sudo halos https letsencrypt cloudflare halos.example.com --email you@example.com
    ```
 
    `--email` is optional. Let's Encrypt uses it only for important notices about your account.
@@ -531,14 +531,14 @@ credential never shows in a command line, the settings file or the journal. halO
 the error messages of DuckDNS and Namecheap. It also refuses a Cloudflare token with a shape that
 Caddy's plugin would print back.
 
-`sudo halogenctl selftest` checks the certificate as an app would. It warns 10 days before the
+`sudo halos selftest` checks the certificate as an app would. It warns 10 days before the
 certificate ends, because then the renewal has failed.
 
 To give a new credential, run the same command, and answer no when it offers the old one. When the
 new setting works, halOS deletes the old credential. Also revoke the old credential at the
 provider. If the name already has a valid certificate, Caddy keeps it and first uses a new
 credential at the next renewal (Caddy renews about a month before the end). The selftest warns if
-that renewal fails. When you no longer use Let's Encrypt, `sudo halosctl https forget-dns` deletes
+that renewal fails. When you no longer use Let's Encrypt, `sudo halos https forget-dns` deletes
 the saved credential and restarts Caddy.
 
 Without a terminal, `--yes` reads the credential as `field=value` lines on standard input. Put the
@@ -546,7 +546,7 @@ lines in a file that only you can read. Never put them in the command itself, be
 history keeps the command. Delete the file after use:
 
 ```bash
-sudo halosctl https letsencrypt cloudflare halos.example.com --yes < cloudflare.txt   # api_token=...
+sudo halos https letsencrypt cloudflare halos.example.com --yes < cloudflare.txt   # api_token=...
 ```
 
 ## Halogen's numbers
@@ -569,7 +569,7 @@ that dashboard's collector (a port to Go). On a machine that had the dashboard, 
 `sudo rm -rf /var/lib/private/halos-dashboard /var/lib/halos-dashboard`.
 
 - **No port.** The collector reads Halogen on this machine and opens no port. It can't reach other
-  computers. `sudo halogenctl selftest` checks that this address filter is really active.
+  computers. `sudo halos selftest` checks that this address filter is really active.
 - **Its own user.** It runs as its own user, with no access to Halogen's files, models or tokens.
   It gets only the API key, which it reads at its start.
 - **The API key stays out of crash reports.** The collector blocks memory dumps. So if it
@@ -585,7 +585,7 @@ that dashboard's collector (a port to Go). On a machine that had the dashboard, 
 
 ### The address that halOS shows
 
-The address that halOS shows (in the SSH login message and in `halosctl`) is the first of these:
+The address that halOS shows (in the SSH login message and in `halos`) is the first of these:
 
 1. The Let's Encrypt name, when you use [Let's Encrypt](#lets-encrypt).
 2. The host name, when it has a domain (`freyja.example.com`).
@@ -635,20 +635,20 @@ To use SearXNG on this machine:
 1. Run this command:
 
    ```bash
-   sudo halogenctl web-search bundled
+   sudo halos web-search bundled
    ```
 
    The first start downloads SearXNG's image (about 100 MB). Then Halogen restarts.
 2. Look at the result:
 
    ```bash
-   sudo halogenctl web-search
+   sudo halos web-search
    ```
 
 To use your own SearXNG, give its address, with `http://` or `https://`:
 
 ```bash
-sudo halogenctl web-search external https://search.example.com
+sudo halos web-search external https://search.example.com
 ```
 
 Before it changes something, halOS sends one search to that address and asks for JSON, as
@@ -657,13 +657,13 @@ Halogen will. If the server doesn't answer in JSON, halOS changes nothing. Then 
 let this machine's address through. The relay can't find `.local` names: give an IP address or
 a DNS name. The relay uses IPv4 only, so give an IPv4 address or a name with an IPv4 address.
 
-`sudo halogenctl web-search off` turns web search off again. Halogen restarts.
+`sudo halos web-search off` turns web search off again. Halogen restarts.
 
 **Warning:** Turn web search off before you go back to a halOS image from before web search
-(`sudo halosctl rollback`). That image can't start Halogen while web search is on, and its
-`halogenctl` can't turn it off. If you forgot, remove the file
+(`sudo halos rollback`). That image can't start Halogen while web search is on, and its
+`halos` can't turn it off. If you forgot, remove the file
 `/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf` and run
-`sudo halogenctl restart`.
+`sudo halos restart`.
 
 **SearXNG's page.** With SearXNG on this machine, its page is on port 8730:
 `https://<this machine's address>:8730` (`http://` with [HTTPS](#https) off). Use it to try a
@@ -684,11 +684,11 @@ with a secret of its own, and never changes it after that. halOS's settings turn
 answers that Halogen needs, and turn off SearXNG's bot limiter and image proxy. To change the
 settings:
 
-1. Run `sudo halogenctl web-search edit`. The file opens in an editor.
+1. Run `sudo halos web-search edit`. The file opens in an editor.
 2. Save the file and close the editor. SearXNG restarts with the new settings.
 
 All SearXNG settings are in [SearXNG's documentation](https://docs.searxng.org/admin/settings/).
-If you change the file in another way, run `sudo halogenctl web-search restart`.
+If you change the file in another way, run `sudo halos web-search restart`.
 
 Some facts about web search:
 
@@ -699,7 +699,7 @@ Some facts about web search:
   version. SearXNG then downloads again at its next start.
 - What a web page says can try to give the model instructions. Treat search results as you treat
   any text from the internet.
-- `sudo halogenctl selftest` checks that the search answers, also from Halogen's container
+- `sudo halos selftest` checks that the search answers, also from Halogen's container
   (the `web-search` line).
 
 ## fail2ban
@@ -713,9 +713,9 @@ again and again. Then it tells the firewall to shut out that address for some ti
 | Halogen's API on port 8731: a missing or wrong API key | 10 within 10 minutes | 10 minutes |
 
 ```bash
-sudo halosctl fail2ban                       # state, and who is shut out now
-sudo halosctl fail2ban unban 203.0.113.9     # let an address back in at once
-sudo halosctl fail2ban off                   # turn it off (on again: fail2ban on)
+sudo halos fail2ban                       # state, and who is shut out now
+sudo halos fail2ban unban 203.0.113.9     # let an address back in at once
+sudo halos fail2ban off                   # turn it off (on again: fail2ban on)
 ```
 
 - **This machine and private networks are never shut out**: home and office address ranges, and
@@ -752,7 +752,7 @@ What it can't do:
 - **Several people behind one address are shut out together.** In an office, on a mobile network
   or on a VPN, other people use the same public address. Any of them can get that address shut out
   for 10 minutes with a few wrong keys. SSH stays open when the API is shut (and the reverse). So
-  `sudo halosctl fail2ban unban <address>` is always available.
+  `sudo halos fail2ban unban <address>` is always available.
 - **A proxy or tunnel in front hides the real addresses.** With a reverse proxy on another
   machine, every client has the address of the proxy. Then one bad client shuts out all of them.
   With a tunnel that ends on this machine (cloudflared and similar tools), every client is this
@@ -769,13 +769,13 @@ After your account can log in over SSH with a key, you can turn off passwords fo
 nobody on the network can try to guess a password:
 
 ```bash
-sudo halosctl ssh-passwords off
+sudo halos ssh-passwords off
 ```
 
 The command refuses while your account has no key in `~/.ssh/authorized_keys` that sshd would
 accept. (Add one from your computer with `ssh-copy-id`.) Before the command applies the setting, it
 checks that sshd will really use it. The screen of the machine still accepts the password.
-`sudo halosctl ssh-passwords on` allows passwords again. `sudo halosctl setup` also offers this,
+`sudo halos ssh-passwords on` allows passwords again. `sudo halos setup` also offers this,
 with no as the default.
 
 Root never logs in over SSH, with a password or a key, even if the installer allowed it. Log in as
@@ -784,8 +784,8 @@ your admin user and use `sudo`.
 ## Measuring speed
 
 ```bash
-sudo halogenctl bench            # a few minutes
-sudo halogenctl bench --quick    # under a minute: one prompt length, one pass
+sudo halos bench            # a few minutes
+sudo halos bench --quick    # under a minute: one prompt length, one pass
 ```
 
 It measures the running server with Halogen's own
@@ -835,8 +835,8 @@ the cache. Those conversations then read their history again one time.
 ## Measuring tool calls
 
 ```bash
-sudo halogenctl bench tools            # 69 scenarios, three times each: tens of minutes or more
-sudo halogenctl bench tools --quick    # 15 scenarios, one time
+sudo halos bench tools            # 69 scenarios, three times each: tens of minutes or more
+sudo halos bench tools --quick    # 15 scenarios, one time
 ```
 
 It measures how well the model calls tools, with
@@ -874,9 +874,9 @@ again (Halogen's [prompt cache on disk](https://github.com/peonist-ai/halogen-fl
 Halogen writes the cache in the background, so answers don't wait for the disk.
 
 ```bash
-sudo halogenctl cache          # on or off, and the space used
-sudo halogenctl cache off      # keep the cache in memory only; Halogen can then only read the folder (restarts Halogen)
-sudo halogenctl cache clear    # delete everything saved
+sudo halos cache          # on or off, and the space used
+sudo halos cache off      # keep the cache in memory only; Halogen can then only read the folder (restarts Halogen)
+sudo halos cache clear    # delete everything saved
 ```
 
 - It uses about 27 KiB per token of conversation: 0.9 GB at 32,000 tokens, 7.2 GB at 262,000.
@@ -885,7 +885,7 @@ sudo halogenctl cache clear    # delete everything saved
 - A different Halogen version, checkpoint or setting never reads the files of another. halOS tells
   Halogen to delete those files at start (`HALOGEN_CACHE_PRUNE_OLD=1`), so nothing stays behind.
   So the cache starts empty after an upgrade to a new Halogen version, and after
-  `halogenctl flash use` switches checkpoint. It also starts empty after a change to a setting
+  `halos flash use` switches checkpoint. It also starts empty after a change to a setting
   that changes what Halogen saves (for example, the context size). To keep the other files, set it
   to `0` in `halogen.env`. Then a rollback or a switch back finds its cache, but these files count
   in addition to the limit until you run `cache clear`.
@@ -913,18 +913,18 @@ halOS keeps **counts only**, with no message text, unless you change this. See H
 for the contents of each line.
 
 ```bash
-sudo halogenctl records on        # restarts Halogen
-sudo halogenctl records           # on or off, what text is kept, space used
-sudo halogenctl records stats     # counts by API, client, finish, cache share, tool errors
-sudo halogenctl records prune --days 7    # or --gib 1, --all
-sudo halogenctl records off       # what was kept stays until you prune it
+sudo halos records on        # restarts Halogen
+sudo halos records           # on or off, what text is kept, space used
+sudo halos records stats     # counts by API, client, finish, cache share, tool errors
+sudo halos records prune --days 7    # or --gib 1, --all
+sudo halos records off       # what was kept stays until you prune it
 ```
 
 `stats` and `prune` also work while recording is off or Halogen is stopped. They then run the
 Halogen tool in a short-lived container that sees only the records folder.
 
 The records go to `/srv/logs/halogen`, and only the `halogen` user can read them. Three settings in
-`/srv/configs/halogen.env` control them. After a change, run `sudo halogenctl restart`.
+`/srv/configs/halogen.env` control them. After a change, run `sudo halos restart`.
 
 - `HALOGEN_RECORD_TEXT`: `none` on halOS (counts only), or `all`, or a list of `prompt`,
   `reply`, `reasoning`, `args` and `results`. **Before you keep text on a server that other
@@ -952,7 +952,7 @@ can't shrink.
 halOS keeps three types of log. Each type has its own size limit, so no log can fill the disk:
 
 - **The system journal** (`sudo journalctl`): the messages of every service, including Halogen
-  (`sudo halogenctl logs`). halOS keeps 4 GB at most, for 90 days at most, and keeps 1 GB free.
+  (`sudo halos logs`). halOS keeps 4 GB at most, for 90 days at most, and keeps 1 GB free.
   `sudo journalctl --disk-usage` shows its size.
 - **The audit log** (`/var/log/audit/audit.log`, auditd). See below.
 - **[Request records](#request-records)**, when you turn them on.
@@ -962,8 +962,8 @@ The audit log records these events:
 - Logins, `sudo` and account changes
 - Changes that an admin or root makes to the halOS settings, the update signature policy, and
   the SSH and sudo settings
-- Each time a logged-in user runs the disk-encryption tools, the update tools, `halosctl` or
-  `halogenctl`
+- Each time a logged-in user runs the disk-encryption tools, the update tools, `halos` or
+  `halos`
 
 auditd keeps 20 files of 50 MB (1 GB) and rotates them itself. If its disk becomes full, auditd
 pauses. It does not stop the machine. To read the log by topic:
@@ -972,7 +972,7 @@ pauses. It does not stop the machine. To read the log by topic:
 sudo ausearch -i -k halos-config     # changes in /etc/halos
 sudo ausearch -i -k halogen-config   # changes in /srv/configs
 sudo ausearch -i -k signature-policy # which images updates are taken from
-sudo ausearch -i -k sshd-config      # also sudoers, accounts, pam, luks-tpm, os-update, halosctl, halogenctl
+sudo ausearch -i -k sshd-config      # also sudoers, accounts, pam, luks-tpm, os-update
 sudo ausearch -i -w -k halos         # each sudo halos command (-w: only this key, not halos-config)
 sudo ausearch -i -k quadlet          # how Halogen's container is started; also containers, systemd-config,
                                      # audit-config, modules, preload, udev, firewall, sysctl,
@@ -991,7 +991,7 @@ it records all other users. So it doesn't record files that Halogen's own servic
 the rest of the system (including the front door, Caddy) is probably small. Nobody has measured it
 yet.
 
-`sudo halogenctl selftest` shows:
+`sudo halos selftest` shows:
 
 - If auditd runs with the halOS rules, locked (`audit`)
 - If the audit rules and the container definition of Halogen are still the image's own
@@ -1010,9 +1010,9 @@ the LFM3 family, or your own fine-tune of one of its NPU models. Halogen's
 shows what runs. To download one from Hugging Face, use:
 
 ```bash
-sudo halogenctl model pull LiquidAI/LFM3-1.7B     # add --as <name> or --revision <commit> if you like
-sudo halogenctl model list
-sudo halogenctl model remove LFM3-1.7B
+sudo halos model pull LiquidAI/LFM3-1.7B     # add --as <name> or --revision <commit> if you like
+sudo halos model list
+sudo halos model remove LFM3-1.7B
 ```
 
 `model pull` uses your Hugging Face token if you saved one (gated repos need it). An interrupted
@@ -1040,7 +1040,7 @@ server then converts it again at every start.
 tokens a second, against 30 and 42 for the other forms (from Halogen's
 [NPU guide](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/NPU.md#your-own-lfm3-17b)).
 
-To get that 4-bit file, run `sudo halogenctl model pull LiquidAI/LFM3-1.7B --qad`. It comes from
+To get that 4-bit file, run `sudo halos model pull LiquidAI/LFM3-1.7B --qad`. It comes from
 `LiquidAI/LFM3-1.7B-GGUF`, at the commit that Halogen's image uses. Its weights are Liquid's, so a
 fine-tune of your own can use only the first two forms. You can name all three forms together.
 Halogen serves each form under its own name (`LFM3-1.7B`, `LFM3-1.7B-fast`, `LFM3-1.7B-qad`).
@@ -1048,7 +1048,7 @@ Halogen serves each form under its own name (`LFM3-1.7B`, `LFM3-1.7B-fast`, `LFM
 **Document parsing (OvisOCR3).** Since Halogen 0.20, the NPU reads document pages into Markdown,
 with tables as HTML and formulas as LaTeX. It uses your own
 [OvisOCR3](https://huggingface.co/ATH-MaaS/OvisOCR3) checkpoint (Apache 2.0, about 1.7 GB). To get
-it, run `sudo halogenctl model pull ATH-MaaS/OvisOCR3 --revision
+it, run `sudo halos model pull ATH-MaaS/OvisOCR3 --revision
 17f255e2c8ae6d18d5d5edb0a474bd4ed39aef90` (the version that Halogen 0.20.0 was tested with). Then
 add `/models/custom/OvisOCR3` to `HALOGEN_NPU_MODELS`.
 
@@ -1078,7 +1078,7 @@ Peonist's own checkpoint, and you can add builds from other people (third-party 
 | `27b` (Qwen3.8-27B) | `qwen3.8-27b` | `flash pull 27b` | `flash use 27b` | `halogen-qwen3.8-27b` |
 
 `flash pull <repository>` adds a third-party checkpoint. halOS puts it in a family from the model
-name inside its file, as Halogen does to choose its engine. `sudo halogenctl flash list` shows the
+name inside its file, as Halogen does to choose its engine. `sudo halos flash list` shows the
 checkpoints by family, and shows which ones are Peonist's. All of them stay in
 `/srv/models/flash/<name>/`. `flash use <name>` chooses a third-party checkpoint.
 
@@ -1097,7 +1097,7 @@ for all checkpoints, set it in `halogen.env`:
 HALOGEN_MODEL_ID=my-model
 ```
 
-Then the name doesn't change with `flash use`. `sudo halogenctl status` and `halogenctl config`
+Then the name doesn't change with `flash use`. `sudo halos status` and `halos config`
 show the name that apps must use.
 
 ### Checkpoints that halOS knows
@@ -1105,12 +1105,12 @@ show the name that apps must use.
 halOS has a list of checkpoints that it knows, in each family: Peonist's own checkpoints, and the
 `.hgn` checkpoints that two Hugging Face authors publish,
 [Quat3rnion](https://huggingface.co/Quat3rnion) and
-[johnlockejrr](https://huggingface.co/johnlockejrr). `sudo halogenctl flash list --all` shows
+[johnlockejrr](https://huggingface.co/johnlockejrr). `sudo halos flash list --all` shows
 the full list. Each checkpoint has a name, for example `Signal-3.8-Flash-Next-HGN-v2`:
 
 ```bash
-sudo halogenctl flash pull Signal-3.8-Flash-Next-HGN-v2    # download it, Halogen continues to serve
-sudo halogenctl flash use Signal-3.8-Flash-Next-HGN-v2     # or download it and switch, with one question
+sudo halos flash pull Signal-3.8-Flash-Next-HGN-v2    # download it, Halogen continues to serve
+sudo halos flash use Signal-3.8-Flash-Next-HGN-v2     # or download it and switch, with one question
 ```
 
 The settings screen shows the same list (see [The settings screen](#the-settings-screen)).
@@ -1137,7 +1137,7 @@ The settings screen shows the same list (see [The settings screen](#the-settings
 - **Gated.** johnlockejrr's checkpoints are gated: the author lets each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
   your user name and email address). Then give halOS the token of that account:
-  `sudo halogenctl hf-token`. Use a fine-grained token that can only read the public gated
+  `sudo halos hf-token`. Use a fine-grained token that can only read the public gated
   repositories you can access: halOS uses the token for every download, and a "read" token can
   also read your private repositories.
 - **Licences.** Each checkpoint has its own licence, which the list shows (for example the Qwen
@@ -1156,12 +1156,12 @@ There are two ways to get one that is not in the list:
 Then, for each of them:
 
 ```bash
-sudo halogenctl flash list               # official and yours: size, which is active, verified
-sudo halogenctl flash check mine         # compare its quality with the official one (stops Halogen ~15 min, ~25 the first time)
-sudo halogenctl flash use mine           # switch; asks first, then restarts Halogen
-sudo halogenctl flash use official       # back to the official checkpoint
-sudo halogenctl flash verify mine        # check it again (done for you after a Halogen update)
-sudo halogenctl flash remove mine
+sudo halos flash list               # official and yours: size, which is active, verified
+sudo halos flash check mine         # compare its quality with the official one (stops Halogen ~15 min, ~25 the first time)
+sudo halos flash use mine           # switch; asks first, then restarts Halogen
+sudo halos flash use official       # back to the official checkpoint
+sudo halos flash verify mine        # check it again (done for you after a Halogen update)
+sudo halos flash remove mine
 ```
 
 Things to know for every checkpoint of your own:
@@ -1176,20 +1176,20 @@ Things to know for every checkpoint of your own:
   selftest, `flash list` and `status` then tell you this, and why.
 - **Halogen may refuse it at start,** for example if the thinking control of its chat template
   doesn't work ([`HALOGEN_TEMPLATE_UNCHECKED`](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md)),
-  or if it needs more memory than is free. `sudo halogenctl status` and the selftest then tell
-  you. `sudo halogenctl flash use official` brings back the official model.
+  or if it needs more memory than is free. `sudo halos status` and the selftest then tell
+  you. `sudo halos flash use official` brings back the official model.
 - **Images.** With `HALOGEN_VISION_TOWER=1`, images work only if the checkpoint has a vision tower
   (`qwen38-flash-next-vision.hgn`, `qwen38-27b-vision.hgn` for Qwen3.8-27B, or
   `qwen4-35b-a3b-vision.hgn` for Qwen4-35B-A3B). Without one,
-  images stay off, and `halogenctl config` tells why.
+  images stay off, and `halos config` tells why.
 - **Qwen3.8-27B.** Halogen can also serve a smaller model. See
   [Qwen3.8-27B, when memory is short](#qwen38-27b-when-memory-is-short).
 - **Qwen4-35B-A3B.** See [Qwen4-35B-A3B](#qwen4-35b-a3b).
 - **The model name in the file.** Since 0.21.0, Halogen reads the model name inside a checkpoint
   file and refuses a name that it doesn't know. Then the check after the update fails, and halOS
-  serves the official checkpoint. `sudo halogenctl status` tells you this.
+  serves the official checkpoint. `sudo halos status` tells you this.
 - **Where things live.** Checkpoints are in `/srv/models/flash/<name>/`. The choice is in
-  `/srv/configs/flash-checkpoint`, which only `halogenctl flash use` writes. You can't set
+  `/srv/configs/flash-checkpoint`, which only `halos flash use` writes. You can't set
   `HALOGEN_CHECKPOINT` in `halogen.env`.
 - **Disk activity.** Downloads and checks read from the disk while Halogen continues to serve.
   Until they finish, long prompts can be a little slower.
@@ -1207,22 +1207,22 @@ that the OS sees. Under 100 GiB, the Flash model doesn't fit, so:
 1. At the next start, Halogen's download step downloads the 27B (`flash pull 27b`), and not the
    Flash model (about 118 GB) when it isn't already on disk.
 2. Halogen serves the 27B (`qwen3.8-27b`). If the 27B download fails and the Flash model isn't on
-   disk, Halogen doesn't start. `sudo halogenctl restart` tries again.
+   disk, Halogen doesn't start. `sudo halos restart` tries again.
 
-At 100 GiB or more, Halogen serves the official checkpoint. `sudo halogenctl status` and
+At 100 GiB or more, Halogen serves the official checkpoint. `sudo halos status` and
 `flash list` show what memory chose and why.
 
 A 128 GB machine that shows less than 100 GiB has the BIOS setting "UMA frame buffer" on Auto.
 Set it to its minimum (see [Where things are](#where-things-are)), and Halogen serves the
-Flash model again. `halogenctl selftest` warns about this.
+Flash model again. `halos selftest` warns about this.
 
 To choose yourself:
 
 ```bash
-sudo halogenctl flash pull 27b           # Peonist's own 27B, peonist-ai/halogen-qwen3.8-27b-ht4 (about 14 GiB)
-sudo halogenctl flash use qwen3.8-27b    # switch; asks first, then restarts Halogen
-sudo halogenctl flash use official       # the Flash model, whatever the memory
-sudo halogenctl flash use auto           # choose by memory again
+sudo halos flash pull 27b           # Peonist's own 27B, peonist-ai/halogen-qwen3.8-27b-ht4 (about 14 GiB)
+sudo halos flash use qwen3.8-27b    # switch; asks first, then restarts Halogen
+sudo halos flash use official       # the Flash model, whatever the memory
+sudo halos flash use auto           # choose by memory again
 ```
 
 How much memory each one needs. These are Halogen's own estimates before it starts:
@@ -1236,21 +1236,21 @@ How much memory each one needs. These are Halogen's own estimates before it star
 
 So the 27B needs much less memory for its weights, but more for each position of context. To use
 less, set a smaller `HALOGEN_KV_POOL_POSITIONS` in `halogen.env`. At each start Halogen writes its
-budget to the log: `sudo halogenctl logs 300 | grep 'KV budget'`.
+budget to the log: `sudo halos logs 300 | grep 'KV budget'`.
 
 For the 27B:
 
 - Apps must ask for the model `halogen-qwen3.8-27b`, not `halogen-qwen3.8-flash-next` (unless
   you set `HALOGEN_MODEL_ID`). A 27B from another repository has its own name (see
-  [Model families](#model-families)). `halogenctl config` shows the name.
+  [Model families](#model-families)). `halos config` shows the name.
 - It has its own vision tower (`qwen38-27b-vision.hgn`), which `flash pull 27b` downloads.
 - Each halOS release pins the 27B to one commit of Peonist's repository, and to the sha256 of
   each of its files (`HALOGEN_27B_REVISION` and `HALOGEN_27B_SHA256` in `versions.env`). So every
   machine on the release gets the same files, and `flash pull 27b` stops if a file is different.
   A Halogen update moves the pin to the newest commit. A 27B that you downloaded before keeps its
-  files. To get the files of the new pin, pull it again (first `sudo halogenctl flash use official`
+  files. To get the files of the new pin, pull it again (first `sudo halos flash use official`
   if Halogen serves it). To get a different commit, give the repository and `--revision`:
-  `sudo halogenctl flash pull peonist-ai/halogen-qwen3.8-27b-ht4 --revision <commit> --as <name>`.
+  `sudo halos flash pull peonist-ai/halogen-qwen3.8-27b-ht4 --revision <commit> --as <name>`.
 - It has no lookup table and takes no draft head file, so `flash drafter` doesn't apply.
 - `flash check` doesn't apply, because it compares a checkpoint with the official Flash model.
 - halOS ignores `HALOGEN_COMPOSABLE_CONTEXT=1`, because Halogen 0.21.0 refuses to start the 27B
@@ -1273,9 +1273,9 @@ parameters, and uses about 3B for each token. Halogen's
 has its speed with many sessions at the same time.
 
 ```bash
-sudo halogenctl flash pull 35b-a3b       # Peonist's own, peonist-ai/halogen-qwen4-35b-a3b-ht4 (about 39 GB)
-sudo halogenctl flash use 35b-a3b        # switch; asks first, then restarts Halogen
-sudo halogenctl flash use flash-next     # back to the Flash model
+sudo halos flash pull 35b-a3b       # Peonist's own, peonist-ai/halogen-qwen4-35b-a3b-ht4 (about 39 GB)
+sudo halos flash use 35b-a3b        # switch; asks first, then restarts Halogen
+sudo halos flash use flash-next     # back to the Flash model
 ```
 
 For the 35B-A3B:
@@ -1285,8 +1285,8 @@ For the 35B-A3B:
   (`qwen4-35b-a3b-vision.hgn`, 893 MB). Set `HALOGEN_VISION_TOWER=1` to turn images on, as for
   the other models ([Halogen's page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)).
   If you pulled it before, pull it again to get the tower: switch to another checkpoint first,
-  then `sudo halogenctl flash pull 35b-a3b`. The files you have are kept, and only the tower is
-  downloaded. Without the tower, halOS keeps images off and `halogenctl config` tells why.
+  then `sudo halos flash pull 35b-a3b`. The files you have are kept, and only the tower is
+  downloaded. Without the tower, halOS keeps images off and `halos config` tells why.
 - Its lookup table (`qwen4-35b-a3b-ht4-ngram.hgn`, 20.5 GB) and its draft head
   (`qwen4-35b-a3b-drafter-v2.hgn`, 510 MB, since Halogen 0.22.4) are beside the checkpoint.
   Halogen finds them there, and checks that the draft head fits. So `flash drafter` and
@@ -1294,7 +1294,7 @@ For the 35B-A3B:
 - If you pulled it before Halogen 0.22.4, you have the older draft head
   (`qwen4-35b-a3b-drafter-v1.hgn`). Halogen still drafts with it. To get the new one, which
   is about 4% faster, switch to another checkpoint, then run
-  `sudo halogenctl flash pull 35b-a3b`. Only the new draft head is downloaded. The older one
+  `sudo halos flash pull 35b-a3b`. Only the new draft head is downloaded. The older one
   stays, so that a rollback to an earlier halOS release still has its draft head.
 - It has its own tokenizer. A 35B-A3B from another repository must supply `tokenizer/` and the
   lookup table. If the table is the same as Peonist's, halOS copies it from `qwen4-35b-a3b`, and
@@ -1317,7 +1317,7 @@ For the 35B-A3B:
 ### Pulling a `.hgn` checkpoint
 
 ```bash
-sudo halogenctl flash pull someone/Some-Flash-HGN --revision <commit> --as mine
+sudo halos flash pull someone/Some-Flash-HGN --revision <commit> --as mine
 ```
 
 - **One exact version.** It asks Hugging Face to which commit `--revision` points (a branch, tag
@@ -1338,21 +1338,21 @@ sudo halogenctl flash pull someone/Some-Flash-HGN --revision <commit> --as mine
   vocabulary), it adds the official vocabulary and keeps the chat template of the checkpoint. If
   it has its own vocabulary but no `tokenizer.json`, halOS can't make one. The checkpoint then
   fails the check, and `flash use` refuses it. To correct a checkpoint that you pulled before
-  halOS did this, run `sudo halogenctl flash verify <name>`. If Halogen serves it, then run
-  `sudo halogenctl restart`.
+  halOS did this, run `sudo halos flash verify <name>`. If Halogen serves it, then run
+  `sudo halos restart`.
 - **Draft head.** Your checkpoint uses Halogen's official draft head
   (`qwen38-flash-next-drafter-r2-ht4.hgn`), the same as the official checkpoint. A draft head
   proposes tokens, and the model checks each one, so the answers do not change. Only the speed
   changes. To use the draft head file from the repository, run
-  `sudo halogenctl flash drafter <name> <file>`. To use the draft head inside the checkpoint, run
-  `sudo halogenctl flash drafter <name> off`. To use the draft head of Halogen 0.20.6
+  `sudo halos flash drafter <name> <file>`. To use the draft head inside the checkpoint, run
+  `sudo halos flash drafter <name> off`. To use the draft head of Halogen 0.20.6
   (`qwen38-flash-next-drafter-r2.hgn`, if it is still in `/srv/models`), run
-  `sudo halogenctl flash drafter <name> official-r2`. If you do not give `<name>`, the command
-  sets the checkpoint that Halogen serves. Compare the speed with `sudo halogenctl bench`. A
+  `sudo halos flash drafter <name> official-r2`. If you do not give `<name>`, the command
+  sets the checkpoint that Halogen serves. Compare the speed with `sudo halos bench`. A
   checkpoint with a quality sidecar keeps its sidecar and its own draft head. halOS uses the
   official draft head only for a checkpoint that keeps its own precision. Halogen's server tells
   this during the check. For a checkpoint that you pulled before this change, run
-  `sudo halogenctl flash verify <name>` one time.
+  `sudo halos flash verify <name>` one time.
 - **Room first.** It checks the free space before it downloads anything. A custom checkpoint
   usually needs 60 to 110 GB, in addition to the 110 GB of the official model.
 - **Updates in place.** If you pull the same name again, `flash pull` moves the checkpoint to the
@@ -1372,8 +1372,8 @@ Halogen can read a GGUF, and its image can convert one into a `.hgn` one time
 `flash pull` does this for you:
 
 ```bash
-sudo halogenctl flash pull someone/Some-Flash-GGUF --file UD-IQ4_XS/Some-Flash-UD-IQ4_XS-00001-of-00003.gguf --as iq4
-sudo halogenctl flash check iq4          # then judge it, before serving it
+sudo halos flash pull someone/Some-Flash-GGUF --file UD-IQ4_XS/Some-Flash-UD-IQ4_XS-00001-of-00003.gguf --as iq4
+sudo halos flash check iq4          # then judge it, before serving it
 ```
 
 - **Which build.** A GGUF repository often has many builds (quantizations), in folders or side
@@ -1404,7 +1404,7 @@ sudo halogenctl flash check iq4          # then judge it, before serving it
   pull again. Nobody has measured the memory that a conversion uses.
 - **The GGUF is deleted** after the conversion. `--keep-gguf` keeps it in
   `/srv/models/flash/.convert/<name>/gguf`. If the conversion or the check fails, the GGUF stays,
-  so the next pull doesn't download it again. `sudo halogenctl flash convert-stop <name>` deletes
+  so the next pull doesn't download it again. `sudo halos flash convert-stop <name>` deletes
   it.
 - **Text only.** The result has no vision tower, so images stay off with it. It has no tokenizer
   of its own, so it gets the official one.

@@ -29,7 +29,8 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 - The staged CI pipeline (#206) and releases from `main` without promotion (#207) are merged.
 - The console (`halos`, phases 1 to 4) is merged into `linux-next`; phase 5 (recovery boot,
   lockdown) and its hardening are open pull requests against it. None of it has run on freyja yet.
-- Next: rewrite `halosctl` and `halogenctl` in Go inside `halos`, then remove them; a one-question
+- The old bash tools `halosctl` and `halogenctl` are rewritten in Go inside `halos` and removed
+  (on `linux-next`). Next: a one-question
   installer with first-boot setup on the console; host settings (name, network) from the console.
 - Open issues (labels `priority: high/medium/low`) and `ROADMAP.md` hold the order of the work.
 
@@ -140,12 +141,11 @@ is one binary, `halos`, that is to become the only interface:
 - Recovery boot (password-protected GRUB entry) and lockdown (off by default for now) are
   phase 5, PR #209, with hardening in PR #211.
 
-**Plan: `halos` replaces `halosctl` and `halogenctl`** (owner's decision, 2026-12-07). Each part
-of the two bash tools (about 2,900 lines) is rewritten in Go inside `halos`, a group per branch and
-pull request; only after the rewrite are both tools and every reference to them deleted. Until
-then, don't add new features to `halosctl` or `halogenctl` without asking: add them to `halos`.
-New console code must not add calls to either tool. halosd's actions still run them until each
-group is rewritten, and the console's screens call only `halogenctl selftest --json`.
+**`halos` is the only command** (owner's decision, 2026-12-07). The two bash tools `halosctl` and
+`halogenctl` were rewritten in Go inside `halos`, a group per pull request, then deleted with every
+reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo halos status`,
+`sudo halos flash use`. New commands go into `halos` (`src/console`); halosd's actions run
+`/usr/bin/halos`, and the console's screens run only `halos selftest --json`.
 
 ## Testing
 

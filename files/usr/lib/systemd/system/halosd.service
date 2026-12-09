@@ -6,7 +6,7 @@ After=halosd.socket
 
 [Service]
 # Started by halosd.socket at the first connection; exits after 10 minutes with nothing to do.
-# It runs a fixed list of actions: halosctl and halogenctl with fixed arguments and --yes
+# It runs a fixed list of actions: halos's own commands with fixed arguments and --yes
 # (bootc, systemctl, firewalld, Halogen's user manager), and halogen.env edits as the halogen
 # user. Those need a full root, so the sandbox is light; the socket is root's alone.
 ExecStart=/usr/bin/halos daemon

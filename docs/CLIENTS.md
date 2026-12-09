@@ -10,8 +10,8 @@ the app trust halOS's certificate. The [command reference](CLI.md) has the comma
 |---|---|
 | Address (OpenAI-style APIs) | `http://<machine>:8731/v1`, or `https://…` with HTTPS on |
 | Address (Anthropic Messages API, Claude Code) | `http://<machine>:8731`, or `https://…`, without `/v1` |
-| API key | `sudo halogenctl api-key` on the machine. If the key is [off](GUIDE.md#the-api-key), apps need no key |
-| Model name | It follows the checkpoint that Halogen serves: `halogen-qwen3.8-flash-next` for the official one, and another name for the other models and third-party checkpoints (see [Model families](GUIDE.md#model-families)). `sudo halogenctl status` shows it, and `GET /v1/models` lists all the models. A request for one of Halogen's own model names that isn't served gets an error. To keep one name, set `HALOGEN_MODEL_ID` in `halogen.env` |
+| API key | `sudo halos api-key` on the machine. If the key is [off](GUIDE.md#the-api-key), apps need no key |
+| Model name | It follows the checkpoint that Halogen serves: `halogen-qwen3.8-flash-next` for the official one, and another name for the other models and third-party checkpoints (see [Model families](GUIDE.md#model-families)). `sudo halos status` shows it, and `GET /v1/models` lists all the models. A request for one of Halogen's own model names that isn't served gets an error. To keep one name, set `HALOGEN_MODEL_ID` in `halogen.env` |
 
 Halogen supports the OpenAI Chat Completions, Completions and Responses APIs and the Anthropic
 Messages API ([Halogen's API reference](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/api.md)).
@@ -26,7 +26,7 @@ limits and tool calls:
 
 ## With HTTPS: does the app need anything?
 
-| HTTPS mode (`sudo halosctl https`) | What apps need |
+| HTTPS mode (`sudo halos https`) | What apps need |
 |---|---|
 | off | Nothing: `http://` |
 | letsencrypt | Nothing: all apps already trust Let's Encrypt. Use the public name, for example `https://halos.example.com:8731/v1`. The machine's own addresses keep halOS's authority, as below |
@@ -39,7 +39,7 @@ limits and tool calls:
 On the machine, run:
 
 ```bash
-sudo halosctl https ca > halos-ca.crt
+sudo halos https ca > halos-ca.crt
 ```
 
 Then copy the file to your own computer. In this example, `admin` is your user on the machine:
@@ -48,16 +48,16 @@ Then copy the file to your own computer. In this example, `admin` is your user o
 scp admin@<machine>:halos-ca.crt ~/
 ```
 
-Compare its fingerprint with the fingerprint that `sudo halosctl https` shows on the machine:
+Compare its fingerprint with the fingerprint that `sudo halos https` shows on the machine:
 
 ```bash
 openssl x509 -in ~/halos-ca.crt -noout -fingerprint -sha256
 ```
 
-Use an address that the certificate covers. `sudo halosctl https` lists these addresses: localhost,
+Use an address that the certificate covers. `sudo halos https` lists these addresses: localhost,
 the host name, the `.local` name and all addresses of the machine, also Tailscale's. The machine
 refuses a name that is not on the list. To add names, give all the names: the new list replaces
-the names that you gave before. Run `sudo halosctl https self-signed <name1> <name2>`.
+the names that you gave before. Run `sudo halos https self-signed <name1> <name2>`.
 
 ## Trust it per app, or on the whole computer
 
@@ -83,7 +83,7 @@ it is sufficient to accept the browser's warning one time.
 
 Each app reads the setting below when it starts. So put the setting in the shell (or service)
 that starts the app. Then restart the app. In the examples, `192.168.1.20` is the machine.
-`HALOS_API_KEY` holds the key from `sudo halogenctl api-key`. These settings come from the
+`HALOS_API_KEY` holds the key from `sudo halos api-key`. These settings come from the
 documentation and source of each project (November 2026). Open WebUI, Claude Code, Pi and
 oh-my-pi work against halOS on the test machine. The others are not tried yet, so tell us what
 works.
@@ -209,8 +209,8 @@ Code also trusts the computer's store. The address has no `/v1`. For more inform
 the output limit, see [Halogen's Claude Code guide](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/claude-code.md).
 
 Claude Code's WebSearch tool works when you turn on [web search](GUIDE.md#web-search):
-`sudo halogenctl web-search bundled` (SearXNG on this machine) or
-`sudo halogenctl web-search external <url>` (your own SearXNG). Halogen 0.21.0 then sends the
+`sudo halos web-search bundled` (SearXNG on this machine) or
+`sudo halos web-search external <url>` (your own SearXNG). Halogen 0.21.0 then sends the
 searches to SearXNG (halOS sets `HALOGEN_WEB_SEARCH_URL` for it) and gives the results to the
 model. Halogen fetches no pages itself. When web search is off and a request has only the
 `web_search` tool, Halogen answers with an error (400) that says that this server does no web
@@ -281,14 +281,14 @@ Node (`openai`): start Node with `NODE_EXTRA_CA_CERTS=halos-ca.crt`.
 - **"self-signed certificate in certificate chain", "unable to get local issuer certificate",
   `CERTIFICATE_VERIFY_FAILED`**: the app doesn't trust the authority yet. Make sure that the
   setting is in the environment of the process that runs the app, and restart the app. Make sure
-  that the file is the one that `sudo halosctl https ca` shows.
+  that the file is the one that `sudo halos https ca` shows.
 - **"Hostname/IP does not match", "certificate is not valid for …"**: the certificate does not
-  cover the address. `sudo halosctl https` lists the covered addresses. To add names, give all
+  cover the address. `sudo halos https` lists the covered addresses. To add names, give all
   the names, because the new list replaces the earlier names:
-  `sudo halosctl https self-signed <name1> <name2>`. The certificate covers a new address of the
+  `sudo halos https self-signed <name1> <name2>`. The certificate covers a new address of the
   machine in a minute or less.
 - **Nothing answers, or a proxy error**: if you use a proxy (`HTTPS_PROXY`), add the machine's
   address to `NO_PROXY`. Give the exact address, because not all apps understand ranges.
-- **Connection reset**: look at the machine's firewall and port. `sudo halogenctl selftest`
+- **Connection reset**: look at the machine's firewall and port. `sudo halos selftest`
   checks the two. From your computer, `curl -k https://<machine>:8731/health` shows whether Caddy
   answers.

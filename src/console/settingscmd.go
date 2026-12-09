@@ -1,8 +1,8 @@
 package main
 
 // sudo halos settings: one screen for the Flash checkpoint, its draft head, the NPU models and
-// Halogen's settings (group 7 of the Go rewrite). A line-by-line port of halogenctl's settings
-// command; the screen itself is still settings-tui (Python curses), which never opens halogen's
+// Halogen's settings (group 7 of the Go rewrite). A line-by-line port of the old bash
+// script's settings command; the screen itself is still settings-tui (Python curses), which never opens halogen's
 // files: halos reads them as halogen into root's private folder, runs the screen on root's
 // terminal, and applies its answer (halogen.env written back as halogen, saved settings, the
 // checkpoint and draft heads through flash-checkpoint, then one restart when asked).
@@ -27,7 +27,7 @@ const settingsUsage = `  settings [--editor] [--no-restart]
 
 func init() { engineCommands["settings"] = true }
 
-// settingsEnv is where the screen and its lists are; test hooks as halogenctl's.
+// settingsEnv is where the screen and its lists are; test hooks as halos's.
 type settingsEnv struct {
 	tui                             []string // the screen: a command and its first arguments
 	npuCatalog, kinds, flashCatalog string
@@ -57,7 +57,7 @@ var profileFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.env$`)
 var profileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 var drafterLine = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// The halogen shell's checks and writes, as halogenctl ran them (expanded by that shell, from its
+// The halogen shell's checks and writes, as halos ran them (expanded by that shell, from its
 // arguments). readPlain: a plain file, never a link, one byte past the limit read to tell.
 // writeNew: through halogen's own temporary name, so two writers at once can't mix their files.
 const (

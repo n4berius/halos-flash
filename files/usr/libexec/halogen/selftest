@@ -1,5 +1,5 @@
 #!/bin/bash
-# The hardware checklist in one command. Run as root by: halogenctl selftest
+# The hardware checklist in one command. Run as root by: halos selftest
 # It only reads: it changes nothing, restarts nothing and prints no secret, serial number or
 # network address, so its output can be shared as it is.
 set -uo pipefail

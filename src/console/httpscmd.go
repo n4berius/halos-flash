@@ -1,4 +1,4 @@
-// halos https: HTTPS for the API (#102), ported line by line from halosctl. The https helper
+// halos https: HTTPS for the API (#102), ported line by line from the old bash script. The https helper
 // keeps the mode and checks every value; Caddy (halos-proxy.service) serves it. A switch that
 // Caddy doesn't come up with is put back, so the API never stays down.
 package main
@@ -106,7 +106,7 @@ func (r *osRun) httpsShow() {
 	}
 }
 
-// httpCode asks a URL with curl, as halosctl did (any answer counts; "" or 000 is none).
+// httpCode asks a URL with curl, as the old script did (any answer counts; "" or 000 is none).
 func httpCode(args ...string) string {
 	// -q: no /root/.curlrc; no proxy from the environment for this machine's own port.
 	out, _ := exec.Command("curl", append([]string{"-q", "-sS", "-k", "--noproxy", "*"}, args...)...).Output()
@@ -203,7 +203,7 @@ func (w *httpsWait) acmeUp(since string) bool {
 	return false
 }
 
-// caddyErrors is what halosctl printed with jq -r 'select(.level=="error") | .error // empty' |
+// caddyErrors is what halos printed with jq -r 'select(.level=="error") | .error // empty' |
 // tail -n 3 | cut -c1-300: the error field of Caddy's error lines, the last three output lines,
 // each cut to 300 characters. The text comes partly from outside (ACME problem documents, DNS
 // providers' answers), so each line goes through clean before it reaches root's terminal.
@@ -359,7 +359,7 @@ func (r *osRun) confirmOr(q, undo string) {
 }
 
 // httpsLock: one HTTPS change at a time (this command, halosd's action, setup's step), since each
-// saves https.env and may write it back. Root's folder under /run, as halogenctl's GPU lock; held
+// saves https.env and may write it back. Root's folder under /run, as halos's GPU lock; held
 // until halos ends.
 func (r *osRun) httpsLock() {
 	r.lockFolder()

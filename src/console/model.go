@@ -25,7 +25,7 @@ var screenNames = []string{"Overview", "Engine", "Logs", "Health", "Settings"}
 
 const (
 	sysEvery = 2 * time.Second
-	// Halogen's units and settings are read directly (no audited halogenctl run), every 30 s.
+	// Halogen's units and settings are read directly (no audited halos run), every 30 s.
 	// bootc status runs under the os-update audit key, so only at start and on r.
 	statusEvery = 30 * time.Second
 	histLen     = 120

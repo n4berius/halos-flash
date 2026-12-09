@@ -105,7 +105,7 @@ checkpoint="$official"
 choice="$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')"
 # No choice (or flash use auto): by memory. Below what the Flash model needs, Qwen3.8-27B, the
 # checkpoint flash pull 27b makes (the fetch pulls it); else the official one. The same rule is
-# in fetch-models and halogenctl (flash_auto).
+# in fetch-models and halos (flash_auto).
 if [ -z "$choice" ] || [ "$choice" = auto ]; then
   mem_gib="$(awk '$1 == "MemTotal:" { printf "%d", $2 / 1048576 }' "${HALOGEN_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
   if [ "${mem_gib:-0}" -gt 0 ] && [ "$mem_gib" -lt "$flash_min_gib" ]; then
@@ -179,7 +179,7 @@ if [ "${own_27b:-0}" = 1 ]; then
     unset 'values[HALOGEN_COMPOSABLE_CONTEXT]'
   fi
 fi
-# The model id follows what is served, said here so that halogenctl config and the benchmarks
+# The model id follows what is served, said here so that halos config and the benchmarks
 # name it. Peonist's models keep the names Halogen gives them (its entrypoint's defaults); a third
 # party's checkpoint answers to its own name (its folder under /srv/models/flash), so an app sees
 # which model it talks to. A HALOGEN_MODEL_ID in halogen.env wins (one name, whatever is served).
@@ -358,7 +358,7 @@ fi
 # in halogen.env (gen-options.py), so only this line sets them.
 unset 'values[HALOGEN_API_KEY]' 'values[HALOGEN_API_KEY_FILE]'
 # Never off beside web search: the search container reaches Halogen's API on halos-search, past the
-# front door (halogenctl refuses both at once; this holds when they were made otherwise, say by hand).
+# front door (halos refuses both at once; this holds when they were made otherwise, say by hand).
 if [ -f "$api_key_off" ] && [ -e "$search_dropin" ]; then
   echo "halogen-config: the API key stays on: web search is on, and its container reaches the API (sudo halos web-search off first)" >&2
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key

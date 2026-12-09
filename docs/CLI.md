@@ -1,15 +1,19 @@
 # halOS command reference
 
-halOS has four commands of its own. Run them with `sudo`. `halosctl help` gives the same
-data in short form. If you give `halogenctl` a command that it doesn't know, it prints a summary
-of one line.
+halOS has two commands of its own. Run them with `sudo`. `halos help` gives the same
+data in short form. If you give `halos` a command that it doesn't know, it prints that summary.
 
 | Command | What it controls |
 |---|---|
-| [`halosctl`](#halosctl-the-operating-system) | The operating system: updates, editions, power, SSH, HTTPS |
-| [`halogenctl`](#halogenctl-halogen-and-its-models) | Halogen: the server, its settings, models and checkpoints, checks and benchmarks |
+| [`halos`, the operating system](#halos-the-operating-system) | Updates, editions, power, SSH, HTTPS |
+| [`halos`, Halogen](#halos-halogen-and-its-models) | The server, its settings, models and checkpoints, checks and benchmarks |
+| [`halos console`](#halos-the-console) | A full-screen view of the machine, and the changes that halosd makes |
 | [`halogen-enroll-tpm`](#halogen-enroll-tpm) | The TPM unlock of the encrypted disk |
-| [`halos`](#halos-the-console) | A full-screen view of the machine. It changes nothing |
+
+Releases before `linux-next` had two older commands, `halosctl` (the operating system) and
+`halogenctl` (Halogen). Their commands are now `halos` commands with the same names: for
+example, `sudo halosctl upgrade` is now `sudo halos upgrade`, and `sudo halogenctl status` is now
+`sudo halos status`.
 
 [INSTALL.md](../INSTALL.md) tells how to install, and [Running halOS](GUIDE.md) tells the
 reasons for each feature. This page tells what each command does. Halogen's
@@ -23,7 +27,7 @@ Common options:
   `ssh host cmd`), these commands refuse unless you give `--yes`. The commands without it
   (`start`, `stop`, `restart`, `power`, `records stats`) don't ask. `model remove`
   always asks, in a terminal.
-- Press Tab to complete commands, options and names, also after `sudo`. For `halogenctl`, Tab
+- Press Tab to complete commands, options and names, also after `sudo`. For `halos`, Tab
   also completes the names of your checkpoints and models: `flash use`, `flash check`,
   `flash remove`, `flash verify`, `flash drafter` (and its draft head files), `flash convert-stop`,
   `model remove`, and `--as` of `flash pull` and `model pull` (to update a model that you have).
@@ -34,24 +38,19 @@ Common options:
   for you: while models download, and when an upgrade stages an older build than the one that
   runs.
 
-## halosctl: the operating system
+## halos: the operating system
 
 ### Updates
 
-These commands are part of `halos` (on `linux-next`). The old names, such as
-`sudo halosctl upgrade`, still work: halosctl gives them to `halos`. Older releases have only
-the `halosctl` names. halosctl and halogenctl go
-away when all their commands are in `halos`.
-
 | Command | What it does |
 |---|---|
-| `halos version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. `sudo halosctl` with no command does the same. |
+| `halos version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. |
 | `halos version --json` | Gives the same data as JSON, for scripts. |
 | `halos upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
 | `halos switch alpha\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` is the test releases. `beta` and `rc` still work and get the stable releases. There are no more beta or rc releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. `linux-next` is every change to the `linux-next` branch, where larger work such as the new console (`sudo halos console`) lands before `main`; it may break. Each channel also gets the newer releases of the more stable channels. |
 | `halos rollback [--to <release>] [--reboot] [--yes]` | Starts the previous image at the next boot. With `--to`, it starts an exact release, for example `0.20.7-1-stable` or an older name such as `0.20.0`. An exact release such as `0.20.7-1-stable` never changes, so it gets no weekly Fedora fixes. With a plain version such as `0.20.7`, the machine is not pinned: it follows the newest stable release of that Halogen version and its weekly rebuild. |
 | `halos npu on\|off [--reboot] [--yes]` | Moves to the NPU edition (`on`) or to the no-NPU edition (`off`: the IOMMU is off for faster prefill). It keeps the channel and `/srv`. |
-| `halos history` | Shows each change that halos or halosctl made: when, what, from what to what, and who. |
+| `halos history` | Shows each change that `halos` (or the older `halosctl`) made: when, what, from what to what, and who. |
 
 Changes to the OS apply at the next reboot. halOS checks each update against its signing key.
 The `Signatures:` line of `version` shows this.
@@ -68,9 +67,6 @@ The `Signatures:` line of `version` shows this.
 
 ### SSH
 
-These commands, and `setup`, are part of `halos` (on `linux-next`). `sudo halosctl ssh-unlock` and the
-other old names still work.
-
 | Command | What it does |
 |---|---|
 | `halos ssh-unlock` | Shows if you can unlock the encrypted disk over SSH at boot, and with which keys. |
@@ -84,9 +80,6 @@ other old names still work.
 | `halos ssh-passwords [on\|off] [--yes]` | `off`: SSH logins with keys only (first, your account needs a key). `on`: passwords are possible again. Without `on` or `off`, it shows the current state. The console always accepts the password. |
 
 ### Network: fail2ban and HTTPS
-
-The `fail2ban` and `https` commands (and `ups` and `setup`, under "First boot") are part of `halos`
-(on `linux-next`); `sudo halosctl fail2ban`, `sudo halosctl https` and `sudo halosctl ups` still work.
 
 | Command | What it does |
 |---|---|
@@ -104,13 +97,9 @@ The `fail2ban` and `https` commands (and `ups` and `setup`, under "First boot") 
 When HTTPS is on, each port redirects `http://` requests to `https://`. If Caddy doesn't answer
 after a change, halOS puts back the previous setting automatically.
 
-## halogenctl: Halogen and its models
+## halos: Halogen and its models
 
 ### The server
-
-The commands shown as `halos` are part of `halos` (on `linux-next`), with the same names. The old
-names, such as `sudo halogenctl status`, still work: halogenctl gives them to `halos`. Older
-releases have only the `halogenctl` names. `flash` and `model` move to `halos` next.
 
 | Command | What it does |
 |---|---|
@@ -213,7 +202,7 @@ Press `1` to `5` (or Tab) to go to a screen, and `q` to stop.
 | 1 Overview | Halogen: the service, the checkpoint that it serves, the model id, and live speed and requests (from the engine collector). The system: CPU, memory, GPU, GTT, temperatures, power, the NPU and the power profile. halOS: the release, the channel, what starts at the next boot and if updates must have halOS's key signature. The slots and KV pool panel (see below). Each mounted disk, with its device and file system. The newest log lines | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
 | 2 Engine | Halogen's engine in the terminal. Live values, each with its last 4 minutes: speeds, busy slots, queue, the age of the oldest request, KV pool use, prompt-cache hits, draft acceptance, requests per minute and service time. The slots and KV pool panel. The prompt cache: entries, memory, the disk tier, hits, tokens saved, evictions. The NPU: each NPU model, and which ones are loaded now. The events: restarts, outages and status changes | The arrows and PgUp/PgDn scroll in a small window, `r` reads the state again |
 | 3 Logs | The journal: Halogen and its download step, the front door (Caddy), the warnings of all services, or all lines. New lines show when they come | `s` and `S` change the source, the arrows and PgUp/PgDn scroll, End follows the new lines again |
-| 4 Health | The history over 1 hour, 6 hours, 24 hours, 7 days or 30 days. This machine: CPU, memory, swap, disk read and write, network in and out, GPU use and memory, temperatures, GPU power and load. Halogen: speeds, requests a minute, busy slots, queue, KV pool use, prompt-cache hits, draft acceptance and time per request. Each chart shows the value now, the average and the peak. `t` goes to the selftest (`halogenctl selftest`), with each line when it is done, and the full text of the line that you select | History: the left and right arrows change the span, `r` reads it again. Selftest: `r` runs it, `f` shows only warnings and failures. `t` changes between the two |
+| 4 Health | The history over 1 hour, 6 hours, 24 hours, 7 days or 30 days. This machine: CPU, memory, swap, disk read and write, network in and out, GPU use and memory, temperatures, GPU power and load. Halogen: speeds, requests a minute, busy slots, queue, KV pool use, prompt-cache hits, draft acceptance and time per request. Each chart shows the value now, the average and the peak. `t` goes to the selftest (`halos selftest`), with each line when it is done, and the full text of the line that you select | History: the left and right arrows change the span, `r` reads it again. Selftest: `r` runs it, `f` shows only warnings and failures. `t` changes between the two |
 | 5 Settings | halOS's switches (channel, edition, power profile, HTTPS, fail2ban, SSH, disk unlock, UPS), Halogen's switches (checkpoint, API key, records, prompt cache, web search) and every Halogen option: its value now, where the value comes from, the default, what it takes and the command that changes it. The UPS password is never shown | Enter tries a new value: a list of choices, or a value that you type, checked as `halos settings` checks it. Then the console tells what the change does and asks. Enter or `y` applies it, Esc keeps it as a preview only. `R` restarts Halogen (it asks first), so that changes in `halogen.env` take effect. `c` shows only what `halogen.env` sets, `x` removes the previews |
 
 The slots and KV pool panel shows one cell for each slot (green when busy), the KV pool as a
@@ -288,13 +277,13 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Edition | `halos npu on\|off --yes`: the same, for the other edition |
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
 | HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `sudo halos https` |
-| Checkpoint | `halogenctl flash use <name> --yes` (halogenctl gives it to `halos`): restarts Halogen |
-| API key, request records, prompt cache, web search | `halogenctl api-key\|records\|cache on\|off --yes`, `halogenctl web-search off\|bundled --yes` (halogenctl gives them to `halos`): each restarts a running Halogen. For your own SearXNG, use `sudo halos web-search external <url>` |
+| Checkpoint | `halos flash use <name> --yes`: restarts Halogen |
+| API key, request records, prompt cache, web search | `halos api-key\|records\|cache on\|off --yes`, `halos web-search off\|bundled --yes`: each restarts a running Halogen. For your own SearXNG, use `sudo halos web-search external <url>` |
 | A Halogen option | Writes the line in `halogen.env` as the `halogen` user, as `halos settings` does, only if the file did not change after the console read it. Halogen uses it after its next restart (`R`) |
-| Restart Halogen | `halogenctl restart` |
+| Restart Halogen | `halos restart` |
 
 SSH, the disk unlock and the UPS are not in the list: they need a key, a passphrase or a
-password, so use `halosctl` for them. The journal records each change and who logged in to
+password, so use their `halos` commands in a terminal. The journal records each change and who logged in to
 ask for it: `sudo journalctl -u halosd`.
 
 `halosd` makes a change only for a person who logged in: over SSH, at a login prompt, in the
@@ -302,7 +291,7 @@ recovery shell, or with the display's sign-in (`L`). This rule is for the record
 mistakes. It does not stop a program that already runs as root: such a program can do the
 change itself. The read actions do not need a login. The audit log also records each change, with
 the name of the admin or the laptop: `sudo ausearch -m USER_CMD -i`. The commands that `halosd`
-runs for an admin have that admin's audit login id, so `sudo ausearch -k halosctl -i` also
+runs for an admin have that admin's audit login id, so `sudo ausearch -k halos -i` also
 shows them under the admin's name.
 
 `sudo halos do list` shows the list, and `sudo halos do <change> [<value>...]` sends one change
@@ -417,7 +406,7 @@ change lockdown: a stolen laptop certificate must not open SSH again.
   refused.
 - Lockdown is off by default. It stays off until you have used remote access from a laptop on
   your machine. A later release makes it the default.
-- The SSH unlock of the disk at boot (`halosctl ssh-unlock`) is not changed. It only asks for
+- The SSH unlock of the disk at boot (`halos ssh-unlock`) is not changed. It only asks for
   the disk passphrase.
 
 ## Files
@@ -429,7 +418,7 @@ change lockdown: a stolen laptop certificate must not open SSH again.
 | `/srv/configs/api-key` | The API key |
 | `/etc/halos/lockdown` | Present only while lockdown is on (`sudo halos do lockdown on`) |
 | `/boot/grub2/user.cfg`, `/boot/grub2/custom.cfg` | The boot menu password (as a hash) and halOS's recovery entry (`sudo halos recovery password`) |
-| `/etc/halos/api-key-off` | Present only while the API key is off (`sudo halogenctl api-key off`) |
+| `/etc/halos/api-key-off` | Present only while the API key is off (`sudo halos api-key off`) |
 | `/etc/ups/upsmon.conf` | The UPS that this machine watches and the NUT server's monitor password (`halos ups on`). Only root and the NUT client can read it |
 | `/srv/configs/bench/` | Benchmark reports (`tools/`: the tool-calling benchmark, with every conversation) |
 | `/srv/models/.prompt-cache/` | Halogen's prompt cache on disk: conversation states, which only `halogen` can read |

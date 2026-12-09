@@ -84,7 +84,7 @@ sudo scripts/build-iso.sh                          # with NPU (the ISO that rele
 sudo HALOGEN_VARIANT=no-npu scripts/build-iso.sh   # without NPU
 ```
 
-Releases ship only the first ISO. It installs the NPU edition, and `sudo halosctl npu off` moves
+Releases ship only the first ISO. It installs the NPU edition, and `sudo halos npu off` moves
 an installed machine to the other edition. The second command is for your own tests.
 
 The build puts the ISO in `output/`. Write it to a USB drive as
@@ -141,7 +141,7 @@ make machines check your own key, do these steps:
 | To change | Edit |
 |---|---|
 | Kernel arguments | `variants/<edition>/usr/lib/bootc/kargs.d/10-halogen.toml` |
-| Services, scripts, `halogenctl` | `files/` |
+| Services, scripts, `halos` | `files/` |
 | Packages in the image | `Containerfile` |
 | Caddy, tool-eval-bench or the console (built from source) | `Containerfile.helpers` (`scripts/build.sh` builds it first) |
 | Installer defaults, for example partitions | `installer/` |

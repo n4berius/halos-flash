@@ -1,5 +1,5 @@
 #!/bin/bash
-# The login screen and SSH status line, against fake systemctl, curl, du, halosctl and wall.
+# The login screen and SSH status line, against fake systemctl, curl, du, halos and wall.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +13,7 @@ f setpriv 'echo "setpriv $*" >> "$FAKE/log"; [ "$1 $2 $3 $4" = "--reuid=970 --re
 f runuser 'echo "runuser $*" >> "$FAKE/log"; exit 9'
 f du 'printf "%s\t%s\n" "${FAKE_HAVE:-0}" "$*"'
 f df 'printf "Avail\n 900\n"'
-f halosctl 'echo "halosctl $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\n"'
+f halos 'echo "halos $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\n"'
 f agetty 'echo "agetty $*" >> "$FAKE/log"'
 f wall 'echo "wall $*" >> "$FAKE/log"'
 # A bare host name (as freyja's): the address shown is the IPv4 one; FAKE_FQDN gives a full name.
@@ -64,7 +64,7 @@ if grep -q 'curl .*:8731/health' "$work/log"; then echo "login-status asks throu
 FAKE_SERVER=active FAKE_HEALTH=200 run
 if grep -q wall "$work/log"; then echo "the ready notice repeated" >&2; exit 1; fi
 if grep -q systemctl "$work/log"; then echo "asked the service manager though Halogen answers" >&2; exit 1; fi
-if grep -q halosctl "$work/log"; then echo "halosctl ran again within 10 minutes" >&2; exit 1; fi
+if grep -q "^halos " "$work/log"; then echo "halos version ran again within 10 minutes" >&2; exit 1; fi
 ok "ready shows the address on the console, the name over SSH, and is announced once"
 printf '#!/bin/bash\n[ "$1" = mode ] && echo self-signed\n' > "$work/https"; chmod +x "$work/https"
 HALOS_HTTPS_HELPER="$work/https" FAKE_SERVER=active FAKE_HEALTH=200 run

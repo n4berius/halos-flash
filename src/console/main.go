@@ -1,7 +1,7 @@
 // halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
 // system, halOS's release and storage), the journal and the selftest, in one full-screen view.
 // It reads the machine itself (bootc, systemd, halOS's files, halos-engine's numbers, the journal, /proc
-// and /sys), so it needs root; only the selftest still runs through halogenctl. Changes from its
+// and /sys), so it needs root; the selftest runs as `halos selftest`. Changes from its
 // Settings screen go, after a question, to halosd (`halos daemon`, daemon.go), which runs a fixed
 // list of them.
 package main
@@ -25,7 +25,11 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             profile; history lists every change. sudo halos version --help says more.
   status    Halogen: its services, the Flash checkpoint served, the model id (--json). Also
             start, stop, restart, logs, fetch-logs, doctor, config, options, selftest, api-key
-            and hf-token, as halogenctl had them. sudo halos status --help says more.
+            and hf-token. sudo halos status --help says more.
+  setup     first-boot setup: disk unlock, Hugging Face token, models and settings, HTTPS.
+            The machine's other settings: https, ssh-unlock, tang-unlock, ssh-passwords,
+            fail2ban, ups. Halogen's: settings, flash, model, records, cache, web-search,
+            bench. docs/CLI.md lists every command and option.
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal, the selftest, history
@@ -73,12 +77,12 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "_boot" { // root, under unshare (recovery.go)
 		os.Exit(bootMain(os.Args[2], os.Stdin, os.Stderr))
 	}
-	if len(os.Args) >= 2 && osCommands[os.Args[1]] { // root: the OS commands that were halosctl's (oscmd.go)
+	if len(os.Args) >= 2 && osCommands[os.Args[1]] { // root: the OS commands that were halos's (oscmd.go)
 		e := osHooks()
 		scrubHooks()
 		os.Exit(osMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	if len(os.Args) >= 2 && engineCommands[os.Args[1]] { // root: the engine commands that were halogenctl's (enginecmd.go)
+	if len(os.Args) >= 2 && engineCommands[os.Args[1]] { // root: the engine commands that were halos's (enginecmd.go)
 		e := osHooks()
 		scrubHooks()
 		os.Exit(engineMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))

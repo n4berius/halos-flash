@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halos ups (src/console/netcmd.go, through halosctl, which hands it over) and its helper (NUT's
+# halos ups (src/console/netcmd.go) and its helper (NUT's
 # upsmon as a secondary) against a stand-in NUT server on 127.0.0.1, with fake systemctl, upsc
 # and id. No root, network or real NUT needed. The command's part needs a halos binary:
 # HALOS_BIN (the console's Go test runs it with its test binary), else one built here with go,
@@ -69,7 +69,6 @@ export PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HIS
   HALOS_FETCH_AS_ROOT=1
 HALOS_UPS_GROUP="$(/usr/bin/id -gn)"; HALOS_UPS_OWNER="$(/usr/bin/id -un)"; export HALOS_UPS_GROUP HALOS_UPS_OWNER
 ups="$repo/files/usr/libexec/halogen/ups"; export HALOS_UPS_HELPER="$ups"
-ctl="$repo/files/usr/bin/halosctl"
 pw='s3cret.Pw!1'
 
 # The helper's shapes: names, hosts, IPv6 in brackets, ports; anything else is refused.
@@ -120,6 +119,7 @@ if [ -z "${HALOS_BIN:-}" ]; then
   else echo "skip: halos ups (no halos binary: set HALOS_BIN, or run scripts/go-test.sh)"; exit 0; fi
 fi
 export HALOS_BIN HALOS_FAKE_UID=0 HALOS_UPS_NAP_MS=0
+ctl="$HALOS_BIN"
 : > "$work/log"; "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
 if printf 'wrong\n' | "$ctl" ups on "ups@127.0.0.1:$port" --yes > "$work/out" 2>&1; then echo "a wrong password was saved" >&2; exit 1; fi
 has "refused upsmon's login" "$work/out"; has 'Nothing changed' "$work/out"; hasnt 'wrong' "$work/out"
@@ -186,7 +186,6 @@ cmp -s "$work/usretc/upsmon.conf" "$work/etc/upsmon.conf" || { echo "a failed fi
 [ -z "$(find "$work/etc" -name '.upsmon.conf*')" ] || { echo "a copy of upsmon.conf was left behind" >&2; exit 1; }
 "$ctl" ups > "$work/out"; has '^UPS: off' "$work/out"
 if HALOS_FAKE_UID=1000 "$HALOS_BIN" ups > /dev/null 2>&1; then echo "ran without root" >&2; exit 1; fi
-if FAKE_UID=1000 "$ctl" ups > /dev/null 2>&1; then echo "halosctl ran without root" >&2; exit 1; fi
 # A link at upsmon.conf is never written through.
 ln -sf "$work/elsewhere" "$work/etc/upsmon.conf"
 if printf '%s\n' "$pw" | "$ups" write "ups@127.0.0.1:$port" upsmon > /dev/null 2>&1; then echo "wrote through a link" >&2; exit 1; fi

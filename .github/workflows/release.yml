@@ -250,7 +250,7 @@ jobs:
           bash "$f" cleanup
 
   # One ISO (owner's choice, December 2026): it installs the NPU edition, and the edition is a
-  # setting after install (sudo halosctl npu off). So only the NPU edition gets an ISO and its VM
+  # setting after install (sudo halos npu off). So only the NPU edition gets an ISO and its VM
   # install test; the no-NPU image is still built, signed and moved with its channels.
   iso:
     needs: [info, image]
@@ -439,7 +439,7 @@ jobs:
           TAG: ${{ needs.info.outputs.tag }}
         run: |
           # Every option each edition offers, to read before upgrading (also on the machine as
-          # /srv/configs/halogen.env.example, and listed by sudo halogenctl options).
+          # /srv/configs/halogen.env.example, and listed by sudo halos options).
           for edition in npu no-npu; do
             cp "variants/$edition/usr/share/halogen/halogen.env.default" "assets/halos-flash-$TAG-$edition-halogen.env.example"
           done

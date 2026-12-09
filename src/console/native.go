@@ -1,12 +1,12 @@
 package main
 
 // The console reads the machine itself (bootc, systemd, the files halOS keeps), not through
-// halosctl and halogenctl, which the owner means to retire. Only the selftest still runs
-// through halogenctl (a long hardware checklist written in bash).
+// other commands. Only the selftest runs as its own program (halos selftest, a long hardware
+// checklist written in bash).
 //
 // Root never opens files in Halogen's folders (/srv/configs, /srv/models): the halogen user
 // can put a link or a FIFO there. The console reads those by running itself as halogen
-// (`halos _read <file>`, a hidden step with a time limit and a size limit), as halogenctl's
+// (`halos _read <file>`, a hidden step with a time limit and a size limit), as halos's
 // runuser did.
 
 import (

@@ -18,7 +18,7 @@ tests/build-base.sh
 tests/first-boot.sh
 tests/fstab.sh
 tests/prepare.sh
-tests/halogenctl.sh
+tests/engine-commands.sh
 tests/settings.sh
 tests/preflight.sh
 tests/halogen-update.sh
@@ -34,7 +34,7 @@ tests/bench-tools.sh
 tests/selftest.sh
 tests/endpoint.sh
 tests/login-status.sh
-tests/halosctl.sh
+tests/https-command.sh
 tests/os-commands.sh
 tests/ups.sh
 tests/https.sh

@@ -10,42 +10,41 @@ it promotes.
 
 ## Unreleased
 
+- `halosctl` and `halogenctl` are gone: `halos` is the only command (#PR). Every command keeps
+  its name, so `sudo halosctl upgrade` is now `sudo halos upgrade` and `sudo halogenctl status` is
+  now `sudo halos status`. Tab completion covers all of `halos`. The audit log records each
+  `sudo halos` command under the key `halos`, also the changes the console makes for you.
 - Your own NPU checkpoints are managed by `halos` too: `sudo halos model pull|list|remove`
-  (#240). They work as before. `sudo halogenctl model` still works.
+  (#240). They work as before.
 - Your own Flash checkpoints are managed by `halos` too: `sudo halos flash list|pull|use|...`
-  (#239). They work as before. `sudo halogenctl flash` still works.
+  (#239). They work as before.
 - The settings screen is part of `halos` too: `sudo halos settings` (#238). It works as before.
-  `sudo halogenctl settings` still works.
 - Request records, the prompt cache, web search and the benchmarks are part of `halos` too:
   `sudo halos records`, `cache`, `web-search` and `bench` (#231). They work as before, but each one
-  now needs `sudo`. `sudo halogenctl records` and the other old names still work.
+  now needs `sudo`.
 - Halogen's everyday commands are part of `halos` now, with the same names: `sudo halos status`,
   `start`, `stop`, `restart`, `logs`, `fetch-logs`, `doctor`, `config`, `options`, `selftest`,
   `api-key` and `hf-token` (#229). They work as before, but each one now needs `sudo` (as the guide
-  always wrote them). `sudo halogenctl status` and the other old names still work.
+  always wrote them).
 - `sudo halos https` is safer: one HTTPS change at a time, no crash dump while it holds a DNS
   token, and nothing stays staged after Ctrl-C at its question (#226).
 - The audit log now records each `sudo halos` command run by someone logged in, under the key
-  `halos` (#223), as it does for `halosctl` and `halogenctl`.
+  `halos` (#223).
 - The release commands are part of `halos` now: `sudo halos version`, `upgrade`, `switch`,
-  `rollback`, `npu`, `power` and `history` (#218). They work as before. The old names
-  (`sudo halosctl upgrade` and so on) still work and give the command to `halos`.
+  `rollback`, `npu`, `power` and `history` (#218). They work as before.
 - `fail2ban` and the UPS watch are part of `halos` now too: `sudo halos fail2ban` and
-  `sudo halos ups` (#220). They work as before, and `sudo halosctl fail2ban` and `sudo halosctl ups`
-  still work.
+  `sudo halos ups` (#220). They work as before.
 - First-boot setup and the disk unlock and SSH commands are part of `halos` now: `sudo halos setup`,
-  `ssh-unlock`, `tang-unlock` and `ssh-passwords` (#221). They work as before, and the `halosctl`
-  names still work. Messages on the machine now name `sudo halos …` for them.
-- HTTPS is part of `halos` now too: `sudo halos https` (#222). It works as before, and
-  `sudo halosctl https` still works. Every halosctl command is now in `halos`; halosctl only hands
-  them over, until it goes.
-- The web dashboard on port 8732 (halogen-dashboard) is gone, and `halosctl dashboard` with it.
+  `ssh-unlock`, `tang-unlock` and `ssh-passwords` (#221). They work as before. Messages on the machine now name
+  `sudo halos …` for them.
+- HTTPS is part of `halos` now too: `sudo halos https` (#222). It works as before.
+- The web dashboard on port 8732 (halogen-dashboard) is gone, and its on/off command with it.
   halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
   of history; `sudo halos console` (Engine and Health screens) and `sudo halos api engine` show them.
   Only one program may read Halogen's metrics, so the two can't run side by side. Port 8732 closes.
   The dashboard's old history stays on upgraded machines until you delete it:
   `sudo rm -rf /var/lib/private/halos-dashboard /var/lib/halos-dashboard` (#215).
-- `halogenctl flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
+- `flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
   choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
   tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).
 - One installer ISO: each release now ships a single ISO, `halos-flash-<release>.iso`, which

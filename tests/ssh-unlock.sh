@@ -114,14 +114,14 @@ done
 if "$h" fetch sourcehut alice > /dev/null 2>&1; then echo "took an unknown site" >&2; exit 1; fi
 ok "fetch takes keys over https from GitHub, GitLab or Codeberg, and refuses bad names before asking"
 
-# halos ssh-unlock on top of it (halosctl hands it over).
+# halos ssh-unlock on top of it.
 source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
 f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
 f id 'echo 0'
 f lsblk 'echo "${FAKE_FSTYPE:-crypto_LUKS}"'
 printf 'HALOGEN_VARIANT=npu\n' > "$work/release.env"
 export HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" HALOS_SSH_UNLOCK="$h" SUDO_USER=owner
-ctl="$repo/files/usr/bin/halosctl"
+ctl="$HALOS_BIN"
 "$ctl" ssh-unlock > "$work/out"; has '^off$' "$work/out"
 if "$ctl" ssh-unlock on --codeberg alice < /dev/null > "$work/out" 2>&1; then echo "turned on without confirming" >&2; exit 1; fi
 has 'add --yes' "$work/out"; [ "$("$h" status --short)" = off ]

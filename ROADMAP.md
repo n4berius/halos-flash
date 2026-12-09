@@ -19,20 +19,20 @@ How halOS uses each release channel:
 `v0.20.6` (2026-11-18) is the stable release on Halogen 0.20.6. It passed the hardware checklist on
 the test machine (#147). It contains all the work since `v0.20.0` (2026-11-09). `v0.20.0` was the
 first stable release, with first-boot setup (#43), the guided installer (#42), a full security audit
-(#69), the benchmark (#15), `flash check` (#56), `halosctl npu on|off` (#40) and tab completion
+(#69), the benchmark (#15), `flash check` (#56), `halos npu on|off` (#40) and tab completion
 (#14). Since then:
 
 - Halogen 0.20.1 to 0.20.6 (#95, #100, #111, #140, #143), and the 4-bit `:qad` form of LFM3 on the
   NPU (#144).
 - Machines refuse unsigned images (#46, done in #91, hardening in #96).
 - Disk unlock over SSH (#13, done in #93 and #94).
-- `halogenctl flash convert` (#97) and the tokenizer fix for checkpoints that have no
+- `halos flash convert` (#97) and the tokenizer fix for checkpoints that have no
   vocabulary (#88).
 - The dashboard on port 8732, next to the API (#98, #99, #101, #103). Replaced on `linux-next` by
   halOS's own engine collector and the console.
 - HTTPS for the API and the dashboard (#102), with Caddy in front of both (#104): a self-signed
   certificate or your own (#105), Let's Encrypt through DNS-01 (#108), and the offer in
-  `halosctl setup` on new installs (#145).
+  `halos setup` on new installs (#145).
 - Logs (#107): request records in `/srv/logs` on their own volume (#113), and journal limits,
   audit logs with auditd, and rotation (#118).
 - fail2ban for SSH and the Halogen API (#92, done in #129, #132 and #134).
@@ -58,11 +58,11 @@ Simplified Technical English (#152).
    then without the server.
 5. Try `flash pull` of a GGUF on the test machine (#61): the conversion's time and memory while
    Halogen serves, and `flash check` of the result.
-6. Try web search on the test machine (#184): `halogenctl web-search bundled`, then Claude Code's
+6. Try web search on the test machine (#184): `halos web-search bundled`, then Claude Code's
    WebSearch through Halogen, SearXNG's page on port 8730, and `external` with a SearXNG on the
    network. Podman 6 reads Halogen's drop-in there for the first time. With #186: the search
    container's own user IDs, IPv6 off on its links, and `isolate=strict` on its network.
-7. Try the settings screen (`halogenctl settings`) on the test machine over SSH. Then extend it:
+7. Try the settings screen (`halos settings`) on the test machine over SSH. Then extend it:
    the `:fast` and `:qad` forms of own NPU checkpoints. (Pick lists and value checks for every
    setting: #179.)
 8. On the `linux-next` branch (#205): try the console on the test machine (the display on
