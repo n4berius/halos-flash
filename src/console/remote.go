@@ -12,8 +12,9 @@ package main
 // Inviting, removing and turning remote access on or off stay on the machine (the console or
 // `sudo halos do`), so a laptop can't make itself more.
 //
-// The laptop side: `halos remote enroll <address> <code>` makes a key, sends a certificate
-// request with an HMAC under the code's secret and keeps the answer (its certificate and the
+// The laptop side: `halos remote enroll <address>` reads the code (asked on a terminal, else one
+// line of stdin: never an argument, which ps and the shell's history would keep), makes a key,
+// sends a certificate request with an HMAC under the code's secret and keeps the answer (its certificate and the
 // machine's authority, checked with the same secret) in ~/.config/halos/hosts/<name>; then
 // `halos remote <name> <action> [<arg>...]` talks to halosd as the console does.
 
@@ -250,8 +251,8 @@ func clientInvite(ctx context.Context, c Config, a []string) (string, error) {
 	if out, code := runAction(ctx, 10*time.Second, []string{c.Endpoint}, ""); code == 0 && firstLine(out) != "" {
 		addr = cut(clean(firstLine(out)), 80)
 	}
-	return fmt.Sprintf("Code for %s (%s): %s\nIt works once, within 15 minutes. On the laptop run:\n  halos remote enroll %s %s%s",
-		a[0], a[1], code, addr, code, on), nil
+	return fmt.Sprintf("Code for %s (%s): %s\nIt works once, within 15 minutes. On the laptop run:\n  halos remote enroll %s\nand type the code when it asks.%s",
+		a[0], a[1], code, addr, on), nil
 }
 
 func clientRemove(ctx context.Context, c Config, a []string) (string, error) {
@@ -345,7 +346,7 @@ func enrollRemote(ctx context.Context, dir, addr, code string, replace bool) (st
 	}
 	hd := filepath.Join(dir, alias)
 	if _, err := os.Lstat(hd); err == nil && !replace { // checked before the code is used up
-		return "", fmt.Errorf("%s is enrolled here already (%s). To enrol it again: halos remote enroll %s <code> --replace", alias, hd, addr)
+		return "", fmt.Errorf("%s is enrolled here already (%s). To enrol it again: halos remote enroll %s --replace", alias, hd, addr)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -441,7 +442,7 @@ func hostConfig(dir, alias string) (*tls.Config, string, error) {
 	hd := filepath.Join(dir, alias)
 	cert, err := tls.LoadX509KeyPair(filepath.Join(hd, "cert.pem"), filepath.Join(hd, "key.pem"))
 	if err != nil {
-		return nil, "", fmt.Errorf("%s isn't enrolled here (halos remote enroll <address> <code>)", alias)
+		return nil, "", fmt.Errorf("%s isn't enrolled here (halos remote enroll <address>)", alias)
 	}
 	cab, err := readPrivate(filepath.Join(hd, "ca.pem"))
 	if err != nil {
@@ -461,11 +462,26 @@ func hostConfig(dir, alias string) (*tls.Config, string, error) {
 		strings.TrimSpace(string(ab)), nil
 }
 
-const remoteUsage = `usage: halos remote enroll <address> <code> [--replace]   enrol this computer with a code from the machine
+const remoteUsage = `usage: halos remote enroll <address> [--replace]   enrol this computer with a code from the machine (asked)
        halos remote <machine> list               what the machine lets this computer do
        halos remote <machine> <action> [<arg>...] [--yes]
        halos remote machines                     the machines enrolled here
 `
+
+// readCode reads the invitation code: asked on stderr when stdin is a terminal, else the first
+// line of stdin (`halos remote enroll <address> < code.txt`). At most 200 bytes; no echo is
+// turned off, since the code is on the machine's screen anyway and a typo is easier to see.
+func readCode(in io.Reader, errw io.Writer) (string, error) {
+	if f, ok := in.(*os.File); ok && isTerminal(f) {
+		fmt.Fprint(errw, "Code from the machine: ")
+	}
+	line, err := bufio.NewReader(io.LimitReader(in, 200)).ReadString('\n')
+	line = strings.TrimSpace(line)
+	if err != nil && err != io.EOF || line == "" {
+		return "", errors.New("no code given (type the code the machine shows, or pass it on stdin)")
+	}
+	return line, nil
+}
 
 // remoteMain is `halos remote ...`, run as yourself on the laptop.
 func remoteMain(args []string, in io.Reader, out, errw io.Writer) int {
@@ -476,10 +492,23 @@ func remoteMain(args []string, in io.Reader, out, errw io.Writer) int {
 	}
 	ctx := context.Background()
 	switch {
-	case (len(args) == 3 || len(args) == 4 && args[3] == "--replace") && args[0] == "enroll":
+	case len(args) >= 1 && args[0] == "enroll":
+		if !(len(args) == 2 || len(args) == 3 && args[2] == "--replace") {
+			if len(args) > 2 && args[2] != "--replace" {
+				fmt.Fprintln(errw, "halos remote: the code is not an argument any more (ps and the shell's history would keep it): run halos remote enroll <address> and type it when asked")
+			} else {
+				fmt.Fprint(errw, remoteUsage)
+			}
+			return 2
+		}
+		code, err := readCode(in, errw)
+		if err != nil {
+			fmt.Fprintln(errw, "halos remote:", err)
+			return 1
+		}
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		msg, err := enrollRemote(ctx, dir, args[1], args[2], len(args) == 4)
+		msg, err := enrollRemote(ctx, dir, args[1], code, len(args) == 3)
 		if err != nil {
 			fmt.Fprintln(errw, "halos remote:", err)
 			return 1

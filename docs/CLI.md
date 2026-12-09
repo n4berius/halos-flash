@@ -310,7 +310,9 @@ certificate (mTLS). The machine makes its own certificate authority in `/var/lib
    (laptops)", "Invite a laptop (admin)" (or "read only"), and type a name for the laptop. From
    a shell: `sudo halos do client-invite <name> admin|read`. The machine shows a one-time code.
    The code works once, for 15 minutes. Inviting turns remote access on.
-2. On the laptop, run `halos remote enroll <machine's address> <code>`. The laptop makes its
+2. On the laptop, run `halos remote enroll <machine's address>` and type the code when it asks
+   (or give it on standard input: `halos remote enroll <address> < code.txt`). The code is not
+   an argument, so `ps` and the shell history do not show it. The laptop makes its
    own key, and the key does not leave the laptop. It keeps the certificate and the machine's
    authority in `~/.config/halos/hosts/<machine>`.
 3. Use it: `halos remote <machine> status`, `halos remote <machine> list`,
@@ -326,7 +328,7 @@ remove a laptop: the console's "Remove a laptop", or `sudo halos do client-remov
 certificate stops at its next request. To turn remote access off: `sudo halos do remote off`.
 The laptops stay enrolled, and `halosd` closes every connection on port 8733 before it reads
 anything. A laptop's certificate lasts 397 days; then invite it again with a new code
-(`halos remote enroll <address> <code> --replace`).
+(`halos remote enroll <address> --replace`).
 
 Safety:
 

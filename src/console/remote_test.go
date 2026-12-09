@@ -179,6 +179,12 @@ func TestRemote(t *testing.T) {
 		code := remoteMain(args, strings.NewReader("y\n"), &out, &errw)
 		return out.String(), errw.String(), code
 	}
+	// enrol reads the code from stdin, never from an argument.
+	enrol := func(code string, args ...string) (string, string, int) {
+		var out, errw strings.Builder
+		rc := remoteMain(append([]string{"enroll", addr}, args...), strings.NewReader(code+"\n"), &out, &errw)
+		return out.String(), errw.String(), rc
+	}
 
 	// Without a certificate only enrolment answers.
 	conf := &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}
@@ -195,17 +201,24 @@ func TestRemote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, rc := run("enroll", addr, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA"); rc == 0 {
+	if _, _, rc := enrol("AAAA-AAAA-AAAA-AAAA-AAAA-AAAA"); rc == 0 {
 		t.Error("a wrong code enrolled")
 	}
-	out, errs, rc := run("enroll", addr, strings.ToLower(code))
+	// The old form with the code as an argument is refused before anything is sent.
+	if _, errs, rc := run("enroll", addr, strings.ToLower(code)); rc != 2 || !strings.Contains(errs, "not an argument") {
+		t.Errorf("code as an argument: %d %q", rc, errs)
+	}
+	if _, errs, rc := enrol(""); rc != 1 || !strings.Contains(errs, "no code") {
+		t.Errorf("empty stdin: %d %q", rc, errs)
+	}
+	out, errs, rc := enrol(strings.ToLower(code))
 	if rc != 0 || !strings.Contains(out, "Enrolled as laptop (read)") {
 		t.Fatalf("enroll: %q %q", out, errs)
 	}
 	if st, err := os.Stat(filepath.Join(dir, "127.0.0.1", "key.pem")); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("key file: %v %v", err, st)
 	}
-	_, errs, rc = run("enroll", addr, strings.ToLower(code))
+	_, errs, rc = enrol(strings.ToLower(code))
 	if rc == 0 || !strings.Contains(errs, "--replace") {
 		t.Errorf("enrolled twice without --replace: %q", errs)
 	}
@@ -360,7 +373,7 @@ func TestInviteScreen(t *testing.T) {
 		t.Fatalf("no question: %+v", m.edit)
 	}
 	run(m, m.key("y"))
-	if !strings.Contains(m.notice, "Code for mac (read): ") || !strings.Contains(m.notice, "halos remote enroll freyja.lan ") ||
+	if !strings.Contains(m.notice, "Code for mac (read): ") || !strings.Contains(m.notice, "halos remote enroll freyja.lan\nand type the code") ||
 		!strings.Contains(m.notice, "Remote access is now on") {
 		t.Fatalf("invite: %q", m.notice)
 	}

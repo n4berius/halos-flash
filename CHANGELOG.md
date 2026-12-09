@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- `halos remote enroll <address>` now asks for the invitation code (or reads it from standard
+  input) instead of taking it as an argument, so `ps` and the shell history never show it
+  (#PRNUM).
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
   drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
   smaller start-up image (initramfs).
