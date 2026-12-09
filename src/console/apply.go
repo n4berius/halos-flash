@@ -154,8 +154,19 @@ func effect(req Request) string {
 	return ""
 }
 
+// describe is how a request is shown (footer, sign-in box, notices, halos do's question); a
+// password (a secret action's last argument) never is.
 func describe(req Request) string {
-	return strings.TrimSpace(req.Action + " " + strings.Join(req.Args, " "))
+	args := req.Args
+	if secretAction(req.Action) && len(args) > 0 {
+		args = append(append([]string{}, args[:len(args)-1]...), "(password)")
+	}
+	return strings.TrimSpace(req.Action + " " + strings.Join(args, " "))
+}
+
+func secretAction(name string) bool {
+	a, ok := actions()[name]
+	return ok && a.secret
 }
 
 type applyMsg struct {

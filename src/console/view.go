@@ -83,6 +83,13 @@ func (m *model) footer() string {
 	if m.login != nil {
 		return sDim.Render(cut(" Signing in: Enter goes on, Tab changes field, Esc cancels.", m.w))
 	}
+	if m.setup != nil {
+		s := " First-boot setup"
+		if m.applying != "" {
+			s += ": applying " + m.applying + "…"
+		}
+		return sDim.Render(cut(s, m.w))
+	}
 	s := " 1-5/Tab screens  " + keys + end
 	if m.applying != "" {
 		s = " applying " + m.applying + "…  " + keys + end
