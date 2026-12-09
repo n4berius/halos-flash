@@ -31,7 +31,7 @@ probe_base() {
   case "$1" in *:qad) p="${1%:qad}"; form=qad ;; esac
   p="$root/${p#/models/}"
   if [ ! -f "$p/config.json" ]; then
-    echo "fetch: $1 is not a checkpoint folder (no config.json). Pull one with: sudo halogenctl model pull <repo>" >&2
+    echo "fetch: $1 is not a checkpoint folder (no config.json). Pull one with: sudo halos model pull <repo>" >&2
     return 1
   fi
   info="$("$npu_bin" probe "$p" ${form:+--form "$form"} 2>&1)" || { echo "fetch: $1: $info" >&2; return 1; }

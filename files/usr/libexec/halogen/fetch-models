@@ -312,7 +312,7 @@ if [ -n "$need_probe" ]; then
     exit 1
   fi
 fi
-# Kept for halogenctl model list, which says which NPU model each of your checkpoints runs on.
+# Kept for halos model list, which says which NPU model each of your checkpoints runs on.
 # Only a note: nothing reads it to decide what to fetch or serve.
 if printf '%s\n' "$own_bases" | write_new "$bases_note.new"; then mv -f "$bases_note.new" "$bases_note" || true; fi
 

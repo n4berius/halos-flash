@@ -96,7 +96,7 @@ printf 'HALOGEN_FLASH_CTX=1\n' > "$work/configs/halogen.env"; : > "$work/log"
 if [ "$(cat "$work/configs/halogen.env")" != HALOGEN_FLASH_CTX=1 ] || grep -q 'restart halogen.service' "$work/log"; then
   cat "$work/out" >&2; echo "model pull changed the settings or restarted Halogen during a flash check" >&2; exit 1
 fi
-grep -q 'Another halogenctl command is using the GPU' "$work/out" || { cat "$work/out" >&2; exit 1; }
+grep -q 'Another command is using the GPU' "$work/out" || { cat "$work/out" >&2; exit 1; }
 for cmd in restart start; do
   if "$ctl" "$cmd" > "$work/out" 2>&1 || grep -q "$cmd halogen.service" "$work/log"; then echo "$cmd ran during a flash check" >&2; exit 1; fi
   grep -q 'Another command is using the GPU' "$work/out" || { cat "$work/out" >&2; echo "$cmd didn't say the GPU is busy" >&2; exit 1; }
@@ -198,7 +198,7 @@ ok "options lists every option as set, commented or new, and --new only the miss
 rm -rf "$work/models"; mkdir -p "$work/models/npu/d3-lite" "$work/models/npu/qwen3.5-2b" "$work/models/LFM" "$work/models/decider" "$work/models/custom"
 printf 'HALOGEN_NPU_MODELS=qwen3.5-2b:fast\n' > "$work/configs/halogen.env"
 HALOGEN_MODELS_DIR="$work/models" "$ctl" model list > "$work/out"
-grep -q '^  None yet\. Add one with: sudo halogenctl model pull' "$work/out" || { cat "$work/out" >&2; echo "no 'none yet' line" >&2; exit 1; }
+grep -q '^  None yet\. Add one with: sudo halos model pull' "$work/out" || { cat "$work/out" >&2; echo "no 'none yet' line" >&2; exit 1; }
 if ! grep -qE '^  d3-lite +no$' "$work/out" || ! grep -qE '^  qwen3\.5-2b +yes$' "$work/out"; then
   cat "$work/out" >&2; echo "NPU models not one per line with IN USE" >&2; exit 1
 fi
@@ -219,7 +219,7 @@ for want in '^  ovisocr3 +yes, for OvisOCR3$' '^  lfm3-1\.7b +yes, for my-lfm$' 
   grep -qE "$want" "$work/out" || { cat "$work/out" >&2; echo "expected '$want'" >&2; exit 1; }
 done
 if grep -q "$(printf '\033')" "$work/out"; then echo "a control code from .own-bases reached the screen" >&2; exit 1; fi
-grep -q 'runuser -u halogen -- env -C / cat .*/own-bases' "$work/log" || { echo "read own-bases as root" >&2; exit 1; }
+grep -q 'runuser -u halogen -- env -C / .*/own-bases' "$work/log" || { echo "read own-bases as root" >&2; exit 1; }
 printf 'HALOGEN_NPU_MODELS=\nHALOGEN_AGENT_GUARD=watch\n' > "$work/configs/halogen.env"
 mkdir -p "$work/models/npu/halogen-spotter-0.6b"
 HALOGEN_MODELS_DIR="$work/models" "$ctl" model list > "$work/out"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# halogenctl model pull's helper against fake podman, hf and halogen-npu.
+# halos model pull's helper against fake podman, hf and halogen-npu.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT

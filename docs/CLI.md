@@ -160,9 +160,9 @@ To change the settings, run `sudo halos settings`. You can also edit the file wi
 
 | Command | What it does |
 |---|---|
-| `halogenctl model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad]` | Downloads a checkpoint that Halogen's NPU runs (for example `LiquidAI/LFM3-1.7B`) into the correct folder. `--qad` also downloads Liquid's own 4-bit file for an LFM3-1.7B, from the exact repository and commit that Halogen's image names. Halogen can then serve it as `<path>:qad`, the fastest form (since Halogen 0.20.6). The weights of this file are Liquid's, not those of a fine-tune. |
-| `halogenctl model list` | Shows your NPU checkpoints, and which of them are in use. |
-| `halogenctl model remove <name>` | Asks, then deletes one checkpoint. It refuses while the checkpoint is in `HALOGEN_NPU_MODELS`. |
+| `halos model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad]` | Downloads a checkpoint that Halogen's NPU runs (for example `LiquidAI/LFM3-1.7B`) into the correct folder. `--qad` also downloads Liquid's own 4-bit file for an LFM3-1.7B, from the exact repository and commit that Halogen's image names. Halogen can then serve it as `<path>:qad`, the fastest form (since Halogen 0.20.6). The weights of this file are Liquid's, not those of a fine-tune. |
+| `halos model list` | Shows your NPU checkpoints, and which of them are in use. |
+| `halos model remove <name>` | Asks, then deletes one checkpoint. It refuses while the checkpoint is in `HALOGEN_NPU_MODELS`. |
 
 ### Your own Flash checkpoint
 

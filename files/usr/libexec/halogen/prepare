@@ -30,7 +30,7 @@ as_halogen install -d -m 0700 "$models/.prompt-cache"
 # Your own Flash checkpoints (halos flash pull), on both editions.
 as_halogen install -d -m 0750 "$models/flash"
 if [ "$HALOGEN_VARIANT" = npu ]; then
-  # Halogen's NPU models, and folders for your own checkpoints (halogenctl model pull).
+  # Halogen's NPU models, and folders for your own checkpoints (halos model pull).
   as_halogen install -d -m 0750 "$models/npu" "$models/decider" "$models/LFM" "$models/custom"
 fi
 
