@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- `halosctl` and `halogenctl` are gone: `halos` is the only command (#PR). Every command keeps
+- `halosctl` and `halogenctl` are gone: `halos` is the only command (#241). Every command keeps
   its name, so `sudo halosctl upgrade` is now `sudo halos upgrade` and `sudo halogenctl status` is
   now `sudo halos status`. Tab completion covers all of `halos`. The audit log records each
   `sudo halos` command under the key `halos`, also the changes the console makes for you.

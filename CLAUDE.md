@@ -684,7 +684,7 @@ name, but allows saying halOS runs Halogen.
   script, run as halogen with `NEW` in its environment; `own-bases` is read with `readAsOwner`,
   folders listed as halogen with `ownerNames`). halogenctl is now only a shim that execs halos for
   every command (unknown ones get the usage, exit 2), like halosctl since group 4.
-  Final step (claude/remove-old-tools, stacked on #240): `files/usr/bin/halosctl` and
+  Final step (#241, stacked on #240): `files/usr/bin/halosctl` and
   `halogenctl` and their completions are deleted; `completions/halos` completes every command
   (`TestCompletionTopLevel` checks its top-level list against `osCommands`, `engineCommands`
   and the console's own; `tests/completion.sh` the subcommands). halosd's actions run
