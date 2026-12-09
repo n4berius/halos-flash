@@ -182,7 +182,7 @@ func (r *osRun) modelPull(args []string) {
 
 // ownModels are your own checkpoints of one kind (folder), plain names only, listed as halogen.
 func (r *osRun) ownModels(kind string) []string {
-	names := r.ownerNames(r.eng.models+"/"+kind, "d", modelName)
+	names := r.ownerNames(r.eng.models+"/"+kind, "d", plainName)
 	sort.Strings(names)
 	return names
 }
