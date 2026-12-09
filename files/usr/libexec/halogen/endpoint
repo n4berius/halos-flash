@@ -55,7 +55,7 @@ resolves_here() {
   mine=" $(hostname -I 2> /dev/null || true) "
   command -v resolvectl > /dev/null || return 1
   for a in $(timeout 3 resolvectl query -4 --protocol=dns --synthesize=no --cache=no --legend=no "$1" 2> /dev/null \
-      | sed 's/^[^:]*://' | grep -owE '([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u || true); do
+      | sed -E 's/[[:space:]]+-- .*$//; s/^[^:]*:[[:space:]]*//' | grep -owE '([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u || true); do
     [[ "$mine" == *" $a "* ]] && return 0
   done
   return 1
@@ -68,8 +68,8 @@ fqdn() {
   if [[ "$h" == *.* ]]; then n="$h"
   else
     d="$(dhcp_domain)"
-    if [ -n "$d" ] && resolves_here "$h.$d"; then n="$h.$d"
-    else n="$(timeout 2 hostname -f 2> /dev/null || true)"; n="${n%.}"; fi
+    if [ -n "$d" ] && resolves_here "$h.$d"; then echo "$h.$d"; return 0; fi  # checked already
+    n="$(timeout 2 hostname -f 2> /dev/null || true)"; n="${n%.}"
   fi
   if [[ "$n" == *.* ]] && name_ok "$n" && ! local_only "$n" && resolves_here "$n"; then echo "$n"; fi
 }

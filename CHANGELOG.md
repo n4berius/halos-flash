@@ -18,7 +18,7 @@ it promotes.
   your SearXNG's servers, and `wpad` and `isatap`. A fixed address is checked for a conflict
   with another device first, and the gateway must answer after the change. The address that
   halOS shows uses a full name only when the network's DNS gives this machine for it. LLMNR is
-  off. The audit log records changes to the name, the time zone and the network settings.
+  off: give the UPS's, tang's and SearXNG's servers by a name your DNS knows, or by address. The audit log records changes to the name, the time zone and the network settings.
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
   drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
   smaller start-up image (initramfs).

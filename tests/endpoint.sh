@@ -20,7 +20,9 @@ f nmcli 'echo "nmcli $*" >> "$FAKE/log"; case "$*" in
 f resolvectl 'echo "resolvectl $*" >> "$FAKE/log"
 [ "$*" = "query -4 --protocol=dns --synthesize=no --cache=no --legend=no ${*: -1}" ] || exit 9
 n="${*: -1}"
-case " ${FAKE_DNS-freyja.lan.example freyja.home.example freyja.corp.example freyja.static.example freyja.hosts.example} " in *" $n "*) echo "$n: 192.0.2.7                       -- link: enp1s0"; echo "             10.9.9.9                        -- link: enp1s0"; exit 0 ;; esac
+case " ${FAKE_DNS-freyja.lan.example freyja.home.example freyja.corp.example freyja.static.example freyja.hosts.example} " in *" $n "*)
+  # The address of this machine is the second answer (round robin, a second port): every line counts.
+  echo "$n: 10.9.9.9                        -- link: enp1s0"; echo "             192.0.2.7                       -- link: enp1s0"; exit 0 ;; esac
 case " ${FAKE_ELSEWHERE:-} " in *" $n "*) echo "$n: 198.51.100.9                  -- link: enp1s0"; exit 0 ;; esac
 echo "$n: resolve call failed: Name not found" >&2; exit 1'
 f https 'case "$1" in public) echo "${FAKE_PUBLIC:-}" ;; mode) echo "${FAKE_MODE:-off}" ;; esac'

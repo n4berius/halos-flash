@@ -680,6 +680,9 @@ func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 	}
 	r.netStopped()
 	if !r.gatewayAnswers(dev, gw, r.netWait) {
+		if want.method == "manual" { // a conflict found by NetworkManager often shows only here (IPv4 may fail)
+			fail("the gateway %s didn't answer within %d seconds (or another device already uses %s), so the settings from before are back", gw, int(r.netWait/time.Second), want.addresses)
+		}
 		fail("the gateway %s didn't answer within %d seconds, so the settings from before are back", gw, int(r.netWait/time.Second))
 	}
 	r.netStopped()

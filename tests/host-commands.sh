@@ -128,6 +128,11 @@ grep -q '^method=manual' "$work/nm.saved" || fail "the new settings are saved on
 grep -q '^dns=9.9.9.9,1.1.1.1$' "$work/nm" || fail "the name servers given are set"
 "$ctl" network static 192.0.2.22/24 192.0.2.1 2620:fe::fe --yes > "$work/out" 2>&1 && fail "an IPv6 name server is refused (ipv4.dns takes none)"
 grep -q 'IPv4 name server' "$work/out" || fail "it says IPv4 name servers"
+# A fixed address set before the conflict check (dad-timeout -1): the same address again doesn't
+# drop the link just to add the check.
+sed -i 's/^dad-timeout=.*/dad-timeout=-1/' "$work/nm"; : > "$work/log"
+"$ctl" network static 192.0.2.21/24 192.0.2.1 9.9.9.9,1.1.1.1 --yes > "$work/out" 2>&1 && grep -q 'Already' "$work/out" || fail "the conflict check alone is no change"
+grep -q 'connection up' "$work/log" && fail "the link went down for the conflict check alone"
 cp "$work/nm.saved" "$work/saved.before"
 # The gateway doesn't answer: the settings from before come back.
 FAKE_NO_GW=1 "$ctl" network static 192.0.2.30/24 192.0.2.254 --yes > "$work/out" 2>&1 && fail "an unanswering gateway fails"

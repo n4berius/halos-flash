@@ -284,9 +284,11 @@ Some names are not accepted:
 - `wpad` and `isatap` (also as the first part). Other computers look for these names
   automatically, for proxy settings and for IPv6 tunnels.
 
-Before a fixed address is used, halOS checks for 3 seconds that no other device uses it. If one
-does, the settings from before come back. The gateway check counts only an answer that comes
-after the change.
+Before a fixed address is used, NetworkManager checks for 3 seconds that no other device uses
+it. If one does, the address is not used, so the gateway check fails and the settings from before
+come back (after up to 30 seconds). After a restart, an address that another device uses stays
+unused: the port then has no IPv4 address until you fix the conflict. The gateway check counts
+only an answer that comes after the change.
 
 ## UPS: power cuts
 
@@ -628,7 +630,11 @@ The address that halOS shows (in the SSH login message and in `halos`) is the fi
 
 halOS uses a name (2 or 3) only when your DNS server gives the address of this machine for it.
 halOS asks only DNS. The answers of this machine itself and of other devices on the network do
-not count. halOS does not use LLMNR (link-local name resolution).
+not count.
+
+halOS does not use LLMNR or mDNS to find other machines. Give the NUT server, the tang servers
+and your own SearXNG by a name that your DNS knows (for example `nas.lan`), or by their address.
+A one-part name (`nas`) that only Windows-style name lookup found before does not work any more.
 
 ## Web search
 

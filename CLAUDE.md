@@ -729,14 +729,19 @@ name, but allows saying halOS runs Halogen.
   no resolvectl = no name); `hostNameTaken` refuses `wpad`/`isatap` as the first label and the
   name or first label of the UPS's NUT server (`upsTarget`), tang servers (root's
   `tang-unlock.keys`, `HALOS_TANG_RECORD`) and external SearXNG (`web-search.env`'s upstream),
-  addresses skipped (nss-myhostname would make the machine its own server); static sets
+  addresses skipped (nss-myhostname would make the machine its own server; tang servers bound
+  before the record existed aren't known; the reverse, a server named after this machine, fails
+  each command's own probe); static sets
   `ipv4.dad-timeout 3000` (NetworkManager's default asks nobody; dhcp keeps the old value; the
   "Already" check ignores it; readConn reads seven fields); before the gateway check `ip -4 neigh
   flush to <gw> dev <dev>` (`HALOS_IP`; a failure reverts), since a STALE entry left from before
   has flags 0x2 in `/proc/net/arp`; audit watches `host-settings` on `/etc/hostname`,
   `/etc/localtime` (the link itself; timedated replaces it) and `/etc/NetworkManager`;
-  `resolved.conf.d/60-halos.conf` `LLMNR=no` (the build checks it with `systemd-analyze
-  cat-config`). Not run on a real NetworkManager, systemd or freyja yet: the VM test doesn't
+  `resolved.conf.d/60-halos.conf` `LLMNR=no`, `MulticastDNS=no` (Fedora's defaults are
+  `resolve`/`no`: what closes is the outgoing side, a link device answering a one-part server
+  name; the build checks the last value with `systemd-analyze cat-config`). A DAD conflict
+  usually shows as the gateway check failing (`ipv4.may-fail` yes), which the flush makes
+  reliable. resolvectl's later answer lines end in `-- link:` (strip it before the name prefix). Not run on a real NetworkManager, systemd or freyja yet: the VM test doesn't
   change them.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`

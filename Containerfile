@@ -396,7 +396,8 @@ RUN set -eu; \
     grep -q -- '-w /etc/NetworkManager -p wa -k host-settings' /etc/audit/audit.rules; \
     # No LLMNR: the endpoint helper trusts DNS answers only, and no device on the link may answer
     # for a server's name (resolved.conf.d/60-halos.conf).
-    systemd-analyze cat-config systemd/resolved.conf | grep -qx 'LLMNR=no'; \
+    [ "$(systemd-analyze cat-config systemd/resolved.conf | grep '^LLMNR=' | tail -n 1)" = 'LLMNR=no' ]; \
+    [ "$(systemd-analyze cat-config systemd/resolved.conf | grep '^MulticastDNS=' | tail -n 1)" = 'MulticastDNS=no' ]; \
     grep -qx -- '-a task,never -F uid=970 -F auid=970' /etc/audit/audit.rules; \
     [ "$(grep -c -- '^-a task,never' /etc/audit/audit.rules)" = 1 ]; \
     [ "$(grep -v -e '^#' -e '^$' /etc/audit/audit.rules | tail -n 1)" = '-e 2' ]; \
