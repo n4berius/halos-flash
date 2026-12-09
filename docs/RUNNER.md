@@ -148,6 +148,18 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
    sudo semanage fcontext -l -C | grep /srv/runner
    sudo semanage fcontext -a -e /srv/runner /srv/runners/github   # only if rules were shown
    sudo restorecon -Rv /srv/runners/github
+   ls -Z /srv/runners/github/actions-runner/runsvc.sh
+   ```
+
+   systemd must be able to start `runsvc.sh`. If its label is `user_home_t` (for example because
+   a rule makes `/srv/runners/github` equal to `/home`), the service does not start, and the jobs
+   stay in the queue with no runner. Give the file the label `bin_t`. Write the path as SELinux
+   sees it: on odin, `/srv/runners/github` is equal to `/home`, so the rule names
+   `/home/actions-runner/runsvc.sh`:
+
+   ```
+   sudo semanage fcontext -a -t bin_t '/home/actions-runner/runsvc\.sh'
+   sudo restorecon -v /srv/runners/github/actions-runner/runsvc.sh
    ```
 
 7. Start the user's services, run the setup script again with the new folder, and start the runner:
