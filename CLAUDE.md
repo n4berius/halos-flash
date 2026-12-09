@@ -523,7 +523,7 @@ name, but allows saying halOS runs Halogen.
   against the local socket. Settings group "Remote access (laptops)". Selftest
   `remote-access` (`HALOS_REMOTE_FLAG`, `HALOS_API_DIR` hooks). Left for the owner (audit):
   the read role sees `logs everything` and every setting; the inviter isn't recorded in
-  clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Laptop builds (#PR): `scripts/build-client.sh <dir> [<version>]` builds static `halos` for
+  clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Laptop builds (#247): `scripts/build-client.sh <dir> [<version>]` builds static `halos` for
   linux/amd64 and arm64 (CGO off, `-trimpath -buildvcs=false -s -w`, reproducible tar.gz with
   README, LICENSE and module licences, plus a `.sha256` list; runs `halos remote` as a plain user
   when the host matches); build.yml's `build and test` keeps it as the `halos-client` artifact

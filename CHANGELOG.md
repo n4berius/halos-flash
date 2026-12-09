@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- The laptop client is built for you (#PR): each release has `halos` for Linux (x86-64 and
+- The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
   ARM64) as a download. Copy it to `~/.local/bin` or `/usr/local/bin`; it needs no root.
   docs/CLI.md says how.
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
