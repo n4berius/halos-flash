@@ -1,3 +1,5 @@
+//go:build !halosclient
+
 // halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
 // system, halOS's release and storage), the journal and the selftest, in one full-screen view.
 // It reads the machine itself (bootc, systemd, halOS's files, halos-engine's numbers, the journal, /proc

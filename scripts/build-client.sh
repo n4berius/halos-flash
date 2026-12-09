@@ -1,7 +1,8 @@
 #!/bin/bash
-# Builds `halos` for a laptop or desktop: the same Go program as the machine's console, used there
-# only as yourself (`halos remote enroll|<machine> ...`, mTLS to port 8733). It needs no root and
-# no other file: copy it to ~/.local/bin or /usr/local/bin.
+# Builds `halos` for a laptop or desktop: the client-only build of the machine's console
+# (`-tags halosclient`, src/console/client_main.go), which has only `halos remote ...` (enroll,
+# machines, <machine> <action>; mTLS to port 8733) and `halos version`, none of the machine's
+# root commands. It needs no root and no other file: copy it to ~/.local/bin or /usr/local/bin.
 #
 #   scripts/build-client.sh <out-dir> [<version>]
 #
@@ -32,7 +33,8 @@ for arch in amd64 arm64; do
   name="halos-client-$version-linux-$arch"
   d="$work/$name"
   mkdir -p "$d/licenses/modules"
-  (cd "$src" && GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$d/halos" .)
+  (cd "$src" && GOOS=linux GOARCH="$arch" go build -tags halosclient -trimpath -buildvcs=false \
+    -ldflags="-s -w -X main.clientVersion=$version" -o "$d/halos" .)
   # Statically linked, so it runs on any Linux of that architecture.
   if command -v file > /dev/null; then
     file "$d/halos" > "$work/file.txt"
@@ -45,13 +47,22 @@ for arch in amd64 arm64; do
     if [ "$rc" != 2 ] || ! grep -q 'halos remote enroll' "$work/usage.txt"; then
       cat "$work/usage.txt" >&2; echo "$name: halos remote doesn't answer with its usage (exit $rc)" >&2; exit 1
     fi
+    # The client build: the machine's commands aren't there, and it knows its version.
+    rc=0
+    env -i PATH=/usr/bin:/bin HOME="$work/home" "$d/halos" status > "$work/usage.txt" 2>&1 || rc=$?
+    if [ "$rc" != 2 ] || ! grep -q 'not in this build' "$work/usage.txt"; then
+      cat "$work/usage.txt" >&2; echo "$name: not the client-only build (halos status: exit $rc)" >&2; exit 1
+    fi
+    if [ "$(env -i PATH=/usr/bin:/bin "$d/halos" version)" != "halos laptop client $version" ]; then
+      echo "$name: halos version doesn't say $version" >&2; exit 1
+    fi
   fi
   # Licences: halOS's own, and every module the binary links, as the console stage records them.
   cp "$root/LICENSE" "$d/LICENSE"
   cp "$src/licenses/halogen-dashboard-LICENSE-MIT" "$d/licenses/"
   { echo "Go modules linked into halos (path, version), from src/console/go.sum."
     echo "Each module's licence file, where it has one, is under modules/<path>/."; echo; } > "$d/licenses/modules.txt"
-  (cd "$src" && GOOS=linux GOARCH="$arch" go list -deps -f '{{with .Module}}{{if .Version}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' .) \
+  (cd "$src" && GOOS=linux GOARCH="$arch" go list -tags halosclient -deps -f '{{with .Module}}{{if .Version}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' .) \
     | sort -u > "$work/mods.txt"
   while read -r m v dir; do
     echo "$m $v" >> "$d/licenses/modules.txt"
@@ -88,6 +99,7 @@ Then, with a one-time code from the machine's console (Settings, "Remote access 
 
   halos remote enroll <machine's address> <code>
   halos remote <machine> status
+  halos version          (the release this client came from)
 
 Your key and certificates stay in ~/.config/halos/hosts/<machine>/. Keep the key private.
 docs/CLI.md ("Remote access from your laptop") says more.

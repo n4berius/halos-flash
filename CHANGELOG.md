@@ -10,6 +10,8 @@ it promotes.
 
 ## Unreleased
 
+- The laptop download is a client-only build (#PRNUM): it has `halos remote` and `halos version`
+  and none of the machine's commands, and is about a quarter smaller.
 - The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
   ARM64) as a download. Copy it to `~/.local/bin` or `/usr/local/bin`; it needs no root.
   docs/CLI.md says how.

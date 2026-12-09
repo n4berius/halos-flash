@@ -320,7 +320,9 @@ install -D -m 0755 halos-client-<release>-linux-amd64/halos ~/.local/bin/halos
 
 On an ARM64 laptop, use the `arm64` files. Make sure that `~/.local/bin` is in your `PATH`. To
 install it for all users of the laptop, use `sudo install -m 0755 <folder>/halos
-/usr/local/bin/halos`. The program is for Linux only. Builds for macOS and Windows are not
+/usr/local/bin/halos`. The download is a client-only build: it has `halos remote` and
+`halos version` (the release it came from), but not the commands of the machine. The program is
+for Linux only. Builds for macOS and Windows are not
 available yet.
 
 1. On the machine, invite the laptop. On the console, go to Settings, "Remote access
