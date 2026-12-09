@@ -100,8 +100,8 @@ if [ "${mem_gib:-0}" -lt 100 ]; then
   esac
   # With no choice (auto) the 27B is what memory wanted, so it isn't ready yet.
   choice="$(head -n 1 "${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
-  hint="serve Qwen3.8-27B (sudo halogenctl flash use auto) or Qwen4-35B-A3B (sudo halogenctl flash pull 35b-a3b, then flash use 35b-a3b)"
-  [ -n "$choice" ] && [ "$choice" != auto ] || hint="let Qwen3.8-27B download: sudo halos fetch-logs (or sudo halogenctl flash pull 27b)"
+  hint="serve Qwen3.8-27B (sudo halos flash use auto) or Qwen4-35B-A3B (sudo halos flash pull 35b-a3b, then flash use 35b-a3b)"
+  [ -n "$choice" ] && [ "$choice" != auto ] || hint="let Qwen3.8-27B download: sudo halos fetch-logs (or sudo halos flash pull 27b)"
   [[ "$mid" == qwen3.8-27b-* || "$mid" == qwen4-35b-a3b* ]] \
     || fail "the OS sees ${mem_gib:-0} GiB, too little for the Flash model. Set the BIOS UMA frame buffer to its explicit minimum, not Auto, or $hint"
 fi

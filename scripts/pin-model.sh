@@ -1,9 +1,9 @@
 #!/bin/bash
 # Pins one of Peonist's other models to one commit of its repository, with the sha256 of every
 # file the pull can take: the .hgn files in the top folder and the tokenizer/ files.
-#   27B: Qwen3.8-27B (halogenctl flash pull 27b, and the fetch on a machine short of memory),
+#   27B: Qwen3.8-27B (halos flash pull 27b, and the fetch on a machine short of memory),
 #        HALOGEN_27B_REPO, _REVISION, _SHA256 in versions.env
-#   35B: Qwen4-35B-A3B (halogenctl flash pull 35b-a3b), HALOGEN_35B_REPO, _REVISION, _SHA256
+#   35B: Qwen4-35B-A3B (halos flash pull 35b-a3b), HALOGEN_35B_REPO, _REVISION, _SHA256
 # Writes <model>_REVISION and <model>_SHA256 in versions.env. Needs the network.
 # Usage: scripts/pin-model.sh 27B|35B [<branch, tag or commit>]   (default main)
 # scripts/halogen-update.sh runs it for both, so every Halogen update moves the pins to the

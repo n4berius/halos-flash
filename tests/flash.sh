@@ -1,5 +1,5 @@
 #!/bin/bash
-# halogenctl flash pull and verify's helper against fake podman (hf, Python, Halogen's tools).
+# halos flash pull and verify's helper against fake podman (hf, Python, Halogen's tools).
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -141,7 +141,7 @@ timeout 60 "$tool" pull someone/My-Flash-HGN --as mine > "$work/out" 2>&1 || fai
 { [ "$(stat -c %h "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn")" = 1 ] && [ "$(cat "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn")" = official ] &&
   [ ! -e "$d/old-drafter.hgn" ] && [ "$(cat "$d/qwen38-flash-next-drafter-r2.hgn")" = drafter ]; } || fail "a hard link or FIFO at a draft head's name survived"
 rm "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
-grep -q 'sudo halogenctl flash drafter mine qwen38-flash-next-drafter-r2.hgn' "$work/out" || fail "the pull doesn't say how to use its draft head"
+grep -q 'sudo halos flash drafter mine qwen38-flash-next-drafter-r2.hgn' "$work/out" || fail "the pull doesn't say how to use its draft head"
 # A copy of the official draft head is copied (its own file, no link), not downloaded.
 printf 'drafter' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
 pull someone/My-Flash-HGN --as mine2 || fail "a pull with the official draft head failed"
@@ -436,7 +436,7 @@ if pull 27b --as p27; then fail "a 27B at another commit than the pinned one was
 grep -q 'not the pinned fedcba98' "$work/out" || fail "the commit mismatch wasn't explained"
 pin27 someone/Plain-27B
 if pull 27b --as p27 --revision main; then fail "flash pull 27b took --revision"; fi
-grep -q 'sudo halogenctl flash pull someone/Plain-27B --revision <rev>' "$work/out" || fail "the --revision refusal didn't name the way"
+grep -q 'sudo halos flash pull someone/Plain-27B --revision <rev>' "$work/out" || fail "the --revision refusal didn't name the way"
 sed -i '/^HALOGEN_27B_/d' "$work/release.env"
 if pull 27b --as p27; then fail "flash pull 27b ran without a pin"; fi
 grep -q 'pins no Qwen3.8-27B' "$work/out" || fail "the missing pin wasn't explained"

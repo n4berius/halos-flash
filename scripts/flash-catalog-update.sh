@@ -144,7 +144,7 @@ fi
 {
   echo "Moves the pins in halOS's list of Flash checkpoints (\`files/usr/share/halogen/flash-catalog\`) to each repository's newest commit, adds the same authors' new Halogen checkpoints, and writes the hash of each of their files (\`flash-catalog.sums\`)."
   echo
-  echo "A pull of a listed checkpoint (\`sudo halogenctl flash pull <name>\`, the settings screen) takes exactly the pinned commit, so a new commit reaches machines only through this list. Look at what changed in each repository before merging. A checkpoint already downloaded stays as it is; pulling it again takes the new commit."
+  echo "A pull of a listed checkpoint (\`sudo halos flash pull <name>\`, the settings screen) takes exactly the pinned commit, so a new commit reaches machines only through this list. Look at what changed in each repository before merging. A checkpoint already downloaded stays as it is; pulling it again takes the new commit."
   if [ "${#moved[@]}" -gt 0 ]; then
     echo; echo "| Checkpoint | Repository | Commit |"; echo "|---|---|---|"; printf '%s\n' "${moved[@]}"
   fi

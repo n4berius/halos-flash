@@ -1,13 +1,13 @@
 #!/bin/bash
 # Your own Flash checkpoints in /srv/models/flash/<name>, beside the official one. Runs as
-# the halogen user; halogenctl flash pull and flash verify start it.
+# the halogen user; halos flash pull and flash verify start it.
 #   flash-checkpoint pull <hf-repo>|<listed name>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]
 #   flash-checkpoint verify <name>
-#   flash-checkpoint use <name>|official    (halogenctl flash use, after it asked; writes the choice)
-#   flash-checkpoint remove <name>          (halogenctl flash remove, after it asked)
+#   flash-checkpoint use <name>|official    (halos flash use, after it asked; writes the choice)
+#   flash-checkpoint remove <name>          (halos flash remove, after it asked)
 #   flash-checkpoint check-prepare <name>   (checks the name, downloads the test text)
 #   flash-checkpoint check <name>           (halogenctl stops Halogen first: ppl needs the GPU)
-#   flash-checkpoint convert-clear <name>   (halogenctl flash convert-stop: a GGUF pull's leftovers)
+#   flash-checkpoint convert-clear <name>   (halos flash convert-stop: a GGUF pull's leftovers)
 # Everything runs in the pinned Halogen image: hf and Python list and download, and Halogen's
 # own tools read the checkpoint back. Only the files Halogen loads are downloaded.
 set -uo pipefail
@@ -51,7 +51,7 @@ gpu_work() {
     echo "Waiting for a flash check to finish using the GPU..."
     flock 6 || die "Can't take the GPU lock in $state."
   else
-    flock -n 6 || { echo "A GGUF conversion is using the GPU (halogenctl flash pull). Wait for it to end, then try again." >&2; exit 75; }
+    flock -n 6 || { echo "A GGUF conversion is using the GPU (halos flash pull). Wait for it to end, then try again." >&2; exit 75; }
   fi
 }
 # Says who holds a pull lock: the process group written in it, with a way to stop it, when that
@@ -384,7 +384,7 @@ check_prepare() {
   local name="$1" info="$models/flash/$1/halos.info" file
   file="$(info_get "$info" checkpoint)"
   if ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] || [ ! -f "$models/flash/$name/$file" ]; then die "$name is missing its checkpoint file; pull it again."; fi
-  [ "$(info_get "$info" verified)" = pass ] || die "$name has not passed Halogen's verify: sudo halogenctl flash verify $name"
+  [ "$(info_get "$info" verified)" = pass ] || die "$name has not passed Halogen's verify: sudo halos flash verify $name"
   [ -f "$models/tokenizer/tokenizer.json" ] || die "the official tokenizer is missing; let the download finish (sudo halos fetch-logs)"
   mkdir -p "$check_dir" || die "cannot create $check_dir"
   get_corpus || exit 1
@@ -593,7 +593,7 @@ gguf_pull() {
     die "$base is a quantization Halogen can't read (it refuses Q4_1, Q2_K, Q3_K, IQ1, IQ2, plain Q5_0 and Q6_K builds, and full precision).
 Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list: https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/gguf.md"
   fi
-  [ ! -e "$dir" ] || die "$dir already exists. Pick another name with --as, or remove it first: sudo halogenctl flash remove $name"
+  [ ! -e "$dir" ] || die "$dir already exists. Pick another name with --as, or remove it first: sudo halos flash remove $name"
 
   # The engine's draft head, from Halogen's weights repository at the revision this release pins.
   ufiles="$files"; ucommit="$commit"
@@ -607,7 +607,7 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   work="$convert_dir/$name"; src="$work/gguf"; hd="$work/head"; out="$work/out/$name"
   if [ -e "$convert_dir" ] && ! plain_dir "$convert_dir"; then die "$convert_dir isn't a plain folder under $models (a link stands in its path)."; fi
   if [ -e "$work/convert.info" ]; then
-    die "Full-precision weights an older halOS downloaded to convert are stored under the name $name. Pick another name with --as, or delete them: sudo halogenctl flash convert-stop $name"
+    die "Full-precision weights an older halOS downloaded to convert are stored under the name $name. Pick another name with --as, or delete them: sudo halos flash convert-stop $name"
   fi
   # Shards an earlier pull of another repository, commit or build left under this name go first;
   # those of the same build are kept, so a pull that failed resumes without a new download.
@@ -679,13 +679,13 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   if [ "$rc" = 137 ]; then
     die "The conversion ran out of memory. Stop Halogen for the few minutes it takes (sudo halos stop), pull again (the download is kept), then: sudo halos start"
   elif [ "$rc" != 0 ]; then
-    die "Halogen's convert failed (above). The download stays in $src: pull again to retry, or delete it: sudo halogenctl flash convert-stop $name"
+    die "Halogen's convert failed (above). The download stays in $src: pull again to retry, or delete it: sudo halos flash convert-stop $name"
   fi
   # Only the checkpoint goes into place.
   open_up "$out" || exit 1
   find "$out" -mindepth 1 -maxdepth 1 ! -name model.hgn -exec rm -rf -- {} + || exit 1
   if [ -L "$out/model.hgn" ] || [ ! -f "$out/model.hgn" ] || [ "$(head -c 4 "$out/model.hgn")" != HGN1 ]; then
-    die "Halogen's convert wrote no checkpoint. The download stays in $src: pull again to retry, or delete it: sudo halogenctl flash convert-stop $name"
+    die "Halogen's convert wrote no checkpoint. The download stays in $src: pull again to retry, or delete it: sudo halos flash convert-stop $name"
   fi
   # Whatever mode the container gave it (a setuid or executable bit), it is plain data.
   chmod 0640 -- "$out/model.hgn" || die "Couldn't set $out/model.hgn's mode."
@@ -702,26 +702,26 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   # The download goes only once the result passed: a verify that fails for another reason (the
   # official tokenizer missing, say) must not cost the next pull a new download.
   if ! verify_dir "$name"; then
-    die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halogenctl flash remove $name
-The download stays in $src; delete it with: sudo halogenctl flash convert-stop $name"
+    die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halos flash remove $name
+The download stays in $src; delete it with: sudo halos flash convert-stop $name"
   fi
   if [ "$keep_gguf" = 1 ]; then
     open_up "$hd"; open_up "$work/out"; rm -rf -- "$hd" "$work/out"
-    echo "The GGUF stays in $src (--keep-gguf). Delete it with: sudo halogenctl flash convert-stop $name"
+    echo "The GGUF stays in $src (--keep-gguf). Delete it with: sudo halos flash convert-stop $name"
   else
     open_up "$work"; rm -rf -- "$work"
   fi
   echo "$name is ready: $key from $repo at commit ${commit:0:12}, converted by Halogen and checked by its verify."
   echo "Halogen's draft head is folded in, and it has no vision tower (it answers text only)."
-  echo "To compare its quality with the official checkpoint: sudo halogenctl flash check $name"
+  echo "To compare its quality with the official checkpoint: sudo halos flash check $name"
   echo "name=$name"
 }
 
 case "${1:-}" in
   check|check-prepare)
     name="${2:-}"
-    valid_name "$name" || die "usage: halogenctl flash check <name>, as sudo halogenctl flash list shows it"
-    [ -f "$models/flash/$name/halos.info" ] || die "No checkpoint called $name. See: sudo halogenctl flash list"
+    valid_name "$name" || die "usage: halos flash check <name>, as sudo halos flash list shows it"
+    [ -f "$models/flash/$name/halos.info" ] || die "No checkpoint called $name. See: sudo halos flash list"
     if [ -L "$models/flash/$name" ] || [ -L "$models/flash/$name/halos.info" ]; then die "$models/flash/$name holds links; pull it again."; fi
     name_lock "$name"
     # The check measures against the official Qwen3.8-Flash-Next checkpoint: another model's
@@ -734,25 +734,25 @@ case "${1:-}" in
     exit 0 ;;
   verify)
     name="${2:-}"
-    valid_name "$name" || die "usage: halogenctl flash verify <name>, as sudo halogenctl flash list shows it"
-    [ -f "$models/flash/$name/halos.info" ] || die "No checkpoint called $name. See: sudo halogenctl flash list"
+    valid_name "$name" || die "usage: halos flash verify <name>, as sudo halos flash list shows it"
+    [ -f "$models/flash/$name/halos.info" ] || die "No checkpoint called $name. See: sudo halos flash list"
     name_lock "$name"
     if verify_dir "$name"; then echo "$name passed Halogen's verify."
-    else die "$name failed Halogen's verify (above), so it can't be used. Pull it again, or remove it: sudo halogenctl flash remove $name"; fi
+    else die "$name failed Halogen's verify (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"; fi
     exit 0 ;;
   use)
     # Under the name's lock, after halogenctl asked: the checks it made before asking are made
     # again, since a pull, a removal or a failed verify may have come in between (#119).
     name="${2:-}"
     if [ "$name" != official ] && [ "$name" != auto ]; then
-      valid_name "$name" || die "usage: halogenctl flash use <name>|official|auto"
+      valid_name "$name" || die "usage: halos flash use <name>|official|auto"
       name_lock "$name"
       d="$models/flash/$name"
       if ! plain_dir "$d" || [ ! -f "$d/halos.info" ] || [ -L "$d/halos.info" ]; then
-        die "No checkpoint called $name (any more). See: sudo halogenctl flash list"
+        die "No checkpoint called $name (any more). See: sudo halos flash list"
       fi
       if [ "$(info_get "$d/halos.info" verified)" != pass ]; then
-        die "$name has not passed Halogen's verify (any more), so it can't be used. Check it: sudo halogenctl flash verify $name"
+        die "$name has not passed Halogen's verify (any more), so it can't be used. Check it: sudo halos flash verify $name"
       fi
     fi
     # Written fresh, never through whatever stands at the name; -T, or a folder there would
@@ -769,11 +769,11 @@ case "${1:-}" in
     # by the pull, which checked it against the repository's hash). Under the name's lock, so a
     # removal or a new pull can't come between the check and the write.
     name="${2:-}"; want="${3:-}"
-    if ! valid_name "$name" || ! [[ "$want" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then die "usage: halogenctl flash drafter <name> official|official-r2|off|<file>"; fi
+    if ! valid_name "$name" || ! [[ "$want" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then die "usage: halos flash drafter <name> official|official-r2|off|<file>"; fi
     name_lock "$name"
     d="$models/flash/$name"
     if ! plain_dir "$d" || [ ! -f "$d/halos.info" ] || [ -L "$d/halos.info" ]; then
-      die "No checkpoint called $name (any more). See: sudo halogenctl flash list"
+      die "No checkpoint called $name (any more). See: sudo halos flash list"
     fi
     # The 27B's engine takes no draft head file (its entrypoint's drafter_head skips it), and the
     # 35B-A3B's entrypoint finds its own beside it (qwen4-35b-a3b-drafter-v2.hgn, else -v1): render-config
@@ -804,12 +804,12 @@ case "${1:-}" in
     # the one chosen meanwhile (#119). As halogen, so a link can't steer the removal.
     name="${2:-}"
     # auto and the family names: a folder pulled under that name before it became flash use's word.
-    valid_name "$name" || case "$name" in auto|flash-next|27b|35b-a3b) true ;; *) false ;; esac || die "usage: halogenctl flash remove <name> (the official checkpoint is always kept)"
+    valid_name "$name" || case "$name" in auto|flash-next|27b|35b-a3b) true ;; *) false ;; esac || die "usage: halos flash remove <name> (the official checkpoint is always kept)"
     name_lock "$name"
     d="$models/flash/$name"
-    plain_dir "$d" || die "No checkpoint called $name (any more). See: sudo halogenctl flash list"
+    plain_dir "$d" || die "No checkpoint called $name (any more). See: sudo halos flash list"
     if [ "$(head -n 1 -- "$flash_choice" 2> /dev/null | tr -cd 'A-Za-z0-9._-')" = "$name" ] || [ "$(served_name)" = "$name" ]; then
-      die "$name is the active checkpoint (chosen meanwhile, or by memory). Switch first: sudo halogenctl flash use official"
+      die "$name is the active checkpoint (chosen meanwhile, or by memory). Switch first: sudo halos flash use official"
     fi
     rm -rf -- "$d" || die "Couldn't delete all of $d."
     # A checkpoint pulled later under the same name starts with the official draft head.
@@ -817,11 +817,11 @@ case "${1:-}" in
     echo "Deleted $name."
     exit 0 ;;
   convert-clear)
-    # halogenctl flash convert-stop <name>, after it asked: what a GGUF pull (or an older halOS's
+    # halos flash convert-stop <name>, after it asked: what a GGUF pull (or an older halOS's
     # flash convert) left
     # in flash/.convert/<name>, deleted under the name's lock, so never under a running one.
     name="${2:-}"
-    valid_name "$name" || die "usage: halogenctl flash convert-stop [<name>]"
+    valid_name "$name" || die "usage: halos flash convert-stop [<name>]"
     name_lock "$name"
     d="$convert_dir/$name"
     { [ -e "$convert_dir" ] || [ -L "$convert_dir" ]; } || die "Nothing downloaded for $name."
@@ -848,7 +848,7 @@ while [ $# -gt 0 ]; do
 done
 # A name from halOS's list (flash-catalog): its repository, exact commit and checkpoint file, into
 # the folder of that name. The commit is what halOS reviewed; another one, file or name is a pull
-# by repository (sudo halogenctl flash pull <repo> --revision <rev> --file <f> --as <name>).
+# by repository (sudo halos flash pull <repo> --revision <rev> --file <f> --as <name>).
 cat_rev=""; cat_line=""; cat_pins=""
 [[ "$repo" == */* ]] || cat_line="$(catalog_line "$repo")"
 if [ -n "$cat_line" ]; then
@@ -858,7 +858,7 @@ if [ -n "$cat_line" ]; then
     27b|35b-a3b) repo="$c_repo" ;;
     */*)
       if [ "$revision_given" = 1 ] || [ -n "$want_file" ] || [ -n "$name" ]; then
-        die "$c_name is pulled as halOS lists it: $c_repo at commit ${c_rev}, file $c_file. For anything else, name the repository: sudo halogenctl flash pull $c_repo --revision <rev> --file <file> --as <name>"
+        die "$c_name is pulled as halOS lists it: $c_repo at commit ${c_rev}, file $c_file. For anything else, name the repository: sudo halos flash pull $c_repo --revision <rev> --file <file> --as <name>"
       fi
       repo="$c_repo"; name="$c_name"; want_file="$c_file"
       if [ "$c_rev" = weights ]; then revision="${HALOGEN_WEIGHTS_REVISION:-}"; else revision="$c_rev"; fi
@@ -888,13 +888,13 @@ case "$repo" in
     if [ -z "$pin_repo" ] || ! [[ "$pin_rev" =~ ^[0-9a-f]{40}$ ]] || [ -z "$pin_sums" ]; then
       die "This release pins no $label download (release.env has no HALOGEN_${pin}_* lines)."
     fi
-    [ "$revision_given" = 0 ] || die "$repo is the commit this release pins ($pin_rev). For another revision, name the repository: sudo halogenctl flash pull $pin_repo --revision <rev> --as <name>"
+    [ "$revision_given" = 0 ] || die "$repo is the commit this release pins ($pin_rev). For another revision, name the repository: sudo halos flash pull $pin_repo --revision <rev> --as <name>"
     repo="$pin_repo"; revision="$pin_rev"; name="${name:-$(model_of_family "$pin_fam")}" ;;
 esac
 case "$repo" in
   */*) ;;
-  *) [ -z "$repo" ] || [ ! -f "$catalog" ] || die "halOS knows no checkpoint called $repo. The ones it knows: sudo halogenctl flash list --all; or name a Hugging Face repository (someone/My-Flash-HGN)."
-     die "usage: halogenctl flash pull <hf-repo, such as someone/My-Flash-HGN; a name from flash list --all; or 27b for Peonist's Qwen3.8-27B, 35b-a3b for its Qwen4-35B-A3B> [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]" ;;
+  *) [ -z "$repo" ] || [ ! -f "$catalog" ] || die "halOS knows no checkpoint called $repo. The ones it knows: sudo halos flash list --all; or name a Hugging Face repository (someone/My-Flash-HGN)."
+     die "usage: halos flash pull <hf-repo, such as someone/My-Flash-HGN; a name from flash list --all; or 27b for Peonist's Qwen3.8-27B, 35b-a3b for its Qwen4-35B-A3B> [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]" ;;
 esac
 [[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "'$repo' is not a Hugging Face repository name"
 [[ "$revision" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "'$revision' is not a branch, tag or commit"
@@ -905,7 +905,7 @@ podman rm -f -i -t 0 "halogen-pull-flash-$name" > /dev/null 2>&1 || true
 dir="$models/flash/$name"
 info="$dir/halos.info"
 if [ -f "$info" ] && [ "$(info_get "$info" repo)" != "$repo" ]; then
-  die "$name already holds $(info_get "$info" repo). Pick another name with --as, or remove it first: sudo halogenctl flash remove $name"
+  die "$name already holds $(info_get "$info" repo). Pick another name with --as, or remove it first: sudo halos flash remove $name"
 fi
 
 list_repo "$repo" "$revision"
@@ -1002,7 +1002,7 @@ companions() {
   else
     ck_vision="$vision"
     # Draft head files the repository ships beside the checkpoint (a third party's drafter). They
-    # are downloaded and checked like the rest, but used only after sudo halogenctl flash drafter
+    # are downloaded and checked like the rest, but used only after sudo halos flash drafter
     # <name> <file>: by default the official draft head drafts.
     mapfile -t drafters < <(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$' || true)
   fi
@@ -1030,7 +1030,7 @@ if [ "$need" -gt "$(( ${free:-0} - 1073741824 ))" ]; then
 fi
 
 if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')" = "$name" ] || [ "$(served_name)" = "$name" ]; then
-  die "$name is the checkpoint Halogen serves. Switch first (sudo halogenctl flash use official), then pull it again."
+  die "$name is the checkpoint Halogen serves. Switch first (sudo halos flash use official), then pull it again."
 fi
 mk_plain "$dir" || die "$dir isn't a plain folder under $models (a link stands in its path). Remove the link, then pull again."
 # A table an earlier pull hard-linked to the official one goes before the download container
@@ -1161,7 +1161,7 @@ elif [ "$own_table" = 0 ]; then
   die "$checkpoint needs a lookup table ($table) beside it, and $repo has none. It can't run."
 else
   echo "Note: Halogen couldn't say whether $checkpoint needs a lookup table, and $repo has none." \
-       "If Halogen asks for one at start, go back with: sudo halogenctl flash use official"
+       "If Halogen asks for one at start, go back with: sudo halos flash use official"
 fi
 fi
 [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null
@@ -1282,7 +1282,7 @@ fi
   echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
 
 if ! verify_dir "$name"; then
-  die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halogenctl flash remove $name"
+  die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halos flash remove $name"
 fi
 echo "$name is ready: $checkpoint from $repo at commit ${commit:0:12}, checked by Halogen's verify."
 if [ "$fam" = 35b-a3b ] && [ ! -f "$dir/$vision35" ]; then
@@ -1290,6 +1290,6 @@ if [ "$fam" = 35b-a3b ] && [ ! -f "$dir/$vision35" ]; then
 fi
 if [ "${#drafters[@]}" -gt 0 ] && [ "$fam" = flash-next ]; then
   echo "$repo also ships its own draft head: ${drafters[*]}. Halogen's official draft head drafts by default;"
-  echo "to try the repository's instead: sudo halogenctl flash drafter $name ${drafters[0]}"
+  echo "to try the repository's instead: sudo halos flash drafter $name ${drafters[0]}"
 fi
 echo "name=$name"

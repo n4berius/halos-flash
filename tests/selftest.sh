@@ -679,7 +679,7 @@ expect '^INFO flash: serving the official Flash checkpoint'
 # No choice on a small machine: memory chose the 27B, or wanted it and it isn't there yet.
 FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, so Halogen serves qwen3.8-27b (x)\nHALOGEN_CHECKPOINT=/models/flash/qwen3.8-27b/model.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO flash: chosen by memory: serving qwen3.8-27b \(the OS sees 62 GiB'
-FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, but qwen3.8-27b isn\'t downloaded yet (sudo halogenctl flash pull 27b); using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
+FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, but qwen3.8-27b isn\'t downloaded yet (sudo halos flash pull 27b); using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN flash: chosen by memory, but Halogen serves the official one: the OS sees 62 GiB.*isn't downloaded yet"
 FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, so Halogen serves qwen3.8-27b (x)\nhalogen-config: qwen3.8-27b has not passed Halogen\'s verify; using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN flash: chosen by memory, but Halogen serves the official one: qwen3.8-27b has not passed"
@@ -707,7 +707,7 @@ export FAKE_RENDER=HALOGEN_CHECKPOINT=/models/flash/mine/model.hgn
 "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO flash: serving your own Flash checkpoint mine \(someone/Mine-HGN\)'
 FAKE_STATE=failed "$selftest" > "$work/out" 2>&1 || true
-expect '^WARN flash: .*mine.*sudo halogenctl flash use official'
+expect '^WARN flash: .*mine.*sudo halos flash use official'
 FAKE_RENDER=$'halogen-config: mine has not passed the check; using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN flash: you chose your own Flash checkpoint mine, but Halogen serves the official one: mine has not passed'
 grep -q "runuser -u halogen -- head -n 1 $work/configs/flash-checkpoint" "$work/runuser.log" || { echo "the choice was read as root" >&2; exit 1; }

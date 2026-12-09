@@ -418,7 +418,7 @@ func TestFlashOnDisk(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("%s: %v", name, err)
 		}
-		if err != nil && !strings.Contains(err.Error(), "sudo halogenctl flash use "+name) {
+		if err != nil && !strings.Contains(err.Error(), "sudo halos flash use "+name) {
 			t.Errorf("%s: no command in %v", name, err)
 		}
 	}

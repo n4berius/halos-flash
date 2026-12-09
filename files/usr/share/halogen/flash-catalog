@@ -1,4 +1,4 @@
-# Flash checkpoints halOS knows, for sudo halogenctl flash pull <name>, flash list, flash use and the
+# Flash checkpoints halOS knows, for sudo halos flash pull <name>, flash list, flash use and the
 # settings screen. Tab-separated, one checkpoint per line:
 #   name  family  by  repository  revision  file  licence  access  GiB  about
 # name: the folder under /srv/models/flash (and the model name apps use for a third party's).

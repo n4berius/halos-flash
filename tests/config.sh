@@ -284,7 +284,7 @@ sed -i 's/^verified=.*/verified=fail/' "$work/models/flash/qwen3.8-27b/halos.inf
 auto_case 65536000 - "$official" "a 27B that failed verify was served"
 rm -rf "$work/models/flash/qwen3.8-27b"
 auto_case 65536000 - "$official" "a missing 27B didn't fall back to the official one"
-grep -q "qwen3.8-27b isn't downloaded yet (sudo halogenctl flash pull 27b); using the official one" "$work/log" || { cat "$work/log" >&2; echo "auto: a missing 27B wasn't said" >&2; exit 1; }
+grep -q "qwen3.8-27b isn't downloaded yet (sudo halos flash pull 27b); using the official one" "$work/log" || { cat "$work/log" >&2; echo "auto: a missing 27B wasn't said" >&2; exit 1; }
 printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; rm -f "$work/flash-checkpoint"
 echo "ok: with no choice, a machine under 100 GiB serves Qwen3.8-27B when it is there, and flash use official wins"
 

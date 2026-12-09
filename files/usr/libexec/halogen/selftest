@@ -197,7 +197,7 @@ else
   [[ ! "$mem_choice" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || mem_model="$(as_owner sed -n 's/^model=//p' "$models/flash/$mem_choice/halos.info" | tail -n 1 | tr -cd 'a-z0-9.-')"
   case "$mem_model" in
     qwen3.8-27b|qwen4-35b-a3b) say WARN memory "the OS sees ${mem_gib:-0} GiB, too little for the Flash model; you chose $mem_choice, which fits. On a 128 GB machine, set the BIOS UMA frame buffer to its minimum, not Auto" ;;
-    *) say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halogenctl flash use auto, or Qwen4-35B-A3B: sudo halogenctl flash use 35b-a3b)" ;;
+    *) say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halos flash use auto, or Qwen4-35B-A3B: sudo halos flash use 35b-a3b)" ;;
   esac
 fi
 
@@ -735,7 +735,7 @@ else
   case "$label" in *container_file_t*|'') say PASS folder-flash "$d is ready for your own Flash checkpoints" ;;
     *) say FAIL folder-flash "$d has SELinux label $label, not container_file_t" ;; esac
 fi
-# Which Flash checkpoint Halogen serves (halogenctl flash use), read as halogen like the rest.
+# Which Flash checkpoint Halogen serves (halos flash use), read as halogen like the rest.
 flash="$(as_owner head -n 1 "$configs/flash-checkpoint" | tr -cd 'A-Za-z0-9._-')"
 if [ "$flash" = official ]; then say INFO flash "serving the official Flash checkpoint"
 elif [ -z "$flash" ] || [ "$flash" = auto ]; then
@@ -760,7 +760,7 @@ else
   elif [ -z "$why" ]; then why="see sudo halos config"; fi
   if [ -n "$why" ]; then say WARN flash "you chose your own Flash checkpoint $flash, but Halogen serves the official one: $why"
   elif [ "${running:-1}" = 1 ]; then say INFO flash "serving your own Flash checkpoint $flash${from:+ ($from)}"
-  else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halos logs), go back: sudo halogenctl flash use official"; fi
+  else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halos logs), go back: sudo halos flash use official"; fi
 fi
 # The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
 # models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
@@ -789,11 +789,11 @@ if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
     "halogen: draft head qwen4-35b-a3b-drafter-v2.hgn"*)
       say PASS draft-head "Halogen drafts with Qwen4-35B-A3B's own draft head (qwen4-35b-a3b-drafter-v2.hgn)" ;;
     "halogen: draft head qwen4-35b-a3b-drafter-v1.hgn"*)
-      say INFO draft-head "Halogen drafts with Qwen4-35B-A3B's older draft head (qwen4-35b-a3b-drafter-v1.hgn); Halogen 0.22.4's -v2 is about 4% faster: switch to another checkpoint and pull this one again, if its repository has -v2 (Peonist's: sudo halogenctl flash pull 35b-a3b)" ;;
+      say INFO draft-head "Halogen drafts with Qwen4-35B-A3B's older draft head (qwen4-35b-a3b-drafter-v1.hgn); Halogen 0.22.4's -v2 is about 4% faster: switch to another checkpoint and pull this one again, if its repository has -v2 (Peonist's: sudo halos flash pull 35b-a3b)" ;;
     "halogen: overlay /models/qwen38-flash-next-drafter-r2.hgn")
-      say INFO draft-head "Halogen drafts with Halogen 0.20.6's official draft head (qwen38-flash-next-drafter-r2.hgn, flash drafter official-r2; sudo halogenctl flash drafter <name> official goes back)" ;;
+      say INFO draft-head "Halogen drafts with Halogen 0.20.6's official draft head (qwen38-flash-next-drafter-r2.hgn, flash drafter official-r2; sudo halos flash drafter <name> official goes back)" ;;
     "halogen: overlay /models/flash/"*)
-      say INFO draft-head "Halogen drafts with ${dh#halogen: overlay /models/flash/}, a draft head shipped with your checkpoint (sudo halogenctl flash drafter <name> official goes back)" ;;
+      say INFO draft-head "Halogen drafts with ${dh#halogen: overlay /models/flash/}, a draft head shipped with your checkpoint (sudo halos flash drafter <name> official goes back)" ;;
     *"is not in"*)
       if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halos restart fetches it"; fi ;;
     "") if [ "$served_model" = qwen3.8-27b ]; then

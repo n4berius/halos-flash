@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the settings Halogen receives from /srv/configs/halogen.env. Only options this
 # image allows pass through, so a typo or a locked setting cannot reach the server.
-# The Flash checkpoint comes from /srv/configs/flash-checkpoint, which only halogenctl flash use
+# The Flash checkpoint comes from /srv/configs/flash-checkpoint, which only halos flash use
 # writes: the official one, or a checkpoint flash pull downloaded and Halogen's verify passed.
 # With no choice there (or auto), it goes by memory: under 100 GiB, Qwen3.8-27B (qwen3.8-27b).
 # Request records (#107) are on only while sudo halos records on has mounted /srv/logs/halogen
@@ -16,7 +16,7 @@
 # Halogen's own draft head file (qwen38-flash-next-drafter-r2-ht4.hgn) drafts beside the official
 # checkpoint on its own, and halOS names it for your own checkpoints too (HALOGEN_CK_OVERLAY, with
 # the two rules Halogen's entrypoint sets beside it), unless /srv/configs/flash-drafter (sudo
-# halogenctl flash drafter <name> ...) says off (the checkpoint's built-in head), official-r2
+# halos flash drafter <name> ...) says off (the checkpoint's built-in head), official-r2
 # (Halogen 0.20.6's qwen38-flash-next-drafter-r2.hgn, still in /srv/models) or names a draft head
 # file the checkpoint's repository ships.
 # The model id (HALOGEN_MODEL_ID, what /v1/models lists and apps name) follows the checkpoint
@@ -111,9 +111,9 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
   if [ "${mem_gib:-0}" -gt 0 ] && [ "$mem_gib" -lt "$flash_min_gib" ]; then
     choice="$auto_small"
     if [ -f "$models/flash/$choice/halos.info" ]; then
-      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, so Halogen serves $choice (sudo halogenctl flash use official chooses Flash)" >&2
+      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, so Halogen serves $choice (sudo halos flash use official chooses Flash)" >&2
     else
-      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, but $choice isn't downloaded yet (sudo halogenctl flash pull 27b); using the official one" >&2
+      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, but $choice isn't downloaded yet (sudo halos flash pull 27b); using the official one" >&2
       choice=official
     fi
   else
@@ -163,7 +163,7 @@ case "$choice" in
       if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
         if [ "$own_fam" = 35b-a3b ]; then
           # Pulled before Halogen 0.22.2 gave the 35B-A3B images: a pull again adds the tower.
-          ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off (to get it: switch to another checkpoint, then sudo halogenctl flash pull 35b-a3b, or pull $choice's repository again)"
+          ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off (to get it: switch to another checkpoint, then sudo halos flash pull 35b-a3b, or pull $choice's repository again)"
         else
           ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off"
         fi
@@ -244,7 +244,7 @@ elif [ -n "${own_dir:-}" ]; then
   # (FLAGS.md: with a w4b-style one it selects the precision sidecar). Halogen's verify run by halOS
   # records that (flash pull, flash verify).
   elif [ "$(sed -n 's/^own_precision=//p' "$own_dir/halos.info" 2>/dev/null | tail -n 1)" != 1 ]; then
-    echo "halogen-config: $choice: halOS doesn't know yet whether it carries its own precision, so its built-in head drafts (sudo halogenctl flash verify $choice finds out)" >&2
+    echo "halogen-config: $choice: halOS doesn't know yet whether it carries its own precision, so its built-in head drafts (sudo halos flash verify $choice finds out)" >&2
   else
     if [ "$want" = official-r2 ]; then
       # Halogen 0.20.6's official draft head, if it is still in /srv/models (the fetch checks its

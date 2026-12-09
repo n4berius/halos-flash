@@ -272,7 +272,8 @@ f systemd-run 'case "$*" in
     echo "Downloading..."; echo "name=mine" ;;
   *flash-checkpoint*verify*) echo "verify $*" >> "$FAKE/log" ;;
   *flash-checkpoint\ check-prepare*) echo "prepare $*" >> "$FAKE/log"; [ -z "${FAKE_PREPARE_FAILS:-}" ] || exit 1 ;;
-  *flash-checkpoint\ check*) echo "check $*" >> "$FAKE/log"; echo $'"'"'measured \e[2J'"'"'; [ -z "${FAKE_CHECK_FAILS:-}" ] || exit 1 ;;
+  *flash-checkpoint\ check*) echo "check $*" >> "$FAKE/log"; echo $'"'"'measured \e[2J'"'"'; [ -z "${FAKE_CHECK_FAILS:-}" ] || exit 1
+    if [ -n "${FAKE_CHECK_SLOW:-}" ]; then trap "exit 0" INT; : > "$FAKE/measuring"; sleep 2; fi ;;
 esac'
 fm="$work/fmodels"; mkdir -p "$fm/flash/mine" "$fm/flash/broken" "$fm/flash/partial"
 printf 'repo=someone/Mine-HGN\ncommit=0123456789abcdef\ncheckpoint=model.hgn\nverified=pass\nverified_with=0.19.1\n' > "$fm/flash/mine/halos.info"
@@ -333,7 +334,7 @@ rm -f "$work/configs/flash-checkpoint"
 "$ctl" flash list > "$work/out"; grep -qE '^  official .* not downloaded ' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say the Flash model isn't downloaded" >&2; exit 1; }
 rm -rf "$fm/flash/qwen3.8-27b"; printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"
 ok "flash use auto chooses by memory, and flash use official saves a choice over it"
-"$ctl" flash pull someone/Mine-HGN --as mine > "$work/out" 2>/dev/null; grep -q 'sudo halogenctl flash use mine' "$work/out" || { echo "pull doesn't say how to use it" >&2; exit 1; }
+"$ctl" flash pull someone/Mine-HGN --as mine > "$work/out" 2>/dev/null; grep -q 'sudo halos flash use mine' "$work/out" || { echo "pull doesn't say how to use it" >&2; exit 1; }
 "$ctl" flash verify mine > /dev/null; grep -q 'verify mine' "$work/log" || exit 1
 ok "flash lists, switches only to verified checkpoints after asking, never removes the active or official one, all as halogen"
 
@@ -453,10 +454,10 @@ echo official > "$work/configs/flash-checkpoint"
 # (a Flash-Next one once the official tokenizer is there).
 mkdir -p "$fm/tokenizer"; echo '{}' > "$fm/tokenizer/tokenizer.json"
 "$ctl" flash list > "$work/out"
-grep -qE '^  \([0-9]+ more that halOS knows: sudo halogenctl flash list --all\)' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say how many more halOS knows" >&2; exit 1; }
+grep -qE '^  \([0-9]+ more that halOS knows: sudo halos flash list --all\)' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say how many more halOS knows" >&2; exit 1; }
 if grep -q 'CYBER-FROST-3.8-HGN' "$work/out"; then echo "flash list showed a third party's checkpoint that isn't on disk" >&2; exit 1; fi
 "$ctl" flash list --all > "$work/out"
-grep -qE '^  CYBER-FROST-3.8-HGN +- +no +Quat3rnion +not downloaded +sudo halogenctl flash pull CYBER-FROST-3.8-HGN \(62.1 GiB\)' "$work/out" \
+grep -qE '^  CYBER-FROST-3.8-HGN +- +no +Quat3rnion +not downloaded +sudo halos flash pull CYBER-FROST-3.8-HGN \(62.1 GiB\)' "$work/out" \
   || { cat "$work/out" >&2; echo "flash list --all doesn't show a listed checkpoint" >&2; exit 1; }
 grep -qE '^  Qwen3.8-Flash-Next-HGN .*\(62.1 GiB, gated\)' "$work/out" || { cat "$work/out" >&2; echo "flash list --all doesn't mark a gated one" >&2; exit 1; }
 : > "$work/log"
@@ -537,7 +538,7 @@ exec 7> "$work/locks/gpu.lock"; flock -n 7; : > "$work/log"
 if "$ctl" flash check mine --yes > "$work/out" 2>&1; then echo "a second flash check ran beside the first" >&2; exit 1; fi
 if grep -q -e 'stop halogen' -e 'halogen-flash-check' -e '^prepare ' "$work/log"; then echo "a refused check prepared, stopped Halogen or the running check" >&2; exit 1; fi
 if "$ctl" flash use other --yes > "$work/out" 2>&1 || grep -q 'restart halogen.service' "$work/log"; then echo "a switch restarted Halogen during a check" >&2; exit 1; fi
-grep -q 'Another halogenctl command is using the GPU' "$work/out" || { cat "$work/out" >&2; exit 1; }
+grep -q 'Another command is using the GPU' "$work/out" || { cat "$work/out" >&2; exit 1; }
 for cmd in "check mine" "use other"; do
   # shellcheck disable=SC2086 # two words on purpose
   "$ctl" flash $cmd < /dev/null > "$work/out" 2>&1 || true
@@ -572,6 +573,17 @@ grep -q 'left stopped' "$work/out" || { cat "$work/out" >&2; echo "no word that 
 : > "$work/log"
 if FAKE_CHECK_FAILS=1 "$ctl" flash check mine --yes > "$work/out" 2>&1; then echo "a failed check passed" >&2; exit 1; fi
 grep -q 'start halogen.service' "$work/log" || { echo "Halogen stayed stopped after a failed check" >&2; exit 1; }
+# A TERM to halos (a closed SSH session) or a Ctrl-C the measurement handles itself ends the
+# check with 130 once the measurement is over, as bash's trap did, and Halogen comes back.
+for sig in TERM INT; do
+  : > "$work/log"; rm -f "$work/measuring"
+  FAKE_CHECK_SLOW=1 "$ctl" flash check mine --yes > "$work/out" 2>&1 & pid=$!
+  for _ in $(seq 50); do [ -e "$work/measuring" ] && break; sleep 0.1; done
+  [ -e "$work/measuring" ] || { cat "$work/out" >&2; echo "the slow check didn't start" >&2; exit 1; }
+  kill -s "$sig" "$pid"; rc=0; wait "$pid" || rc=$?
+  [ "$rc" = 130 ] || { cat "$work/out" >&2; echo "a $sig during the check ended with $rc, not 130" >&2; exit 1; }
+  grep -q 'start halogen.service' "$work/log" || { echo "Halogen stayed stopped after a $sig during the check" >&2; exit 1; }
+done
 for bad in official ../mine nothing; do
   if "$ctl" flash check "$bad" --yes > "$work/out" 2>&1; then echo "check took $bad" >&2; exit 1; fi
 done
@@ -618,7 +630,7 @@ ok "status and api-key print no control characters the halogen user could have p
 
 # flash convert is gone (bf16-to-hgn dropped): the command is refused with the usage line.
 if "$ctl" flash convert someone/Flash-BF16 --yes > "$work/out" 2>&1; then echo "flash convert still runs" >&2; exit 1; fi
-grep -q 'usage: halogenctl flash pull' "$work/out"; if grep -q 'convert <hf-repo>' "$work/out"; then echo "the usage still offers flash convert" >&2; exit 1; fi
+grep -q 'usage: halos flash pull' "$work/out"; if grep -q 'convert <hf-repo>' "$work/out"; then echo "the usage still offers flash convert" >&2; exit 1; fi
 ok "flash convert is refused, and the usage no longer offers it"
 
 # Request records (#107): on/off is a Quadlet drop-in root writes, then a reload and a restart;

@@ -580,7 +580,7 @@ class Model:
         if v == "fail":
             return False, "failed Halogen's verify"
         if v == "no":
-            return False, "not verified yet: sudo halogenctl flash verify " + name
+            return False, "not verified yet: sudo halos flash verify " + name
         return False, "incomplete pull"
 
     def pull_blocked(self, x):
@@ -1293,13 +1293,13 @@ class Screen:
                     "  Access: " + ("gated: accept its terms on Hugging Face, then sudo halos hf-token"
                                     if lst.access == "gated" else "open: no Hugging Face account needed")]
         out += ["", ("Examples", H), "  Choose it here: Enter or Space, then Review and save",
-                "  Same from a shell: sudo halogenctl flash use %s" % r.name]
+                "  Same from a shell: sudo halos flash use %s" % r.name]
         if lst and r.name != "official" and r.disk == "":
-            out.append("  Download only:    sudo halogenctl flash pull %s" % r.name)
+            out.append("  Download only:    sudo halos flash pull %s" % r.name)
         if r.name != "official":
-            out.append("  Test its quality: sudo halogenctl flash check %s" % r.name)
-            out.append("  Remove it:        sudo halogenctl flash remove %s" % r.name)
-        out.append("  All of them:      sudo halogenctl flash list --all")
+            out.append("  Test its quality: sudo halos flash check %s" % r.name)
+            out.append("  Remove it:        sudo halos flash remove %s" % r.name)
+        out.append("  All of them:      sudo halos flash list --all")
         return r.name, out
 
     def npu_help(self, it):
@@ -1510,7 +1510,7 @@ class Screen:
 
         def header():
             return ["The model Halogen serves on the GPU. Default: official (Peonist's Qwen3.8-Flash-Next).",
-                    "One not on disk is downloaded when you save. Others: sudo halogenctl flash pull <Hugging Face repo>"]
+                    "One not on disk is downloaded when you save. Others: sudo halos flash pull <Hugging Face repo>"]
         start = next((i for i, e in enumerate(entries) if e[0] == "row" and e[1].name == self.m.flash_chosen), 2)
         self.pick("Flash checkpoint", rows, on_key=act, header=header, start=start, detail=detail, columns=columns,
                   footer="Up/Down move  Enter/Space choose  q back", help=lambda p: self.flash_help(entries[p][1]))
@@ -1554,8 +1554,8 @@ class Screen:
                    "Choices: " + ", ".join(self.m.drafter_choices(n)), "",
                    ("Examples", self.attr(1) | curses.A_BOLD),
                    "  Next choice here: Enter or Space",
-                   "  From a shell:     sudo halogenctl flash drafter %s official" % n,
-                   "                    sudo halogenctl flash drafter %s off" % n]
+                   "  From a shell:     sudo halos flash drafter %s official" % n,
+                   "                    sudo halos flash drafter %s off" % n]
             return n, out
         self.pick("Draft heads", rows, on_key=act, header=header, columns=columns,
                   footer="Up/Down move  Enter/Space next choice  q back", help=help if names else None)

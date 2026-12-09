@@ -27,7 +27,7 @@ as_halogen install -d -m 0700 "$logs/halogen"
 as_halogen install -d -m 0700 "$models/.prompt-cache"
 # shellcheck source=/dev/null
 . "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
-# Your own Flash checkpoints (halogenctl flash pull), on both editions.
+# Your own Flash checkpoints (halos flash pull), on both editions.
 as_halogen install -d -m 0750 "$models/flash"
 if [ "$HALOGEN_VARIANT" = npu ]; then
   # Halogen's NPU models, and folders for your own checkpoints (halogenctl model pull).

@@ -316,7 +316,7 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 		case err != nil:
 			why = "not downloaded, so Halogen serves the official checkpoint"
 		case infoGet(info, "verified") != "pass":
-			why = "not verified (sudo halogenctl flash verify " + h.Flash.Chosen + "), so Halogen serves the official checkpoint"
+			why = "not verified (sudo halos flash verify " + h.Flash.Chosen + "), so Halogen serves the official checkpoint"
 		case !hgnName.MatchString(file):
 			why = "its halos.info names no checkpoint file, so Halogen serves the official checkpoint"
 		default:

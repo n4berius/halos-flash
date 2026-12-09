@@ -445,7 +445,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	}
 	add(hg, "Checkpoint", ck, "/srv/configs/flash-checkpoint", "auto",
 		"The model Halogen serves on the GPU: auto (by memory), official, a family (27b, 35b-a3b) or one of your own.",
-		"sudo halogenctl flash use <name>", &Kind{Kind: "form", Form: nameRe, Presets: []string{"auto", "official", "27b", "35b-a3b"}, MaxLen: 80,
+		"sudo halos flash use <name>", &Kind{Kind: "form", Form: nameRe, Presets: []string{"auto", "official", "27b", "35b-a3b"}, MaxLen: 80,
 			Hint: "auto, official, flash-next, 27b, 35b-a3b, or a checkpoint you pulled"})
 	add(hg, "API key", h.APIKey, "/etc/halos/api-key-off", "on", "Whether the API asks for the key. Off lets anyone who reaches port 8731 use it.",
 		"sudo halos api-key on|off", onOffKind)
