@@ -49,6 +49,10 @@ type Config struct {
 	GrubCfg    string // halOS's recovery entry, copied to /boot/grub2/custom.cfg
 	Unshare    string // unshare(1), for changes to /boot in a mount namespace of their own; "" in tests
 	Cryptsetup string // cryptsetup, to check the boot menu password isn't the disk's passphrase; "" in tests
+	Getent     string // getent: who is an admin (first-boot setup, accounts.go)
+	Useradd    string // useradd, chpasswd, userdel: the first admin account
+	Chpasswd   string
+	Userdel    string
 }
 
 func defaultConfig() Config {
@@ -66,6 +70,10 @@ func defaultConfig() Config {
 		Boot:       "/boot",
 		GrubCfg:    "/usr/share/halos/grub/custom.cfg",
 		Unshare:    "/usr/bin/unshare",
+		Getent:     "/usr/bin/getent",
+		Useradd:    "/usr/sbin/useradd",
+		Chpasswd:   "/usr/sbin/chpasswd",
+		Userdel:    "/usr/sbin/userdel",
 	}
 }
 

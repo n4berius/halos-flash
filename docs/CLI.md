@@ -271,6 +271,21 @@ journal records the name that signed in.
 For now, Ctrl-Alt-F2 (to F6) still gives a normal login prompt, as a way back in while the
 console is new. `halos-kiosk.service` runs the console on tty1.
 
+#### First-boot setup on the display
+
+If the machine has no admin account (no account other than `root` in the `wheel` group), the
+display shows the setup screens instead of the console:
+
+1. **Admin account**: a name and a password (typed twice). You cannot skip this step. After
+   it, the new admin is signed in on the display.
+2. **Boot menu password**: the password of the recovery boot (`halos recovery password`).
+3. **Host name**, 4. **Time zone**, 5. **Network (IPv4)**: as in the console's Settings.
+
+Esc skips steps 2 to 5; an unchanged value is not sent. Setup does not yet set the disk unlock,
+the Hugging Face token or HTTPS: for these, use `sudo halos setup` over SSH. When an admin
+account exists, the display does not show setup again. Today the installer makes the admin
+account, so setup shows only after an install without one.
+
 ### halosd: how the console makes changes
 
 The console sends each change to `halosd`, a root service. systemd starts it when the console
@@ -283,6 +298,8 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Edition | `halos npu on\|off --yes`: the same, for the other edition |
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
 | Host name, time zone | `halos hostname <name>` (only on the machine, never from a laptop: halOS shows a full name as the API's address), `halos timezone <Area/City>` |
+| Admin account (first-boot setup) | Makes the first admin account with `useradd` and `chpasswd` (the password goes on standard input). Only while no admin exists, and only from the display or a login on the machine. It is the one change that needs no sign-in |
+| Boot menu password | `halos recovery password`, with the password on standard input. Only on the machine. The journal does not record the password |
 | Network (IPv4) | `halos network dhcp --yes` or `halos network static <address>/<prefix> <gateway> [<dns>,...] --yes`. Only on the machine (the display or `sudo halos do`), never from a laptop: a laptop that changes the address can lose its connection |
 | HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `sudo halos https` |
 | Checkpoint | `halos flash use <name> --yes`: restarts Halogen |

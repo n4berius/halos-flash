@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- First-boot setup on the machine's display: if no admin account exists, the display asks for
+  one, then for the boot menu password, the host name, the time zone and the network, before it
+  shows the console (#245).
+
 - Set the machine's name, time zone and wired network from the console's Settings screen, or with
   `sudo halos hostname`, `sudo halos timezone` and `sudo halos network dhcp|static` (#244). If the
   gateway does not answer within 30 seconds after a network change, the old settings come back.

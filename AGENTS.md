@@ -31,7 +31,8 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
   lockdown) and its hardening are open pull requests against it. None of it has run on freyja yet.
 - The old bash tools `halosctl` and `halogenctl` are rewritten in Go inside `halos` and removed
   (on `linux-next`). Host settings (name, time zone, wired network) are in `halos` and the
-  console. Next: a one-question installer with first-boot setup on the console.
+  console. First-boot setup on the display makes the admin account when none exists (#245).
+  Next: a one-question installer.
 - Open issues (labels `priority: high/medium/low`) and `ROADMAP.md` hold the order of the work.
 
 ## Branches and releases (owner's decisions, #206 and #207)

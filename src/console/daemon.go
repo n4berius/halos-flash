@@ -70,6 +70,9 @@ type action struct {
 	limit   time.Duration
 	data    func(ctx context.Context, c Config, a []string) (any, error) // a read action: no lock, no question
 	local   bool                                                         // on the machine only, never from a laptop
+	stdin   func(a []string) string                                      // what argv's command reads (a password), never on its command line
+	secret  bool                                                         // the last argument is a password: never logged
+	setup   bool                                                         // first-boot setup: from the display with no sign-in, while no admin exists
 }
 
 var (
@@ -161,6 +164,15 @@ func actions() map[string]action {
 				return halosArgv(c, "network", "static", a[0], a[1], a[2])
 			}},
 
+		// First-boot setup (accounts.go): the display's console makes the first admin while
+		// none exists; the boot menu password is set by a signed-in admin, in setup or later.
+		"first-admin": {about: "Make the first admin account (only while none exists; first-boot setup on the display)",
+			args: [][]string{nil, nil}, native: firstAdmin, local: true, secret: true, setup: true},
+		"boot-password": {about: "Set the boot menu password, which guards the recovery boot (sudo halos recovery password)",
+			args: [][]string{nil}, local: true, secret: true, limit: 2 * time.Minute,
+			argv:  func(c Config, a []string) []string { return []string{c.Halos, "recovery", "password"} },
+			stdin: func(a []string) string { return a[0] + "\n" }},
+
 		"lockdown": {about: "Lockdown on or off: no SSH and no login prompts; the display's console, laptops and the recovery boot stay (needs the recovery boot)",
 			args: [][]string{onOffArgs}, native: lockdownOnOff, local: true}, // local: a laptop's certificate must not reopen SSH
 
@@ -236,6 +248,18 @@ func checkArgs(name string, a action, args []string) error {
 			}
 		case (name == "client-invite" || name == "client-remove") && !clientNameRe.MatchString(v):
 			return fmt.Errorf("%q isn't a laptop name: 1 to 32 of a-z, 0-9, dot, dash, underscore", cut(clean(v), 40))
+		case name == "first-admin" && i == 0:
+			if err := adminNameOK(v); err != nil {
+				return fmt.Errorf("%q: %v", cut(clean(v), 40), err)
+			}
+		case name == "first-admin" && i == 1:
+			if err := adminPasswordOK(args[0], v); err != nil {
+				return fmt.Errorf("the password: %v", err)
+			}
+		case name == "boot-password":
+			if err := validBootPassword(v); err != nil {
+				return fmt.Errorf("the boot menu password: %v", err)
+			}
 		}
 	}
 	return nil
@@ -550,6 +574,9 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
 	}
+	if a.secret {
+		shown = strings.TrimSpace(req.Action + " " + strings.Join(req.Args[:len(req.Args)-1], " "))
+	}
 	if req.For != "" && userRe.MatchString(req.For) && !who.remote && who.user == "" &&
 		(!d.needLogin || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
 		who.text += ", signed in on the display as " + req.For
@@ -558,7 +585,13 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 			who.loginUID = u.Uid
 		}
 	}
-	if d.needLogin && !who.remote && who.user == "" && who.loginUID == "" {
+	setupNow := false
+	if a.setup && !who.remote && (!d.needLogin || who.loginUID != "" || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
+		// First-boot setup: no admin exists to sign in as yet. The action itself checks
+		// again, under the lock, that none exists.
+		setupNow = true
+	}
+	if d.needLogin && !who.remote && who.user == "" && who.loginUID == "" && !setupNow {
 		d.logf("%s asked: %s: refused, no login", who.text, shown)
 		r.Error = "halosd makes changes only for someone who logged in (SSH, a console login, " +
 			"or the display's sign-in); a service with no login can't"
@@ -593,7 +626,11 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 			// on halos (auid set) records it under the admin's name.
 			argv = append([]string{d.c.Self, "_as-login", who.loginUID}, argv...)
 		}
-		r.Output, r.Exit = runAction(ctx, limit, argv, who.user)
+		stdin := ""
+		if a.stdin != nil {
+			stdin = a.stdin(req.Args)
+		}
+		r.Output, r.Exit = runActionIn(ctx, limit, argv, who.user, stdin)
 		r.OK = r.Exit == 0
 	}
 	d.logf("%s: exit %d", shown, r.Exit)
@@ -606,6 +643,11 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 // started again, a switch undone), and SIGKILL 30 s later. user (the caller's login name) is
 // SUDO_USER, which halos history records.
 func runAction(ctx context.Context, limit time.Duration, argv []string, user string) (string, int) {
+	return runActionIn(ctx, limit, argv, user, "")
+}
+
+// runActionIn is runAction with stdin as the command's standard input.
+func runActionIn(ctx context.Context, limit time.Duration, argv []string, user, stdin string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -622,6 +664,7 @@ func runAction(ctx context.Context, limit time.Duration, argv []string, user str
 		return nil
 	}
 	cmd.WaitDelay = 35 * time.Second
+	cmd.Stdin = strings.NewReader(stdin)
 	var out strings.Builder
 	w := &limited{w: &out, n: 256 << 10}
 	cmd.Stdout, cmd.Stderr = w, w

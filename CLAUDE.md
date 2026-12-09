@@ -728,6 +728,22 @@ name, but allows saying halOS runs Halogen.
   neighbour entry before the gateway check (a STALE one reads as complete), audit watches on
   `/etc/hostname`, `/etc/localtime` and NetworkManager's connections, LLMNR off. Not run on a real NetworkManager, systemd or
   freyja yet: the VM test doesn't change them.
+- First-boot setup on the display (owner's end state: the installer asks one question; linux-next,
+  #245, stacked on #244): while `admins()` (`src/console/accounts.go`: `getent group wheel`
+  members plus `getent passwd` entries whose group is wheel's gid, root left out; an error counts
+  as "an admin may exist") finds none, the kiosk (`setup.go`, `checkSetup` at start) shows five
+  steps instead of the console: admin account (halosd `first-admin <name> <password>`, the only
+  action that runs with no sign-in: `setup` actions pass the login rule from the kiosk's unit or a
+  login uid, never a laptop; `firstAdmin` checks again under halosd's lock, `useradd
+  --create-home --user-group --groups wheel`, `chpasswd` on stdin, `userdel --remove` if that
+  fails; reserved names refused), after which the new admin counts as signed in; boot menu
+  password (`boot-password`, local: `halos recovery password` with the password on stdin through
+  `runActionIn`, so `sameAsOther` checks it against SUDO_USER's); host name, time zone, network
+  (#244's actions, through `m.apply`, so an ended sign-in opens the box). Esc skips steps 2-5,
+  unchanged values aren't sent. Actions with `secret` never log or audit their last argument.
+  `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
+  Not yet in setup: disk unlock (owner's encryption choice pending), HF token, HTTPS. Not run on
+  freyja or in the VM test (the installer still makes the admin).
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the
