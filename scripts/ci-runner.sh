@@ -79,6 +79,20 @@ case "${1:-}" in
       fi
       exit 1
     fi
+    # Large temporary files (Podman's and skopeo's image copies, buildah's cache mounts) go to
+    # $TMPDIR, else /var/tmp, which may be a small volume of its own (odin: 8 GB, too small for
+    # several builds at once). Give them a folder in this job's own temporary folder, on the
+    # runner's disk, which the runner deletes after the job. runner-setup.sh lets sudo keep
+    # TMPDIR, so root's builds use it too.
+    tmp="${RUNNER_TEMP:-}/tmp"
+    if [ -n "${RUNNER_TEMP:-}" ] && mkdir -p "$tmp"; then
+      kept="$(TMPDIR="$tmp" sudo -n sh -c 'echo "${TMPDIR:-}"' 2> /dev/null || true)"
+      if [ "$kept" != "$tmp" ]; then
+        echo "::error::sudo doesn't keep TMPDIR, so root's image copies would fill /var/tmp: run scripts/runner-setup.sh on the runner again (docs/RUNNER.md)"
+        exit 1
+      fi
+      [ -z "${GITHUB_ENV:-}" ] || echo "TMPDIR=$tmp" >> "$GITHUB_ENV"
+    fi
     # The runner is a service with no login session, so XDG_RUNTIME_DIR is unset and podman and
     # skopeo look for registry logins in /run/containers/<uid>, which they can't read. Give the
     # job's later steps the user's runtime folder when it has one (runner-setup.sh turns on

@@ -84,7 +84,7 @@ that never runs pull request jobs.
    doesn't always pass `.env` on to jobs.
 
    It installs the packages (`gh` too), adds the user to the `kvm` group, gives the user `sudo`
-   without a password, gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
+   without a password (which keeps `TMPDIR`, see below), gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
    profile for `swtpm`.
 6. Restart the runner service, so that the user's new group applies.
 
@@ -189,6 +189,12 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
   stops background steps that are still running, logs out of the registry, deletes the images,
   containers and build caches, and gives files that root made back to the runner's user. The Go
   tests keep their caches in the job's temporary folder.
+- Large temporary files (Podman's and skopeo's image copies, build caches) go to a folder in
+  the job's own temporary folder, on the runner's disk, not to `/var/tmp`. On odin `/var/tmp` is
+  a volume of 8 GB, too small for several builds at once. The first step sets `TMPDIR` for the
+  job, and the runner deletes the folder after the job. `sudo` must keep `TMPDIR`, so that root's
+  builds use the folder too. If it doesn't, the first step stops and tells you to run
+  `runner-setup.sh` again. A runner set up before December 2026 needs that once.
 - The cleanup keeps the machine tidy. It is not a security wall: code with root can change
   anything on the machine.
 - `build and test` is one job, so one runner is enough. Two runs (for example two pull requests)

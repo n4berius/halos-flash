@@ -57,10 +57,12 @@ if [ -n "$dir" ]; then
 else
   echo "warning: no runner folder given: add XDG_RUNTIME_DIR=/run/user/$uid to its .env file yourself" >&2
 fi
-# The jobs call sudo without a terminal.
+# The jobs call sudo without a terminal, and keep TMPDIR through it: each job points TMPDIR at
+# its own temporary folder on the runner's disk (scripts/ci-runner.sh start), so root's image
+# copies don't fill /var/tmp, which may be a small volume of its own.
 # (Checked before it goes in place: a bad line in /etc/sudoers.d would break sudo for everyone.)
 tmp="$(mktemp)"
-printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > "$tmp"
+printf 'Defaults:%s env_keep += "TMPDIR"\n%s ALL=(ALL) NOPASSWD: ALL\n' "$user" "$user" > "$tmp"
 visudo -cf "$tmp" || { rm -f "$tmp"; echo "the sudoers line didn't pass visudo" >&2; exit 1; }
 install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/90-halos-runner
 rm -f "$tmp"
