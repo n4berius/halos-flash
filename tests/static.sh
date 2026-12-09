@@ -262,6 +262,18 @@ assert cj["permissions"] == {"contents": "read"} and "environment" not in cj and
 assert cj["steps"][0]["if"] == "runner.environment == 'self-hosted'" and "exit 1" in cj["steps"][0]["run"], "the release's laptop client must refuse a self-hosted runner"
 assert any(st.get("with", {}).get("persist-credentials") is False for st in cj["steps"] if "checkout" in st.get("uses", "")), "the client job's checkout keeps no token"
 assert any(st.get("with", {}).get("name") == "client" for st in cj["steps"]) and any(st.get("with", {}).get("name") == "client" and st.get("if") == "needs.client.outputs.built == 'true'" for st in rj["publish"]["steps"]), "releases must attach the laptop client"
+# Its provenance: a job of its own holds id-token (never the build), runs no checkout, attests
+# only the built archives after checking their sums, and gates the channels.
+ca = rj["client-attest"]
+assert ca["permissions"] == {"contents": "read", "id-token": "write", "attestations": "write"} and "id-token" not in str(cj.get("permissions")), "only client-attest may hold id-token for the laptop client"
+assert ca["needs"] == ["client"] and "client-attest" in rj["channels"]["needs"] and "client-attest" in rj["publish"]["needs"], "no channel moves before the laptop client's provenance"
+assert ca["steps"][0]["if"] == "runner.environment == 'self-hosted'" and not any("checkout" in st.get("uses", "") for st in ca["steps"]), "client-attest must refuse a self-hosted runner and check out nothing"
+att = [st for st in ca["steps"] if st.get("uses", "").startswith("actions/attest@")]
+assert len(att) == 1 and att[0]["with"]["subject-path"].endswith("/halos-client-*.tar.gz") and att[0].get("if") == "needs.client.outputs.built == 'true'", "client-attest must attest the client archives"
+chk = [st for st in ca["steps"][:ca["steps"].index(att[0])] if "sha256sum -c --strict" in st.get("run", "")]
+assert chk and chk[0].get("env", {}).get("SUMS") == "${{ needs.client.outputs.sums }}", "client-attest must check the archives against the client job's sums output before attesting"
+assert "sums<<" in str(cj["steps"]) and "steps.build.outputs.sums" in str(cj.get("outputs")), "the client job must hand its sums on as a job output"
+assert any(st.get("env", {}).get("SUMS") == "${{ needs.client.outputs.sums }}" and "sha256sum -c --strict" in st.get("run", "") for st in rj["publish"]["steps"]), "publish must check the laptop client against the client job's sums"
 # kernel-next: exact Fedora packages, each with a sha256, from Koji's signed copies, checked in the
 # build (sha256, signature, one kernel left, not a debug build, signed for Secure Boot); only
 # builds asked for with KERNEL_TRACK=next get it, and only main pushes them, as kernel-next.

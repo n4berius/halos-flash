@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
+  -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
+  shows they were built by the release workflow from the commit the release's tag names.
 - The laptop download is a client-only build (#250): it has `halos remote` and `halos version`
   and none of the machine's commands, and is about a quarter smaller.
 - The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
