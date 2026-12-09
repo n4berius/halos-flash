@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
+  drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
+  smaller start-up image (initramfs).
 - `halosctl` and `halogenctl` are gone: `halos` is the only command (#241). Every command keeps
   its name, so `sudo halosctl upgrade` is now `sudo halos upgrade` and `sudo halogenctl status` is
   now `sudo halos status`. Tab completion covers all of `halos`. The audit log records each

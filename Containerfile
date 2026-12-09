@@ -18,11 +18,10 @@ ARG HALOGEN_35B_REVISION
 ARG HALOGEN_35B_SHA256
 
 # A headless AMD server: AMD GPU, NPU and CPU firmware, the wired network firmware (Realtek's
-# rtl_nic, in linux-firmware) and a few admin tools. User space has no Wi-Fi stack (no NetworkManager
-# Wi-Fi plugin, wpa_supplicant or bluez), but the kernel's drivers still probe a card at boot, and
-# freyja's MT7925 (#39) then asks for its firmware and the channel rules: mt7xxx-firmware and
-# wireless-regdb (which needs iw) stay so the selftest's firmware check stays quiet. Qualcomm/Atheros and Realtek
-# Wi-Fi/Bluetooth firmware goes. Packages nothing in halOS uses go too (image-slimming report,
+# rtl_nic, in linux-firmware) and a few admin tools. No Wi-Fi or Bluetooth: user space has no stack
+# for them (no NetworkManager Wi-Fi plugin, wpa_supplicant or bluez), and since level 3 of the
+# image-slimming report the kernel has no Wi-Fi or Bluetooth drivers either (scripts/trim-modules.sh),
+# so no card asks for firmware at boot: all Wi-Fi/Bluetooth firmware goes, with wireless-regdb and iw. Packages nothing in halOS uses go too (image-slimming report,
 # Dec 2026): libicu (nothing links to it), rpm-ostree and dnf's Python bindings (bootc does updates),
 # cloud, NFS, crash-dump, RAID-check and desktop extras, and passim (fwupd's cache that announces
 # itself on the LAN). console-login-helper-messages stays (SSH host keys on the login screen, failed
@@ -46,7 +45,7 @@ ARG HALOGEN_35B_SHA256
 # Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
-      pciutils usbutils wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
+      pciutils usbutils nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
       python3-httpx python3-pyyaml python3-rich python3-dotenv && \
     dnf -y remove \
       nvidia-gpu-firmware intel-gpu-firmware intel-npu-firmware intel-audio-firmware \
@@ -56,7 +55,7 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       'sssd*' adcli libsmbclient 'samba-*' nfs-utils \
       btrfs-progs nilfs-utils f2fs-tools ntfsprogs ntfs-3g exfatprogs udftools \
       fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim \
-      atheros-firmware realtek-firmware \
+      atheros-firmware realtek-firmware mt7xxx-firmware iw wireless-regdb \
       libicu icu-tzdata glibc-gconv-extra fwupd-plugin-uefi-capsule-data \
       rpm-ostree python3-libdnf5 chunkah 7zip criu socat net-tools bind-utils lsof sg3_utils \
       kexec-tools kdump-utils makedumpfile stalld WALinuxAgent-udev NetworkManager-cloud-setup \
@@ -66,9 +65,9 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       libibverbs rdma-core-common vim-minimal vim-data man-db groff-base && \
     dnf clean all && \
     rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf && \
-    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli mt7xxx-firmware wireless-regdb console-login-helper-messages-profile && \
+    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli console-login-helper-messages-profile && \
     ls /usr/lib/firmware/rtl_nic > /dev/null && \
-    for p in atheros-firmware realtek-firmware libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
+    for p in atheros-firmware realtek-firmware mt7xxx-firmware wireless-regdb libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
     python3 -I -c 'import curses' && \
@@ -157,6 +156,21 @@ RUN --mount=type=bind,source=src/authenticode-check.py,target=/tmp/authenticode-
       || { echo "the test kernel's Secure Boot signature doesn't check out against the base's shim" >&2; exit 1; }; \
     echo "kernel: test kernel $kver in place of $old"; \
     rm -rf /tmp/k; dnf clean all; rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf
+
+# Level 3 of the image-slimming report (Dec 2026). No package manager: bootc does updates, and no
+# step below installs anything (dnf5 and the libraries only it uses go; rpm stays for the build
+# record and the checks). Then the kernel drivers halOS has no use for (Wi-Fi, Bluetooth, sound, TV
+# and cameras, other makers' GPUs, InfiniBand, modems, CAN, NFC, staging), every module that needs
+# one of them, and the firmware only those drivers asked for (scripts/trim-modules.sh, which also
+# checks the GPU, NPU, network, disk, LUKS and TPM drivers still load). After the kernel step, so a
+# test kernel is trimmed too; before the initramfs step, which then carries none of them.
+RUN --mount=type=bind,source=scripts/trim-modules.sh,target=/tmp/trim-modules.sh \
+    set -eu; \
+    rpm -e dnf5 libdnf5 libdnf5-cli libdnf5-plugin-expired-pgp-keys libdnf5-plugin-systemd-inhibit librepo libsolv \
+      libmodulemd zchunk-libs sdbus-cpp fmt rpm-ostree-libs python3-rpm rpm-build-libs rpm-sign-libs; \
+    rm -rf /etc/dnf /var/lib/dnf /var/cache/libdnf5 /usr/lib/sysimage/libdnf5; \
+    for c in dnf dnf5 yum microdnf; do if command -v "$c" > /dev/null; then echo "a package manager is left: $c" >&2; exit 1; fi; done; \
+    bash /tmp/trim-modules.sh "$(ls /usr/lib/modules)"
 COPY files/ /
 COPY variants/${HALOGEN_VARIANT}/ /
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/halos-flash/
