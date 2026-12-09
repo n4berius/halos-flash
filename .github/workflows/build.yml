@@ -171,7 +171,8 @@ jobs:
         run: scripts/build-client.sh "$RUNNER_TEMP/client"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: halos-client
+          # A pull request's build carries its own name, never the official one.
+          name: ${{ github.event_name == 'pull_request' && format('halos-client-unreviewed-pr{0}', github.event.pull_request.number) || 'halos-client' }}
           path: ${{ runner.temp }}/client/*
           if-no-files-found: error
           retention-days: 30

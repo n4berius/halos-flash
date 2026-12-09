@@ -61,17 +61,24 @@ for arch in amd64 arm64; do
       while read -r f; do cp "$f" "$d/licenses/modules/$m/"; done < "$work/lic.txt"
     fi
   done < "$work/mods.txt"
-  echo "go $(go env GOVERSION) (the standard library): go-LICENSE" >> "$d/licenses/modules.txt"
-  cp "$(go env GOROOT)/LICENSE" "$d/licenses/go-LICENSE"
+  # The Go that built it (src/console's go.mod may have made go download a newer one).
+  gover="$(go version "$d/halos" | awk '{print $2}')"
+  echo "go $gover (the standard library): go-LICENSE" >> "$d/licenses/modules.txt"
+  cp "$(cd "$src" && go env GOROOT)/LICENSE" "$d/licenses/go-LICENSE"
   for m in charm.land/bubbletea/v2 charm.land/lipgloss/v2; do
     ls "$d/licenses/modules/$m/"* > /dev/null || { echo "no licence file for $m" >&2; exit 1; }
   done
   cat > "$d/README.txt" << EOF
 halos $version, the laptop client of halOS (Linux, $arch)
 
+Only the files attached to a release on https://github.com/n4berius/halos-flash/releases are
+official. A file from a CI run of a pull request is not checked by anyone: don't use it.
+
 It runs as yourself and needs no root. Install it for your user:
 
   install -D -m 0755 halos ~/.local/bin/halos
+
+(~/.local/bin must be on your PATH; most Linux desktops add it when the folder exists.)
 
 or for every user of this computer:
 

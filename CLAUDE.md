@@ -527,8 +527,12 @@ name, but allows saying halOS runs Halogen.
   linux/amd64 and arm64 (CGO off, `-trimpath -buildvcs=false -s -w`, reproducible tar.gz with
   README, LICENSE and module licences, plus a `.sha256` list; runs `halos remote` as a plain user
   when the host matches); build.yml's `build and test` keeps it as the `halos-client` artifact
-  (30 days), release.yml's `client` job (no write token, skipped for a tag without `src/console`)
-  builds it from the tag and `channels`/`publish` wait for it. Not yet: a macOS/Windows build of
+  (30 days; `halos-client-unreviewed-pr<N>` on a pull request), release.yml's `client` job (no
+  write token or secret, refuses a self-hosted runner, build and test's Go from `src/caddy/go.mod`
+  with `GOTOOLCHAIN=local`, skipped for a tag without `src/console`) builds it from the tag;
+  `channels` waits for it and `publish` attaches it when its `built` output says so. Left for the
+  owner (audit of #247): build provenance for the archives, a client-only binary without the
+  machine's root commands, the invitation code from stdin instead of the command line. Not yet: a macOS/Windows build of
   the client (the package is Linux-only), the TUI against a remote machine, SSH off.
   Phase 5 (#209; owner chose a password-protected recovery boot; lockdown off by default until the
   laptop client works on freyja): `recovery.go`. Recovery boot: GRUB's `user.cfg` (the boot menu
