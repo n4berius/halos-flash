@@ -731,7 +731,7 @@ name, but allows saying halOS runs Halogen.
 - First-boot setup on the display (owner's end state: the installer asks one question; linux-next,
   #245, stacked on #244): while root's marker `/var/lib/halos/first-admin` is a plain file
   (`armed`; written by the installer only when it makes no admin, from the one-question
-  installer on; nothing writes it yet; `firstAdmin` deletes it, so removing every admin later
+  installer on: `save-first-admin`; `firstAdmin` deletes it, so removing every admin later
   never reopens setup: security audit) and `admins()` (`src/console/accounts.go`: `getent group wheel`
   members plus `getent passwd` entries whose group is wheel's gid, root left out; an error counts
   as "an admin may exist") finds none, the kiosk (`setup.go`, `checkSetup` at start) shows five
@@ -750,8 +750,29 @@ name, but allows saying halOS runs Halogen.
   do`, `halos remote`) refuses them. A step's answer counts only for its own step (`stepSends`);
   after a sign-in mid-setup the panel asks the pending question.
   `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
-  Not yet in setup: disk unlock (owner's encryption choice pending), HF token, HTTPS. Not run on
-  freyja or in the VM test (the installer still makes the admin).
+  Not yet in setup: SSH/tang unlock, HF token, HTTPS. Not run on freyja or in the VM test (the
+  VM test's unattended answers still make the admin).
+- One-question installer (owner's choice, December 2026: the installer asks only which disk to
+  erase; encryption: "TPM key now, passphrase at setup"): `plan-install` without unattended
+  answers (or unattended without `admin_user`) asks the disk only, installs host name `halos`,
+  root locked, no user, `finish=reboot`; with a TPM 2.0 (`tpm_version_major` = 2,
+  `HALOS_TPM_SYS` hook) Anaconda encrypts with a random 64-hex key (`od` of urandom), and a
+  `%post --nochroot --erroronfail` runs `save-tpm <disk>` with the key in a here-document:
+  `systemd-cryptenroll --unlock-key-file --tpm2-device=auto --tpm2-pcrs=` (no PCRs: the
+  installer can't know the installed system's PCR 7), a check that the TPM token alone opens it
+  (`cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2`), then
+  `--wipe-slot=password` (a failed wipe only warns). Without a TPM the disk isn't encrypted (the
+  intro says so). A second `%post` runs `save-first-admin`, which mounts `halos-var` and writes
+  root's empty `/var/lib/halos/first-admin` (0600, folder 0750). The display's setup gains step
+  3, "Disk recovery passphrase", only while `diskPassState` says `needed` (a LUKS volume of
+  crypttab's first UUID line with a systemd-tpm2 token and no keyslot outside a token, from
+  `luksDump --dump-json-metadata`): halosd action `disk-passphrase` (local, secret, setup)
+  runs `halos disk-passphrase set` with it on stdin, which adds it with
+  `systemd-cryptenroll --unlock-tpm2-device=auto --password` (`NEWPASSWORD` in its env), then,
+  with Secure Boot on, rebinds the TPM to PCR 7 (`--wipe-slot=tpm2 --tpm2-pcrs=7`, `PASSWORD`);
+  off: the no-PCR key stays and it says so. `sameAsOther` refuses SUDO_USER's password.
+  `Config.Cryptenroll` hook. The unattended path with `admin_user` (the VM test) is unchanged.
+  Untested in the VM and on freyja: the TPM path, the marker, the setup step.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

@@ -22,38 +22,39 @@ import (
 
 // Paths and commands the console reads. Fixed in production; the tests point them elsewhere.
 type Config struct {
-	Proc       string // /proc
-	Sys        string // /sys
-	Dev        string // /dev
-	Halos      string // this program as installed (/usr/bin/halos): the selftest and halosd's actions
-	Bootc      string // bootc
-	Systemctl  string // systemctl
-	Release    string // the image's release.env
-	Configs    string // /var/srv/configs (Halogen's: read as halogen)
-	Models     string // /var/srv/models (Halogen's: read as halogen)
-	Etc        string // /etc
-	VarLib     string // /var/lib/halos (root's)
-	History    string // halos-history.service's state folder (its own user's)
-	Usr        string // /usr/share/halogen (templates, option kinds, allowed options)
-	HalogenUID int    // the halogen user; -1 in tests (run as the caller)
-	Self       string // this program, run as halogen to read its files
-	Endpoint   string // the helper that prints where other machines reach Halogen
-	Journal    string // journalctl
-	Engine     string // halos-engine.service's live numbers (snapshot.json, its own user's)
-	EngineHist string // halos-engine.service's state folder: Halogen's history (its own user's)
-	Health     string // Halogen's /health, straight to the engine
-	Mounts     string // the mount table read for Storage (Proc's self/mountinfo)
-	Socket     string // halosd's socket, which applies the Settings screen's changes
-	Auth       string // halos-auth: the kiosk's sign-in (PAM)
-	Boot       string // /boot: GRUB's files and the boot entries (recovery.go)
-	GrubCfg    string // halOS's recovery entry, copied to /boot/grub2/custom.cfg
-	Unshare    string // unshare(1), for changes to /boot in a mount namespace of their own; "" in tests
-	Cryptsetup string // cryptsetup, to check the boot menu password isn't the disk's passphrase; "" in tests
-	Getent     string // getent: who is an admin (first-boot setup, accounts.go)
-	Useradd    string // useradd, chpasswd, userdel: the first admin account
-	Chpasswd   string
-	Userdel    string
-	Homes      string // where the first admin's home folder goes (/var/home)
+	Proc        string // /proc
+	Sys         string // /sys
+	Dev         string // /dev
+	Halos       string // this program as installed (/usr/bin/halos): the selftest and halosd's actions
+	Bootc       string // bootc
+	Systemctl   string // systemctl
+	Release     string // the image's release.env
+	Configs     string // /var/srv/configs (Halogen's: read as halogen)
+	Models      string // /var/srv/models (Halogen's: read as halogen)
+	Etc         string // /etc
+	VarLib      string // /var/lib/halos (root's)
+	History     string // halos-history.service's state folder (its own user's)
+	Usr         string // /usr/share/halogen (templates, option kinds, allowed options)
+	HalogenUID  int    // the halogen user; -1 in tests (run as the caller)
+	Self        string // this program, run as halogen to read its files
+	Endpoint    string // the helper that prints where other machines reach Halogen
+	Journal     string // journalctl
+	Engine      string // halos-engine.service's live numbers (snapshot.json, its own user's)
+	EngineHist  string // halos-engine.service's state folder: Halogen's history (its own user's)
+	Health      string // Halogen's /health, straight to the engine
+	Mounts      string // the mount table read for Storage (Proc's self/mountinfo)
+	Socket      string // halosd's socket, which applies the Settings screen's changes
+	Auth        string // halos-auth: the kiosk's sign-in (PAM)
+	Boot        string // /boot: GRUB's files and the boot entries (recovery.go)
+	GrubCfg     string // halOS's recovery entry, copied to /boot/grub2/custom.cfg
+	Unshare     string // unshare(1), for changes to /boot in a mount namespace of their own; "" in tests
+	Cryptsetup  string // cryptsetup, to check the boot menu password isn't the disk's passphrase; "" in tests
+	Cryptenroll string // systemd-cryptenroll: the recovery passphrase of a TPM-only disk (diskpass.go)
+	Getent      string // getent: who is an admin (first-boot setup, accounts.go)
+	Useradd     string // useradd, chpasswd, userdel: the first admin account
+	Chpasswd    string
+	Userdel     string
+	Homes       string // where the first admin's home folder goes (/var/home)
 }
 
 func defaultConfig() Config {
@@ -62,20 +63,21 @@ func defaultConfig() Config {
 		Halos: "/usr/bin/halos", Bootc: "/usr/bin/bootc", Systemctl: "/usr/bin/systemctl",
 		Release: "/usr/share/halogen/release.env", Configs: "/var/srv/configs", Models: "/var/srv/models",
 		Etc: "/etc", VarLib: "/var/lib/halos", History: "/var/lib/private/halos-history", Usr: "/usr/share/halogen", HalogenUID: 970, Self: "/usr/bin/halos", Socket: "/run/halosd/api.sock", Auth: "/usr/libexec/halos/halos-auth", Cryptsetup: "/usr/sbin/cryptsetup",
-		Endpoint:   "/usr/libexec/halogen/endpoint",
-		Journal:    "/usr/bin/journalctl",
-		Engine:     "/run/halos-engine/snapshot.json",
-		EngineHist: "/var/lib/private/halos-engine",
-		Health:     "http://127.0.0.1:18731/health",
-		Mounts:     "/proc/self/mountinfo",
-		Boot:       "/boot",
-		GrubCfg:    "/usr/share/halos/grub/custom.cfg",
-		Unshare:    "/usr/bin/unshare",
-		Getent:     "/usr/bin/getent",
-		Useradd:    "/usr/sbin/useradd",
-		Chpasswd:   "/usr/sbin/chpasswd",
-		Userdel:    "/usr/sbin/userdel",
-		Homes:      "/var/home",
+		Cryptenroll: "/usr/bin/systemd-cryptenroll",
+		Endpoint:    "/usr/libexec/halogen/endpoint",
+		Journal:     "/usr/bin/journalctl",
+		Engine:      "/run/halos-engine/snapshot.json",
+		EngineHist:  "/var/lib/private/halos-engine",
+		Health:      "http://127.0.0.1:18731/health",
+		Mounts:      "/proc/self/mountinfo",
+		Boot:        "/boot",
+		GrubCfg:     "/usr/share/halos/grub/custom.cfg",
+		Unshare:     "/usr/bin/unshare",
+		Getent:      "/usr/bin/getent",
+		Useradd:     "/usr/sbin/useradd",
+		Chpasswd:    "/usr/sbin/chpasswd",
+		Userdel:     "/usr/sbin/userdel",
+		Homes:       "/var/home",
 	}
 }
 

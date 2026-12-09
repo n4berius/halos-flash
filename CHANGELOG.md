@@ -10,6 +10,11 @@ it promotes.
 
 ## Unreleased
 
+- The guided installer asks one question: which disk to erase (#PRNUM). On a machine with a TPM
+  2.0 it encrypts the disk with a key that only the TPM holds, so the machine boots without a
+  passphrase; first-boot setup on the display then asks for a recovery passphrase. The admin
+  account, boot menu password, name, time zone and network are set on the display at first boot.
+  `sudo halos disk-passphrase set` adds the recovery passphrase from a terminal.
 - First-boot setup on the machine's display: if the installer made no admin account, the display asks for
   one, then for the boot menu password, the host name, the time zone and the network, before it
   shows the console (#245).

@@ -119,74 +119,43 @@ sudo dd if=halos-flash-<release>.iso of=/dev/sdX bs=4M status=progress conv=fsyn
 ## 5. Run the installer
 
 Boot from the USB drive. The first menu entry, **Install halOS**, is the guided install. It asks
-some questions on a text screen, and then installs automatically. It erases nothing until you
-answer all the questions and say yes at the end.
+one question, **which disk to erase**, and then installs automatically. It erases nothing until
+you answer.
 
-1. **The disk.** The installer shows the internal disks of the machine. It never shows USB
-   drives, including the installer. It shows disks smaller than 480 GB as too small (the models
-   alone use about 130 GB).
-   - One empty disk: the installer shows the disk and asks **"Erase it and install halOS?"**
-   - More than one disk, or a disk with data on it (partitions, an old install, LUKS): the
-     installer shows the name, size and model of each disk, and what is on it. **Type the name**
-     of the disk to erase, for example `nvme0n1`. If you press Enter instead, the installer stops
-     and changes nothing. The machine then powers off at the next Enter.
-2. **Name of this machine** on the network. Press Enter to keep `halos`.
-3. **Encrypt the disk (LUKS)?** If yes, type the passphrase two times. You type it at each boot,
-   until you let the TPM unlock the disk in
-   [first-boot setup](#6-first-boot-setup-then-let-the-first-boot-finish).
-   With the passphrase, encryption protects the machine and its disk while the machine is off.
-   With TPM unlock, it protects only a disk that somebody removes from the machine. See
-   [what TPM unlock protects](#what-tpm-unlock-protects-and-what-it-doesnt).
-   Use letters, digits and the symbols of a US keyboard, because the boot prompt has that layout.
-4. **Enable the root account?** If yes, type its password two times. Root can log in only at the
-   screen of the machine, never over SSH. Most people answer no and use `sudo`.
-5. **Admin user:** a name and a password. You log in with this account, at the machine and over
-   SSH. This account can use `sudo`.
-6. **Boot menu password,** two times. It guards the recovery boot: a boot menu entry that
-   restarts into a root shell on the screen, when nothing else lets you in (see
-   [docs/CLI.md](docs/CLI.md#recovery-boot)). GRUB asks for the user name `root` and this
-   password there, and when somebody edits a boot entry. A normal boot never asks. Use 8 to 64
-   letters, digits and the symbols of a US keyboard, with no spaces. Use a password of its own:
-   the installer refuses the disk passphrase, the admin password and the root password. Keep
-   it in a safe place.
-7. **How the disk unlocks at each boot** (only with encryption):
-   1. **TPM and SSH** (recommended, Enter): the machine unlocks itself. If it can't (for
-      example, after a BIOS update), type the passphrase from another computer over SSH.
-   2. **TPM only:** if the TPM can't unlock the disk, type the passphrase at the keyboard of the
-      machine.
-   3. **SSH only:** type the passphrase from another computer at each boot.
-   4. **Neither:** type the passphrase at the keyboard of the machine at each boot.
+The installer shows the internal disks of the machine. It never shows USB drives, including the
+installer. It shows disks smaller than 480 GB as too small (the models alone use about 130 GB).
 
-   The TPM setup occurs at the first boot, in
-   [first-boot setup](#6-first-boot-setup-then-let-the-first-boot-finish). For SSH, the installer
-   asks where your public keys are:
+- One empty disk: the installer shows the disk and asks **"Erase it and install halOS?"**
+- More than one disk, or a disk with data on it (partitions, an old install, LUKS): the installer
+  shows the name, size and model of each disk, and what is on it. **Type the name** of the disk
+  to erase, for example `nvme0n1`. If you press Enter instead, the installer stops and changes
+  nothing. The machine then powers off at the next Enter.
 
-   - **GitHub, GitLab or Codeberg:** type your user name. This needs a network cable, with DHCP.
-   - **Type one key:** the screen of the machine has no clipboard, so an account is easier.
+The installer asks nothing more. The admin account, the boot menu password, the recovery
+passphrase of the disk, the name of the machine, the time zone and the network are set on the
+screen of the machine at the first boot (see
+[section 6](#6-first-boot-setup-then-let-the-first-boot-finish)).
 
-   The installer names the account and shows each key that it found. It asks before it uses the
-   keys. If an account has no keys, the installer tells you and asks again. Type **back** to go
-   back to the unlock choice. Then the installer asks if the same keys can also log the admin user
-   in over SSH (Enter: no).
-
-   The first boot still asks for the passphrase at the keyboard. Then `sudo halos setup` sets
-   up the TPM. It also shows two lines to add on the computer that you unlock from (see
-   [Unlock over SSH at boot](#unlock-over-ssh-at-boot)). From the next boot, SSH unlock works.
-8. The installer shows a summary and asks one more time:
-   **"Erase nvme0n1 and install halOS now?"**
+**Encryption.** If the machine has a TPM 2.0 (the Strix Halo machines have one), the installer
+encrypts the disk (LUKS2). The TPM of the machine holds the key, so the disk unlocks at each boot
+and you type nothing. The installer puts a random key on the disk, gives the TPM its own key and
+then deletes the random key. Until first-boot setup adds the recovery passphrase, only the TPM can
+unlock the disk, and the TPM does not yet check Secure Boot. So do first-boot setup immediately
+after the install. If the machine has no TPM 2.0, the installer tells you, and the disk is **not**
+encrypted. For an encrypted disk on such a machine, use the custom partitioning entry (below).
 
 The install copies the OS from the USB drive, so it needs no network. It takes a few minutes. Then
 the machine restarts. When it restarts, remove the USB drive. If you forget, and the machine boots
 the USB drive again, the installer does nothing until you answer. The disk now has halOS on it,
 so the installer asks you to type its name before it erases anything.
 
-The guided install sets the clock to UTC and gets the network address from DHCP. The time zone
-has no effect on Halogen. To change the time zone later, use `sudo timedatectl set-timezone <zone>`.
+The guided install names the machine `halos`, sets the clock to UTC and gets the network address
+from DHCP. First-boot setup can change all three. The root account is locked.
 
 The disk layout is the same on every machine. Two plain partitions come first: a 1 GiB EFI
 partition (`/boot/efi`) and a 2 GiB `/boot`. The `/boot` partition has space for the kernels of
 the running system, its rollback and a staged upgrade. The rest of the disk is one LVM volume
-with XFS volumes in it. The LVM volume is encrypted if you set a passphrase. The volume group is
+with XFS volumes in it. The LVM volume is encrypted when the machine has a TPM 2.0. The volume group is
 always `halos`, whatever the name of the machine:
 
 | Mount | Volume | Size |
@@ -216,11 +185,43 @@ The third entry, **unattended test install**, is for the automated VM test of ha
 answers from a prepared volume, and stops if there is no such volume. You don't need it. The other
 entries ignore such a volume.
 
-The installed system starts at a text login. You don't need to make another account.
+After a guided install, the screen of the machine shows first-boot setup. After a custom install,
+it shows the halOS console, and you sign in with the admin account that you made.
 
 ## 6. First-boot setup, then let the first boot finish
 
-Log in as your admin user. If you want the edition without NPU, change to it first (read the
+After a guided install, the screen of the machine shows **first-boot setup**. Use the keyboard of
+the machine:
+
+1. **Admin account:** a name and a password, typed two times. You cannot skip this step. This
+   account signs in on the screen to change the machine, and logs in over SSH. It can use `sudo`.
+2. **Boot menu password,** two times. It guards the recovery boot: a boot menu entry that
+   restarts into a root shell on the screen, when nothing else lets you in (see
+   [docs/CLI.md](docs/CLI.md#recovery-boot)). GRUB asks for the user name `root` and this
+   password there, and when somebody edits a boot entry. A normal boot never asks. Use 8 to 64
+   letters, digits and the symbols of a US keyboard, with no spaces. Do not use the admin
+   password. Keep it in a safe place.
+3. **Disk recovery passphrase** (only on an encrypted disk), two times. If the TPM cannot unlock
+   the disk (for example, after a BIOS update or with a new motherboard), the disk asks for this
+   passphrase at boot. Without it, the data on the disk is lost. Use 8 or more letters, digits,
+   spaces and the symbols of a US keyboard, because the boot prompt has that layout. Do not use
+   the admin password. Keep it in a safe place, away from the machine. When Secure Boot is on,
+   setup then makes the TPM check Secure Boot (PCR 7), as `halogen-enroll-tpm` does. When Secure
+   Boot is off, setup tells you, and the TPM key stays as the installer made it: turn Secure Boot
+   on, then run `sudo halogen-enroll-tpm`.
+4. **Host name**, 5. **Time zone**, 6. **Network (IPv4):** as in the Settings screen of the
+   console. Leave a value empty to keep it.
+
+Esc skips steps 2 to 6. To set a skipped value later: `sudo halos recovery password`,
+`sudo halos disk-passphrase set`, `sudo halos hostname`, `sudo halos timezone` and
+`sudo halos network`. Then the screen shows the halOS console.
+
+The TPM protects a disk that somebody removes from the machine. It does not protect the full
+machine if somebody takes it: see
+[what TPM unlock protects](#what-tpm-unlock-protects-and-what-it-doesnt).
+
+For the steps below, log in as your admin user over SSH, or press Ctrl-Alt-F2 for a login prompt
+on the screen. If you want the edition without NPU, change to it first (read the
 note about DMA protection in [section 1](#1-choose-an-edition)). The command downloads the
 no-NPU image and restarts the machine. Then log in again:
 
@@ -245,9 +246,8 @@ It asks four groups of questions. You can skip each one:
    up already) and unlock from a tang server ([section 8](#8-optional-unlock-the-disk-at-boot)).
    If your account already has an SSH key, it offers
    [SSH logins with keys only](docs/GUIDE.md#ssh-logins-with-keys-only). After a guided
-   install, the answers that you gave there are the defaults (Enter). The TPM protects a disk
-   that somebody removes from the machine. It doesn't protect the full machine if somebody takes
-   it: see [what TPM unlock protects](#what-tpm-unlock-protects-and-what-it-doesnt).
+   install, the TPM already unlocks the disk: set the recovery passphrase on the screen first
+   (or with `sudo halos disk-passphrase set`).
 2. **A Hugging Face token.** This is optional. Downloads work without an account, but a free read
    token increases the rate limits, and usually makes the downloads faster. Make a read token at
    [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).

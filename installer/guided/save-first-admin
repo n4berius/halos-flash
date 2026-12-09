@@ -1,0 +1,30 @@
+#!/bin/bash
+# halOS one-question install: no account was made, so leave root's marker that opens first-boot
+# setup on the display (/var/lib/halos/first-admin, src/console/accounts.go). Run from a %post
+# section plan-install writes. The guided layout always has the volume halos/var: it is mounted
+# here on a folder of its own (at this point of Anaconda's bootc install the new system's /var
+# may not be). Exit 1 stops the install (%post --erroronfail): without the marker nobody could
+# sign in.
+set -u
+say() { echo "halOS: $*" | tee /dev/console 2> /dev/null || echo "halOS: $*"; }
+var="${HALOS_SAVE_VAR:-}" mnt=""   # HALOS_SAVE_VAR: tests only
+if [ -z "$var" ]; then
+  dev=""
+  for d in /dev/halos/var /dev/mapper/halos-var; do [ -b "$d" ] && { dev="$d"; break; }; done
+  [ -n "$dev" ] || { say "the new system's /var volume (halos/var) isn't there"; exit 1; }
+  mnt="$(mktemp -d /run/halos-var.XXXXXX)" || exit 1
+  mount -o nosuid,nodev,noexec "$dev" "$mnt" || { rmdir "$mnt"; say "couldn't mount $dev"; exit 1; }
+  var="$mnt"
+fi
+rc=0
+# A fresh volume: nothing there can be a link, but check all the same.
+if [ -L "$var/lib" ] || [ -L "$var/lib/halos" ]; then
+  say "$var/lib/halos is a link"; rc=1
+elif install -d -m 0755 "$var/lib" && install -d -m 0750 "$var/lib/halos" \
+    && install -m 0600 /dev/null "$var/lib/halos/first-admin"; then
+  say "first-boot setup will ask for the admin account on the display"
+else
+  say "the first-boot setup marker couldn't be written"; rc=1
+fi
+if [ -n "$mnt" ]; then sync; umount "$mnt" && rmdir "$mnt"; fi
+exit "$rc"

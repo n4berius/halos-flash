@@ -7,13 +7,16 @@ package main
 //   1. the admin account (halosd's first-admin, the one change it takes with no sign-in),
 //      after which the new admin counts as signed in on the display;
 //   2. the boot menu password, which guards the recovery boot (boot-password);
-//   3. host name, 4. time zone, 5. network (the Settings screen's actions);
-//   6. what is left for later.
+//   3. the disk's recovery passphrase, only when the one-question installer left a disk that
+//      only the TPM unlocks (disk-passphrase, diskpass.go);
+//   4. host name, 5. time zone, 6. network (the Settings screen's actions);
+//   7. what is left for later.
 //
 // Every step after the first can be skipped (Esc). Values are checked here and again by halosd.
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +30,7 @@ import (
 const (
 	stepAdmin = iota
 	stepBoot
+	stepDisk
 	stepHost
 	stepZone
 	stepNet
@@ -55,6 +59,7 @@ type setupFlow struct {
 // setupMsg: whether setup is needed (no admin), and the values the later steps start with.
 type setupMsg struct {
 	need            bool
+	disk            bool // the disk needs its recovery passphrase
 	host, zone, net string
 	netNow          string
 }
@@ -73,7 +78,7 @@ func (m *model) checkSetup() tea.Cmd {
 		}
 		// The network step starts with what it is now when that reads plainly, else empty
 		// (Enter then keeps it as it is).
-		msg := setupMsg{need: true, host: host, zone: zoneNow(c)}
+		msg := setupMsg{need: true, host: host, zone: zoneNow(c), disk: diskPassState(ctx, c) == "needed"}
 		msg.netNow = hostNetwork(ctx, c)
 		f := strings.Fields(msg.netNow)
 		switch {
@@ -109,6 +114,9 @@ func (m *model) setupBegin(msg setupMsg) {
 // setupStep shows a step's fields.
 func (m *model) setupStep(step int) {
 	s := m.setup
+	if step == stepDisk && !s.begin.disk {
+		step = stepHost
+	}
 	s.step, s.field, s.err, s.busy = step, 0, "", false
 	for i := range s.fields {
 		wipe(s.fields[i].v)
@@ -125,6 +133,9 @@ func (m *model) setupStep(step int) {
 		f("Again     ", "", true)
 	case stepBoot:
 		f("Password  ", "", true)
+		f("Again     ", "", true)
+	case stepDisk:
+		f("Passphrase", "", true)
 		f("Again     ", "", true)
 	case stepHost:
 		f("Host name ", s.begin.host, false)
@@ -224,6 +235,15 @@ func (m *model) setupSubmit() tea.Cmd {
 			return bad("The two passwords differ.")
 		}
 		req = Request{Action: "boot-password", Args: []string{pw}}
+	case stepDisk:
+		pw := string(s.fields[0].v)
+		if err := validDiskPassphrase(pw); err != nil {
+			return bad("The passphrase: " + err.Error() + ".")
+		}
+		if pw != string(s.fields[1].v) {
+			return bad("The two passphrases differ.")
+		}
+		req = Request{Action: "disk-passphrase", Args: []string{pw}}
 	case stepHost, stepZone, stepNet:
 		val := v(0)
 		if s.step == stepHost {
@@ -324,6 +344,14 @@ func (m *model) setupApplied(msg applyMsg) bool {
 		s.done = append(s.done, "Admin account: "+name+" (signed in on this display now)")
 	case stepBoot:
 		s.done = append(s.done, "Boot menu password: set (user name root at the boot menu)")
+	case stepDisk:
+		d := "Disk recovery passphrase: set"
+		if strings.Contains(msg.r.Output, "Secure Boot is off") {
+			d += " (Secure Boot is off: the TPM's key isn't bound to it yet)"
+		} else if strings.Contains(msg.r.Output, "couldn't be bound") {
+			d += " (the TPM's key couldn't be bound to Secure Boot: sudo halogen-enroll-tpm)"
+		}
+		s.done = append(s.done, d)
 	default:
 		s.done = append(s.done, setupTitle(s.step)+": "+cut(s.sent, 60))
 	}
@@ -338,6 +366,8 @@ func stepSends(step int, action string) bool {
 		return action == "first-admin"
 	case stepBoot:
 		return action == "boot-password"
+	case stepDisk:
+		return action == "disk-passphrase"
 	case stepHost:
 		return action == "hostname"
 	case stepZone:
@@ -354,7 +384,7 @@ func lastLine(s string) string {
 }
 
 func setupTitle(step int) string {
-	return [...]string{"Admin account", "Boot menu password", "Host name", "Time zone", "Network (IPv4)", "Done"}[step]
+	return [...]string{"Admin account", "Boot menu password", "Disk recovery passphrase", "Host name", "Time zone", "Network (IPv4)", "Done"}[step]
 }
 
 func (m *model) viewSetup(h int) string {
@@ -368,6 +398,9 @@ func (m *model) viewSetup(h int) string {
 	case stepBoot:
 		add("The boot menu password guards the recovery boot: a root shell on this display, the way back in if the admin password is lost. At the boot menu the user name is root.")
 		add("Use 8 to 64 letters, digits and US keyboard symbols, no spaces; not the admin's password. Keep it somewhere safe.")
+	case stepDisk:
+		add("The disk is encrypted, and this machine's TPM unlocks it at each boot. When it can't (after a BIOS update, or with a new motherboard), the disk asks for this passphrase instead. Without it, the disk's data would then be lost.")
+		add("At least 8 letters, digits, spaces and US keyboard symbols (the disk asks before any other keyboard layout loads). Keep it somewhere safe, away from the machine.")
 	case stepHost:
 		add("The name other machines see. Letters a-z, digits and dashes; dots for a full name (halos.example.lan).")
 	case stepZone:
@@ -381,7 +414,7 @@ func (m *model) viewSetup(h int) string {
 			b = append(b, "  "+sDim.Render("•")+" "+cut(d, w-4))
 		}
 		b = append(b, "")
-		add("Still to do from an admin's SSH session (they move to this display next): how the disk unlocks, the Hugging Face token and HTTPS (sudo halos setup).")
+		add("Still to do from an admin's SSH session (they move to this display next): the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
 		b = append(b, "", sDim.Render(cut("Enter opens the console.", w)))
 		return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel("Setup", strings.Join(b, "\n"), w+4, 0))
 	}
@@ -416,6 +449,13 @@ func (m *model) viewSetup(h int) string {
 		keys = "Enter goes on, Tab changes field."
 	}
 	b = append(b, "", sDim.Render(cut(keys, w)))
-	title := "Setup " + string(rune('0'+s.step+1)) + " of 5: " + setupTitle(s.step)
+	n, total := s.step+1, 6
+	if !s.begin.disk {
+		total--
+		if s.step > stepDisk {
+			n--
+		}
+	}
+	title := fmt.Sprintf("Setup %d of %d: %s", n, total, setupTitle(s.step))
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel(title, strings.Join(b, "\n"), w+4, 0))
 }
