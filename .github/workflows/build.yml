@@ -162,6 +162,19 @@ jobs:
         run: scripts/go-test.sh
       - name: go.mod and go.sum are unchanged
         run: git diff --exit-code -- src/caddy src/console
+      # The laptop client: halos for Linux (x86-64 and ARM64) as a plain user, kept 30 days.
+      # Static, so it runs on any Linux; copy it to ~/.local/bin or /usr/local/bin (no root).
+      - name: Build the laptop client
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
+          GOMODCACHE: ${{ runner.temp }}/go-mod
+        run: scripts/build-client.sh "$RUNNER_TEMP/client"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: halos-client
+          path: ${{ runner.temp }}/client/*
+          if-no-files-found: error
+          retention-days: 30
 
       # 3. The helper programs (Containerfile.helpers), in one build on Fedora's base, resolved once
       # by digest (a moving tag, #121): every image and the installer of this run build on it.
