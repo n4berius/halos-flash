@@ -15,6 +15,9 @@ it promotes.
 - The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
   ARM64) as a download. Copy it to `~/.local/bin` or `/usr/local/bin`; it needs no root.
   docs/CLI.md says how.
+- `halos remote enroll <address>` now asks for the invitation code (or reads it from standard
+  input) instead of taking it as an argument, so `ps` and the shell history never show it
+  (#249).
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
   drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
   smaller start-up image (initramfs).
@@ -105,8 +108,8 @@ it promotes.
 - `sudo halos api` prints the console's facts as JSON, and `sudo halos mcp` is a read-only MCP
   server for coding agents: status, engine, settings, history, logs and the selftest (#205).
 - Remote access from a laptop, with no SSH: invite the laptop on the console (Settings,
-  "Remote access") to get a one-time code, then `halos remote enroll <address> <code>` on the
-  laptop. The laptop then reads the machine and makes the console's changes over mTLS on port
+  "Remote access") to get a one-time code, then `halos remote enroll <address>` on the
+  laptop (it asks for the code). The laptop then reads the machine and makes the console's changes over mTLS on port
   8733, from private networks only, as an admin or read-only. Remote access is off until the
   first invitation. `sudo halos do` sends the same changes from a shell on the machine (#205).
 - A recovery boot, the way back in when nothing else works: the guided installer asks for a

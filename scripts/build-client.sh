@@ -53,6 +53,13 @@ for arch in amd64 arm64; do
     if [ "$rc" != 2 ] || ! grep -q 'not in this build' "$work/usage.txt"; then
       cat "$work/usage.txt" >&2; echo "$name: not the client-only build (halos status: exit $rc)" >&2; exit 1
     fi
+    # And the linker left out the machine's entry points (a build with symbols, checked only).
+    (cd "$src" && go build -tags halosclient -trimpath -buildvcs=false -o "$work/halos-syms" .)
+    go tool nm "$work/halos-syms" > "$work/syms.txt"
+    if grep -E ' T main\.(asLoginMain|bootMain|daemonMain|readStep|writeStep|osMain|engineMain|newModel|recoveryMain|doMain|apiMain|mcpServe)$' "$work/syms.txt"; then
+      echo "$name: the client build links machine entry points" >&2; exit 1
+    fi
+    grep -q ' T main\.remoteMain$' "$work/syms.txt" || { echo "$name: no remoteMain in the symbol table: the check above proves nothing" >&2; exit 1; }
     if [ "$(env -i PATH=/usr/bin:/bin "$d/halos" version)" != "halos laptop client $version" ]; then
       echo "$name: halos version doesn't say $version" >&2; exit 1
     fi
@@ -97,7 +104,7 @@ or for every user of this computer:
 
 Then, with a one-time code from the machine's console (Settings, "Remote access (laptops)"):
 
-  halos remote enroll <machine's address> <code>
+  halos remote enroll <machine's address>     (type the code when it asks)
   halos remote <machine> status
   halos version          (the release this client came from)
 
