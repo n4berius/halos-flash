@@ -186,8 +186,10 @@ cp "$work/lsblk.orig" "$work/bin/lsblk"
 # save-first-admin: root's marker in the new /var, 0600 in a 0750 folder; a link refuses.
 mkdir -p "$work/newvar/lib"
 HALOS_SAVE_VAR="$work/newvar" "$repo/installer/guided/save-first-admin" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ -f "$work/newvar/lib/halos/first-admin" ] && [ "$(stat -c %a "$work/newvar/lib/halos/first-admin")" = 600 ] \
-  && [ "$(stat -c %a "$work/newvar/lib/halos")" = 750 ] || { echo "the marker is wrong" >&2; exit 1; }
+if ! { [ -f "$work/newvar/lib/halos/first-admin" ] && [ "$(stat -c %a "$work/newvar/lib/halos/first-admin")" = 600 ] \
+  && [ "$(stat -c %a "$work/newvar/lib/halos")" = 750 ]; }; then
+  echo "the marker is wrong" >&2; exit 1
+fi
 mkdir -p "$work/var2/lib"; ln -s "$work/elsewhere" "$work/var2/lib/halos"
 HALOS_SAVE_VAR="$work/var2" "$repo/installer/guided/save-first-admin" > "$work/out" 2>&1 && { echo "a link was followed" >&2; exit 1; }
 ok "save-tpm binds the TPM, checks its key opens the disk, then wipes the random key; save-first-admin leaves the marker"
