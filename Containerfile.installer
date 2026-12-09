@@ -10,7 +10,7 @@ ARG HALOGEN_VARIANT
 RUN dnf -y install \
       anaconda anaconda-install-img-deps anaconda-dracut \
       dracut-config-generic dracut-live dracut-network \
-      net-tools plymouth jq isomd5sum xorrisofs squashfs-tools \
+      net-tools plymouth jq isomd5sum xorrisofs squashfs-tools tpm2-tss \
       grub2-efi-x64-cdboot grub2-pc-modules \
       default-fonts-core-sans default-fonts-other-sans && \
     dnf -y remove \
@@ -35,6 +35,9 @@ COPY installer/guided/plan-install /usr/libexec/halos/plan-install
 # The same key helper as the installed system's halos ssh-unlock (#13).
 COPY files/usr/libexec/halogen/ssh-unlock /usr/libexec/halos/ssh-unlock
 COPY installer/guided/save-unlock /usr/libexec/halos/save-unlock
+# The one-question install: the TPM takes the disk's key; root's marker opens first-boot setup.
+COPY installer/guided/save-tpm /usr/libexec/halos/save-tpm
+COPY installer/guided/save-first-admin /usr/libexec/halos/save-first-admin
 # The recovery boot (phase 5): the boot menu password and halOS's GRUB entry.
 COPY installer/guided/save-recovery /usr/libexec/halos/save-recovery
 COPY files/usr/share/halos/grub/custom.cfg /usr/share/halos/grub/custom.cfg
@@ -48,7 +51,9 @@ RUN ed=""; [ "${HALOGEN_VARIANT:-npu}" = npu ] || ed=" - ${HALOGEN_VARIANT} edit
     sed -i "s|@TARGET_IMAGE@|${TARGET_IMAGE}|g" /usr/share/anaconda/interactive-defaults.ks \
       /usr/share/anaconda/halos-guided.ks && \
     ! grep -q '@TARGET_IMAGE@' /usr/share/anaconda/interactive-defaults.ks /usr/share/anaconda/halos-guided.ks && \
-    for c in chvt jq numfmt wipefs lsblk blkid findmnt pvs getent openssl ssh-keygen curl setpriv nm-online mountpoint python3 install tr; do command -v "$c" >/dev/null || exit 1; done
+    for c in chvt jq numfmt wipefs lsblk blkid findmnt pvs getent openssl ssh-keygen curl setpriv nm-online mountpoint python3 install tr od systemd-cryptenroll cryptsetup; do command -v "$c" >/dev/null || exit 1; done && \
+    ls /usr/lib64/cryptsetup/libcryptsetup-token-systemd-tpm2.so /usr/lib64/libtss2-esys.so.0 \
+      /usr/lib64/libtss2-rc.so.0 /usr/lib64/libtss2-mu.so.0 /usr/lib64/libtss2-tcti-device.so.0 > /dev/null
 
 # What lorax normally does so Anaconda can run. Based on image-builder's example.
 RUN echo 'install:x:0:0:root:/root:/usr/libexec/anaconda/run-anaconda' >> /etc/passwd && \

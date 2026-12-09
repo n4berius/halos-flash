@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -307,6 +308,34 @@ func envFile(path string) map[string]string {
 	return out
 }
 
+var (
+	hostFormRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$`)
+	netFormRe  = regexp.MustCompile(`^(dhcp|static [0-9./]{9,18} [0-9.]{7,15}( [0-9.,]{7,47})?)$`)
+)
+
+// hostNetwork: the default route's device and how its IPv4 is set, as NetworkManager says.
+func hostNetwork(ctx context.Context, c Config) string {
+	dev, gw := defaultRoute(filepath.Join(c.Proc, "net/route"), "")
+	if dev == "" {
+		return "no default route"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, _ := command(ctx, "nmcli", "--terse", "-g", "IP4.ADDRESS", "device", "show", dev).Output()
+	addr := cut(clean(strings.ReplaceAll(strings.TrimSpace(firstLine(string(out))), " | ", ",")), 60)
+	method := ""
+	if u, _ := command(ctx, "nmcli", "--terse", "-g", "GENERAL.CONNECTION", "device", "show", dev).Output(); len(strings.TrimSpace(string(u))) > 0 {
+		m, _ := command(ctx, "nmcli", "--terse", "-g", "ipv4.method", "connection", "show", "id", unescapeNM(strings.TrimSpace(string(u)))).Output()
+		switch strings.TrimSpace(string(m)) {
+		case "auto":
+			method = "dhcp"
+		case "manual":
+			method = "static"
+		}
+	}
+	return strings.TrimSpace(fmt.Sprintf("%s %s on %s via %s", or(method, "?"), or(addr, "no address"), dev, gw))
+}
+
 func exists(path string) bool { _, err := os.Lstat(path); return err == nil }
 
 func onOff(on bool) string {
@@ -406,6 +435,33 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	}
 	add(g, "UPS", ups, "/etc/ups/upsmon.conf", "off", "Shut down cleanly when the UPS that TrueNAS (or another NUT server) watches runs low.",
 		"sudo halos ups on <ups>@<host>|off", nil)
+
+	const mg = "This machine"
+	host := ""
+	if b, err := os.ReadFile(filepath.Join(c.Etc, "hostname")); err == nil {
+		host = cut(clean(strings.TrimSpace(firstLine(string(b)))), 70)
+	}
+	if host == "" {
+		host, _ = os.Hostname()
+		host = cut(clean(host), 70)
+	}
+	add(mg, "Host name", host, "/etc/hostname", "", "This machine's name on the network: a-z, 0-9 and dashes, dots for a full name such as ai.example.lan. Only at the machine.",
+		"sudo halos hostname <name>", &Kind{Kind: "form", Form: hostFormRe, MaxLen: 63, Hint: "a-z, 0-9 and dashes; dots between parts"})
+	tz := "UTC"
+	if l, err := os.Readlink(filepath.Join(c.Etc, "localtime")); err == nil {
+		if _, z, ok := strings.Cut(l, "zoneinfo/"); ok && validTimeZone(z) {
+			tz = z
+		}
+	}
+	add(mg, "Time zone", tz, "/etc/localtime", "UTC", "The time zone the screen and logs show times in. The clock itself is kept in UTC.",
+		"sudo halos timezone <Area/City>", &Kind{Kind: "form", Form: tzRe, MaxLen: 98,
+			Presets: []string{"UTC", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Tokyo", "Australia/Sydney"},
+			Hint:    "Area/City, such as Europe/Berlin (sudo halos timezone list shows them)"})
+	add(mg, "Network (IPv4)", hostNetwork(ctx, c), "NetworkManager", "dhcp",
+		"The wired port's IPv4: dhcp, or static <address>/<prefix> <gateway> [<dns>,...] (IPv4 name servers). If the gateway doesn't answer within 30 seconds the old settings come back. Only at the machine.",
+		"sudo halos network dhcp|static <address>/<prefix> <gateway> [<dns>,...]",
+		&Kind{Kind: "form", Form: netFormRe, MaxLen: 120, Presets: []string{"dhcp"},
+			Hint: "dhcp, or static 192.168.1.20/24 192.168.1.1 [192.168.1.1,9.9.9.9]"})
 
 	const rg = "Remote access (laptops)"
 	add(rg, "Remote access", remoteState(ctx, c), "/etc/halos/remote-access", "off",

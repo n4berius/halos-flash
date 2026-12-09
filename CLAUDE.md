@@ -697,6 +697,103 @@ name, but allows saying halOS runs Halogen.
   (an upgraded machine's files). `tests/halosctl.sh` became `tests/https-command.sh`,
   `tests/halogenctl.sh` `tests/engine-commands.sh`; every test drives `$HALOS_BIN`
   (`tests/halos-bin.sh`). Docs name `sudo halos <command>`; CLI.md says once what the old names were.
+- Host settings (owner's end state: everything from the console; linux-next): `halos hostname
+  [<name>]` (`hostnamectl hostname`, lower-cased; labels of a-z0-9 and dashes, 63 characters, not
+  digits only, not localhost), `halos timezone [<Area/City>|list [<start>]]` (`timedatectl
+  set-timezone`, the name must be a file under `/usr/share/zoneinfo`) and `halos network
+  [dhcp|static <addr>/<prefix> <gateway> [<dns>,...]] [--device <dev>] [--yes]`
+  (`src/console/hostcmd.go`; hooks `HALOS_HOSTNAMECTL`, `_TIMEDATECTL`, `_NMCLI`, `_HOSTNAME_FILE`,
+  `_ZONEINFO`, `_PROC_NET`, `_NET_WAIT_MS`). network changes the IPv4 settings of the active
+  NetworkManager connection on the default route's device (else the only ethernet one, else
+  `--device`), `802-3-ethernet`, DHCP or fixed only, under `$HALOS_LOCK_DIR/network.lock`; the
+  type and the five `ipv4.*` values are read in one `nmcli -g` call (fewer lines or an error:
+  nothing changes); static checks the gateway is another host address of the prefix (8 to 30),
+  takes IPv4 name servers only (NetworkManager's `ipv4.dns` refuses IPv6), keeps the link's
+  when none are given, sets `ipv4.ignore-auto-dns yes`. It applies with `connection modify
+  --temporary` + `up`, needs the gateway's ARP entry complete in `/proc/net/arp` within 30 s (a
+  UDP byte to port 9 makes the kernel ask: no ping needed; DHCP's gateway is the default route on
+  that device), and only then saves (`modify` without `--temporary`), so a halos killed midway
+  leaves the old settings on disk; a failure puts the old values back (temporary) and brings the
+  connection up again, with nmcli's stderr in the message; INT/TERM/HUP are noted and acted on
+  between steps (`netStop`), as `ups on`; one before the first change ends with 128+n, nothing
+  changed. IPv6 is left alone. halosd actions `hostname`, `timezone`, `network-dhcp`,
+  `network-static <addr> <gw> <dns|->` (`hostname` and both network ones `local`: halOS shows a
+  dotted name as the API's address, so a laptop could point apps and their key elsewhere,
+  security audit; a laptop could cut itself off); Settings group "This machine" (Host name, Time
+  zone, Network (IPv4): `dhcp` or `static <addr>/<prefix> <gw> [<dns>,...]`). Tests:
+  `tests/host-commands.sh` (fake hostnamectl/timedatectl/nmcli and `/proc/net`),
+  `TestHostCommandsScript`, `TestHostRequests`, `hostcmd_test.go`. Hardening (security audit of
+  #244, owner agreed all six, #248): `endpoint` uses a full name (set, DHCP's, `hostname -f`)
+  only when `resolvectl query -4 --protocol=dns --synthesize=no --cache=no` gives one of
+  `hostname -I`'s addresses (resolved and nss-myhostname always answer the machine's own name;
+  no resolvectl = no name); `hostNameTaken` refuses `wpad`/`isatap` as the first label and the
+  name or first label of the UPS's NUT server (`upsTarget`), tang servers (root's
+  `tang-unlock.keys`, `HALOS_TANG_RECORD`) and external SearXNG (`web-search.env`'s upstream),
+  addresses skipped (nss-myhostname would make the machine its own server; tang servers bound
+  before the record existed aren't known; the reverse, a server named after this machine, fails
+  each command's own probe); static sets
+  `ipv4.dad-timeout 3000` (NetworkManager's default asks nobody; dhcp keeps the old value; the
+  "Already" check ignores it; readConn reads seven fields); before the gateway check `ip -4 neigh
+  flush to <gw> dev <dev>` (`HALOS_IP`; a failure reverts), since a STALE entry left from before
+  has flags 0x2 in `/proc/net/arp`; audit watches `host-settings` on `/etc/hostname`,
+  `/etc/localtime` (the link itself; timedated replaces it) and `/etc/NetworkManager`;
+  `resolved.conf.d/60-halos.conf` `LLMNR=no`, `MulticastDNS=no` (Fedora's defaults are
+  `resolve`/`no`: what closes is the outgoing side, a link device answering a one-part server
+  name; the build checks the last value with `systemd-analyze cat-config`). A DAD conflict
+  usually shows as the gateway check failing (`ipv4.may-fail` yes), which the flush makes
+  reliable. resolvectl's later answer lines end in `-- link:` (strip it before the name prefix). Not run on a real NetworkManager, systemd or freyja yet: the VM test doesn't
+  change them.
+- First-boot setup on the display (owner's end state: the installer asks one question; linux-next,
+  #245, stacked on #244): while root's marker `/var/lib/halos/first-admin` is a plain file
+  (`armed`; written by the installer only when it makes no admin, from the one-question
+  installer on: `save-first-admin`; `firstAdmin` deletes it, so removing every admin later
+  never reopens setup: security audit) and `admins()` (`src/console/accounts.go`: `getent group wheel`
+  members plus `getent passwd` entries whose group is wheel's gid, root left out; an error counts
+  as "an admin may exist") finds none, the kiosk (`setup.go`, `checkSetup` at start) shows five
+  steps instead of the console: admin account (halosd `first-admin <name> <password>`, the only
+  action that runs with no sign-in: `setup` actions pass the login rule from the kiosk's unit or a
+  login uid, never a laptop; `firstAdmin` checks again under halosd's lock, `useradd
+  --create-home --home-dir /var/home/<name> --user-group --groups wheel` (an existing home folder
+  is refused), `chpasswd` on stdin, `userdel --remove` on a fresh context if either fails after
+  the account exists; reserved names and `halos-*` refused; "an admin exists already" closes
+  setup and opens the sign-in), after which the new admin counts as signed in; boot menu
+  password (`boot-password`, local: `halos recovery password` with the password on stdin through
+  `runActionIn`, so `sameAsOther` checks it against SUDO_USER's); host name, time zone, network
+  (#244's actions, through `m.apply`, so an ended sign-in opens the box). Esc skips steps 2-5,
+  unchanged values aren't sent. Actions with `secret` never log or audit their last argument,
+  `describe` shows it as `(password)` (footer, sign-in box, notices), and `runRequest` (`halos
+  do`, `halos remote`) refuses them. A step's answer counts only for its own step (`stepSends`);
+  after a sign-in mid-setup the panel asks the pending question.
+  `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
+  Not yet in setup: SSH/tang unlock, HF token, HTTPS. Not run on freyja or in the VM test (the
+  VM test's unattended answers still make the admin).
+- One-question installer (owner's choice, December 2026: the installer asks only which disk to
+  erase; encryption: "TPM key now, passphrase at setup", and optional (owner, 2026-12-09)):
+  `plan-install` without unattended answers (or unattended without `admin_user`) asks the disk,
+  then with a TPM 2.0 (`tpm_version_major` = 2, `HALOS_TPM_SYS` hook) "Encrypt the disk? [Y/n]"
+  (Enter = yes; unattended `encrypt=yes|no`, default yes), installs host name `halos`, root
+  locked, no user, `finish=reboot`; when encrypting, Anaconda encrypts with a random 64-hex key (`od` of urandom), and a
+  `%post --nochroot --erroronfail` runs `save-tpm <disk>` with the key in a here-document:
+  `systemd-cryptenroll --unlock-key-file --tpm2-device=auto --tpm2-pcrs=` (no PCRs: the
+  installer can't know the installed system's PCR 7), a check that the TPM token alone opens it
+  (`cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2`), then
+  `--wipe-slot=password` (a failed wipe stops the install: a leftover slot reads as "set"). Without a TPM the disk isn't encrypted (the
+  intro says so). A second `%post` runs `save-first-admin`, which mounts `halos-var` and writes
+  root's empty `/var/lib/halos/first-admin` (0600, folder 0750). The display's setup gains step
+  3, "Disk recovery passphrase", only while `diskPassState` says `needed` (a LUKS volume of
+  crypttab's first UUID line with a systemd-tpm2 token and no keyslot outside a token, from
+  `luksDump --dump-json-metadata`), before the boot menu password (so `halos recovery password`'s
+  cryptsetup check refuses the same secret); neither can be skipped on an encrypted disk (Esc:
+  GRUB without `superusers` lets anyone edit a boot entry into a root shell while the TPM unlocks
+  the disk: security audit): halosd action `disk-passphrase` (local, secret, sign-in needed)
+  runs `halos disk-passphrase set` with it on stdin, which adds it with
+  `systemd-cryptenroll --unlock-tpm2-device=auto --password` (`NEWPASSWORD` in its env), then,
+  with Secure Boot on, rebinds the TPM to PCR 7 (`--wipe-slot=tpm2 --tpm2-pcrs=7`, `PASSWORD`);
+  off: the no-PCR key stays and it says so. `sameAsOther` refuses SUDO_USER's password.
+  `Config.Cryptenroll` hook. Selftest `luks-tpm-pcrs` (a systemd-tpm2 token with no PCRs) and
+  `luks-passphrase` (no keyslot outside a token) WARN. The installer image adds `tpm2-tss`;
+  `save-first-admin` labels what it makes `var_lib_t`. The unattended path with `admin_user` (the VM test) is unchanged.
+  Untested in the VM and on freyja: the TPM path, the marker, the setup step.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

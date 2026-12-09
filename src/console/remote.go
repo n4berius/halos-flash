@@ -554,6 +554,12 @@ func runRequest(args []string, in io.Reader, out, errw io.Writer, where string, 
 		fmt.Fprint(errw, remoteUsage)
 		return 2
 	}
+	if secretAction(rest[0]) {
+		// A password on a command line reaches ps, sudo's journal line, the shell's history and
+		// the audit rule on halos (EXECVE records every argument).
+		fmt.Fprintf(errw, "halos: %s takes a password, which must not go on a command line: use the machine's display, or sudo halos recovery password on the machine\n", rest[0])
+		return 2
+	}
 	req := Request{ID: 1, Action: rest[0], Args: rest[1:]}
 	if req.Args == nil {
 		req.Args = []string{}

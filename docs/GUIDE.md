@@ -254,6 +254,42 @@ measured its own numbers at about 85 W. It reports one owner's machine at about 
 `balanced` against about 127 W at `performance`. On freyja, `performance` read prompts about 22%
 faster. `balanced` and `low-power` make the machine cooler and quieter.
 
+## Name, time zone and network
+
+```bash
+sudo halos hostname ai.example.lan                                # the machine's name
+sudo halos timezone Europe/Berlin                                 # the time zone of the screen and the logs
+sudo halos network static 192.168.1.20/24 192.168.1.1 192.168.1.1 # a fixed IPv4 address
+sudo halos network dhcp                                           # the router gives the address again
+```
+
+You can also change these three settings on the console's Settings screen, in the group "This
+machine". A new name changes the [address that halOS shows](#the-address-that-halos-shows) and the
+HTTPS self-signed names within one minute. Apps that use the old name or address need the new one.
+
+A network change can stop the connections to the machine for a short time. Then halOS checks that
+the gateway answers. If it does not answer in 30 seconds, halOS puts back the settings from before.
+halOS saves the new settings only after the gateway answers. The gateway must be in the same network
+as the address. The name servers are IPv4 addresses. Without name servers, halOS keeps the IPv4
+name servers that the port uses now. You can change the name and the network only at the machine
+(the display, an SSH session or `sudo halos do`), not from a laptop. A laptop that changes the
+address can lose its connection, and halOS shows a full host name as the address of the API. IPv6
+stays automatic.
+
+Some names are not accepted:
+
+- The name of a server that halOS uses: the NUT server of the UPS, a tang server, or your own
+  SearXNG. The first part counts too (`nas` when the NUT server is `nas.lan`). The machine
+  answers for its own name, so it would then connect to itself.
+- `wpad` and `isatap` (also as the first part). Other computers look for these names
+  automatically, for proxy settings and for IPv6 tunnels.
+
+Before a fixed address is used, NetworkManager checks for 3 seconds that no other device uses
+it. If one does, the address is not used, so the gateway check fails and the settings from before
+come back (after up to 30 seconds). After a restart, an address that another device uses stays
+unused: the port then has no IPv4 address until you fix the conflict. The gateway check counts
+only an answer that comes after the change.
+
 ## UPS: power cuts
 
 halOS can watch a UPS that a NUT server on your network shares. NUT is Network UPS Tools. TrueNAS
@@ -589,9 +625,16 @@ The address that halOS shows (in the SSH login message and in `halos`) is the fi
 
 1. The Let's Encrypt name, when you use [Let's Encrypt](#lets-encrypt).
 2. The host name, when it has a domain (`freyja.example.com`).
-3. The host name and the domain that your DHCP server gives (`freyja.lan`). halOS uses this name
-   only when your DNS gives the address of this machine for it.
+3. The host name and the domain that your DHCP server gives (`freyja.lan`).
 4. The first IPv4 address of this machine.
+
+halOS uses a name (2 or 3) only when your DNS server gives the address of this machine for it.
+halOS asks only DNS. The answers of this machine itself and of other devices on the network do
+not count.
+
+halOS does not use LLMNR or mDNS to find other machines. Give the NUT server, the tang servers
+and your own SearXNG by a name that your DNS knows (for example `nas.lan`), or by their address.
+A one-part name (`nas`) that only Windows-style name lookup found before does not work any more.
 
 ## Web search
 

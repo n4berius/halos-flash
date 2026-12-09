@@ -87,6 +87,9 @@ func main() {
 		scrubHooks()
 		os.Exit(engineMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "disk-passphrase" { // root (diskpass.go)
+		os.Exit(diskPassMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "recovery" { // root (recovery.go)
 		os.Exit(recoveryMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}

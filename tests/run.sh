@@ -36,6 +36,7 @@ tests/endpoint.sh
 tests/login-status.sh
 tests/https-command.sh
 tests/os-commands.sh
+tests/host-commands.sh
 tests/ups.sh
 tests/https.sh
 tests/ssh-unlock.sh

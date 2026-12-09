@@ -70,6 +70,9 @@ type action struct {
 	limit   time.Duration
 	data    func(ctx context.Context, c Config, a []string) (any, error) // a read action: no lock, no question
 	local   bool                                                         // on the machine only, never from a laptop
+	stdin   func(a []string) string                                      // what argv's command reads (a password), never on its command line
+	secret  bool                                                         // the last argument is a password: never logged
+	setup   bool                                                         // first-boot setup: from the display with no sign-in, while no admin exists
 }
 
 var (
@@ -83,7 +86,7 @@ var (
 func halosArgv(c Config, a ...string) []string {
 	argv := append([]string{c.Halos}, a...)
 	switch a[0] {
-	case "switch", "npu", "upgrade", "https":
+	case "switch", "npu", "upgrade", "https", "network":
 		argv = append(argv, "--yes")
 	}
 	return argv
@@ -141,6 +144,39 @@ func actions() map[string]action {
 			args: [][]string{nil, nil}, native: setOption},
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
 			args: [][]string{nil}, native: setOption},
+
+		// Host settings (hostcmd.go). The name is local only: halOS shows a dotted name as the
+		// API's address, so a laptop's certificate must not be able to point apps (and their API
+		// key) elsewhere (security audit). The network too: a laptop that moves the address could
+		// cut itself off, and the revert checks only that the gateway answers.
+		"hostname": {about: "Set this machine's name (sudo halos hostname)", args: [][]string{nil}, local: true,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "hostname", a[0]) }},
+		"timezone": {about: "Set the time zone the screen and logs show (sudo halos timezone)", args: [][]string{nil},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "timezone", a[0]) }},
+		"network-dhcp": {about: "Let the router give the wired port its IPv4 address (sudo halos network dhcp)", local: true,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "network", "dhcp") }},
+		"network-static": {about: "Give the wired port a fixed IPv4 address: <address>/<prefix> <gateway> <dns,...|-> (sudo halos network static)",
+			args: [][]string{nil, nil, nil}, local: true,
+			argv: func(c Config, a []string) []string {
+				if a[2] == "-" {
+					return halosArgv(c, "network", "static", a[0], a[1])
+				}
+				return halosArgv(c, "network", "static", a[0], a[1], a[2])
+			}},
+
+		// First-boot setup (accounts.go): the display's console makes the first admin while
+		// none exists; the boot menu password is set by a signed-in admin, in setup or later.
+		"first-admin": {about: "Make the first admin account (only while none exists; first-boot setup on the display)",
+			args: [][]string{nil, nil}, native: firstAdmin, local: true, secret: true, setup: true},
+		"boot-password": {about: "Set the boot menu password, which guards the recovery boot (sudo halos recovery password)",
+			args: [][]string{nil}, local: true, secret: true, limit: 2 * time.Minute,
+			argv:  func(c Config, a []string) []string { return []string{c.Halos, "recovery", "password"} },
+			stdin: func(a []string) string { return a[0] + "\n" }},
+
+		"disk-passphrase": {about: "Add the disk's recovery passphrase to a disk only the TPM unlocks, then bind the TPM to Secure Boot (sudo halos disk-passphrase set)",
+			args: [][]string{nil}, local: true, secret: true, limit: 3 * time.Minute,
+			argv:  func(c Config, a []string) []string { return []string{c.Halos, "disk-passphrase", "set"} },
+			stdin: func(a []string) string { return a[0] + "\n" }},
 
 		"lockdown": {about: "Lockdown on or off: no SSH and no login prompts; the display's console, laptops and the recovery boot stay (needs the recovery boot)",
 			args: [][]string{onOffArgs}, native: lockdownOnOff, local: true}, // local: a laptop's certificate must not reopen SSH
@@ -203,8 +239,36 @@ func checkArgs(name string, a action, args []string) error {
 			return fmt.Errorf("%q isn't a checkpoint name", cut(clean(v), 40))
 		case (name == "set" || name == "unset") && i == 0 && !(validName(v) && strings.HasPrefix(v, "HALOGEN_")):
 			return fmt.Errorf("%q isn't a Halogen option", cut(clean(v), 40))
+		case name == "hostname" && !validHostName(strings.ToLower(v)):
+			return fmt.Errorf("%q isn't a host name", cut(clean(v), 70))
+		case name == "timezone" && !validTimeZone(v):
+			return fmt.Errorf("%q isn't a time zone name", cut(clean(v), 70))
+		case name == "network-static" && i == 2 && v != "-":
+			if _, err := parseStatic([]string{"10.0.0.2/24", "10.0.0.1", v}); err != nil {
+				return err
+			}
+		case name == "network-static" && i == 1:
+			if _, err := parseStatic(args[:2]); err != nil {
+				return err
+			}
 		case (name == "client-invite" || name == "client-remove") && !clientNameRe.MatchString(v):
 			return fmt.Errorf("%q isn't a laptop name: 1 to 32 of a-z, 0-9, dot, dash, underscore", cut(clean(v), 40))
+		case name == "first-admin" && i == 0:
+			if err := adminNameOK(v); err != nil {
+				return fmt.Errorf("%q: %v", cut(clean(v), 40), err)
+			}
+		case name == "first-admin" && i == 1:
+			if err := adminPasswordOK(args[0], v); err != nil {
+				return fmt.Errorf("the password: %v", err)
+			}
+		case name == "boot-password":
+			if err := validBootPassword(v); err != nil {
+				return fmt.Errorf("the boot menu password: %v", err)
+			}
+		case name == "disk-passphrase":
+			if err := validDiskPassphrase(v); err != nil {
+				return fmt.Errorf("the disk passphrase: %v", err)
+			}
 		}
 	}
 	return nil
@@ -519,6 +583,9 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
 	}
+	if a.secret {
+		shown = strings.TrimSpace(req.Action + " " + strings.Join(req.Args[:len(req.Args)-1], " "))
+	}
 	if req.For != "" && userRe.MatchString(req.For) && !who.remote && who.user == "" &&
 		(!d.needLogin || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
 		who.text += ", signed in on the display as " + req.For
@@ -527,7 +594,13 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 			who.loginUID = u.Uid
 		}
 	}
-	if d.needLogin && !who.remote && who.user == "" && who.loginUID == "" {
+	setupNow := false
+	if a.setup && !who.remote && (!d.needLogin || who.loginUID != "" || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
+		// First-boot setup: no admin exists to sign in as yet. The action itself checks
+		// again, under the lock, that none exists.
+		setupNow = true
+	}
+	if d.needLogin && !who.remote && who.user == "" && who.loginUID == "" && !setupNow {
 		d.logf("%s asked: %s: refused, no login", who.text, shown)
 		r.Error = "halosd makes changes only for someone who logged in (SSH, a console login, " +
 			"or the display's sign-in); a service with no login can't"
@@ -562,7 +635,11 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 			// on halos (auid set) records it under the admin's name.
 			argv = append([]string{d.c.Self, "_as-login", who.loginUID}, argv...)
 		}
-		r.Output, r.Exit = runAction(ctx, limit, argv, who.user)
+		stdin := ""
+		if a.stdin != nil {
+			stdin = a.stdin(req.Args)
+		}
+		r.Output, r.Exit = runActionIn(ctx, limit, argv, who.user, stdin)
 		r.OK = r.Exit == 0
 	}
 	d.logf("%s: exit %d", shown, r.Exit)
@@ -575,6 +652,11 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 // started again, a switch undone), and SIGKILL 30 s later. user (the caller's login name) is
 // SUDO_USER, which halos history records.
 func runAction(ctx context.Context, limit time.Duration, argv []string, user string) (string, int) {
+	return runActionIn(ctx, limit, argv, user, "")
+}
+
+// runActionIn is runAction with stdin as the command's standard input.
+func runActionIn(ctx context.Context, limit time.Duration, argv []string, user, stdin string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -591,6 +673,7 @@ func runAction(ctx context.Context, limit time.Duration, argv []string, user str
 		return nil
 	}
 	cmd.WaitDelay = 35 * time.Second
+	cmd.Stdin = strings.NewReader(stdin)
 	var out strings.Builder
 	w := &limited{w: &out, n: 256 << 10}
 	cmd.Stdout, cmd.Stderr = w, w

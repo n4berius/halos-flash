@@ -1,0 +1,44 @@
+#!/bin/bash
+# halOS one-question install: hand the encrypted disk to this machine's TPM. Run from the %post
+# section plan-install writes into the kickstart: save-tpm <disk>, with the random key Anaconda
+# encrypted the disk with on stdin. The TPM gets a key of its own, bound to this TPM with no PCRs
+# (the installer's boot isn't the installed system's, so a Secure Boot PCR measured here might not
+# match at first boot, and nothing else could unlock the disk then); once the TPM's key is shown
+# to work, the random key is wiped, so the disk has no passphrase anybody could know. First-boot
+# setup on the display then adds the recovery passphrase and binds the TPM to PCR 7 (sudo halos
+# disk-passphrase). Until then the disk is safe taken out of this machine, not with it.
+# Exit 1 stops the install (%post --erroronfail): a disk the TPM can't unlock would never boot.
+# Its output lands in the installed system's /var/log/anaconda/ks-script-*.log and on the screen.
+set -u
+disk="${1:-}"
+say() { echo "halOS: $*" | tee /dev/console 2> /dev/null || echo "halOS: $*"; }
+fail() { say "$*"; say "The TPM couldn't take the disk's key, so the install stops: the disk would not unlock. Check the TPM is on in the firmware settings, or install with the custom partitioning entry."; exit 1; }
+cryptenroll="${HALOS_CRYPTENROLL:-systemd-cryptenroll}"   # test hooks
+cryptsetup="${HALOS_CRYPTSETUP:-cryptsetup}"
+keydir="${HALOS_KEY_DIR:-/run}"
+[[ "$disk" =~ ^[a-z0-9]+$ ]] || fail "no disk named"
+key="$(head -c 100)"; key="${key%$'\n'}"
+[[ "$key" =~ ^[0-9a-f]{64}$ ]] || fail "no key on standard input"
+# The disk's LUKS partition (lsblk reads udev's database, which may lag: then blkid).
+part="$(lsblk -rnpo PATH,FSTYPE "/dev/$disk" 2> /dev/null | awk '$2 == "crypto_LUKS" { print $1; exit }')"
+if [ -z "$part" ]; then
+  for p in $(lsblk -rnpo PATH "/dev/$disk" 2> /dev/null); do
+    [ "$(blkid -p -s TYPE -o value "$p" 2> /dev/null)" = crypto_LUKS ] && { part="$p"; break; }
+  done
+fi
+[ -n "$part" ] || fail "no encrypted partition on /dev/$disk"
+kf="$(umask 077; mktemp "$keydir/halos-key.XXXXXX")" || fail "no place for the key"
+trap 'rm -f "$kf"' EXIT
+printf '%s' "$key" > "$kf"
+say "binding $part to the TPM"
+"$cryptenroll" --unlock-key-file="$kf" --tpm2-device=auto --tpm2-pcrs= "$part" 2>&1 | sed 's/^/halOS: /'
+[ "${PIPESTATUS[0]}" = 0 ] || fail "systemd-cryptenroll failed"
+# The TPM's key must open the disk by itself before the random key goes.
+"$cryptsetup" open --test-passphrase --token-only --token-type systemd-tpm2 "$part" 2>&1 | sed 's/^/halOS: /'
+[ "${PIPESTATUS[0]}" = 0 ] || fail "the TPM's key didn't open the disk"
+"$cryptenroll" --unlock-key-file="$kf" --wipe-slot=password "$part" 2>&1 | sed 's/^/halOS: /'
+# Fatal: a random key left in a slot reads as "a passphrase is set", so first-boot setup would
+# never ask for the recovery passphrase nor bind the TPM to Secure Boot (code review).
+[ "${PIPESTATUS[0]}" = 0 ] || fail "the install's random key couldn't be wiped"
+say "the TPM unlocks the disk; first-boot setup adds your recovery passphrase"
+exit 0

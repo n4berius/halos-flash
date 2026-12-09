@@ -75,6 +75,20 @@ func (s Setting) request(v string) (Request, bool) {
 		if onoff {
 			return r("lockdown", v)
 		}
+	case "Host name":
+		return r("hostname", v)
+	case "Time zone":
+		return r("timezone", v)
+	case "Network (IPv4)":
+		f := strings.Fields(v)
+		switch {
+		case len(f) == 1 && f[0] == "dhcp":
+			return r("network-dhcp")
+		case len(f) == 3 && f[0] == "static":
+			return r("network-static", f[1], f[2], "-")
+		case len(f) == 4 && f[0] == "static":
+			return r("network-static", f[1], f[2], f[3])
+		}
 	}
 	return Request{}, false
 }
@@ -109,6 +123,14 @@ func effect(req Request) string {
 		return "It restarts Halogen if it is running: requests in progress stop."
 	case "https":
 		return "It restarts the front door (Caddy); apps must then use the new address scheme (http or https)."
+	case "hostname":
+		return "The login screen, the address shown for Halogen and HTTPS's self-signed names follow within a minute. " +
+			"Apps that reach this machine by its old name need the new one."
+	case "timezone":
+		return "Only how times are shown changes; the clock itself and Halogen keep running."
+	case "network-dhcp", "network-static":
+		return "Connections over the network (SSH, laptops, apps) may drop for a moment. If the gateway doesn't answer " +
+			"within 30 seconds, the old settings come back. Apps that used the old address need the new one."
 	case "client-invite":
 		return "It shows a one-time code here, good for 15 minutes; type it on the laptop. It turns remote access on " +
 			"(port " + remotePort + ", private networks only) if it is off."
@@ -132,8 +154,19 @@ func effect(req Request) string {
 	return ""
 }
 
+// describe is how a request is shown (footer, sign-in box, notices, halos do's question); a
+// password (a secret action's last argument) never is.
 func describe(req Request) string {
-	return strings.TrimSpace(req.Action + " " + strings.Join(req.Args, " "))
+	args := req.Args
+	if secretAction(req.Action) && len(args) > 0 {
+		args = append(append([]string{}, args[:len(args)-1]...), "(password)")
+	}
+	return strings.TrimSpace(req.Action + " " + strings.Join(args, " "))
+}
+
+func secretAction(name string) bool {
+	a, ok := actions()[name]
+	return ok && a.secret
 }
 
 type applyMsg struct {
