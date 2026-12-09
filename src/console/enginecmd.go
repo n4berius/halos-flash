@@ -88,7 +88,7 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 	cmd, words := args[0], args[1:]
 	for _, w := range words {
 		if w == "-h" || w == "--help" {
-			fmt.Fprint(stdout, engineUsage+featureUsage+settingsUsage)
+			fmt.Fprint(stdout, engineUsage+featureUsage+settingsUsage+flashUsage)
 			return 0
 		}
 	}
@@ -131,6 +131,8 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 		r.benchCmd(words)
 	case "settings":
 		r.settingsCmd(words)
+	case "flash":
+		r.flashCmd(words)
 	}
 	return 0
 }
@@ -519,20 +521,20 @@ func (r *osRun) statusCmd(words []string) {
 	m := r.memGiB()
 	if raw == "auto" && c == "official" && m > 0 && m < flashMinGiB {
 		fmt.Fprintf(r.out, "\nFlash checkpoint: the OS sees %d GiB, less than the %d GiB the Flash model needs, but Qwen3.8-27B\n", m, flashMinGiB)
-		r.say("isn't downloaded yet: the next start downloads it (or now: sudo halogenctl flash pull 27b).")
+		r.say("isn't downloaded yet: the next start downloads it (or now: sudo halos flash pull 27b).")
 	}
 	if c != "official" {
 		served, why := r.servedFlash()
 		r.say("")
 		switch {
 		case raw == "auto":
-			r.say("Flash checkpoint: chosen by memory (the OS sees %d GiB, under %d): %s. The Flash model instead: sudo halogenctl flash use official", m, flashMinGiB, c)
+			r.say("Flash checkpoint: chosen by memory (the OS sees %d GiB, under %d): %s. The Flash model instead: sudo halos flash use official", m, flashMinGiB, c)
 			if served != c {
 				r.say("Halogen serves the official one: %s", why)
 			}
 		case served == c:
 			r.say("Flash checkpoint: %s, your own (%s). If Halogen won't start with it", c, r.flashInfo(c, "repo"))
-			r.say("(sudo halos logs), go back to the official one: sudo halogenctl flash use official")
+			r.say("(sudo halos logs), go back to the official one: sudo halos flash use official")
 		default:
 			r.say("Flash checkpoint: you chose %s, but Halogen serves the official one: %s", c, why)
 		}

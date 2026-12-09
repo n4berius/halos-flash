@@ -89,7 +89,7 @@ func halosctl(c Config, a ...string) []string {
 }
 func halogenctl(c Config, a ...string) []string { return append([]string{c.Halogenct}, a...) }
 
-// flashOnDisk: halosd switches only to a checkpoint already downloaded. halogenctl flash use
+// flashOnDisk: halosd switches only to a checkpoint already downloaded. halos flash use
 // would download a listed one first (up to about 68 GB), past halosd's time limit and holding
 // its lock; that stays a command to run by hand.
 func flashOnDisk(ctx context.Context, c Config, a []string) error {
@@ -103,7 +103,7 @@ func flashOnDisk(ctx context.Context, c Config, a []string) error {
 		name = "qwen4-35b-a3b"
 	}
 	if _, err := readHalogenFile(ctx, c, filepath.Join(c.Models, "flash", name, "halos.info")); err != nil {
-		return fmt.Errorf("%s isn't downloaded. To download it and switch: sudo halogenctl flash use %s", name, a[0])
+		return fmt.Errorf("%s isn't downloaded. To download it and switch: sudo halos flash use %s", name, a[0])
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func actions() map[string]action {
 			argv: func(c Config, a []string) []string { return halogenctl(c, "cache", a[0], "--yes") }},
 		"web-search": {about: "Web search off or with SearXNG on this machine (sudo halos web-search); your own SearXNG needs sudo halos web-search external", args: [][]string{{"off", "bundled"}}, restart: true,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "web-search", a[0], "--yes") }},
-		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halogenctl flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
+		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halos flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "flash", "use", a[0], "--yes") }},
 		"halogen-restart": {about: "Restart Halogen, so saved settings take effect (sudo halos restart)", restart: true,
 			argv: func(c Config, a []string) []string { return halogenctl(c, "restart") }},

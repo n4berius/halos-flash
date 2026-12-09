@@ -153,7 +153,7 @@ for extra, ht43, q35 in (("flash-pull-ready no\n", False, False), ("flash-pull-t
     sel = {n: s for n, s, _ in m.flash_choices()}
     assert sel["qwen3.8-flash-next-ht43"] is ht43 and sel["qwen4-35b-a3b"] is q35, (extra, sel["qwen3.8-flash-next-ht43"], sel["qwen4-35b-a3b"])
 m = t.Model("", "", [], "", "flash half no\n")
-assert ("half", False, "not verified yet: sudo halogenctl flash verify half") in m.flash_choices(), m.flash_choices()
+assert ("half", False, "not verified yet: sudo halos flash verify half") in m.flash_choices(), m.flash_choices()
 PY
 ok "the screen lists halOS's Flash checkpoints by family, on disk or not, and offers one not on disk for download"
 

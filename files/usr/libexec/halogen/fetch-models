@@ -131,7 +131,7 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
   if [ "${mem_gib:-0}" -gt 0 ] && [ "$mem_gib" -lt 100 ]; then
     small=1; choice=qwen3.8-27b
     if [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
-      echo "halogen-fetch: the OS sees $mem_gib GiB, less than the 100 GiB the Flash model needs, so Halogen serves Qwen3.8-27B; downloading it (sudo halogenctl flash use official chooses Flash)"
+      echo "halogen-fetch: the OS sees $mem_gib GiB, less than the 100 GiB the Flash model needs, so Halogen serves Qwen3.8-27B; downloading it (sudo halos flash use official chooses Flash)"
       "$flash_tool" pull 27b ||
         echo "halogen-fetch: Qwen3.8-27B didn't download (above), so Halogen serves the official checkpoint this time; the next start tries again" >&2
     fi
@@ -148,7 +148,7 @@ case "$choice" in official|[!A-Za-z0-9]*) ;; *)
       # render-config still serves it on the older check: say so, rather than suggest it was checked.
       echo "halogen-fetch: another command is working on $choice, so this time Halogen serves it as checked by Halogen ${checked_with:-of an earlier release}, not $HALOGEN_VERSION; it is checked again at the next start" >&2
     elif [ "$vrc" != 0 ]; then
-      echo "halogen-fetch: $choice failed the check, so Halogen serves the official checkpoint. Check it again: sudo halogenctl flash verify $choice" >&2
+      echo "halogen-fetch: $choice failed the check, so Halogen serves the official checkpoint. Check it again: sudo halos flash verify $choice" >&2
     fi
   fi ;;
 esac
@@ -209,7 +209,7 @@ npu_clean() { [ ! -e "$npu_unclean" ] && { [ ! -d "$npu_dir" ] || plain_tree "$n
 skip_flash=0
 if [ "$small" = 1 ] && ! official_there; then
   skip_flash=1; needed_gib="${HALOGEN_MODELS_NEEDED_SMALL_GIB:-20}"
-  echo "halogen-fetch: not downloading the Flash model (about 118 GB), which this machine's memory can't run. To download and serve it anyway: sudo halogenctl flash use official"
+  echo "halogen-fetch: not downloading the Flash model (about 118 GB), which this machine's memory can't run. To download and serve it anyway: sudo halos flash use official"
   # Then there is nothing else to serve: Halogen isn't started on files that aren't there.
   if [ "$(sed -n 's/^verified=//p' "$models/flash/qwen3.8-27b/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
     echo "halogen-fetch: Qwen3.8-27B isn't ready (above), and the Flash model isn't downloaded, so Halogen can't start. Try again: sudo halos restart" >&2
@@ -219,7 +219,7 @@ if [ "$small" = 1 ] && ! official_there; then
   # back would serve official files this fetch neither downloaded nor checked.
   served="$("$render" --show 2> /dev/null | sed -n 's/^HALOGEN_CHECKPOINT=//p' | tail -n 1)"
   if [[ "$served" != /models/flash/qwen3.8-27b/* ]]; then
-    echo "halogen-fetch: Halogen wouldn't serve Qwen3.8-27B ($("$render" --show 2>&1 > /dev/null | grep -m 1 'official one' | tr -cd '[:print:]')), and the Flash model isn't downloaded, so it can't start. See: sudo halogenctl flash list" >&2
+    echo "halogen-fetch: Halogen wouldn't serve Qwen3.8-27B ($("$render" --show 2>&1 > /dev/null | grep -m 1 'official one' | tr -cd '[:print:]')), and the Flash model isn't downloaded, so it can't start. See: sudo halos flash list" >&2
     exit 1
   fi
 fi

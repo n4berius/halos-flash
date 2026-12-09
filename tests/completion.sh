@@ -18,6 +18,14 @@ expect() { local want="$1"; shift; [ "$(offers "$@" | tr '\n' ' ')" = "${want:+$
 labels() { sed -n "s/^$(printf '%*s' "$2" '')\\([a-z][a-z0-9|-]*\\))\\( .*\\)\\{0,1\\}\$/\\1/p" "$1" | tr '|' '\n' | grep -v '^-' | sort -u; }
 # Inside one top-level command's block (from '  name)' to its ';;' at 2 spaces).
 block() { sed -n "/^  $2)\$/,/^    ;;\$/p" "$1"; }
+# A halogenctl command's subcommands: flash's are halos's now (flashCmd's cases in flashcmd.go).
+sub_labels() {
+  if [ "$1" = flash ]; then
+    sed -n '/^func (r \*osRun) flashCmd(/,/^}/s/^\tcase \(.*\):$/\1/p' "$repo/src/console/flashcmd.go" | tr -d '" ' | tr ',' '\n' | sort -u
+  else
+    block "$repo/files/usr/bin/halogenctl" "$1" > "$work/block"; labels "$work/block" 6
+  fi
+}
 check_offered() {
   local what="$1" min="$2" got="$3" n=0 c
   while IFS= read -r c; do
@@ -34,8 +42,7 @@ check_offered() {
 check_offered halogenctl 12 "$(offers _halogenctl halogenctl '')" < <(labels "$repo/files/usr/bin/halogenctl" 2)
 check_offered halosctl 6 "$(offers _halosctl halosctl '')" < <(labels "$repo/files/usr/bin/halosctl" 2 | grep -vx help)
 for sub in flash model; do
-  block "$repo/files/usr/bin/halogenctl" "$sub" > "$work/block"
-  check_offered "halogenctl $sub" 3 "$(offers _halogenctl halogenctl "$sub" '')" < <(labels "$work/block" 6)
+  check_offered "halogenctl $sub" 3 "$(offers _halogenctl halogenctl "$sub" '')" < <(sub_labels "$sub")
 done
 # And the other way: every word offered at the top is a command the tool takes.
 for tool in halogenctl halosctl; do
@@ -45,7 +52,7 @@ for tool in halogenctl halosctl; do
   done < <(offers "_$tool" "$tool" '')
 done
 for sub in flash model; do
-  block "$repo/files/usr/bin/halogenctl" "$sub" > "$work/block"; labels "$work/block" 6 > "$work/real"
+  sub_labels "$sub" > "$work/real"
   while IFS= read -r w; do
     grep -qx -- "$w" "$work/real" || fail "halogenctl $sub completion offers '$w', which it doesn't take"
   done < <(offers _halogenctl halogenctl "$sub" '')
