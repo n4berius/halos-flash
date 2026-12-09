@@ -270,7 +270,10 @@ assert ca["needs"] == ["client"] and "client-attest" in rj["channels"]["needs"] 
 assert ca["steps"][0]["if"] == "runner.environment == 'self-hosted'" and not any("checkout" in st.get("uses", "") for st in ca["steps"]), "client-attest must refuse a self-hosted runner and check out nothing"
 att = [st for st in ca["steps"] if st.get("uses", "").startswith("actions/attest@")]
 assert len(att) == 1 and att[0]["with"]["subject-path"].endswith("/halos-client-*.tar.gz") and att[0].get("if") == "needs.client.outputs.built == 'true'", "client-attest must attest the client archives"
-assert any("sha256sum -c --strict" in st.get("run", "") for st in ca["steps"][:ca["steps"].index(att[0])]), "client-attest must check the sums before attesting"
+chk = [st for st in ca["steps"][:ca["steps"].index(att[0])] if "sha256sum -c --strict" in st.get("run", "")]
+assert chk and chk[0].get("env", {}).get("SUMS") == "${{ needs.client.outputs.sums }}", "client-attest must check the archives against the client job's sums output before attesting"
+assert "sums<<" in str(cj["steps"]) and "steps.build.outputs.sums" in str(cj.get("outputs")), "the client job must hand its sums on as a job output"
+assert any(st.get("env", {}).get("SUMS") == "${{ needs.client.outputs.sums }}" and "sha256sum -c --strict" in st.get("run", "") for st in rj["publish"]["steps"]), "publish must check the laptop client against the client job's sums"
 # kernel-next: exact Fedora packages, each with a sha256, from Koji's signed copies, checked in the
 # build (sha256, signature, one kernel left, not a debug build, signed for Secure Boot); only
 # builds asked for with KERNEL_TRACK=next get it, and only main pushes them, as kernel-next.

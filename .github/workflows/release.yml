@@ -420,6 +420,9 @@ jobs:
       contents: read
     outputs:
       built: ${{ steps.build.outputs.built }}
+      # The archives' sha256 lines, as built: a job output no other job can change (any job of the
+      # run could upload over the artifact), so client-attest and publish check what they got.
+      sums: ${{ steps.build.outputs.sums }}
     steps:
       # Never on a machine that pull requests also use: one could leave a changed Go behind.
       - name: Only on a fresh runner
@@ -448,7 +451,10 @@ jobs:
           TAG: ${{ needs.info.outputs.tag }}
         run: |
           scripts/build-client.sh "$RUNNER_TEMP/client" "$TAG"
-          echo "built=true" >> "$GITHUB_OUTPUT"
+          { echo "built=true"
+            echo "sums<<HALOS_SUMS_END"
+            cat "$RUNNER_TEMP/client/halos-client-$TAG.sha256"
+            echo "HALOS_SUMS_END"; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: hashFiles('src/console/go.mod') != ''
         with:
@@ -490,20 +496,27 @@ jobs:
         with:
           path: ${{ runner.temp }}/client
           name: client
-      # Check the archives against the build's own sha256 list before vouching for them.
+      # Check the archives against the sums the client job gave as its output (not the list in the
+      # artifact, which whoever replaced an archive could replace too) before vouching for them,
+      # and that nothing else came along.
       - name: Check the archives
         if: needs.client.outputs.built == 'true'
         working-directory: ${{ runner.temp }}/client
+        env:
+          SUMS: ${{ needs.client.outputs.sums }}
         run: |
           set -euo pipefail
-          ls halos-client-*.tar.gz > /dev/null
-          sha256sum -c --strict halos-client-*.sha256
+          printf '%s\n' "$SUMS" > "$RUNNER_TEMP/client.sums"
+          sha256sum -c --strict "$RUNNER_TEMP/client.sums"
+          awk '{print $2}' "$RUNNER_TEMP/client.sums" | sort > "$RUNNER_TEMP/want.txt"
+          ls halos-client-*.tar.gz | sort > "$RUNNER_TEMP/got.txt"
+          cmp "$RUNNER_TEMP/want.txt" "$RUNNER_TEMP/got.txt"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: needs.client.outputs.built == 'true'
         with:
           subject-path: ${{ runner.temp }}/client/halos-client-*.tar.gz
-      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
-      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      # Every job ends with this step (tests/static.sh). Here it never runs: the first step
+      # refuses a self-hosted runner, and with no checkout it would only warn.
       - name: Clean up the runner
         if: always() && runner.environment == 'self-hosted'
         run: |
@@ -543,6 +556,21 @@ jobs:
         with:
           path: assets
           name: client
+      # The archives published are the ones client-attest attested: the client job's sums (its
+      # output, which no other job can change), and its list is what goes out as the .sha256.
+      - name: Check the laptop client
+        if: needs.client.outputs.built == 'true'
+        working-directory: assets
+        env:
+          SUMS: ${{ needs.client.outputs.sums }}
+          TAG: ${{ needs.info.outputs.tag }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SUMS" > "halos-client-$TAG.sha256"
+          sha256sum -c --strict "halos-client-$TAG.sha256"
+          awk '{print $2}' "halos-client-$TAG.sha256" | sort > "$RUNNER_TEMP/want.txt"
+          ls halos-client-*.tar.gz | sort > "$RUNNER_TEMP/got.txt"
+          cmp "$RUNNER_TEMP/want.txt" "$RUNNER_TEMP/got.txt"
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -356,9 +356,15 @@ tar xzf halos-client-<release>-linux-amd64.tar.gz
 install -D -m 0755 halos-client-<release>-linux-amd64/halos ~/.local/bin/halos
 ```
 
-To check that the archive was built by halOS's release workflow from that release's tag
-(build provenance), use the GitHub CLI: `gh attestation verify
-halos-client-<release>-linux-amd64.tar.gz -R n4berius/halos-flash`. Releases from before
+To check that the archive was built by halOS's release workflow from the commit that the
+release's tag names (build provenance), use the GitHub CLI:
+
+```
+gh attestation verify halos-client-<release>-linux-amd64.tar.gz -R n4berius/halos-flash \
+  --signer-workflow n4berius/halos-flash/.github/workflows/release.yml
+```
+
+ Releases from before
 this change have no provenance.
 
 On an ARM64 laptop, use the `arm64` files. Make sure that `~/.local/bin` is in your `PATH`. To
