@@ -173,6 +173,11 @@ func actions() map[string]action {
 			argv:  func(c Config, a []string) []string { return []string{c.Halos, "recovery", "password"} },
 			stdin: func(a []string) string { return a[0] + "\n" }},
 
+		"disk-passphrase": {about: "Add the disk's recovery passphrase to a disk only the TPM unlocks, then bind the TPM to Secure Boot (sudo halos disk-passphrase set)",
+			args: [][]string{nil}, local: true, secret: true, limit: 3 * time.Minute,
+			argv:  func(c Config, a []string) []string { return []string{c.Halos, "disk-passphrase", "set"} },
+			stdin: func(a []string) string { return a[0] + "\n" }},
+
 		"lockdown": {about: "Lockdown on or off: no SSH and no login prompts; the display's console, laptops and the recovery boot stay (needs the recovery boot)",
 			args: [][]string{onOffArgs}, native: lockdownOnOff, local: true}, // local: a laptop's certificate must not reopen SSH
 
@@ -259,6 +264,10 @@ func checkArgs(name string, a action, args []string) error {
 		case name == "boot-password":
 			if err := validBootPassword(v); err != nil {
 				return fmt.Errorf("the boot menu password: %v", err)
+			}
+		case name == "disk-passphrase":
+			if err := validDiskPassphrase(v); err != nil {
+				return fmt.Errorf("the disk passphrase: %v", err)
 			}
 		}
 	}

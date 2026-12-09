@@ -61,7 +61,7 @@ _halos() {
   else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
   local models=/srv/models names=/run/halos/model-names catalog=/usr/share/halogen/flash-catalog
   if [ "$cword" -eq 1 ]; then
-    _halos_offer "console api mcp do remote recovery version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
+    _halos_offer "console api mcp do remote recovery disk-passphrase version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
     return
   fi
   [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
@@ -76,6 +76,7 @@ _halos() {
     console) [ "$cword" -eq 2 ] && _halos_offer "--kiosk" ;;
     api) [ "$cword" -eq 2 ] && _halos_offer "status engine settings history logs selftest" ;;
     recovery) [ "$cword" -eq 2 ] && _halos_offer "status password off next-boot" ;;
+    disk-passphrase) [ "$cword" -eq 2 ] && _halos_offer "status set" ;;
     remote) [ "$cword" -eq 2 ] && _halos_offer "enroll machines" ;;
     do) [ "$cword" -eq 2 ] && _halos_offer "list" ;;
     upgrade) mapfile -t COMPREPLY < <(compgen -W "--check --reboot --yes" -- "$cur") ;;

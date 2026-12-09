@@ -60,6 +60,7 @@ The `Signatures:` line of `version` shows this.
 | Command | What it does |
 |---|---|
 | `halos setup [--skip]` | Asks the first-boot questions: TPM unlock, unlock from a tang server, SSH unlock, SSH logins with keys only, your Hugging Face token, the settings screen and HTTPS. On a new install, Enter turns on `https self-signed`. An upgraded machine keeps plain HTTP unless you answer yes. On a new install, Halogen waits for setup (up to 30 minutes). `--skip` starts Halogen with the defaults. |
+| `halos disk-passphrase [status\|set]` | The recovery passphrase of the encrypted disk. The guided install encrypts the disk with a key that only the TPM holds. `set` adds the passphrase that the boot asks for when the TPM cannot unlock the disk. It asks for it two times (or reads one line on standard input) and refuses your own login password. When Secure Boot is on, it then binds the TPM to Secure Boot (PCR 7), as `halogen-enroll-tpm` does. It works only while the disk has no passphrase: to change one, use `cryptsetup luksChangeKey`. `status` (the default) says `needed`, `set`, `none` (no encrypted disk) or `unknown`. |
 | `halos power [low-power\|balanced\|performance]` | Sets the firmware's power profile, now and at each boot. `performance` (the default) serves fastest. The other profiles use less power, and the machine is cooler and slower. Without a profile name, it shows the current profile. |
 | `halos ups` | Shows the [UPS](GUIDE.md#ups-power-cuts) that this machine watches: on mains or on battery, the charge and the time left. |
 | `halos ups on <ups>@<server>[:<port>] [--user <name>] [--yes]` | Watches a UPS that a NUT server on your network shares (for example TrueNAS). When the server says that the battery is about to run out, this machine powers off cleanly. It asks for the password of the server's monitor user (`upsmon` if you give no `--user`), and does not show it. With `--yes`, it reads the password on standard input. It checks the UPS and the login before it saves something. |
@@ -279,15 +280,18 @@ While this file is there and no admin account exists (no account other than `roo
 
 1. **Admin account**: a name and a password (typed twice). You cannot skip this step. After
    it, the new admin is signed in on the display.
-2. **Boot menu password**: the password of the recovery boot (`halos recovery password`).
-3. **Host name**, 4. **Time zone**, 5. **Network (IPv4)**: as in the console's Settings.
+2. **Disk recovery passphrase**: only while the encrypted disk has no passphrase, after a guided
+   install (`halos disk-passphrase set`). You cannot skip this step.
+3. **Boot menu password**: the password of the recovery boot (`halos recovery password`). It
+   must not be the disk passphrase. On an encrypted disk you cannot skip this step.
+4. **Host name**, 5. **Time zone**, 6. **Network (IPv4)**: as in the console's Settings.
 
-Esc skips steps 2 to 5; an unchanged value is not sent. Setup does not yet set the disk unlock,
-the Hugging Face token or HTTPS: for these, use `sudo halos setup` over SSH. Setup removes
-`/var/lib/halos/first-admin` when it makes the account, so the display does not show setup
-again, also not if you remove all admin accounts later: without this file, nobody at the
-keyboard can make an admin. Today the installer makes the admin account and writes no such
-file, so setup does not show yet.
+Esc skips the other steps; an unchanged value is not sent. Setup does not yet set other ways to
+unlock the disk (SSH, tang), the Hugging Face token or HTTPS: for these, use `sudo halos setup`
+over SSH. Setup removes `/var/lib/halos/first-admin` when it makes the account, so the display
+does not show setup again, also not if you remove all admin accounts later: without this file,
+nobody at the keyboard can make an admin. The guided installer writes this file, because it makes
+no account. The unattended VM test install makes the admin account and writes no such file.
 
 ### halosd: how the console makes changes
 
@@ -303,10 +307,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Host name, time zone | `halos hostname <name>` (only on the machine, never from a laptop: halOS shows a full name as the API's address), `halos timezone <Area/City>` |
 | Admin account (first-boot setup) | Makes the first admin account with `useradd` and `chpasswd` (the password goes on standard input). Only while `/var/lib/halos/first-admin` is there and no admin exists, and only from the display. It is the one change that needs no sign-in |
 | Boot menu password | `halos recovery password`, with the password on standard input. Only on the machine. The journal does not record the password |
-
-`halos do` and `halos remote` refuse these two: a password on a command line goes to the
-process list, sudo's journal line, the shell history and the audit log. Use the display, or
-`sudo halos recovery password`.
+| Disk recovery passphrase | `halos disk-passphrase set`, with the passphrase on standard input. Only on the machine, and only while the disk has no passphrase. The journal does not record the passphrase |
 | Network (IPv4) | `halos network dhcp --yes` or `halos network static <address>/<prefix> <gateway> [<dns>,...] --yes`. Only on the machine (the display or `sudo halos do`), never from a laptop: a laptop that changes the address can lose its connection |
 | HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `sudo halos https` |
 | Checkpoint | `halos flash use <name> --yes`: restarts Halogen |
@@ -314,7 +315,12 @@ process list, sudo's journal line, the shell history and the audit log. Use the 
 | A Halogen option | Writes the line in `halogen.env` as the `halogen` user, as `halos settings` does, only if the file did not change after the console read it. Halogen uses it after its next restart (`R`) |
 | Restart Halogen | `halos restart` |
 
-SSH, the disk unlock and the UPS are not in the list: they need a key, a passphrase or a
+`halos do` and `halos remote` refuse the admin account, the boot menu password and the disk
+recovery passphrase: a password on a command line goes to the process list, sudo's journal line,
+the shell history and the audit log. Use the display, or `sudo halos recovery password` and
+`sudo halos disk-passphrase set`.
+
+SSH, the other disk unlocks and the UPS are not in the list: they need a key, a passphrase or a
 password, so use their `halos` commands in a terminal. The journal records each change and who logged in to
 ask for it: `sudo journalctl -u halosd`.
 

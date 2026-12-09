@@ -70,7 +70,8 @@ Simplified Technical English (#152).
    mTLS on port 8733), then the recovery boot and lockdown (`halos recovery`, `halos do lockdown
    on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
    SSH, only the console and an API. Also try the host settings (#244) and the first-boot setup
-   on the display (#245); then the installer asks only which disk to erase.
+   on the display (#245), and the installer that asks only which disk to erase and if it
+   encrypts it (TPM key at install, recovery passphrase at setup).
 9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
    with `sudo halos npu off` and back.
 
