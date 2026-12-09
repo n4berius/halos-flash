@@ -18,6 +18,11 @@ it promotes.
   `sudo halos hostname`, `sudo halos timezone` and `sudo halos network dhcp|static` (#244). If the
   gateway does not answer within 30 seconds after a network change, the old settings come back.
   The name and the network can be changed only at the machine, not from a laptop.
+- Safer host settings (#248): `halos hostname` refuses the names of the UPS's, tang's and
+  your SearXNG's servers, and `wpad` and `isatap`. A fixed address is checked for a conflict
+  with another device first, and the gateway must answer after the change. The address that
+  halOS shows uses a full name only when the network's DNS gives this machine for it. LLMNR is
+  off: give the UPS's, tang's and SearXNG's servers by a name your DNS knows, or by address. The audit log records changes to the name, the time zone and the network settings.
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
   drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
   smaller start-up image (initramfs).

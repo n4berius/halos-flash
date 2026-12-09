@@ -107,11 +107,11 @@ var (
 // in the environment), which are ignored under sudo, as the old script did.
 type osEnv struct {
 	release, history, policy, key, imageKey, sys, profile, platformProfile string
-	upsHelper, upsConf                                                     string
+	upsHelper, upsConf, tangRecord                                         string
 	httpsEtc, endpoint, lockDir                                            string        // https.env's folder; the endpoint helper; root's lock folder
 	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
-	hostnamectl, timedatectl, nmcli, hostFile, zoneinfo, procNet           string        // host settings (hostcmd.go)
+	hostnamectl, timedatectl, nmcli, ipCmd, hostFile, zoneinfo, procNet    string        // host settings (hostcmd.go)
 	netWait, netNap                                                        time.Duration // network: how long the gateway may take; one pause
 	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
 	feat                                                                   featureEnv    // records, cache, web-search (featurecmd.go)
@@ -157,6 +157,7 @@ func osHooks() osEnv {
 		platformProfile: hook("HALOS_PLATFORM_PROFILE", "/usr/libexec/halogen/platform-profile"),
 		upsHelper:       hook("HALOS_UPS_HELPER", "/usr/libexec/halogen/ups"),
 		upsConf:         hook("HALOS_UPS_CONF", "/etc/ups/upsmon.conf"),
+		tangRecord:      hook("HALOS_TANG_RECORD", "/var/lib/halos/tang-unlock.keys"),
 		uid:             os.Geteuid(),
 	}
 	e.u = unlockEnv{
@@ -178,6 +179,7 @@ func osHooks() osEnv {
 	e.hostnamectl = hook("HALOS_HOSTNAMECTL", "hostnamectl")
 	e.timedatectl = hook("HALOS_TIMEDATECTL", "timedatectl")
 	e.nmcli = hook("HALOS_NMCLI", "nmcli")
+	e.ipCmd = hook("HALOS_IP", "ip")
 	e.hostFile = hook("HALOS_HOSTNAME_FILE", "/etc/hostname")
 	e.zoneinfo = hook("HALOS_ZONEINFO", "/usr/share/zoneinfo")
 	e.procNet = hook("HALOS_PROC_NET", "/proc/net")
