@@ -59,7 +59,8 @@ case "${FAKE_AUDIT:-halos}" in
   few) printf "%s\n" "$ex" "$w" ;; esac'
 f firewall-cmd 'case "$1" in --state) echo "${FAKE_FIREWALL:-running}" ;; --get-default-zone) echo FedoraServer ;; *) cat "$FAKE/services" ;; esac'
 f lsblk 'echo "${FAKE_LSBLK-/dev/nvme0n1p3 crypto_LUKS}"'
-f cryptsetup '[ -n "${FAKE_NO_TPM:-}" ] || printf "Tokens:\n  0: systemd-tpm2\n"'
+export FAKE_LUKS_DEFAULT='{"keyslots":{"0":{},"1":{}},"tokens":{"0":{"type":"systemd-tpm2","keyslots":["1"],"tpm2-pcrs":[7]}}}'
+f cryptsetup 'case "$*" in *--dump-json-metadata*) printf "%s\n" "${FAKE_LUKS_JSON:-$FAKE_LUKS_DEFAULT}"; exit ;; esac; [ -n "${FAKE_NO_TPM:-}" ] || printf "Tokens:\n  0: systemd-tpm2\n"'
 # Unlock from a tang server (#44): FAKE_TANG is its short state; a server named down... doesn't answer.
 f tang-unlock 'case "$1" in status) echo "${FAKE_TANG:-off}" ;; thumbprints) case "$2" in *down*) echo "tang-unlock: no answer" >&2; exit 1 ;; esac; echo abc ;; bound) [ -z "${FAKE_TANG_BOUND:-}" ] || echo "$FAKE_TANG_BOUND" ;; *) exit 1 ;; esac'
 f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
@@ -546,6 +547,10 @@ expect '^WARN ssh-unlock:.*no EFI system partition'
 FAKE_VERIFY=1 "$selftest" > "$work/out" 2>&1 || true; expect '^WARN ssh-unlock:.*differ from the record'
 FAKE_VERIFY=2 "$selftest" > "$work/out" 2>&1 || true; expect '^INFO ssh-unlock:.*ssh-unlock record'
 expect '^INFO luks-tang: not set up.*tang-unlock on'
+refuse '^WARN luks-(tpm-pcrs|passphrase)'
+FAKE_LUKS_JSON='{"keyslots":{"1":{}},"tokens":{"0":{"type":"systemd-tpm2","keyslots":["1"],"tpm2-pcrs":[]}}}' "$selftest" > "$work/out" 2>&1 || true
+expect '^WARN luks-tpm-pcrs: .* checks nothing at boot'; expect '^WARN luks-passphrase: .*sudo halos disk-passphrase set'
+ok "a TPM key with no PCRs, or a disk with no passphrase (the one-question install before setup), is a warning"
 FAKE_NO_TPM=1 FAKE_TANG='on and http://10.0.0.5:7500' "$selftest" > "$work/out" 2>&1 || true
 expect '^PASS luks-tang: unlocks at boot when the TPM agrees and a tang server answers \(http://10.0.0.5:7500\); every server answers now'
 expect '^INFO luks-tpm: .* no TPM-only unlock: it unlocks from a tang server'; refuse 'halogen-enroll-tpm'
