@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
+  ARM64) as a download. Copy it to `~/.local/bin` or `/usr/local/bin`; it needs no root.
+  docs/CLI.md says how.
 - The guided installer asks only which disk to erase and, on a machine with a TPM 2.0, if it
   encrypts the disk (#252; Enter = yes, encryption is optional). An encrypted disk gets a key that
   only the TPM holds, so the machine boots without a passphrase; first-boot setup on the display

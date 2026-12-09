@@ -344,6 +344,23 @@ the network, with no SSH. It connects to `halosd` on port 8733 with TLS, and bot
 certificate (mTLS). The machine makes its own certificate authority in `/var/lib/halos/api`
 (only root can read it). Remote access is off until you invite the first laptop.
 
+First put `halos` on the laptop. Get it from the
+[releases page](https://github.com/n4berius/halos-flash/releases). Each release has `halos-client-<release>-linux-amd64.tar.gz`
+(x86-64) and `halos-client-<release>-linux-arm64.tar.gz` (ARM64), with the file
+`halos-client-<release>.sha256`. The program does not need root and has no other files. Do these
+steps on the laptop:
+
+```
+sha256sum -c --ignore-missing halos-client-<release>.sha256
+tar xzf halos-client-<release>-linux-amd64.tar.gz
+install -D -m 0755 halos-client-<release>-linux-amd64/halos ~/.local/bin/halos
+```
+
+On an ARM64 laptop, use the `arm64` files. Make sure that `~/.local/bin` is in your `PATH`. To
+install it for all users of the laptop, use `sudo install -m 0755 <folder>/halos
+/usr/local/bin/halos`. The program is for Linux only. Builds for macOS and Windows are not
+available yet.
+
 1. On the machine, invite the laptop. On the console, go to Settings, "Remote access
    (laptops)", "Invite a laptop (admin)" (or "read only"), and type a name for the laptop. From
    a shell: `sudo halos do client-invite <name> admin|read`. The machine shows a one-time code.

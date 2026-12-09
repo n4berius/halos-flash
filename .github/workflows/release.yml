@@ -320,9 +320,9 @@ jobs:
           bash "$f" cleanup
 
   channels:
-    # Only once the ISO's install test passed: a release that fails it moves no channel,
-    # so no machine upgrades to it (code review, Nov 2026: they used to move first).
-    needs: [info, iso]
+    # Only once the ISO's install test passed and the laptop client built: a release that fails
+    # either moves no channel, so no machine upgrades to it (code review, Nov 2026: they used to move first).
+    needs: [info, iso, client]
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     # packages: write to move the channel tags.
     permissions:
@@ -410,8 +410,65 @@ jobs:
           fi
           bash "$f" cleanup
 
+  # The laptop client (halos for Linux, x86-64 and ARM64), attached to the release. Built from
+  # the tag with no write token; a tag from before the console has no src/console and gets none.
+  client:
+    needs: [info]
+    runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      # Never on a machine that pull requests also use: one could leave a changed Go behind.
+      - name: Only on a fresh runner
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "::error::the release's laptop client is built only on GitHub's runners (vars.HALOS_TRUSTED_RUNNER)" >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.info.outputs.tag }}
+      # The same Go as build and test (src/caddy's go.mod names the newest patch release);
+      # src/console's go.mod names only the oldest Go it compiles with.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: hashFiles('src/console/go.mod') != ''
+        with:
+          go-version-file: src/caddy/go.mod
+          cache: false
+      - name: Build the laptop client
+        id: build
+        if: hashFiles('src/console/go.mod') != ''
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
+          GOMODCACHE: ${{ runner.temp }}/go-mod
+          GOTOOLCHAIN: local
+          TAG: ${{ needs.info.outputs.tag }}
+        run: |
+          scripts/build-client.sh "$RUNNER_TEMP/client" "$TAG"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: hashFiles('src/console/go.mod') != ''
+        with:
+          name: client
+          path: ${{ runner.temp }}/client/*
+          if-no-files-found: error
+      # A self-hosted runner keeps its machine between jobs: leave no image, login or root-owned
+      # file behind (scripts/ci-runner.sh; main's copy when an older tag is checked out).
+      - name: Clean up the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          f=scripts/ci-runner.sh
+          if [ ! -f "$f" ]; then
+            f="$RUNNER_TEMP/ci-runner.sh"
+            { git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/ci-runner.sh > "$f"; } 2> /dev/null \
+              || { echo "::warning::no cleanup script (no checkout?): the runner was not cleaned"; exit 0; }
+          fi
+          bash "$f" cleanup
+
   publish:
-    needs: [info, iso, channels]
+    needs: [info, iso, channels, client]
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     # contents: write to create the GitHub release.
     permissions:
@@ -432,6 +489,12 @@ jobs:
           path: assets
           pattern: info-*
           merge-multiple: true
+      # The laptop client and its sha256 list, when this tag has the console.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.client.outputs.built == 'true'
+        with:
+          path: assets
+          name: client
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

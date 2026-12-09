@@ -245,6 +245,16 @@ for want in ('echo "HALOS_BASE_IMAGE=${FEDORA_BOOTC_IMAGE}"', "/usr/share/haloge
 assert 'io.github.n4berius.halos.base' in open("scripts/build-iso.sh").read(), "the installer must use the OS image's base"
 rel = open(".github/workflows/release.yml").read()
 assert "git show origin/main:scripts/build-info.sh" in rel and "pattern: info-*" in rel, "releases must attach each edition's build record"
+# The laptop client (halos for Linux, as a plain user): every build and test run keeps it as an
+# artifact, and a release builds it with no write token and attaches it before any channel moves.
+bw_client = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]["build-and-test"]["steps"]
+assert any(st.get("name") == "Build the laptop client" and "scripts/build-client.sh" in st.get("run", "") for st in bw_client), "build and test doesn't build the laptop client"
+rj = yaml.safe_load(rel)["jobs"]
+cj = rj["client"]
+assert cj["permissions"] == {"contents": "read"} and "environment" not in cj and "secrets." not in str(cj) and "client" in rj["channels"]["needs"] and "client" in rj["publish"]["needs"], "releases must build the laptop client without write rights or secrets, before any channel moves"
+assert cj["steps"][0]["if"] == "runner.environment == 'self-hosted'" and "exit 1" in cj["steps"][0]["run"], "the release's laptop client must refuse a self-hosted runner"
+assert any(st.get("with", {}).get("persist-credentials") is False for st in cj["steps"] if "checkout" in st.get("uses", "")), "the client job's checkout keeps no token"
+assert any(st.get("with", {}).get("name") == "client" for st in cj["steps"]) and any(st.get("with", {}).get("name") == "client" and st.get("if") == "needs.client.outputs.built == 'true'" for st in rj["publish"]["steps"]), "releases must attach the laptop client"
 # kernel-next: exact Fedora packages, each with a sha256, from Koji's signed copies, checked in the
 # build (sha256, signature, one kernel left, not a debug build, signed for Secure Boot); only
 # builds asked for with KERNEL_TRACK=next get it, and only main pushes them, as kernel-next.
