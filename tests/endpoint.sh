@@ -15,9 +15,16 @@ f ip 'case "$*" in "-4 route show default") [ -z "${FAKE_NODEV:-}" ] && echo "de
 f nmcli 'echo "nmcli $*" >> "$FAKE/log"; case "$*" in
   *DHCP4.OPTION*enp1s0*) [ -n "${FAKE_DHCP_DOMAIN:-}" ] && echo "dhcp_server_identifier = 192.0.2.1 | domain_name = $FAKE_DHCP_DOMAIN | expiry = 1"; [ -n "${FAKE_DHCP_DOMAIN:-}" ] || echo "dhcp_server_identifier = 192.0.2.1" ;;
   *IP4.DOMAIN*enp1s0*) echo "${FAKE_SEARCH:-}" ;; esac'
-# getent ahostsv4: names in FAKE_DNS resolve to this machine, FAKE_ELSEWHERE to another one.
-f getent 'case " ${FAKE_DNS-freyja.lan.example freyja.home.example freyja.corp.example} " in *" $2 "*) echo "192.0.2.7 STREAM $2"; echo "192.0.2.7 DGRAM"; exit 0 ;; esac
-  case " ${FAKE_ELSEWHERE:-} " in *" $2 "*) echo "198.51.100.9 STREAM $2"; exit 0 ;; esac; exit 2'
+# resolvectl query, DNS only: names in FAKE_DNS resolve to this machine, FAKE_ELSEWHERE to
+# another one. Asked any other way (this machine's own answers, LLMNR, the cache), it fails.
+f resolvectl 'echo "resolvectl $*" >> "$FAKE/log"
+[ "$*" = "query -4 --protocol=dns --synthesize=no --cache=no --legend=no ${*: -1}" ] || exit 9
+n="${*: -1}"
+case " ${FAKE_DNS-freyja.lan.example freyja.home.example freyja.corp.example freyja.static.example freyja.hosts.example} " in *" $n "*)
+  # The address of this machine is the second answer (round robin, a second port): every line counts.
+  echo "$n: 10.9.9.9                        -- link: enp1s0"; echo "             192.0.2.7                       -- link: enp1s0"; exit 0 ;; esac
+case " ${FAKE_ELSEWHERE:-} " in *" $n "*) echo "$n: 198.51.100.9                  -- link: enp1s0"; exit 0 ;; esac
+echo "$n: resolve call failed: Name not found" >&2; exit 1'
 f https 'case "$1" in public) echo "${FAKE_PUBLIC:-}" ;; mode) echo "${FAKE_MODE:-off}" ;; esac'
 f chown 'exit 0'
 export FAKE="$work" PATH="$work/bin:$PATH" HALOS_HTTPS_HELPER="$work/bin/https"
@@ -50,6 +57,11 @@ ok "without option 15, the link's first plain IPv4 search domain"
 
 FAKE_HOST=freyja.static.example FAKE_DHCP_DOMAIN=lan.example is freyja.static.example
 FAKE_FQDN=freyja.hosts.example is freyja.hosts.example
+FAKE_HOST=freyja.static.example FAKE_DNS='' is 192.0.2.7
+FAKE_HOST=freyja.static.example FAKE_DNS='' FAKE_ELSEWHERE=freyja.static.example is 192.0.2.7
+FAKE_FQDN=freyja.hosts.example FAKE_DNS='' is 192.0.2.7
+grep -q -- '--protocol=dns --synthesize=no --cache=no' "$work/log" || fail "the name wasn't checked in DNS alone"
+ok "a full host name (set, or from hostname -f) only when the network's DNS resolves it to this machine"
 FAKE_DHCP_DOMAIN=localdomain is 192.0.2.7
 FAKE_DHCP_DOMAIN=local is 192.0.2.7
 FAKE_FQDN=freyja.localdomain is 192.0.2.7

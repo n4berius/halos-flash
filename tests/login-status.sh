@@ -18,6 +18,8 @@ f agetty 'echo "agetty $*" >> "$FAKE/log"'
 f wall 'echo "wall $*" >> "$FAKE/log"'
 # A bare host name (as freyja's): the address shown is the IPv4 one; FAKE_FQDN gives a full name.
 f hostname 'case "${1:-}" in -I) echo "192.0.2.7 fd00::7 " ;; -f) echo "${FAKE_FQDN:-freyja}" ;; *) echo "${FAKE_HOST:-freyja}" ;; esac'
+# The network's DNS knows this machine by its full name (endpoint shows a full name only then).
+f resolvectl 'echo "${*: -1}: 192.0.2.7 -- link: enp1s0"'
 printf 'HALOS_RELEASE=0.19.1-beta.1\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
 mkdir -p "$work/hstate"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_MODELS_DIR="$work/models" HALOS_RUN_DIR="$work/run"
