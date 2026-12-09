@@ -45,6 +45,9 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos https [self-signed [<name>...] | custom <certificate> <key> | off | ca] [--yes]
        sudo halos https letsencrypt <cloudflare|duckdns|porkbun|namecheap> <name>... [--email <address>] [--staging] [--yes]
        sudo halos https forget-dns [--yes]
+       sudo halos hostname [<name>]
+       sudo halos timezone [<Area/City> | list [<start>]]
+       sudo halos network [dhcp | static <address>/<prefix> <gateway> [<dns>,...]] [--device <name>] [--yes]
 
 Channels: alpha and rc are test releases; release (stable) is for production; edge is every
 change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
@@ -71,12 +74,16 @@ SSH logins with keys only.
 https turns on HTTPS for the API (8731) and web search (8730): self-signed uses halOS's own
 authority (ca prints it for your apps), custom your own certificate, letsencrypt real certificates
 for public names you own through your DNS provider's API; off goes back to plain HTTP.
+hostname sets this machine's name; timezone the time zone the screen and logs show; network the
+wired port's IPv4 (dhcp, or a fixed address with its gateway and name servers): if the gateway
+doesn't answer within 30 seconds, the old settings come back. IPv6 stays automatic.
 `
 
 // osCommands are the commands osMain takes (main.go hands them over).
 var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true,
 	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true,
-	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true, "https": true}
+	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true, "https": true,
+	"hostname": true, "timezone": true, "network": true}
 
 const (
 	repoDefault   = "ghcr.io/n4berius/halos-flash"
@@ -104,6 +111,8 @@ type osEnv struct {
 	httpsEtc, endpoint, lockDir                                            string        // https.env's folder; the endpoint helper; root's lock folder
 	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
+	hostnamectl, timedatectl, nmcli, hostFile, zoneinfo, procNet           string        // host settings (hostcmd.go)
+	netWait, netNap                                                        time.Duration // network: how long the gateway may take; one pause
 	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
 	feat                                                                   featureEnv    // records, cache, web-search (featurecmd.go)
 	set                                                                    settingsEnv   // the settings screen (settingscmd.go)
@@ -166,6 +175,16 @@ func osHooks() osEnv {
 			e.nap = time.Duration(n) * time.Millisecond
 		}
 	}
+	e.hostnamectl = hook("HALOS_HOSTNAMECTL", "hostnamectl")
+	e.timedatectl = hook("HALOS_TIMEDATECTL", "timedatectl")
+	e.nmcli = hook("HALOS_NMCLI", "nmcli")
+	e.hostFile = hook("HALOS_HOSTNAME_FILE", "/etc/hostname")
+	e.zoneinfo = hook("HALOS_ZONEINFO", "/usr/share/zoneinfo")
+	e.procNet = hook("HALOS_PROC_NET", "/proc/net")
+	e.netWait, e.netNap = 30*time.Second, 500*time.Millisecond
+	if n, err := strconv.Atoi(hook("HALOS_NET_WAIT_MS", "")); err == nil && n >= 0 { // the tests don't wait
+		e.netWait, e.netNap = time.Duration(n)*time.Millisecond, time.Duration(n/10)*time.Millisecond
+	}
 	e.httpsEtc = hook("HALOS_HTTPS_ETC", "/etc/halos")
 	e.endpoint = hook("HALOS_ENDPOINT_HELPER", "/usr/libexec/halogen/endpoint")
 	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // the GPU lock's folder
@@ -203,6 +222,8 @@ type osRun struct {
 	st                             map[string]any
 	suffix                         string         // the running edition's tag suffix
 	sigs                           chan os.Signal // INT/TERM/HUP noted for a whole command (settings: checkSig)
+	device                         string         // network's --device
+	netStop                        func()         // network: puts the old settings back on a signal (netSwitch)
 }
 
 type osExit struct{ code int }
@@ -278,6 +299,12 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			i++
 		case "--staging":
 			r.staging = true
+		case "--device":
+			if i+1 >= len(args) {
+				r.die("--device needs a network device, such as enp5s0")
+			}
+			r.device = args[i+1]
+			i++
 		case "-h", "--help":
 			fmt.Fprint(stdout, osUsage)
 			return 0
@@ -315,8 +342,12 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 	if r.upsUser != "" && (cmd != "ups" || len(words) == 0 || words[0] != "on") {
 		r.die("--user goes with ups on")
 	}
+	if r.device != "" && cmd != "network" {
+		r.die("--device goes with network")
+	}
 	switch cmd {
-	case "switch", "npu", "power", "fail2ban", "ups", "ssh-unlock", "tang-unlock", "ssh-passwords", "https":
+	case "switch", "npu", "power", "fail2ban", "ups", "ssh-unlock", "tang-unlock", "ssh-passwords", "https",
+		"hostname", "timezone", "network":
 	default:
 		if len(words) > 0 {
 			r.die("unexpected %s (for an older release: halos rollback --to <version>)", words[0])
@@ -354,6 +385,15 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		return 0
 	case "https":
 		r.httpsCmd(words)
+		return 0
+	case "hostname":
+		r.hostnameCmd(words)
+		return 0
+	case "timezone":
+		r.timezoneCmd(words)
+		return 0
+	case "network":
+		r.networkCmd(words)
 		return 0
 	}
 	r.load()

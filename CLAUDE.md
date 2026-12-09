@@ -697,6 +697,26 @@ name, but allows saying halOS runs Halogen.
   (an upgraded machine's files). `tests/halosctl.sh` became `tests/https-command.sh`,
   `tests/halogenctl.sh` `tests/engine-commands.sh`; every test drives `$HALOS_BIN`
   (`tests/halos-bin.sh`). Docs name `sudo halos <command>`; CLI.md says once what the old names were.
+- Host settings (owner's end state: everything from the console; linux-next): `halos hostname
+  [<name>]` (`hostnamectl hostname`, lower-cased; labels of a-z0-9 and dashes, 63 characters, not
+  digits only, not localhost), `halos timezone [<Area/City>|list [<start>]]` (`timedatectl
+  set-timezone`, the name must be a file under `/usr/share/zoneinfo`) and `halos network
+  [dhcp|static <addr>/<prefix> <gateway> [<dns>,...]] [--device <dev>] [--yes]`
+  (`src/console/hostcmd.go`; hooks `HALOS_HOSTNAMECTL`, `_TIMEDATECTL`, `_NMCLI`, `_HOSTNAME_FILE`,
+  `_ZONEINFO`, `_PROC_NET`, `_NET_WAIT_MS`). network changes the IPv4 settings of the active
+  NetworkManager connection on the default route's device (else the only ethernet one, else
+  `--device`), DHCP or fixed only; static checks the gateway is another host address of the
+  prefix (8 to 30), keeps the link's name servers when none are given, sets
+  `ipv4.ignore-auto-dns yes`. After `connection up` it needs the gateway's ARP entry complete in
+  `/proc/net/arp` within 30 s (a UDP byte to port 9 makes the kernel ask: no ping needed), else
+  it puts the old five `ipv4.*` values back and brings the connection up again; INT/TERM/HUP are
+  noted and acted on between steps (`netStop`), as `ups on`. IPv6 is left alone. halosd actions
+  `hostname`, `timezone`, `network-dhcp`, `network-static <addr> <gw> <dns|->` (both network
+  ones `local`: a laptop could cut itself off); Settings group "This machine" (Host name, Time
+  zone, Network (IPv4): `dhcp` or `static <addr>/<prefix> <gw> [<dns>,...]`). Tests:
+  `tests/host-commands.sh` (fake hostnamectl/timedatectl/nmcli and `/proc/net`),
+  `TestHostCommandsScript`, `TestHostRequests`. Not run on a real NetworkManager, systemd or
+  freyja yet: the VM test doesn't change them.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Set the machine's name, time zone and wired network from the console's Settings screen, or with
+  `sudo halos hostname`, `sudo halos timezone` and `sudo halos network dhcp|static` (#PR). If the
+  gateway does not answer within 30 seconds after a network change, the old settings come back.
+  The network can be changed only at the machine, not from a laptop.
 - `halosctl` and `halogenctl` are gone: `halos` is the only command (#241). Every command keeps
   its name, so `sudo halosctl upgrade` is now `sudo halos upgrade` and `sudo halogenctl status` is
   now `sudo halos status`. Tab completion covers all of `halos`. The audit log records each

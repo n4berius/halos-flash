@@ -79,6 +79,17 @@ func TestCheckArgs(t *testing.T) {
 		{"set", []string{"HALOGEN_SLOTS"}, false},
 		{"unset", []string{"HALOGEN_SLOTS"}, true},
 		{"unset", []string{"HALOGEN_X=1"}, false},
+		{"hostname", []string{"ai.example.lan"}, true},
+		{"hostname", []string{"--help"}, false},
+		{"hostname", []string{"10.0.0.5"}, false},
+		{"timezone", []string{"Europe/Berlin"}, true},
+		{"timezone", []string{"../../etc/shadow"}, false},
+		{"network-dhcp", nil, true},
+		{"network-static", []string{"192.168.1.20/24", "192.168.1.1", "-"}, true},
+		{"network-static", []string{"192.168.1.20/24", "192.168.1.1", "192.168.1.1,9.9.9.9"}, true},
+		{"network-static", []string{"--yes", "192.168.1.1", "-"}, false},
+		{"network-static", []string{"192.168.1.20/24", "10.0.0.1", "-"}, false},
+		{"network-static", []string{"192.168.1.20/24", "192.168.1.1", "--device"}, false},
 	} {
 		err := checkArgs(tc.name, acts[tc.name], tc.args)
 		if (err == nil) != tc.ok {
@@ -489,5 +500,34 @@ func TestUnmatchedQuote(t *testing.T) {
 		if (k.check(v) != "") != want {
 			t.Errorf("check %s: %q", v, k.check(v))
 		}
+	}
+}
+
+// The Settings screen's host lines map to halosd's actions; network is local only.
+func TestHostRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name, v string
+		want    Request
+		ok      bool
+	}{
+		{"Host name", "ai", Request{Action: "hostname", Args: []string{"ai"}}, true},
+		{"Time zone", "UTC", Request{Action: "timezone", Args: []string{"UTC"}}, true},
+		{"Network (IPv4)", "dhcp", Request{Action: "network-dhcp"}, true},
+		{"Network (IPv4)", "static 192.168.1.20/24 192.168.1.1", Request{Action: "network-static", Args: []string{"192.168.1.20/24", "192.168.1.1", "-"}}, true},
+		{"Network (IPv4)", "static 192.168.1.20/24 192.168.1.1 9.9.9.9", Request{Action: "network-static", Args: []string{"192.168.1.20/24", "192.168.1.1", "9.9.9.9"}}, true},
+		{"Network (IPv4)", "static 192.168.1.20/24", Request{}, false},
+	} {
+		got, ok := Setting{Name: tc.name}.request(tc.v)
+		if ok != tc.ok || ok && (got.Action != tc.want.Action || strings.Join(got.Args, " ") != strings.Join(tc.want.Args, " ")) {
+			t.Errorf("%s %q: %+v %v", tc.name, tc.v, got, ok)
+		}
+	}
+	acts := actions()
+	if !acts["network-dhcp"].local || !acts["network-static"].local || acts["hostname"].local {
+		t.Error("network must be local only, hostname not")
+	}
+	if a := acts["network-static"].argv(Config{Halos: "/usr/bin/halos"}, []string{"192.168.1.20/24", "192.168.1.1", "-"}); strings.Join(a, " ") !=
+		"/usr/bin/halos network static 192.168.1.20/24 192.168.1.1 --yes" {
+		t.Errorf("argv %q", a)
 	}
 }

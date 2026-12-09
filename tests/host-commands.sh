@@ -1,0 +1,116 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2015 # The fakes expand their variables when they run; fail exits, so A && B || fail is fine.
+# halos hostname, timezone and network (src/console/hostcmd.go), against fake hostnamectl,
+# timedatectl and nmcli, and a /proc/net of the test's own (route and arp). It needs a halos
+# binary: HALOS_BIN (the console's Go test sets it), else one built here with go, else it is
+# skipped.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+# shellcheck source=tests/halos-bin.sh
+. "$repo/tests/halos-bin.sh"
+halos_bin || exit 0
+ctl="$HALOS_BIN"
+mkdir -p "$work/bin" "$work/net" "$work/zoneinfo/Europe"
+export FAKE="$work"
+f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
+fail() { echo "FAIL: $*"; [ ! -f "$work/out" ] || cat "$work/out"; exit 1; }
+ok() { echo "ok: $*"; }
+
+f hostnamectl 'echo "hostnamectl $*" >> "$FAKE/log"
+[ -z "${FAKE_HOSTNAMECTL_FAILS:-}" ] || { echo "Failed to set static hostname: Access denied" >&2; exit 1; }
+[ "$1" = hostname ] && echo "$2" > "$FAKE/hostname"'
+f timedatectl 'echo "timedatectl $*" >> "$FAKE/log"
+case "$1" in
+  show) case "$3" in Timezone) cat "$FAKE/tz" ;; NTPSynchronized) echo yes ;; esac ;;
+  list-timezones) printf "Europe/Berlin\nEurope/London\nUTC\n" ;;
+  set-timezone) echo "$2" > "$FAKE/tz" ;;
+esac'
+# NetworkManager: one connection on enp1s0, its settings in $FAKE/nm (key=value). connection up
+# makes the gateway answer (a complete ARP entry) unless FAKE_NO_GW is set, and writes the route.
+f nmcli 'echo "nmcli $*" >> "$FAKE/log"
+shift 3  # --terse --wait 30
+get() { sed -n "s/^$1=//p" "$FAKE/nm"; }
+case "$*" in
+  "-f DEVICE,UUID connection show --active") echo "lo:00000000-0000-0000-0000-000000000000"; echo "enp1s0:1b2c3d4e-0000-4000-8000-123456789abc" ;;
+  "-f DEVICE,TYPE device") echo "enp1s0:ethernet"; echo "lo:loopback" ;;
+  "-g IP4.ADDRESS device show enp1s0") get addr_now ;;
+  "-g IP4.GATEWAY device show enp1s0") get gw_now ;;
+  "-g IP4.DNS device show enp1s0") get dns_now | sed "s/,/ | /g" ;;
+  "-g ipv4."*" connection show 1b2c3d4e-0000-4000-8000-123456789abc") get "${2#ipv4.}" ;;
+  "connection modify 1b2c3d4e-0000-4000-8000-123456789abc "*)
+    [ -z "${FAKE_MODIFY_FAILS:-}" ] || { echo "Error: invalid" >&2; exit 1; }
+    shift 3
+    while [ $# -ge 2 ]; do k="${1#ipv4.}"; grep -v "^$k=" "$FAKE/nm" > "$FAKE/nm.t" || true; echo "$k=$2" >> "$FAKE/nm.t"; mv "$FAKE/nm.t" "$FAKE/nm"; shift 2; done ;;
+  "connection up 1b2c3d4e-0000-4000-8000-123456789abc")
+    m="$(get method)"
+    if [ "$m" = manual ]; then g="$(get gateway)"; a="$(get addresses)"; else g=192.0.2.1; a=192.0.2.50/24; fi
+    grep -v "^addr_now=\|^gw_now=" "$FAKE/nm" > "$FAKE/nm.t" || true; printf "addr_now=%s\ngw_now=%s\n" "$a" "$g" >> "$FAKE/nm.t"; mv "$FAKE/nm.t" "$FAKE/nm"
+    hex="$(printf "%02X" $(echo "$g" | tr . " " | awk "{print \$4, \$3, \$2, \$1}"))"
+    printf "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nenp1s0\t00000000\t%s\t0003\t0\t0\t100\t00000000\t0\t0\t0\n" "$hex" > "$FAKE/net/route"
+    flags=0x2; [ -z "${FAKE_NO_GW:-}" ] || { [ "$m" = manual ] && flags=0x0; }
+    printf "IP address       HW type     Flags       HW address            Mask     Device\n%s 0x1 %s 52:54:00:12:34:56 * enp1s0\n" "$g" "$flags" > "$FAKE/net/arp" ;;
+  *) echo "nmcli fake: unexpected $*" >&2; exit 9 ;;
+esac'
+reset_nm() {
+  printf 'method=auto\naddresses=\ngateway=\ndns=\nignore-auto-dns=no\naddr_now=192.0.2.50/24\ngw_now=192.0.2.1\ndns_now=192.0.2.1\n' > "$work/nm"
+  printf 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nenp1s0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n' > "$work/net/route"
+  : > "$work/net/arp"; : > "$work/log"
+}
+echo old-name > "$work/hostname"; echo UTC > "$work/tz"; : > "$work/zoneinfo/Europe/Berlin"; : > "$work/zoneinfo/UTC"
+export PATH="$work/bin:$PATH" HALOS_HISTORY="$work/history" SUDO_USER=owner \
+  HALOS_HOSTNAME_FILE="$work/hostname" HALOS_ZONEINFO="$work/zoneinfo" HALOS_PROC_NET="$work/net" HALOS_NET_WAIT_MS=300
+reset_nm
+
+# --- hostname ---
+"$ctl" hostname > "$work/out" && grep -q '^Host name: old-name' "$work/out" || fail "hostname shows the name"
+"$ctl" hostname AI-Box > "$work/out" && [ "$(cat "$work/hostname")" = ai-box ] || fail "hostname sets a lower-case name"
+grep -q 'hostname  old-name -> ai-box  (by owner)' "$work/history" || fail "hostname is in the history"
+"$ctl" hostname ai-box > "$work/out" && grep -q 'Already ai-box' "$work/out" || fail "the same name changes nothing"
+for bad in -ai ai- 'a b' 'a_b' 10.0.0.5 localhost "$(printf 'a%.0s' {1..64})" 'ai..lan' '$(id)'; do
+  if "$ctl" hostname "$bad" > "$work/out" 2>&1; then fail "hostname took $bad"; fi
+done
+[ "$(cat "$work/hostname")" = ai-box ] || fail "a refused name changed nothing"
+ok "hostname"
+FAKE_HOSTNAMECTL_FAILS=1 "$ctl" hostname other > "$work/out" 2>&1 && fail "a hostnamectl failure fails"
+grep -q 'Access denied' "$work/out" || fail "hostnamectl's reason is shown"
+
+# --- timezone ---
+"$ctl" timezone > "$work/out" && grep -q '^Time zone: UTC' "$work/out" && grep -q 'synchronised' "$work/out" || fail "timezone shows the zone"
+"$ctl" timezone Europe/Berlin > "$work/out" && [ "$(cat "$work/tz")" = Europe/Berlin ] || fail "timezone sets it"
+"$ctl" timezone list europe > "$work/out" && [ "$(wc -l < "$work/out")" = 2 ] || fail "timezone list filters by its start"
+for bad in Europe/Nowhere ../etc/passwd 'Europe/../../x' 'Europe Berlin'; do
+  if "$ctl" timezone "$bad" > "$work/out" 2>&1; then fail "timezone took $bad"; fi
+done
+ok "timezone"
+
+# --- network ---
+"$ctl" network > "$work/out" && grep -q 'DHCP' "$work/out" && grep -q '192.0.2.50/24' "$work/out" || fail "network shows the link"
+"$ctl" network static 192.0.2.20/24 192.0.2.1 > "$work/out" 2>&1 && fail "network without a terminal needs --yes"
+grep -q -- '--yes' "$work/out" || fail "it says to add --yes"
+"$ctl" network static 192.0.2.20/24 192.0.2.1 --yes > "$work/out" 2>&1 || fail "network static"
+grep -q '^method=manual' "$work/nm" && grep -q '^addresses=192.0.2.20/24' "$work/nm" && grep -q '^dns=192.0.2.1$' "$work/nm" \
+  && grep -q '^ignore-auto-dns=yes' "$work/nm" || fail "static keeps the link's name servers when none are given"
+grep -q 'network   dhcp -> 192.0.2.20/24 via 192.0.2.1' "$work/history" || fail "network is in the history"
+"$ctl" network static 192.0.2.20/24 192.0.2.1 --yes > "$work/out" 2>&1 && grep -q 'Already' "$work/out" || fail "the same address changes nothing"
+"$ctl" network static 192.0.2.21/24 192.0.2.1 9.9.9.9,2620:fe::fe --yes > "$work/out" 2>&1 || fail "network static with name servers"
+grep -q '^dns=9.9.9.9,2620:fe::fe$' "$work/nm" || fail "the name servers given are set"
+# The gateway doesn't answer: the settings from before come back.
+FAKE_NO_GW=1 "$ctl" network static 192.0.2.30/24 192.0.2.254 --yes > "$work/out" 2>&1 && fail "an unanswering gateway fails"
+grep -q "didn't answer" "$work/out" || fail "it says the gateway didn't answer"
+grep -q '^addresses=192.0.2.21/24' "$work/nm" && grep -q '^gateway=192.0.2.1$' "$work/nm" || fail "the old settings are back"
+FAKE_MODIFY_FAILS=1 "$ctl" network dhcp --yes > "$work/out" 2>&1 && fail "a refused modify fails"
+"$ctl" network dhcp --yes > "$work/out" 2>&1 || fail "network dhcp"
+grep -q '^method=auto' "$work/nm" && grep -q '^addresses=$' "$work/nm" || fail "dhcp clears the fixed address"
+"$ctl" network dhcp --yes > "$work/out" 2>&1 && grep -q 'Already DHCP' "$work/out" || fail "dhcp again changes nothing"
+for bad in '192.0.2.20 192.0.2.1' '192.0.2.20/24 198.51.100.1' '192.0.2.0/24 192.0.2.1' '192.0.2.255/24 192.0.2.1' \
+  '192.0.2.20/31 192.0.2.21' '192.0.2.20/24 192.0.2.20' '192.0.2.20/24 192.0.2.1 a,b' '2001:db8::5/64 2001:db8::1' \
+  '192.0.2.20/24 192.0.2.1 1.1.1.1,8.8.8.8,9.9.9.9,8.8.4.4'; do
+  # shellcheck disable=SC2086 # the words split on purpose
+  if "$ctl" network static $bad --yes > "$work/out" 2>&1; then fail "network took static $bad"; fi
+done
+"$ctl" network --device eth9 dhcp --yes > "$work/out" 2>&1 && fail "a device with no connection fails"
+grep -q 'no active connection' "$work/out" || fail "it says the device has no connection"
+"$ctl" hostname x --device enp1s0 > "$work/out" 2>&1 && fail "--device only goes with network"
+ok "network"
+echo "host-commands: all passed"

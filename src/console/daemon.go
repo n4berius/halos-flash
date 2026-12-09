@@ -83,7 +83,7 @@ var (
 func halosArgv(c Config, a ...string) []string {
 	argv := append([]string{c.Halos}, a...)
 	switch a[0] {
-	case "switch", "npu", "upgrade", "https":
+	case "switch", "npu", "upgrade", "https", "network":
 		argv = append(argv, "--yes")
 	}
 	return argv
@@ -141,6 +141,23 @@ func actions() map[string]action {
 			args: [][]string{nil, nil}, native: setOption},
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
 			args: [][]string{nil}, native: setOption},
+
+		// Host settings (hostcmd.go). The network is local only: a laptop that moves the address
+		// could cut itself off, and the revert checks only that the gateway answers.
+		"hostname": {about: "Set this machine's name (sudo halos hostname)", args: [][]string{nil},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "hostname", a[0]) }},
+		"timezone": {about: "Set the time zone the screen and logs show (sudo halos timezone)", args: [][]string{nil},
+			argv: func(c Config, a []string) []string { return halosArgv(c, "timezone", a[0]) }},
+		"network-dhcp": {about: "Let the router give the wired port its IPv4 address (sudo halos network dhcp)", local: true,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "network", "dhcp") }},
+		"network-static": {about: "Give the wired port a fixed IPv4 address: <address>/<prefix> <gateway> <dns,...|-> (sudo halos network static)",
+			args: [][]string{nil, nil, nil}, local: true,
+			argv: func(c Config, a []string) []string {
+				if a[2] == "-" {
+					return halosArgv(c, "network", "static", a[0], a[1])
+				}
+				return halosArgv(c, "network", "static", a[0], a[1], a[2])
+			}},
 
 		"lockdown": {about: "Lockdown on or off: no SSH and no login prompts; the display's console, laptops and the recovery boot stay (needs the recovery boot)",
 			args: [][]string{onOffArgs}, native: lockdownOnOff, local: true}, // local: a laptop's certificate must not reopen SSH
@@ -203,6 +220,18 @@ func checkArgs(name string, a action, args []string) error {
 			return fmt.Errorf("%q isn't a checkpoint name", cut(clean(v), 40))
 		case (name == "set" || name == "unset") && i == 0 && !(validName(v) && strings.HasPrefix(v, "HALOGEN_")):
 			return fmt.Errorf("%q isn't a Halogen option", cut(clean(v), 40))
+		case name == "hostname" && !validHostName(strings.ToLower(v)):
+			return fmt.Errorf("%q isn't a host name", cut(clean(v), 70))
+		case name == "timezone" && !validTimeZone(v):
+			return fmt.Errorf("%q isn't a time zone name", cut(clean(v), 70))
+		case name == "network-static" && i == 2 && v != "-":
+			if _, err := parseStatic([]string{"10.0.0.2/24", "10.0.0.1", v}); err != nil {
+				return err
+			}
+		case name == "network-static" && i == 1:
+			if _, err := parseStatic(args[:2]); err != nil {
+				return err
+			}
 		case (name == "client-invite" || name == "client-remove") && !clientNameRe.MatchString(v):
 			return fmt.Errorf("%q isn't a laptop name: 1 to 32 of a-z, 0-9, dot, dash, underscore", cut(clean(v), 40))
 		}

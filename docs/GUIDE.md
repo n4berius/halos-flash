@@ -254,6 +254,26 @@ measured its own numbers at about 85 W. It reports one owner's machine at about 
 `balanced` against about 127 W at `performance`. On freyja, `performance` read prompts about 22%
 faster. `balanced` and `low-power` make the machine cooler and quieter.
 
+## Name, time zone and network
+
+```bash
+sudo halos hostname ai.example.lan                                # the machine's name
+sudo halos timezone Europe/Berlin                                 # the time zone of the screen and the logs
+sudo halos network static 192.168.1.20/24 192.168.1.1 192.168.1.1 # a fixed IPv4 address
+sudo halos network dhcp                                           # the router gives the address again
+```
+
+You can also change these three settings on the console's Settings screen, in the group "This
+machine". A new name changes the [address that halOS shows](#the-address-that-halos-shows) and the
+HTTPS self-signed names within one minute. Apps that use the old name or address need the new one.
+
+A network change can stop the connections to the machine for a short time. Then halOS checks that
+the gateway answers. If it does not answer in 30 seconds, halOS puts back the settings from before.
+The gateway must be in the same network as the address. Without name servers, halOS keeps the name
+servers that the port uses now. You can change the network only at the machine (the display, an
+SSH session or `sudo halos do`), not from a laptop: a laptop that changes the address can lose its
+connection. IPv6 stays automatic.
+
 ## UPS: power cuts
 
 halOS can watch a UPS that a NUT server on your network shares. NUT is Network UPS Tools. TrueNAS
