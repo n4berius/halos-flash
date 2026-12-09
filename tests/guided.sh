@@ -99,14 +99,21 @@ PY
 }
 TB=2000398934016; SMALL=256060514304; STICK=32017047552
 
-# One empty internal disk: one yes/no, then the questions. The USB stick (the installer) and a
-# small disk are never offered. The passphrase has a quote and spaces, which must survive.
+# One empty internal disk and a TPM: the disk's yes and Enter at "Encrypt the disk?", nothing else
+# (owner's choice: one question; encryption optional, Enter encrypts).
+# The USB stick (the installer) and a small disk are never offered. The disk is encrypted with a
+# random key that save-tpm hands to the TPM; no account is made, and root's marker opens setup.
+mkdir -p "$work/tpm"; echo 2 > "$work/tpm/tpm_version_major"
+export HALOS_TPM_SYS="$work/tpm"
 disks "$(disk nvme0n1 $TB nvme 'WD_BLACK SN850X')" "$(disk sdb $STICK usb 'Cruzer')" "$(disk sda $SMALL sata 'Old SSD')"
-typed yes '' yes "it's a secret" "it's a secret" no nab hunter2hunter2 hunter2hunter2 Boot-pass1 Boot-pass1 4 yes
+typed yes ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; echo "guided install failed" >&2; exit 1; }
 expect "$work/out" '2TB  WD_BLACK SN850X  (empty)'
 if grep -q sdb "$work/out"; then echo "the USB stick was offered" >&2; exit 1; fi
 expect "$work/out" '(Too small, not used:)'
+expect "$work/out" 'This asks which disk to erase, and whether to encrypt it'
+expect "$work/out" 'Encrypt the disk? [Y/n]'
+expect "$work/out" "Its TPM unlocks the disk at each boot"
 expect "$ks" 'network --hostname=halos'
 expect "$ks" 'ignoredisk --only-use=nvme0n1'
 expect "$ks" 'clearpart --all --initlabel --disklabel=gpt --drives=nvme0n1'
@@ -115,106 +122,75 @@ expect "$ks" 'volgroup halos pv.halos'
 expect "$ks" 'part /boot/efi --fstype=efi --ondisk=nvme0n1 --size=1024'
 expect "$ks" 'part /boot     --fstype=xfs --ondisk=nvme0n1 --size=2048'
 if grep -q reqpart "$ks"; then echo "the boot partitions are left to Anaconda" >&2; exit 1; fi
+if grep -q '^user ' "$ks"; then echo "an account was made" >&2; exit 1; fi
 expect "$ks" 'reboot'
 expect "$ks" '--size=4096 --fsoptions=nodev,nosuid,noexec'
 [ "$(stat -c %a "$ks")" = 600 ] || { echo "the kickstart lines are readable by others" >&2; exit 1; }
-if grep -q "secret\|hunter2" "$work/out"; then echo "a password was shown" >&2; exit 1; fi
-# Only hashes of the passwords: Anaconda copies these lines to the installed system.
-if grep -q hunter2 "$ks"; then echo "the admin password is in the kickstart unhashed" >&2; exit 1; fi
-parse "{'luks': [\"it's a secret\"], 'root': None, 'admin': [('nab', 'hunter2hunter2', ['wheel'])], 'disk': ['nvme0n1'],
+key="$(sed -n "/^\/usr\/libexec\/halos\/save-tpm nvme0n1 <<'HALOS_KEY'\$/{n;p}" "$ks")"
+[[ "$key" =~ ^[0-9a-f]{64}$ ]] || { cat "$ks" >&2; echo "no random key handed to save-tpm" >&2; exit 1; }
+grep -q -- "--passphrase='$key'" "$ks" || { echo "the disk isn't encrypted with the key save-tpm gets" >&2; exit 1; }
+grep -q '^%post --nochroot --erroronfail --interpreter=/usr/bin/bash$' "$ks" || { echo "a failed TPM binding wouldn't stop the install" >&2; exit 1; }
+[ "$(grep -c '^/usr/libexec/halos/save-first-admin$' "$ks")" = 1 ] || { echo "no first-boot setup marker" >&2; exit 1; }
+if grep -q "$key" "$work/out" || grep -q 'save-unlock\|save-recovery' "$ks"; then echo "the key was shown, or an unlock choice or boot password handed on" >&2; exit 1; fi
+parse "{'luks': ['$key'], 'root': None, 'admin': [], 'disk': ['nvme0n1'],
   'vg': ['halos'], 'lvs': [('audit', '/var/log/audit', False), ('configs', '/var/srv/configs', False),
   ('home', '/home', False), ('log', '/var/log', False), ('logs', '/var/srv/logs', False), ('models', '/var/srv/models', True),
   ('root', '/', False), ('var', '/var', False)]}"
-[ "$(handoff)" = none ] || { handoff >&2; echo "unlock: neither was not handed on" >&2; exit 1; }
-ok "one empty disk: a yes, the questions, fixed halos-* volumes, and the passphrase survives quoting"
-# The boot menu password (phase 5): only its GRUB hash reaches the kickstart, in a %post of its
-# own; one with a space is asked again (GRUB reads the keyboard as US English, no spaces).
-if grep -q Boot-pass1 "$ks" "$work/out"; then echo "the boot menu password is in the clear" >&2; exit 1; fi
-hash="$(sed -n "/^\/usr\/libexec\/halos\/save-recovery nvme0n1 <<'HALOS_HASH'\$/{n;p}" "$ks")"
-python3 -I - "$hash" Boot-pass1 <<'PY' || { cat "$ks" >&2; echo "the boot menu password's hash doesn't match" >&2; exit 1; }
-import hashlib, sys
-_, _, alg, n, salt, h = sys.argv[1].split(".")
-assert alg == "sha512" and n == "100000", sys.argv[1]
-assert hashlib.pbkdf2_hmac("sha512", sys.argv[2].encode(), bytes.fromhex(salt), int(n), 64).hex().upper() == h
-PY
-typed yes '' no no nab hunter2hunter2 hunter2hunter2 'has space1' 'has space1' hunter2hunter2 hunter2hunter2 Boot-pass1 Boot-pass1 yes
-[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-expect "$work/out" 'Use 8 to 64 letters, digits and US keyboard symbols, no spaces.'
-expect "$work/out" "Use a password of its own: not the admin's"
+key2="$(typed yes y; sed -n "/^\/usr\/libexec\/halos\/save-tpm nvme0n1 <<'HALOS_KEY'\$/{n;p}" "$ks")"
+[ "$key2" != "$key" ] || { echo "the same key twice" >&2; exit 1; }
+ok "one empty disk: one yes, a TPM-held encrypted disk with a random key, no account, the setup marker"
 
-expect "$work/out" 'Recovery:     boot menu entry'
-# save-recovery, run by that %post: the hash and halOS's entry go into /boot/grub2, a grubenv
-# block is made; someone else's custom.cfg is left alone.
-mkdir -p "$work/bootfs/grub2"
-printf '%s\n' "$hash" | HALOS_SAVE_BOOT="$work/bootfs" HALOS_RECOVERY_CFG="$repo/files/usr/share/halos/grub/custom.cfg" \
-  "$repo/installer/guided/save-recovery" nvme0n1 > "$work/out"
-expect "$work/out" 'boot menu password and recovery entry saved'
-[ "$(cat "$work/bootfs/grub2/user.cfg")" = "GRUB2_PASSWORD=$hash" ] || { echo "user.cfg is wrong" >&2; exit 1; }
-[ "$(stat -c %a "$work/bootfs/grub2/user.cfg")" = 600 ] || { echo "user.cfg is readable by others" >&2; exit 1; }
-cmp -s "$work/bootfs/grub2/custom.cfg" "$repo/files/usr/share/halos/grub/custom.cfg" || { echo "custom.cfg differs" >&2; exit 1; }
-if [ "$(stat -c %s "$work/bootfs/grub2/grubenv")" != 1024 ] || ! head -1 "$work/bootfs/grub2/grubenv" | grep -qx '# GRUB Environment Block'; then echo "no grubenv block" >&2; exit 1; fi
-rm "$work/bootfs/grub2/user.cfg"; echo 'menuentry mine {}' > "$work/bootfs/grub2/custom.cfg"
-printf '%s\n' "$hash" | HALOS_SAVE_BOOT="$work/bootfs" "$repo/installer/guided/save-recovery" nvme0n1 > "$work/out"
-expect "$work/out" "someone else's"; [ ! -e "$work/bootfs/grub2/user.cfg" ] || { echo "a password without the entry" >&2; exit 1; }
-echo 'not a hash' | HALOS_SAVE_BOOT="$work/bootfs" "$repo/installer/guided/save-recovery" nvme0n1 > "$work/out"
-expect "$work/out" 'no boot menu password hash'
-ok "the boot menu password is asked, hashed for GRUB and saved by save-recovery with halOS's entry"
-# No encryption: nothing to unlock, so no choice is handed on.
-typed yes '' no no nab hunter2hunter2 hunter2hunter2 Boot-pass1 Boot-pass1 yes
-[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-if grep -q save-unlock "$ks"; then echo "an unencrypted install handed on an unlock choice" >&2; exit 1; fi
-
-# How an encrypted disk unlocks (#13). TPM only: no keys. "back" from the keys returns to the choice.
-crypt=(yes '' yes secretpass secretpass no nab hunter2hunter2 hunter2hunter2 Boot-pass1 Boot-pass1)
-typed "${crypt[@]}" 7 1 5 2 yes
-[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-[ "$(handoff)" = tpm ] || { cat "$work/out" >&2; echo "TPM only was not handed on" >&2; exit 1; }
-expect "$work/out" '1) TPM and SSH (recommended)'; expect "$work/out" 'Unlock:       TPM'
-if grep -q sshkey "$ks"; then echo "an admin key without SSH" >&2; exit 1; fi
-# SSH only, a pasted key: a bad one asks again; the key also logs the admin in.
-typed "${crypt[@]}" 3 4 'not a key' 4 'ssh-ed25519 AAAApasted me@pc' '' maybe y yes
-[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-expect "$work/out" "That isn't a public key this can use"
-[ "$(handoff)" = "ssh
-ssh-ed25519 AAAApasted me@pc" ] || { handoff >&2; echo "the pasted key wasn't handed on" >&2; exit 1; }
-expect "$ks" "sshkey --username=nab 'ssh-ed25519 AAAApasted me@pc'"
-expect "$work/out" '  KEY ssh-ed25519 AAAApasted me@pc'; expect "$work/out" 'Please answer yes or no.'
-# Enter at the admin question is no: the keys only unlock.
-typed "${crypt[@]}" 3 4 'ssh-ed25519 AAAApasted me@pc' '' '' yes
-[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-if grep -q sshkey "$ks"; then echo "Enter gave the admin the keys" >&2; exit 1; fi
-# TPM and SSH (the default), keys from Codeberg: no network, then a user with none, then alice; not for the admin.
-FAKE_OFFLINE=1 typed "${crypt[@]}" '' 3 alice 5 4
-stopped || exit 1; expect "$work/out" 'There is no network'
-typed "${crypt[@]}" '' 3 bob 3 alice y n yes
-[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-expect "$work/out" 'bob has no public keys on codeberg'; expect "$work/out" 'Keys of codeberg user alice:'
-[ "$(handoff)" = "both
-ssh-ed25519 AAAAalice alice@laptop" ] || { handoff >&2; exit 1; }
-if grep -q sshkey "$ks"; then echo "the admin got keys after a no" >&2; exit 1; fi
-expect "$work/out" "Unlock:       TPM, and SSH when it can't"
-parse "{'luks': ['secretpass'], 'admin': [('nab', 'hunter2hunter2', ['wheel'])]}"
-# save-unlock, run by that %post: the choice and the keys reach the helper, which finds the ESP.
-f helper 'echo "esp=$HALOS_ESP choice=$HALOS_UNLOCK_CHOICE $1" > "$FAKE/saved"; cat >> "$FAKE/saved"'
-printf 'ssh-ed25519 AAAAx me\n' | HALOS_SAVE_ESP="$work/esp" HALOS_KEYS_TOOL="$work/bin/helper" ANA_INSTALL_PATH="$work/none" \
-  "$repo/installer/guided/save-unlock" both vda > "$work/out"
-if ! grep -qx "esp=$work/esp choice=both install-choice" "$work/saved" || ! grep -qx 'ssh-ed25519 AAAAx me' "$work/saved"; then cat "$work/saved" >&2; exit 1; fi
-grep -q 'unlock choice saved' "$work/out" || { cat "$work/out" >&2; exit 1; }
-# The disk it installs to is named in the handed-on line, so save-unlock can find its ESP.
-grep -q "^/usr/libexec/halos/save-unlock both nvme0n1 <<'HALOS_KEYS'\$" "$ks" || { cat "$ks" >&2; exit 1; }
-ok "an encrypted disk asks how it unlocks: TPM only, SSH with a pasted or fetched key, back, and the admin's keys; save-unlock hands them on"
-
-# Bad answers are asked again; root is enabled; no encryption.
-typed yes 'Bad_Name' freyja maybe no yes short --allow-ssh --allow-ssh root halogen sssd nab pw12345678 pw12345678 Boot-pass1 Boot-pass1 yes
+# Encryption is optional: n (after an answer that is neither) installs a plain disk, no key.
+typed yes maybe n
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
 expect "$work/out" 'Please answer yes or no.'
-expect "$work/out" 'It needs at least 8 characters.'
-expect "$work/out" 'not a system name such as root or halogen'
-expect "$ks" 'network --hostname=freyja'
-if grep -q 'encrypted' "$ks"; then echo "encrypted without being asked to" >&2; exit 1; fi
-# A password that looks like an option is still the password (rootpw ... -- '<password>').
-parse "{'luks': [], 'root': '--allow-ssh', 'allow_ssh': False, 'admin': [('nab', 'pw12345678', ['wheel'])]}"
-ok "bad answers and existing account names are asked again; root on, encryption off"
+if grep -q 'save-tpm\|--encrypted\|--passphrase' "$ks"; then cat "$ks" >&2; echo "encrypted after a no" >&2; exit 1; fi
+expect "$ks" '/usr/libexec/halos/save-first-admin'
+parse "{'luks': [], 'admin': []}"
+ok "a no at the encryption question installs a plain disk"
+
+# No TPM 2.0: the disk isn't encrypted, and the screen says so before the question.
+echo 1 > "$work/tpm/tpm_version_major"
+typed yes
+[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
+expect "$work/out" 'the disk is NOT encrypted'
+if grep -q 'encrypted\|save-tpm' "$ks"; then echo "encrypted without a TPM" >&2; exit 1; fi
+expect "$ks" '/usr/libexec/halos/save-first-admin'
+parse "{'luks': [], 'admin': []}"
+echo 2 > "$work/tpm/tpm_version_major"
+ok "without a TPM 2.0 the disk isn't encrypted, and that is said first"
+
+# save-tpm, run by that %post: the TPM gets a key with no PCRs, the key must open the disk by
+# itself, then the random key is wiped; any failure stops the install.
+f cryptenroll 'echo "cryptenroll $* key=$(cat "${1#--unlock-key-file=}")" >> "$FAKE/tpm.log"; [ -z "${FAKE_ENROLL_FAILS:-}" ] || exit 1; case "$*" in *--wipe-slot*) [ -z "${FAKE_WIPE_FAILS:-}" ] ;; esac'
+f cryptsetup 'echo "cryptsetup $*" >> "$FAKE/tpm.log"; [ -z "${FAKE_TOKEN_FAILS:-}" ]'
+cp "$work/bin/lsblk" "$work/lsblk.orig"
+f lsblk 'case "$*" in "-rnpo PATH,FSTYPE /dev/nvme0n1") printf "/dev/nvme0n1 \n/dev/nvme0n1p1 vfat\n/dev/nvme0n1p3 crypto_LUKS\n" ;; *) exit 9 ;; esac'
+mkdir -p "$work/keydir"
+tpm() { : > "$work/tpm.log"; printf '%s\n' "$key" | HALOS_KEY_DIR="$work/keydir" HALOS_CRYPTENROLL="$work/bin/cryptenroll" HALOS_CRYPTSETUP="$work/bin/cryptsetup" \
+  "$repo/installer/guided/save-tpm" "$@" > "$work/out" 2>&1; }
+tpm nvme0n1 || { cat "$work/out" >&2; exit 1; }
+sed -n 1p "$work/tpm.log" | grep -q "^cryptenroll --unlock-key-file=$work/keydir/halos-key\.[A-Za-z0-9]* --tpm2-device=auto --tpm2-pcrs= /dev/nvme0n1p3 key=$key\$" || { cat "$work/tpm.log" >&2; exit 1; }
+sed -n 2p "$work/tpm.log" | grep -qx "cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2 /dev/nvme0n1p3" || { cat "$work/tpm.log" >&2; exit 1; }
+sed -n 3p "$work/tpm.log" | grep -q "^cryptenroll --unlock-key-file=.* --wipe-slot=password /dev/nvme0n1p3 key=$key\$" || { cat "$work/tpm.log" >&2; exit 1; }
+if ls "$work"/keydir/halos-key.* > /dev/null 2>&1; then echo "the key file was left" >&2; exit 1; fi
+FAKE_TOKEN_FAILS=1 tpm nvme0n1 && { echo "a TPM key that doesn't open the disk passed" >&2; exit 1; }
+grep -q 'wipe-slot' "$work/tpm.log" && { echo "the random key was wiped though the TPM can't open the disk" >&2; exit 1; }
+expect "$work/out" 'the install stops'
+FAKE_ENROLL_FAILS=1 tpm nvme0n1 && { echo "a failed enroll passed" >&2; exit 1; }
+FAKE_WIPE_FAILS=1 tpm nvme0n1 && { echo "a failed wipe of the random key passed" >&2; exit 1; }
+expect "$work/out" "random key couldn't be wiped"
+printf 'not a key\n' | HALOS_KEY_DIR="$work/keydir" HALOS_CRYPTENROLL="$work/bin/cryptenroll" "$repo/installer/guided/save-tpm" nvme0n1 > "$work/out" 2>&1 && { echo "a bad key passed" >&2; exit 1; }
+tpm 'nvme0n1;x' && { echo "a bad disk name passed" >&2; exit 1; }
+cp "$work/lsblk.orig" "$work/bin/lsblk"
+# save-first-admin: root's marker in the new /var, 0600 in a 0750 folder; a link refuses.
+mkdir -p "$work/newvar/lib"
+HALOS_SAVE_VAR="$work/newvar" "$repo/installer/guided/save-first-admin" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+[ -f "$work/newvar/lib/halos/first-admin" ] && [ "$(stat -c %a "$work/newvar/lib/halos/first-admin")" = 600 ] \
+  && [ "$(stat -c %a "$work/newvar/lib/halos")" = 750 ] || { echo "the marker is wrong" >&2; exit 1; }
+mkdir -p "$work/var2/lib"; ln -s "$work/elsewhere" "$work/var2/lib/halos"
+HALOS_SAVE_VAR="$work/var2" "$repo/installer/guided/save-first-admin" > "$work/out" 2>&1 && { echo "a link was followed" >&2; exit 1; }
+ok "save-tpm binds the TPM, checks its key opens the disk, then wipes the random key; save-first-admin leaves the marker"
 
 # A disk that holds data, or two disks: the disk's name must be typed. A wrong name asks again.
 echo crypto_LUKS > "$work/fs.nvme0n1"; echo part > "$work/parts.nvme0n1"
@@ -222,29 +198,29 @@ disks "$(disk nvme0n1 $TB nvme 'WD_BLACK SN850X')" "$(disk sdb $STICK usb 'Cruze
 typed yes
 stopped || { echo "a disk with data was taken on a yes" >&2; exit 1; }
 expect "$work/out" '(has data: crypto_LUKS)'
-typed nvme1n1 nvme0n1 '' no no nab pw12345678 pw12345678 Boot-pass1 Boot-pass1 yes
+typed nvme1n1 nvme0n1 ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
 expect "$work/out" "'nvme1n1' isn't one of the disks above"
 rm -f "$work/fs.nvme0n1" "$work/parts.nvme0n1"
 disks "$(disk nvme0n1 $TB nvme A)" "$(disk nvme1n1 $TB nvme B)"
-typed nvme1n1 '' no no nab pw12345678 pw12345678 Boot-pass1 Boot-pass1 yes
+typed nvme1n1 ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
 expect "$ks" 'ignoredisk --only-use=nvme1n1'
 # An earlier install's halos volume group on the other disk stops it; on the chosen disk it doesn't.
 echo '  /dev/nvme1n1p3 halos' > "$work/pvs"
-typed nvme0n1 '' no no nab pw12345678 pw12345678 Boot-pass1 Boot-pass1 yes ''
+typed nvme0n1 ''
 stopped || { echo "a second halos volume group was allowed" >&2; exit 1; }
 expect "$work/out" 'Disk nvme1n1 already has a halOS volume group'
-typed nvme1n1 '' no no nab pw12345678 pw12345678 Boot-pass1 Boot-pass1 yes
+typed nvme1n1 ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; echo "reinstalling over halos was refused" >&2; exit 1; }
 rm "$work/pvs"
 ok "a disk with data, or a choice of two, needs its name typed; one halos volume group only"
 
-# Stopping: at the final question, with an empty name, or when no disk is big enough. Nothing is
-# written, and the machine powers off.
+# Stopping: a no, an empty name, or no disk big enough. Nothing is written, and the machine
+# powers off.
 disks "$(disk nvme0n1 $TB nvme A)"
-typed yes '' no no nab pw12345678 pw12345678 Boot-pass1 Boot-pass1 no ''
-stopped || { echo "the last no did not stop" >&2; exit 1; }
+typed no ''
+stopped || { echo "a no did not stop" >&2; exit 1; }
 expect "$work/log" 'systemctl poweroff'
 disks "$(disk nvme0n1 $TB nvme A)" "$(disk nvme1n1 $TB nvme B)"
 typed '' ''
@@ -295,6 +271,38 @@ ssh-ed25519 AAAAtest halostest" ]; then
 fi
 parse "{'luks': ['halogentest'], 'root': '\$(touch \$FAKE/pwned)', 'disk': ['vda'], 'sshkey': [('admin', 'ssh-ed25519 AAAAtest halostest')]}"
 grep -q "^/usr/libexec/halos/save-recovery vda <<'HALOS_HASH'\$" "$ks" || { echo "the unattended boot menu password wasn't handed on" >&2; exit 1; }
+if grep -q 'save-first-admin\|save-tpm' "$ks"; then echo "an install with an admin left the setup marker or a TPM key" >&2; exit 1; fi
+# The boot menu password (phase 5): only its GRUB hash reaches the kickstart.
+if grep -q Boot-pass2 "$ks" "$work/out"; then echo "the boot menu password is in the clear" >&2; exit 1; fi
+hash="$(sed -n "/^\/usr\/libexec\/halos\/save-recovery vda <<'HALOS_HASH'\$/{n;p}" "$ks")"
+python3 -I - "$hash" Boot-pass2 <<'PY' || { cat "$ks" >&2; echo "the boot menu password's hash doesn't match" >&2; exit 1; }
+import hashlib, sys
+_, _, alg, n, salt, h = sys.argv[1].split(".")
+assert alg == "sha512" and n == "100000", sys.argv[1]
+assert hashlib.pbkdf2_hmac("sha512", sys.argv[2].encode(), bytes.fromhex(salt), int(n), 64).hex().upper() == h
+PY
+# save-recovery, run by that %post: the hash and halOS's entry go into /boot/grub2, a grubenv
+# block is made; someone else's custom.cfg is left alone.
+mkdir -p "$work/bootfs/grub2"
+printf '%s\n' "$hash" | HALOS_SAVE_BOOT="$work/bootfs" HALOS_RECOVERY_CFG="$repo/files/usr/share/halos/grub/custom.cfg" \
+  "$repo/installer/guided/save-recovery" vda > "$work/rec.out"
+expect "$work/rec.out" 'boot menu password and recovery entry saved'
+[ "$(cat "$work/bootfs/grub2/user.cfg")" = "GRUB2_PASSWORD=$hash" ] || { echo "user.cfg is wrong" >&2; exit 1; }
+[ "$(stat -c %a "$work/bootfs/grub2/user.cfg")" = 600 ] || { echo "user.cfg is readable by others" >&2; exit 1; }
+cmp -s "$work/bootfs/grub2/custom.cfg" "$repo/files/usr/share/halos/grub/custom.cfg" || { echo "custom.cfg differs" >&2; exit 1; }
+if [ "$(stat -c %s "$work/bootfs/grub2/grubenv")" != 1024 ] || ! head -1 "$work/bootfs/grub2/grubenv" | grep -qx '# GRUB Environment Block'; then echo "no grubenv block" >&2; exit 1; fi
+rm "$work/bootfs/grub2/user.cfg"; echo 'menuentry mine {}' > "$work/bootfs/grub2/custom.cfg"
+printf '%s\n' "$hash" | HALOS_SAVE_BOOT="$work/bootfs" "$repo/installer/guided/save-recovery" vda > "$work/rec.out"
+expect "$work/rec.out" "someone else's"; [ ! -e "$work/bootfs/grub2/user.cfg" ] || { echo "a password without the entry" >&2; exit 1; }
+echo 'not a hash' | HALOS_SAVE_BOOT="$work/bootfs" "$repo/installer/guided/save-recovery" vda > "$work/rec.out"
+expect "$work/rec.out" 'no boot menu password hash'
+# save-unlock, run by the unlock %post: the choice and the keys reach the helper, which finds the ESP.
+f helper 'echo "esp=$HALOS_ESP choice=$HALOS_UNLOCK_CHOICE $1" > "$FAKE/saved"; cat >> "$FAKE/saved"'
+printf 'ssh-ed25519 AAAAx me\n' | HALOS_SAVE_ESP="$work/esp" HALOS_KEYS_TOOL="$work/bin/helper" ANA_INSTALL_PATH="$work/none" \
+  "$repo/installer/guided/save-unlock" both vda > "$work/rec.out"
+if ! grep -qx "esp=$work/esp choice=both install-choice" "$work/saved" || ! grep -qx 'ssh-ed25519 AAAAx me' "$work/saved"; then cat "$work/saved" >&2; exit 1; fi
+grep -q 'unlock choice saved' "$work/rec.out" || { cat "$work/rec.out" >&2; exit 1; }
+grep -q "^/usr/libexec/halos/save-unlock both vda <<'HALOS_KEYS'\$" "$ks" || { cat "$ks" >&2; exit 1; }
 for same in adminsecret halogentest; do
   sed -i "s/^boot_password=.*/boot_password=$same/" "$work/answers"
   run < /dev/null
@@ -327,3 +335,19 @@ stopped || { echo "a bad ssh_key was taken" >&2; exit 1; }
 sed -i 's/^ssh_key=.*/ssh_key=ssh-ed25519 AAAAtest halostest/; s/^luks_passphrase=.*/luks_passphrase=/' "$work/answers"; run < /dev/null
 stopped || { echo "unlock without encryption was taken" >&2; exit 1; }
 ok "unattended answers are read as data, and a disk with data needs confirm"
+
+# Unattended without an admin: the one-question install (no account, the TPM holds the key).
+printf 'disk=vda\nconfirm=vda\nfinish=reboot\n' > "$work/answers"
+run < /dev/null
+[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
+expect "$ks" 'reboot'; expect "$ks" '/usr/libexec/halos/save-first-admin'
+grep -q "^/usr/libexec/halos/save-tpm vda <<'HALOS_KEY'\$" "$ks" || { cat "$ks" >&2; exit 1; }
+if grep -q '^user ' "$ks"; then echo "an account was made" >&2; exit 1; fi
+printf 'disk=vda\nconfirm=vda\nencrypt=no\n' > "$work/answers"
+run < /dev/null
+[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
+if grep -q 'save-tpm' "$ks"; then echo "encrypt=no encrypted" >&2; exit 1; fi
+printf 'disk=vda\nconfirm=vda\nencrypt=maybe\n' > "$work/answers"
+run < /dev/null
+stopped || { echo "a bad encrypt answer was taken" >&2; exit 1; }
+ok "unattended answers with no admin install as the one question does (encrypt=no for a plain disk)"

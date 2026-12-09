@@ -276,6 +276,18 @@ else
          esac ;;
       *) say WARN luks-tpm "$d has $tokens TPM bindings; run sudo halogen-enroll-tpm to keep one" ;;
     esac
+    # The one-question installer leaves a TPM key bound to no PCRs and no passphrase, until
+    # first-boot setup (halos disk-passphrase set) adds one and binds the key to Secure Boot.
+    # No PCRs: any system booted on this machine can unseal it (code review, security audit).
+    hdr="$(run cryptsetup luksDump --dump-json-metadata "$d")"
+    if [ -n "$hdr" ]; then
+      if jq -e '[.tokens[] | select(.type == "systemd-tpm2") | select(((."tpm2-pcrs" // []) | length) == 0 and ((."tpm2_pubkey_pcrs" // []) | length) == 0)] | length > 0' <<< "$hdr" > /dev/null 2>&1; then
+        say WARN luks-tpm-pcrs "$d has a TPM key that checks nothing at boot (no PCRs): any system started on this machine can unlock the disk. With Secure Boot on: sudo halos disk-passphrase set (if the disk has no passphrase yet), else sudo halogen-enroll-tpm"
+      fi
+      if jq -e '([.tokens[].keyslots[]?] | unique) as $t | [.keyslots | keys[] | select(. as $k | $t | index($k) | not)] | length == 0' <<< "$hdr" > /dev/null 2>&1; then
+        say WARN luks-passphrase "$d has no recovery passphrase: when the TPM can't unlock it, its data is lost. Set one: sudo halos disk-passphrase set"
+      fi
+    fi
   done
   case "${ts[0]:-}" in
     on)

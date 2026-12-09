@@ -113,6 +113,7 @@ type model struct {
 	waitUntil time.Time // no sign-in before this, after 3 wrong ones
 	login     *login
 	pending   *pendingApply // a change chosen before a sign-in, asked about again after it
+	setup     *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -263,7 +264,7 @@ func (m *model) readSeries() tea.Cmd {
 
 func (m *model) Init() tea.Cmd {
 	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs(), m.readSettings(),
-		m.readHist(), after(histEvery, histTick{}))
+		m.readHist(), after(histEvery, histTick{}), m.checkSetup())
 }
 
 func push(h []float64, v float64) []float64 {
@@ -357,7 +358,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.edit = nil
 		}
 	case applyMsg:
+		if m.setupApplied(msg) {
+			return m, nil
+		}
 		return m, m.applied(msg)
+	case setupMsg:
+		m.setupBegin(msg)
 	case logMsg:
 		if msg.ch != m.logCh || !msg.ok {
 			return m, nil // a source left behind, or journalctl ended
@@ -415,14 +421,27 @@ func (m *model) key(k string) tea.Cmd {
 			// chosen by someone else before the admin came.
 			m.pending = nil
 			if k == "enter" || k == "y" {
-				return m.apply(p.name, p.req)
+				cmd := m.apply(p.name, p.req)
+				if m.setup != nil {
+					m.setup.busy = cmd != nil
+				}
+				return cmd
 			}
 			m.notice = "Not applied: " + describe(p.req) + "."
+			if m.setup != nil {
+				m.setup.err = "Not applied. Enter tries again, Esc skips this step."
+			}
 			return nil
 		}
 		m.expire()
 		if m.signedIn != "" {
 			m.lastKey = m.now()
+		}
+		if m.setup != nil {
+			if k == "ctrl+l" {
+				return tea.ClearScreen
+			}
+			return m.setupKey(k)
 		}
 		switch k {
 		case "q", "ctrl+c":
@@ -629,6 +648,8 @@ func (m *model) render() string {
 	switch {
 	case m.login != nil:
 		body = m.viewLogin(bodyH)
+	case m.setup != nil:
+		body = m.viewSetup(bodyH)
 	case m.screen == screenLogs && !m.unlocked():
 		body = m.viewLocked(bodyH, "The journal can hold names and addresses of the machine's clients.")
 	}

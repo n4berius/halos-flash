@@ -13,6 +13,25 @@ it promotes.
 - The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
   ARM64) as a download. Copy it to `~/.local/bin` or `/usr/local/bin`; it needs no root.
   docs/CLI.md says how.
+- The guided installer asks only which disk to erase and, on a machine with a TPM 2.0, if it
+  encrypts the disk (#252; Enter = yes, encryption is optional). An encrypted disk gets a key that
+  only the TPM holds, so the machine boots without a passphrase; first-boot setup on the display
+  then asks for a recovery passphrase. The admin
+  account, boot menu password, name, time zone and network are set on the display at first boot.
+  `sudo halos disk-passphrase set` adds the recovery passphrase from a terminal.
+- First-boot setup on the machine's display: if the installer made no admin account, the display asks for
+  one, then for the boot menu password, the host name, the time zone and the network, before it
+  shows the console (#245).
+
+- Set the machine's name, time zone and wired network from the console's Settings screen, or with
+  `sudo halos hostname`, `sudo halos timezone` and `sudo halos network dhcp|static` (#244). If the
+  gateway does not answer within 30 seconds after a network change, the old settings come back.
+  The name and the network can be changed only at the machine, not from a laptop.
+- Safer host settings (#248): `halos hostname` refuses the names of the UPS's, tang's and
+  your SearXNG's servers, and `wpad` and `isatap`. A fixed address is checked for a conflict
+  with another device first, and the gateway must answer after the change. The address that
+  halOS shows uses a full name only when the network's DNS gives this machine for it. LLMNR is
+  off: give the UPS's, tang's and SearXNG's servers by a name your DNS knows, or by address. The audit log records changes to the name, the time zone and the network settings.
 - The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
   drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
   smaller start-up image (initramfs).

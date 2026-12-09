@@ -73,6 +73,11 @@
 ## Which UPS powers this machine off, and how (halos ups)
 -w /etc/ups -p wa -k ups-config
 -w /etc/crypttab -p wa -k luks-tpm
+## The machine's name, time zone and network settings (halos hostname, timezone, network).
+## /etc/localtime is a link: timedated replaces the link itself, which this watch sees.
+-w /etc/hostname -p wa -k host-settings
+-w /etc/localtime -p wa -k host-settings
+-w /etc/NetworkManager -p wa -k host-settings
 ## Runs of modprobe, insmod and rmmod (all kmod) by any process, logged in or not. Loads the kernel
 ## starts itself, and those udev and systemd make through the library, run no program and aren't seen.
 -a always,exit -F path=/usr/bin/kmod -F perm=x -k modules
