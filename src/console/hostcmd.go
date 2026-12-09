@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 var (
@@ -25,7 +27,7 @@ var (
 	// dots; at most 63 characters (systemd allows 64; DHCP and mDNS cut at 63).
 	hostLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// A time zone: Area/City, Area/Region/City, or a plain name such as UTC.
-	tzRe = regexp.MustCompile(`^[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}$`)
+	tzRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$`)
 )
 
 // validHostName: a name hostnamed takes as it is and that every other machine can look up.
@@ -180,8 +182,8 @@ type netip struct {
 
 func (a netip) String() string { ones, _ := a.net.Mask.Size(); return fmt.Sprintf("%s/%d", a.ip, ones) }
 
-// parseStatic checks <address>/<prefix> <gateway> [<dns>[,<dns>]...] (IPv4; name servers may
-// be IPv6). The gateway must lie in the address's network, and neither may be its network or
+// parseStatic checks <address>/<prefix> <gateway> [<dns>[,<dns>]...] (all IPv4: NetworkManager's
+// ipv4.dns takes no IPv6 address). The gateway must lie in the address's network, and neither may be its network or
 // broadcast address.
 func parseStatic(words []string) (staticPlan, error) {
 	var p staticPlan
@@ -220,8 +222,8 @@ func parseStatic(words []string) (staticPlan, error) {
 	if len(words) == 3 {
 		for _, d := range strings.Split(words[2], ",") {
 			x := net.ParseIP(d)
-			if x == nil || !ipv6ish.MatchString(d) || x.IsUnspecified() || x.IsMulticast() || len(p.dns) == 3 {
-				return p, fmt.Errorf("%q isn't a list of up to 3 name server addresses, such as 192.168.1.1,9.9.9.9", cut(clean(words[2]), 60))
+			if x == nil || x.To4() == nil || !ipv4Re.MatchString(d) || x.IsUnspecified() || x.IsMulticast() || len(p.dns) == 3 {
+				return p, fmt.Errorf("%q isn't a list of up to 3 IPv4 name server addresses, such as 192.168.1.1,9.9.9.9", cut(clean(words[2]), 60))
 			}
 			p.dns = append(p.dns, x)
 		}
@@ -229,11 +231,28 @@ func parseStatic(words []string) (staticPlan, error) {
 	return p, nil
 }
 
-// nm runs nmcli in terse mode with a time limit and gives its output.
+// nm runs nmcli in terse mode with a time limit and gives its output; a failure carries
+// nmcli's own reason, cleaned.
 func (r *osRun) nm(args ...string) (string, error) {
 	cmd := exec.Command(r.nmcli, append([]string{"--terse", "--wait", "30"}, args...)...)
+	var errb strings.Builder
+	cmd.Stderr = &errb
 	out, err := cmd.Output()
+	if err != nil {
+		if m := strings.TrimSpace(cut(clean(strings.ReplaceAll(errb.String(), "\n", " ")), 300)); m != "" {
+			err = fmt.Errorf("%s", m)
+		}
+	}
 	return string(out), err
+}
+
+// unescapeNM undoes nmcli's terse escapes and joins several values with a comma (NetworkManager's
+// own list form for ipv4.addresses and ipv4.dns).
+func unescapeNM(v string) string {
+	v = strings.ReplaceAll(v, `\:`, ":")
+	v = strings.ReplaceAll(v, " | ", ",")
+	v = strings.ReplaceAll(v, "|", ",")
+	return strings.ReplaceAll(v, ", ", ",")
 }
 
 // nmField: one field of nmcli -g, with nmcli's \: escapes undone; several values are joined by
@@ -243,10 +262,7 @@ func (r *osRun) nmField(field string, args ...string) string {
 	if err != nil {
 		return ""
 	}
-	v := strings.TrimRight(out, "\n")
-	v = strings.ReplaceAll(v, `\:`, ":")
-	v = strings.ReplaceAll(v, " | ", ",")
-	return strings.ReplaceAll(v, "|", ",")
+	return unescapeNM(strings.TrimRight(out, "\n"))
 }
 
 // netDevice is the wired device to set: --device, else the default route's, else the only
@@ -255,7 +271,7 @@ func (r *osRun) netDevice() string {
 	if r.device != "" {
 		return r.device
 	}
-	if d, _ := defaultRoute(filepath.Join(r.procNet, "route")); d != "" {
+	if d, _ := defaultRoute(filepath.Join(r.procNet, "route"), ""); d != "" {
 		return d
 	}
 	out, err := r.nm("-f", "DEVICE,TYPE", "device")
@@ -274,12 +290,13 @@ func (r *osRun) netDevice() string {
 	case 1:
 		return eth[0]
 	}
-	r.die("no default route and %d wired devices (%s): name one with --device", len(eth), strings.Join(eth, ", "))
+	r.die("no default route and %d wired devices (%s): name one with --device", len(eth), cut(clean(strings.Join(eth, ", ")), 200))
 	return ""
 }
 
-// defaultRoute reads /proc/net/route: the device and gateway of the IPv4 default route.
-func defaultRoute(path string) (dev string, gw net.IP) {
+// defaultRoute reads /proc/net/route: the device and gateway of the IPv4 default route with the
+// lowest metric, on device only when it is given.
+func defaultRoute(path, only string) (dev string, gw net.IP) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", nil
@@ -293,7 +310,7 @@ func defaultRoute(path string) (dev string, gw net.IP) {
 			continue
 		}
 		flags, _ := strconv.ParseUint(fl[3], 16, 32)
-		if flags&1 == 0 { // RTF_UP
+		if flags&1 == 0 || only != "" && fl[0] != only { // RTF_UP
 			continue
 		}
 		metric, _ := strconv.Atoi(fl[6])
@@ -356,7 +373,44 @@ func (r *osRun) netStopped() {
 	}
 }
 
+// networkLock: one network change at a time (the display, SSH and halosd's don't share
+// halosd's own lock), held until halos ends.
+func (r *osRun) networkLock() {
+	r.lockFolder()
+	f, err := os.OpenFile(r.lockDir+"/network.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		r.die("can't open the network lock: %v", err)
+	}
+	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		r.die("another network change is running; wait for it to end, then try again")
+	}
+	r.locks = append(r.locks, f)
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// readConn reads the connection's type and its five IPv4 settings in one call; ok is false when
+// nmcli fails or gives fewer lines (then nothing may change: the revert needs all five).
+func (r *osRun) readConn(uuid string) (typ string, n netConf, ok bool) {
+	out, err := r.nm("-g", "connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns", "connection", "show", uuid)
+	if err != nil {
+		return "", n, false
+	}
+	l := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(l) != 6 {
+		return "", n, false
+	}
+	for i := range l {
+		l[i] = unescapeNM(l[i])
+	}
+	n = netConf{method: l[1], addresses: l[2], gateway: l[3], dns: l[4], ignoreAutoDNS: l[5]}
+	return l[0], n, l[1] != "" && l[5] != ""
+}
+
 func (r *osRun) networkCmd(words []string) {
+	if len(words) > 0 {
+		r.networkLock() // before anything is read, so "old" is never another run's half-made change
+	}
 	dev := r.netDevice()
 	if !nameRe.MatchString(dev) || len(dev) > 15 {
 		r.die("%q isn't a network device name", cut(clean(dev), 30))
@@ -364,18 +418,10 @@ func (r *osRun) networkCmd(words []string) {
 	uuid := ""
 	if out, err := r.nm("-f", "DEVICE,UUID", "connection", "show", "--active"); err == nil {
 		for _, l := range strings.Split(out, "\n") {
-			if d, u, ok := strings.Cut(l, ":"); ok && d == dev {
+			if d, u, ok := strings.Cut(l, ":"); ok && d == dev && uuidRe.MatchString(u) {
 				uuid = u
 			}
 		}
-	}
-	uuidRe := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	old := netConf{
-		method:        r.nmField("ipv4.method", "connection", "show", uuid),
-		addresses:     r.nmField("ipv4.addresses", "connection", "show", uuid),
-		gateway:       r.nmField("ipv4.gateway", "connection", "show", uuid),
-		dns:           r.nmField("ipv4.dns", "connection", "show", uuid),
-		ignoreAutoDNS: r.nmField("ipv4.ignore-auto-dns", "connection", "show", uuid),
 	}
 	addrNow := r.nmField("IP4.ADDRESS", "device", "show", dev)
 	gwNow := r.nmField("IP4.GATEWAY", "device", "show", dev)
@@ -386,6 +432,7 @@ func (r *osRun) networkCmd(words []string) {
 			r.say("Connection:  none active (is the cable in?)")
 			return
 		}
+		_, old, _ := r.readConn(uuid)
 		switch old.method {
 		case "auto":
 			r.say("IPv4:        DHCP (the router gives the address)")
@@ -401,8 +448,15 @@ func (r *osRun) networkCmd(words []string) {
 		r.say("IPv6 stays automatic (router advertisements).")
 		return
 	}
-	if !uuidRe.MatchString(uuid) {
+	if uuid == "" {
 		r.die("%s has no active connection to change (is the cable in?)", dev)
+	}
+	typ, old, ok := r.readConn(uuid)
+	if !ok {
+		r.die("couldn't read the connection's settings from NetworkManager, so nothing changed")
+	}
+	if typ != "802-3-ethernet" {
+		r.die("the connection on %s is %q, not a wired one; halos changes only wired ports (name one with --device)", dev, cut(clean(typ), 30))
 	}
 	if old.method != "auto" && old.method != "manual" {
 		r.die("this connection's IPv4 method is %q; halos changes only DHCP or fixed-address connections", cut(clean(old.method), 20))
@@ -429,14 +483,14 @@ func (r *osRun) networkCmd(words []string) {
 		for _, d := range p.dns {
 			dns = append(dns, d.String())
 		}
-		if len(dns) == 0 { // keep the name servers the link uses now
+		if len(dns) == 0 { // keep the IPv4 name servers the link uses now
 			for _, d := range strings.Split(dnsNow, ",") {
-				if x := net.ParseIP(strings.TrimSpace(d)); x != nil && len(dns) < 3 {
+				if x := net.ParseIP(strings.TrimSpace(d)); x != nil && x.To4() != nil && len(dns) < 3 {
 					dns = append(dns, x.String())
 				}
 			}
 			if len(dns) == 0 {
-				r.die("the link has no name servers now: give them, such as %s %s %s", p.addr, p.gateway, p.gateway)
+				r.die("the link has no IPv4 name servers now: give them, such as %s %s %s", p.addr, p.gateway, p.gateway)
 			}
 		}
 		addr, gw = p.addr.String(), p.gateway
@@ -453,7 +507,7 @@ func (r *osRun) networkCmd(words []string) {
 	r.netSwitch(dev, uuid, old, want, gw)
 	from := "dhcp"
 	if old.method == "manual" {
-		from = or(old.addresses, "manual")
+		from = or(cut(clean(old.addresses), 60), "manual")
 	}
 	r.record("network", from, r.netWhat(want))
 	if want.method == "auto" {
@@ -473,16 +527,35 @@ func (r *osRun) netWhat(n netConf) string {
 
 // netSwitch applies want and checks the gateway answers; on a failure, or INT/TERM/HUP (a
 // dropped SSH session, halosd's time limit), the old settings come back. Signals are only noted
-// while a step runs and acted on between steps, on this goroutine.
+
+// netSwitch applies want in memory only (nmcli --temporary), checks the gateway answers, and
+// only then saves it; on a failure, or INT/TERM/HUP (a dropped SSH session, halosd's time
+// limit), the old settings come back. If halos is killed outright, the saved settings are still
+// the old ones, so the next restart of the connection or the machine brings them back. Signals
+// are only noted while a step runs and acted on between steps, on this goroutine.
 func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigs)
 	r.trapping = true
 	defer func() { r.trapping = false; r.netStop = nil }()
+	select { // stopped before anything changed: nothing to put back
+	case s := <-sigs:
+		fmt.Fprintln(r.err, "halos: stopped; nothing changed")
+		panic(osExit{128 + int(s.(syscall.Signal))})
+	default:
+	}
+	modify := func(temp bool, n netConf) error {
+		a := []string{"connection", "modify"}
+		if temp {
+			a = append(a, "--temporary")
+		}
+		_, err := r.nm(append(append(a, uuid), n.args()...)...)
+		return err
+	}
 	putBack := func() bool {
 		signal.Ignore(syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-		_, err := r.nm(append([]string{"connection", "modify", uuid}, old.args()...)...)
+		err := modify(true, old)
 		if err == nil {
 			_, err = r.nm("connection", "up", uuid)
 		}
@@ -490,7 +563,7 @@ func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 	}
 	fail := func(format string, a ...any) {
 		if !putBack() {
-			r.die("%s; and the settings from before couldn't be put back: at the machine, sudo halos network dhcp", strings.TrimSuffix(fmt.Sprintf(format, a...), "."))
+			r.die("%s; and the settings from before couldn't be put back: at the machine, sudo halos network dhcp (or restart it: the saved settings are the old ones)", strings.TrimSuffix(fmt.Sprintf(format, a...), "."))
 		}
 		r.die(format, a...)
 	}
@@ -503,31 +576,33 @@ func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 		default:
 		}
 	}
-	r.netStopped()
-	if _, err := r.nm(append([]string{"connection", "modify", uuid}, want.args()...)...); err != nil {
-		fail("NetworkManager refused the settings, so the settings from before are back")
+	if err := modify(true, want); err != nil {
+		fail("NetworkManager refused the settings (%v), so the settings from before are back", err)
 	}
 	r.netStopped()
 	if _, err := r.nm("connection", "up", uuid); err != nil {
-		fail("the connection didn't come up with the new settings, so the settings from before are back")
+		fail("the connection didn't come up with the new settings (%v), so the settings from before are back", err)
 	}
 	r.netStopped()
-	if gw == nil { // DHCP: the gateway the router gave
+	if gw == nil { // DHCP: the gateway the router gave, on this device
 		end := time.Now().Add(r.netWait)
-		for gw == nil && time.Now().Before(end) {
-			if d, g := defaultRoute(filepath.Join(r.procNet, "route")); d == dev {
+		for {
+			if _, g := defaultRoute(filepath.Join(r.procNet, "route"), dev); g != nil {
 				gw = g
 				break
 			}
+			if time.Now().After(end) {
+				fail("DHCP gave no gateway within %d seconds, so the settings from before are back", int(r.netWait/time.Second))
+			}
 			time.Sleep(r.netNap)
 			r.netStopped()
-		}
-		if gw == nil {
-			fail("DHCP gave no gateway within %d seconds, so the settings from before are back", int(r.netWait/time.Second))
 		}
 	}
 	if !r.gatewayAnswers(dev, gw, r.netWait) {
 		fail("the gateway %s didn't answer within %d seconds, so the settings from before are back", gw, int(r.netWait/time.Second))
 	}
 	r.netStopped()
+	if err := modify(false, want); err != nil { // now save them
+		fail("the new settings worked but couldn't be saved (%v), so the settings from before are back", err)
+	}
 }

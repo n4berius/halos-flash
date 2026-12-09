@@ -269,10 +269,12 @@ HTTPS self-signed names within one minute. Apps that use the old name or address
 
 A network change can stop the connections to the machine for a short time. Then halOS checks that
 the gateway answers. If it does not answer in 30 seconds, halOS puts back the settings from before.
-The gateway must be in the same network as the address. Without name servers, halOS keeps the name
-servers that the port uses now. You can change the network only at the machine (the display, an
-SSH session or `sudo halos do`), not from a laptop: a laptop that changes the address can lose its
-connection. IPv6 stays automatic.
+halOS saves the new settings only after the gateway answers. The gateway must be in the same network
+as the address. The name servers are IPv4 addresses. Without name servers, halOS keeps the IPv4
+name servers that the port uses now. You can change the name and the network only at the machine
+(the display, an SSH session or `sudo halos do`), not from a laptop. A laptop that changes the
+address can lose its connection, and halOS shows a full host name as the address of the API. IPv6
+stays automatic.
 
 ## UPS: power cuts
 

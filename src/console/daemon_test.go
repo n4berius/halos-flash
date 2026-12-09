@@ -523,8 +523,8 @@ func TestHostRequests(t *testing.T) {
 		}
 	}
 	acts := actions()
-	if !acts["network-dhcp"].local || !acts["network-static"].local || acts["hostname"].local {
-		t.Error("network must be local only, hostname not")
+	if !acts["network-dhcp"].local || !acts["network-static"].local || !acts["hostname"].local || acts["timezone"].local {
+		t.Error("network and the host name must be local only, the time zone not")
 	}
 	if a := acts["network-static"].argv(Config{Halos: "/usr/bin/halos"}, []string{"192.168.1.20/24", "192.168.1.1", "-"}); strings.Join(a, " ") !=
 		"/usr/bin/halos network static 192.168.1.20/24 192.168.1.1 --yes" {

@@ -37,14 +37,22 @@ case "$*" in
   "-g IP4.ADDRESS device show enp1s0") get addr_now ;;
   "-g IP4.GATEWAY device show enp1s0") get gw_now ;;
   "-g IP4.DNS device show enp1s0") get dns_now | sed "s/,/ | /g" ;;
-  "-g ipv4."*" connection show 1b2c3d4e-0000-4000-8000-123456789abc") get "${2#ipv4.}" ;;
-  "connection modify 1b2c3d4e-0000-4000-8000-123456789abc "*)
-    [ -z "${FAKE_MODIFY_FAILS:-}" ] || { echo "Error: invalid" >&2; exit 1; }
-    shift 3
-    while [ $# -ge 2 ]; do k="${1#ipv4.}"; grep -v "^$k=" "$FAKE/nm" > "$FAKE/nm.t" || true; echo "$k=$2" >> "$FAKE/nm.t"; mv "$FAKE/nm.t" "$FAKE/nm"; shift 2; done ;;
+  "-g connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns connection show 1b2c3d4e-0000-4000-8000-123456789abc")
+    [ -z "${FAKE_READ_FAILS:-}" ] || exit 8
+    echo "${FAKE_TYPE:-802-3-ethernet}"; for k in method addresses gateway dns ignore-auto-dns; do get "$k"; done ;;
+  "connection modify "*)
+    [ -z "${FAKE_MODIFY_FAILS:-}" ] || { echo "Error: invalid IPv4 address" >&2; exit 1; }
+    shift 2; temp=; [ "$1" != --temporary ] || { temp=1; shift; }
+    [ "$1" = 1b2c3d4e-0000-4000-8000-123456789abc ] || exit 9
+    shift
+    case "$*" in *ipv4.dns*:*) echo "Error: invalid IPv4 address" >&2; exit 1 ;; esac
+    while [ $# -ge 2 ]; do k="${1#ipv4.}"; grep -v "^$k=" "$FAKE/nm" > "$FAKE/nm.t" || true; echo "$k=$2" >> "$FAKE/nm.t"; mv "$FAKE/nm.t" "$FAKE/nm"; shift 2; done
+    [ -n "$temp" ] || cp "$FAKE/nm" "$FAKE/nm.saved" ;;
   "connection up 1b2c3d4e-0000-4000-8000-123456789abc")
     m="$(get method)"
+    if [ -n "${FAKE_UP_FAILS:-}" ] && [ "$m" = manual ] && [ "$(get addresses)" = "$FAKE_UP_FAILS" ]; then echo "Error: activation failed" >&2; exit 4; fi
     if [ "$m" = manual ]; then g="$(get gateway)"; a="$(get addresses)"; else g=192.0.2.1; a=192.0.2.50/24; fi
+    if [ "$m" = auto ] && [ -n "${FAKE_NO_DHCP:-}" ]; then printf "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n" > "$FAKE/net/route"; exit 0; fi
     grep -v "^addr_now=\|^gw_now=" "$FAKE/nm" > "$FAKE/nm.t" || true; printf "addr_now=%s\ngw_now=%s\n" "$a" "$g" >> "$FAKE/nm.t"; mv "$FAKE/nm.t" "$FAKE/nm"
     hex="$(printf "%02X" $(echo "$g" | tr . " " | awk "{print \$4, \$3, \$2, \$1}"))"
     printf "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nenp1s0\t00000000\t%s\t0003\t0\t0\t100\t00000000\t0\t0\t0\n" "$hex" > "$FAKE/net/route"
@@ -79,7 +87,7 @@ grep -q 'Access denied' "$work/out" || fail "hostnamectl's reason is shown"
 "$ctl" timezone > "$work/out" && grep -q '^Time zone: UTC' "$work/out" && grep -q 'synchronised' "$work/out" || fail "timezone shows the zone"
 "$ctl" timezone Europe/Berlin > "$work/out" && [ "$(cat "$work/tz")" = Europe/Berlin ] || fail "timezone sets it"
 "$ctl" timezone list europe > "$work/out" && [ "$(wc -l < "$work/out")" = 2 ] || fail "timezone list filters by its start"
-for bad in Europe/Nowhere ../etc/passwd 'Europe/../../x' 'Europe Berlin'; do
+for bad in Europe/Nowhere ../etc/passwd 'Europe/../../x' 'Europe Berlin' -UTC; do
   if "$ctl" timezone "$bad" > "$work/out" 2>&1; then fail "timezone took $bad"; fi
 done
 ok "timezone"
@@ -93,13 +101,35 @@ grep -q '^method=manual' "$work/nm" && grep -q '^addresses=192.0.2.20/24' "$work
   && grep -q '^ignore-auto-dns=yes' "$work/nm" || fail "static keeps the link's name servers when none are given"
 grep -q 'network   dhcp -> 192.0.2.20/24 via 192.0.2.1' "$work/history" || fail "network is in the history"
 "$ctl" network static 192.0.2.20/24 192.0.2.1 --yes > "$work/out" 2>&1 && grep -q 'Already' "$work/out" || fail "the same address changes nothing"
-"$ctl" network static 192.0.2.21/24 192.0.2.1 9.9.9.9,2620:fe::fe --yes > "$work/out" 2>&1 || fail "network static with name servers"
-grep -q '^dns=9.9.9.9,2620:fe::fe$' "$work/nm" || fail "the name servers given are set"
+grep -q '^method=manual' "$work/nm.saved" || fail "the new settings are saved once the gateway answers"
+"$ctl" network static 192.0.2.21/24 192.0.2.1 9.9.9.9,1.1.1.1 --yes > "$work/out" 2>&1 || fail "network static with name servers"
+grep -q '^dns=9.9.9.9,1.1.1.1$' "$work/nm" || fail "the name servers given are set"
+"$ctl" network static 192.0.2.22/24 192.0.2.1 2620:fe::fe --yes > "$work/out" 2>&1 && fail "an IPv6 name server is refused (ipv4.dns takes none)"
+grep -q 'IPv4 name server' "$work/out" || fail "it says IPv4 name servers"
+cp "$work/nm.saved" "$work/saved.before"
 # The gateway doesn't answer: the settings from before come back.
 FAKE_NO_GW=1 "$ctl" network static 192.0.2.30/24 192.0.2.254 --yes > "$work/out" 2>&1 && fail "an unanswering gateway fails"
 grep -q "didn't answer" "$work/out" || fail "it says the gateway didn't answer"
 grep -q '^addresses=192.0.2.21/24' "$work/nm" && grep -q '^gateway=192.0.2.1$' "$work/nm" || fail "the old settings are back"
+cmp -s "$work/nm.saved" "$work/saved.before" || fail "a change that didn't work is never saved"
+# The connection doesn't come up with the new address: the old one is back, with nmcli's reason.
+FAKE_UP_FAILS=192.0.2.31/24 "$ctl" network static 192.0.2.31/24 192.0.2.1 --yes > "$work/out" 2>&1 && fail "a failed activation fails"
+grep -q 'activation failed' "$work/out" && grep -q '^addresses=192.0.2.21/24' "$work/nm" || fail "a failed activation puts the old settings back and says why"
+# A signal while it waits for the gateway puts the old settings back; 128+15 for TERM.
+FAKE_NO_GW=1 HALOS_NET_WAIT_MS=5000 "$ctl" network static 192.0.2.32/24 192.0.2.254 --yes > "$work/out" 2>&1 & pid=$!
+for _ in $(seq 50); do grep -q '192.0.2.32' "$work/nm" && break; sleep 0.1; done
+sleep 0.3; kill -TERM "$pid"; rc=0; wait "$pid" || rc=$?
+grep -q 'stopped' "$work/out" && grep -q '^addresses=192.0.2.21/24' "$work/nm" || fail "TERM during the wait puts the old settings back"
+[ "$rc" = 1 ] || fail "TERM during the wait ends with 1 after putting back (got $rc)"
+# NetworkManager's settings can't be read: nothing changes.
+FAKE_READ_FAILS=1 "$ctl" network dhcp --yes > "$work/out" 2>&1 && fail "an unreadable connection fails"
+grep -q "nothing changed" "$work/out" && grep -q '^method=manual' "$work/nm" || fail "nothing changes when the settings can't be read"
+FAKE_TYPE=wireguard "$ctl" network dhcp --yes > "$work/out" 2>&1 && fail "a connection that isn't wired is refused"
+# DHCP gives no gateway: back to the fixed address.
+FAKE_NO_DHCP=1 "$ctl" network dhcp --yes > "$work/out" 2>&1 && fail "DHCP with no gateway fails"
+grep -q 'no gateway' "$work/out" && grep -q '^method=manual' "$work/nm" || fail "DHCP with no gateway puts the fixed address back"
 FAKE_MODIFY_FAILS=1 "$ctl" network dhcp --yes > "$work/out" 2>&1 && fail "a refused modify fails"
+grep -q 'invalid IPv4 address' "$work/out" || fail "nmcli's reason is shown"
 "$ctl" network dhcp --yes > "$work/out" 2>&1 || fail "network dhcp"
 grep -q '^method=auto' "$work/nm" && grep -q '^addresses=$' "$work/nm" || fail "dhcp clears the fixed address"
 "$ctl" network dhcp --yes > "$work/out" 2>&1 && grep -q 'Already DHCP' "$work/out" || fail "dhcp again changes nothing"

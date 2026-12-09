@@ -142,9 +142,11 @@ func actions() map[string]action {
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
 			args: [][]string{nil}, native: setOption},
 
-		// Host settings (hostcmd.go). The network is local only: a laptop that moves the address
-		// could cut itself off, and the revert checks only that the gateway answers.
-		"hostname": {about: "Set this machine's name (sudo halos hostname)", args: [][]string{nil},
+		// Host settings (hostcmd.go). The name is local only: halOS shows a dotted name as the
+		// API's address, so a laptop's certificate must not be able to point apps (and their API
+		// key) elsewhere (security audit). The network too: a laptop that moves the address could
+		// cut itself off, and the revert checks only that the gateway answers.
+		"hostname": {about: "Set this machine's name (sudo halos hostname)", args: [][]string{nil}, local: true,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "hostname", a[0]) }},
 		"timezone": {about: "Set the time zone the screen and logs show (sudo halos timezone)", args: [][]string{nil},
 			argv: func(c Config, a []string) []string { return halosArgv(c, "timezone", a[0]) }},

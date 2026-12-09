@@ -69,7 +69,7 @@ The `Signatures:` line of `version` shows this.
 | `halos timezone list [<start>]` | Shows the names of the time zones, optionally only the names that start with `<start>` (for example `europe`). |
 | `halos network [--device <name>]` | Shows the wired port: how it gets its IPv4 address (DHCP or fixed), the address, the gateway and the name servers. |
 | `halos network dhcp [--device <name>] [--yes]` | The router gives the IPv4 address (DHCP). |
-| `halos network static <address>/<prefix> <gateway> [<dns>,...] [--device <name>] [--yes]` | Gives the wired port a fixed IPv4 address, for example `static 192.168.1.20/24 192.168.1.1 192.168.1.1,9.9.9.9`. Without name servers, it keeps the name servers that the port uses now. Network connections (SSH, laptops, apps) can stop for a short time. If the gateway does not answer in 30 seconds, the settings from before come back. IPv6 stays automatic. `--device` selects the port when there is no default route and more than one wired port. |
+| `halos network static <address>/<prefix> <gateway> [<dns>,...] [--device <name>] [--yes]` | Gives the wired port a fixed IPv4 address, for example `static 192.168.1.20/24 192.168.1.1 192.168.1.1,9.9.9.9`. The name servers are IPv4 addresses (up to 3). Without name servers, it keeps the IPv4 name servers that the port uses now. Network connections (SSH, laptops, apps) can stop for a short time. If the gateway does not answer in 30 seconds, the settings from before come back. halOS saves the new settings only after the gateway answers. IPv6 stays automatic. It changes only a wired connection, one change at a time. `--device` selects the port when there is no default route and more than one wired port. |
 
 ### SSH
 
@@ -282,7 +282,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Update channel | `halos switch <channel> --yes`: downloads the image, which starts at the next boot |
 | Edition | `halos npu on\|off --yes`: the same, for the other edition |
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
-| Host name, time zone | `halos hostname <name>`, `halos timezone <Area/City>` |
+| Host name, time zone | `halos hostname <name>` (only on the machine, never from a laptop: halOS shows a full name as the API's address), `halos timezone <Area/City>` |
 | Network (IPv4) | `halos network dhcp --yes` or `halos network static <address>/<prefix> <gateway> [<dns>,...] --yes`. Only on the machine (the display or `sudo halos do`), never from a laptop: a laptop that changes the address can lose its connection |
 | HTTPS | `halos https off\|self-signed --yes`. For your own certificate or Let's Encrypt, use `sudo halos https` |
 | Checkpoint | `halos flash use <name> --yes`: restarts Halogen |
