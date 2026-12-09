@@ -249,6 +249,13 @@ assert "git show origin/main:scripts/build-info.sh" in rel and "pattern: info-*"
 # artifact, and a release builds it with no write token and attaches it before any channel moves.
 bw_client = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]["build-and-test"]["steps"]
 assert any(st.get("name") == "Build the laptop client" and "scripts/build-client.sh" in st.get("run", "") for st in bw_client), "build and test doesn't build the laptop client"
+# It is the client-only build: no machine command can be reached in it.
+bc = open("scripts/build-client.sh").read()
+assert "go build -tags halosclient" in bc and "go list -tags halosclient" in bc, "build-client.sh must build (and list licences of) the client-only build"
+cm = open("src/console/client_main.go").read()
+assert cm.startswith("//go:build halosclient\n") and open("src/console/main.go").read().startswith("//go:build !halosclient\n"), "main.go and client_main.go must exclude each other"
+for f in ("osMain", "engineMain", "doMain", "apiMain", "mcpServe", "daemonMain", "recoveryMain", "readStep", "writeStep", "asLoginMain", "bootMain", "newModel"):
+    assert f + "(" not in cm, f"the laptop client must not reach {f}"
 rj = yaml.safe_load(rel)["jobs"]
 cj = rj["client"]
 assert cj["permissions"] == {"contents": "read"} and "environment" not in cj and "secrets." not in str(cj) and "client" in rj["channels"]["needs"] and "client" in rj["publish"]["needs"], "releases must build the laptop client without write rights or secrets, before any channel moves"

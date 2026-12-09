@@ -1,3 +1,5 @@
+//go:build !halosclient
+
 // halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
 // system, halOS's release and storage), the journal and the selftest, in one full-screen view.
 // It reads the machine itself (bootc, systemd, halOS's files, halos-engine's numbers, the journal, /proc
@@ -45,7 +47,7 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             on the machine: sudo halos do list | <action> [<arg>...] [--yes]. Laptops:
             sudo halos do client-invite <name> admin|read (a one-time code), clients,
             client-remove <name>, remote on|off, lockdown on|off.
-  remote    on a laptop, as yourself: halos remote enroll <address> <code>, then
+  remote    on a laptop, as yourself: halos remote enroll <address> (it asks for the code), then
             halos remote <machine> list | <action> [<arg>...] (mTLS to port 8733).
   recovery  the recovery boot: sudo halos recovery status | password | off | next-boot. A boot
             menu password, and a menu entry only it opens that restarts into a root shell on

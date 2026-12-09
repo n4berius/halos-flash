@@ -471,7 +471,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		return &Kind{Kind: "form", Form: clientNameRe, MaxLen: 32, Hint: hint}
 	}
 	add(rg, "Invite a laptop (admin)", "", "", "", "Shows a one-time code (15 minutes) for a laptop that may read and change settings. "+
-		"On the laptop: halos remote enroll <address> <code>.", "sudo halos do client-invite <name> admin", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
+		"On the laptop: halos remote enroll <address>, then type the code.", "sudo halos do client-invite <name> admin", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
 	add(rg, "Invite a laptop (read only)", "", "", "", "Shows a one-time code (15 minutes) for a laptop that may only read.",
 		"sudo halos do client-invite <name> read", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
 	cs, _ := loadClients(c.apiDir())

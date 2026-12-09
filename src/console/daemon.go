@@ -531,7 +531,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		return d.enrollReq(who, req)
 	}
 	if who.remote && who.role == "" {
-		r.Error = "this computer isn't enrolled (or was removed): halos remote enroll <address> <code>"
+		r.Error = "this computer isn't enrolled (or was removed): halos remote enroll <address>"
 		return r
 	}
 	if req.Action == "list" {

@@ -517,13 +517,13 @@ name, but allows saying halOS runs Halogen.
   (`status`, `engine`, `settings`, `history`, `logs`, `selftest`, `clients`: `Response.Data`,
   no lock; `selftest` one at a time). The console takes an invitation code off the screen after 2
   minutes or at the display's sign-out (`expire`, at every key and system tick; security
-  audit). Laptop: `halos remote enroll|machines|<machine> <action>`
+  audit). Laptop: `halos remote enroll|machines|<machine> <action>` (enroll reads the code from a prompt or stdin's first line, never argv; the old `<code>` argument is refused with exit 2)
   (`~/.config/halos/hosts/<machine>`, written as a new folder renamed into place, refused when
   there unless `--replace`, checked before the code is used; `termSafe` on printed JSON); `sudo halos do` is the same
   against the local socket. Settings group "Remote access (laptops)". Selftest
   `remote-access` (`HALOS_REMOTE_FLAG`, `HALOS_API_DIR` hooks). Left for the owner (audit):
   the read role sees `logs everything` and every setting; the inviter isn't recorded in
-  clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Laptop builds (#247): `scripts/build-client.sh <dir> [<version>]` builds static `halos` for
+  clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Laptop builds (#247): `scripts/build-client.sh <dir> [<version>]` builds the client-only `halos` (`-tags halosclient`: `client_main.go` replaces `main.go`'s dispatcher with `remote`, `version` (`-X main.clientVersion`) and help; the script checks `halos status` answers "not in this build" with exit 2) static for
   linux/amd64 and arm64 (CGO off, `-trimpath -buildvcs=false -s -w`, reproducible tar.gz with
   README, LICENSE and module licences, plus a `.sha256` list; runs `halos remote` as a plain user
   when the host matches); build.yml's `build and test` keeps it as the `halos-client` artifact
