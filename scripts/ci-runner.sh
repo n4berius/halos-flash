@@ -79,18 +79,13 @@ case "${1:-}" in
       fi
       exit 1
     fi
-    # Large temporary files (Podman's and skopeo's image copies, buildah's cache mounts) go to
-    # $TMPDIR, else /var/tmp, which may be a small volume of its own (odin: 8 GB, too small for
-    # several builds at once). Give them a folder in this job's own temporary folder, on the
-    # runner's disk, which the runner deletes after the job. runner-setup.sh lets sudo keep
-    # TMPDIR, so root's builds use it too.
-    tmp="${RUNNER_TEMP:-}/tmp"
-    if [ -n "${RUNNER_TEMP:-}" ] && mkdir -p "$tmp"; then
-      kept="$(TMPDIR="$tmp" sudo -n sh -c 'echo "${TMPDIR:-}"' 2> /dev/null || true)"
-      if [ "$kept" != "$tmp" ]; then
-        echo "::warning::sudo doesn't keep TMPDIR, so root's image copies still go to /var/tmp: run scripts/runner-setup.sh on the runner again (docs/RUNNER.md)"
-      fi
-      [ -z "${GITHUB_ENV:-}" ] || echo "TMPDIR=$tmp" >> "$GITHUB_ENV"
+    # Large temporary files of the runner user's builds (Podman's and skopeo's image copies,
+    # buildah's cache mounts) go to $TMPDIR, else /var/tmp, which may be a small volume of its own
+    # (odin's was 8 GB). Give them a folder in this job's own temporary folder, on the runner's
+    # disk, which the runner deletes after the job. Root's steps still use /var/tmp: glibc drops
+    # TMPDIR when sudo starts (setuid), whatever sudoers says.
+    if [ -n "${RUNNER_TEMP:-}" ] && [ -n "${GITHUB_ENV:-}" ] && mkdir -p "$RUNNER_TEMP/tmp"; then
+      echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
     fi
     # The runner is a service with no login session, so XDG_RUNTIME_DIR is unset and podman and
     # skopeo look for registry logins in /run/containers/<uid>, which they can't read. Give the

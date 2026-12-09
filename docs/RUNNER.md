@@ -84,7 +84,7 @@ that never runs pull request jobs.
    doesn't always pass `.env` on to jobs.
 
    It installs the packages (`gh` too), adds the user to the `kvm` group, gives the user `sudo`
-   without a password (which keeps `TMPDIR`, see below), gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
+   without a password, gives it sub-IDs for rootless Podman, and on Ubuntu turns off AppArmor's
    profile for `swtpm`.
 6. Restart the runner service, so that the user's new group applies.
 
@@ -141,12 +141,14 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
    sudo rm -rf /srv/runners/github/.local/share/containers
    ```
 
-6. SELinux: look for local file labels of the old folder. If the first command shows rules for
-   `/srv/runner`, give the new folder the same labels. Then label the new folder again:
+6. SELinux: look for local file labels of the old folder. If the first command shows a rule for
+   `/srv/runner`, give the new folder the same rule. For an equivalence such as
+   `/srv/runner = /home`, name its target (`/home`), not the old folder. Then label the new folder
+   again:
 
    ```
    sudo semanage fcontext -l -C | grep /srv/runner
-   sudo semanage fcontext -a -e /srv/runner /srv/runners/github   # only if rules were shown
+   sudo semanage fcontext -a -e /home /srv/runners/github   # only for a rule like /srv/runner = /home
    sudo restorecon -Rv /srv/runners/github
    ls -Z /srv/runners/github/actions-runner/runsvc.sh
    ```
@@ -189,12 +191,11 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
   stops background steps that are still running, logs out of the registry, deletes the images,
   containers and build caches, and gives files that root made back to the runner's user. The Go
   tests keep their caches in the job's temporary folder.
-- Large temporary files (Podman's and skopeo's image copies, build caches) go to a folder in
-  the job's own temporary folder, on the runner's disk, not to `/var/tmp`. On odin `/var/tmp` is
-  a volume of 8 GB, too small for several builds at once. The first step sets `TMPDIR` for the
-  job, and the runner deletes the folder after the job. `sudo` must keep `TMPDIR`, so that root's
-  builds use the folder too. If it doesn't, the first step shows a warning that tells you to
-  run `runner-setup.sh` again. A runner set up before December 2026 needs that once.
+- Large temporary files of the runner user's builds (Podman's and skopeo's image copies, build
+  caches) go to a folder in the job's own temporary folder, on the runner's disk, not to
+  `/var/tmp`. The first step sets `TMPDIR` for the job, and the runner deletes the folder after
+  the job. The steps that run as root still use `/var/tmp` (`sudo` can't pass `TMPDIR` on), so
+  give `/var/tmp` at least 30 GB of free space (odin: 40 GB).
 - The cleanup keeps the machine tidy. It is not a security wall: code with root can change
   anything on the machine.
 - `build and test` is one job, so one runner is enough. Two runs (for example two pull requests)
