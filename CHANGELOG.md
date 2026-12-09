@@ -10,9 +10,10 @@ it promotes.
 
 ## Unreleased
 
-- The guided installer asks one question: which disk to erase (#252). On a machine with a TPM
-  2.0 it encrypts the disk with a key that only the TPM holds, so the machine boots without a
-  passphrase; first-boot setup on the display then asks for a recovery passphrase. The admin
+- The guided installer asks only which disk to erase and, on a machine with a TPM 2.0, if it
+  encrypts the disk (#252; Enter = yes, encryption is optional). An encrypted disk gets a key that
+  only the TPM holds, so the machine boots without a passphrase; first-boot setup on the display
+  then asks for a recovery passphrase. The admin
   account, boot menu password, name, time zone and network are set on the display at first boot.
   `sudo halos disk-passphrase set` adds the recovery passphrase from a terminal.
 - First-boot setup on the machine's display: if the installer made no admin account, the display asks for

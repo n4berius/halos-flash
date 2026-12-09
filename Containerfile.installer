@@ -10,7 +10,7 @@ ARG HALOGEN_VARIANT
 RUN dnf -y install \
       anaconda anaconda-install-img-deps anaconda-dracut \
       dracut-config-generic dracut-live dracut-network \
-      net-tools plymouth jq isomd5sum xorrisofs squashfs-tools \
+      net-tools plymouth jq isomd5sum xorrisofs squashfs-tools tpm2-tss \
       grub2-efi-x64-cdboot grub2-pc-modules \
       default-fonts-core-sans default-fonts-other-sans && \
     dnf -y remove \
@@ -52,7 +52,8 @@ RUN ed=""; [ "${HALOGEN_VARIANT:-npu}" = npu ] || ed=" - ${HALOGEN_VARIANT} edit
       /usr/share/anaconda/halos-guided.ks && \
     ! grep -q '@TARGET_IMAGE@' /usr/share/anaconda/interactive-defaults.ks /usr/share/anaconda/halos-guided.ks && \
     for c in chvt jq numfmt wipefs lsblk blkid findmnt pvs getent openssl ssh-keygen curl setpriv nm-online mountpoint python3 install tr od systemd-cryptenroll cryptsetup; do command -v "$c" >/dev/null || exit 1; done && \
-    ls /usr/lib64/cryptsetup/libcryptsetup-token-systemd-tpm2.so > /dev/null
+    ls /usr/lib64/cryptsetup/libcryptsetup-token-systemd-tpm2.so /usr/lib64/libtss2-esys.so.0 \
+      /usr/lib64/libtss2-rc.so.0 /usr/lib64/libtss2-mu.so.0 /usr/lib64/libtss2-tcti-device.so.0 > /dev/null
 
 # What lorax normally does so Anaconda can run. Based on image-builder's example.
 RUN echo 'install:x:0:0:root:/root:/usr/libexec/anaconda/run-anaconda' >> /etc/passwd && \

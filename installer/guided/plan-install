@@ -1,13 +1,14 @@
 #!/bin/bash
-# halOS guided install: asks one question, which disk to erase, then writes the kickstart lines
-# (owner's choice, December 2026: everything else is set on the machine's display at first boot).
+# halOS guided install: asks which disk to erase and, with a TPM, whether to encrypt it, then writes
+# the kickstart lines (owner's choice, December 2026: everything else is set on the display at first boot).
 # Runs from the guided kickstart's %pre (installer/guided/halos-guided.ks) on its own text
 # console, before Anaconda starts. Nothing is erased here: Anaconda erases the chosen disk only
 # after this has finished.
 #
 # What it installs: host name halos, root locked, no account (the display's first-boot setup
 # makes the admin: the installer leaves root's marker /var/lib/halos/first-admin), and, where
-# the machine has a TPM 2.0, an encrypted disk whose only key is held by the TPM (save-tpm: a
+# the machine has a TPM 2.0 and the person says yes (Enter; encryption is optional, owner's
+# choice), an encrypted disk whose only key is held by the TPM (save-tpm: a
 # random key at install, bound to the TPM with no PCRs, then wiped; first-boot setup adds the
 # recovery passphrase and binds the TPM to Secure Boot's PCR 7). Without a TPM the disk is not
 # encrypted.
@@ -17,7 +18,8 @@
 # Unattended (the VM install test): only from the boot menu's unattended entry, which sets
 # halos.unattended=1 (the %pre passes HALOS_UNATTENDED=1). A volume labelled HALOS_ANSWERS then
 # holds a file "answers" with key=value lines: disk, confirm (the disk's name again, needed only
-# when it holds data), finish (poweroff, the default, or reboot), and, for the older install that
+# when it holds data), finish (poweroff, the default, or reboot), encrypt (yes, the default, or
+# no; with a TPM, without admin_user), and, for the older install that
 # makes the admin here (the VM test; without admin_user it installs as the one question does):
 # hostname, luks_passphrase (empty: no encryption), root_password (empty:
 # root locked), admin_user, admin_password, allow_root_ssh (yes: the installer's own root SSH file, which the image overrides; test only),
@@ -64,7 +66,7 @@ if [ "${HALOS_UNATTENDED:-}" = 1 ]; then
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; value="${line#*=}"
     case "$key" in
-      disk|confirm|hostname|luks_passphrase|root_password|admin_user|admin_password|finish|allow_root_ssh|unlock|ssh_key|admin_ssh|boot_password)
+      disk|confirm|hostname|luks_passphrase|root_password|admin_user|admin_password|finish|allow_root_ssh|unlock|ssh_key|admin_ssh|boot_password|encrypt)
         ans[$key]="$value" ;;
       *) stop "Unknown answer: $key" ;;
     esac
@@ -161,12 +163,10 @@ oneq=1
 
 say "" "halOS guided install" "===================="
 if [ -n "$oneq" ]; then
-  say "The only question here is which disk to erase. After the install, this machine's display" \
-      "asks for the rest: the admin account, the boot menu password, a recovery passphrase for" \
-      "the disk, the name, time zone and network."
-  if [ -n "$tpm" ]; then
-    say "The disk is encrypted. This machine's TPM unlocks it at each boot, so nothing is typed."
-  else
+  say "This asks which disk to erase$([ -n "$tpm" ] && echo ", and whether to encrypt it"). After the install, this" \
+      "machine's display asks for the rest: the admin account, the boot menu password, a recovery" \
+      "passphrase for an encrypted disk, the name, time zone and network."
+  if [ -z "$tpm" ]; then
     say "This machine has no TPM 2.0, so the disk is NOT encrypted (nothing could unlock it" \
         "without a passphrase typed at every boot). For an encrypted disk, use the custom" \
         "partitioning entry of the boot menu."
@@ -222,7 +222,23 @@ if [ -n "$oneq" ]; then
   finish=reboot
   [ -z "$unattended" ] || finish="${ans[finish]:-poweroff}"
   case "$finish" in reboot|poweroff) ;; *) stop "finish must be reboot or poweroff." ;; esac
+  # Encryption is optional (owner, December 2026); Enter encrypts.
+  encrypt=""
   if [ -n "$tpm" ]; then
+    if [ -n "$unattended" ]; then
+      case "${ans[encrypt]:-yes}" in yes) encrypt=1 ;; no) ;; *) stop "encrypt must be yes or no." ;; esac
+    else
+      say "" "Encrypting the disk protects the models, settings and API key on a disk taken out of" \
+          "this machine. Its TPM unlocks the disk at each boot, so nothing is typed; first-boot setup" \
+          "asks for a recovery passphrase for when the TPM can't (after a BIOS update, say)."
+      while :; do
+        ask "Encrypt the disk? [Y/n]"
+        case "${REPLY,,}" in ''|y|yes) encrypt=1; break ;; n|no) break ;; esac
+        say "Please answer yes or no."
+      done
+    fi
+  fi
+  if [ -n "$encrypt" ]; then
     # A random key for Anaconda's encryption, wiped by save-tpm once the TPM holds one of its own.
     tpmkey="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
     [[ "$tpmkey" =~ ^[0-9a-f]{64}$ ]] || stop "No random key for the disk could be made."

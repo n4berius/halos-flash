@@ -6,13 +6,16 @@ package main
 //
 //   1. the admin account (halosd's first-admin, the one change it takes with no sign-in),
 //      after which the new admin counts as signed in on the display;
-//   2. the boot menu password, which guards the recovery boot (boot-password);
-//   3. the disk's recovery passphrase, only when the one-question installer left a disk that
-//      only the TPM unlocks (disk-passphrase, diskpass.go);
+//   2. the disk's recovery passphrase, only when the one-question installer left a disk that
+//      only the TPM unlocks (disk-passphrase, diskpass.go); before the boot menu password, so
+//      halos recovery password's own check refuses the same secret for both;
+//   3. the boot menu password, which guards the recovery boot (boot-password);
 //   4. host name, 5. time zone, 6. network (the Settings screen's actions);
 //   7. what is left for later.
 //
-// Every step after the first can be skipped (Esc). Values are checked here and again by halosd.
+// Every step after the first can be skipped (Esc), except the disk's passphrase and, on an
+// encrypted disk, the boot menu password: the TPM unlocks that disk by itself, so without the
+// password anyone at the keyboard could edit a boot entry into a root shell (security audit). Values are checked here and again by halosd.
 
 import (
 	"context"
@@ -29,8 +32,8 @@ import (
 
 const (
 	stepAdmin = iota
-	stepBoot
 	stepDisk
+	stepBoot
 	stepHost
 	stepZone
 	stepNet
@@ -60,6 +63,7 @@ type setupFlow struct {
 type setupMsg struct {
 	need            bool
 	disk            bool // the disk needs its recovery passphrase
+	encrypted       bool // the disk is encrypted: the boot menu password can't be skipped
 	host, zone, net string
 	netNow          string
 }
@@ -78,7 +82,8 @@ func (m *model) checkSetup() tea.Cmd {
 		}
 		// The network step starts with what it is now when that reads plainly, else empty
 		// (Enter then keeps it as it is).
-		msg := setupMsg{need: true, host: host, zone: zoneNow(c), disk: diskPassState(ctx, c) == "needed"}
+		disk := diskPassState(ctx, c)
+		msg := setupMsg{need: true, host: host, zone: zoneNow(c), disk: disk == "needed", encrypted: disk == "needed" || disk == "set"}
 		msg.netNow = hostNetwork(ctx, c)
 		f := strings.Fields(msg.netNow)
 		switch {
@@ -115,7 +120,7 @@ func (m *model) setupBegin(msg setupMsg) {
 func (m *model) setupStep(step int) {
 	s := m.setup
 	if step == stepDisk && !s.begin.disk {
-		step = stepHost
+		step = stepBoot
 	}
 	s.step, s.field, s.err, s.busy = step, 0, "", false
 	for i := range s.fields {
@@ -172,6 +177,14 @@ func (m *model) setupKey(k string) tea.Cmd {
 	case "esc":
 		if s.step == stepAdmin {
 			s.err = "The admin account can't be skipped: without it nobody can change this machine."
+			return nil
+		}
+		if s.step == stepDisk {
+			s.err = "The recovery passphrase can't be skipped: without it the disk's data is lost when the TPM can't unlock it."
+			return nil
+		}
+		if s.step == stepBoot && s.begin.encrypted {
+			s.err = "The boot menu password can't be skipped on an encrypted disk: without it anyone at the keyboard could start a root shell from the boot menu."
 			return nil
 		}
 		s.done = append(s.done, setupTitle(s.step)+": skipped")
@@ -384,7 +397,7 @@ func lastLine(s string) string {
 }
 
 func setupTitle(step int) string {
-	return [...]string{"Admin account", "Boot menu password", "Disk recovery passphrase", "Host name", "Time zone", "Network (IPv4)", "Done"}[step]
+	return [...]string{"Admin account", "Disk recovery passphrase", "Boot menu password", "Host name", "Time zone", "Network (IPv4)", "Done"}[step]
 }
 
 func (m *model) viewSetup(h int) string {
@@ -445,7 +458,7 @@ func (m *model) viewSetup(h int) string {
 		b = append(b, wrapStyled(sBad, s.err, w)...)
 	}
 	keys := "Enter goes on, Tab changes field, Esc skips this step."
-	if s.step == stepAdmin {
+	if s.step == stepAdmin || s.step == stepDisk || s.step == stepBoot && s.begin.encrypted {
 		keys = "Enter goes on, Tab changes field."
 	}
 	b = append(b, "", sDim.Render(cut(keys, w)))

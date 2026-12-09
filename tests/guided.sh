@@ -99,19 +99,21 @@ PY
 }
 TB=2000398934016; SMALL=256060514304; STICK=32017047552
 
-# One empty internal disk and a TPM: one yes/no and nothing else (owner's choice: one question).
+# One empty internal disk and a TPM: the disk's yes and Enter at "Encrypt the disk?", nothing else
+# (owner's choice: one question; encryption optional, Enter encrypts).
 # The USB stick (the installer) and a small disk are never offered. The disk is encrypted with a
 # random key that save-tpm hands to the TPM; no account is made, and root's marker opens setup.
 mkdir -p "$work/tpm"; echo 2 > "$work/tpm/tpm_version_major"
 export HALOS_TPM_SYS="$work/tpm"
 disks "$(disk nvme0n1 $TB nvme 'WD_BLACK SN850X')" "$(disk sdb $STICK usb 'Cruzer')" "$(disk sda $SMALL sata 'Old SSD')"
-typed yes
+typed yes ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; echo "guided install failed" >&2; exit 1; }
 expect "$work/out" '2TB  WD_BLACK SN850X  (empty)'
 if grep -q sdb "$work/out"; then echo "the USB stick was offered" >&2; exit 1; fi
 expect "$work/out" '(Too small, not used:)'
-expect "$work/out" 'The only question here is which disk to erase'
-expect "$work/out" "This machine's TPM unlocks it at each boot"
+expect "$work/out" 'This asks which disk to erase, and whether to encrypt it'
+expect "$work/out" 'Encrypt the disk? [Y/n]'
+expect "$work/out" "Its TPM unlocks the disk at each boot"
 expect "$ks" 'network --hostname=halos'
 expect "$ks" 'ignoredisk --only-use=nvme0n1'
 expect "$ks" 'clearpart --all --initlabel --disklabel=gpt --drives=nvme0n1'
@@ -134,9 +136,18 @@ parse "{'luks': ['$key'], 'root': None, 'admin': [], 'disk': ['nvme0n1'],
   'vg': ['halos'], 'lvs': [('audit', '/var/log/audit', False), ('configs', '/var/srv/configs', False),
   ('home', '/home', False), ('log', '/var/log', False), ('logs', '/var/srv/logs', False), ('models', '/var/srv/models', True),
   ('root', '/', False), ('var', '/var', False)]}"
-key2="$(typed yes; sed -n "/^\/usr\/libexec\/halos\/save-tpm nvme0n1 <<'HALOS_KEY'\$/{n;p}" "$ks")"
+key2="$(typed yes y; sed -n "/^\/usr\/libexec\/halos\/save-tpm nvme0n1 <<'HALOS_KEY'\$/{n;p}" "$ks")"
 [ "$key2" != "$key" ] || { echo "the same key twice" >&2; exit 1; }
 ok "one empty disk: one yes, a TPM-held encrypted disk with a random key, no account, the setup marker"
+
+# Encryption is optional: n (after an answer that is neither) installs a plain disk, no key.
+typed yes maybe n
+[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
+expect "$work/out" 'Please answer yes or no.'
+if grep -q 'save-tpm\|--encrypted\|--passphrase' "$ks"; then cat "$ks" >&2; echo "encrypted after a no" >&2; exit 1; fi
+expect "$ks" '/usr/libexec/halos/save-first-admin'
+parse "{'luks': [], 'admin': []}"
+ok "a no at the encryption question installs a plain disk"
 
 # No TPM 2.0: the disk isn't encrypted, and the screen says so before the question.
 echo 1 > "$work/tpm/tpm_version_major"
@@ -151,7 +162,7 @@ ok "without a TPM 2.0 the disk isn't encrypted, and that is said first"
 
 # save-tpm, run by that %post: the TPM gets a key with no PCRs, the key must open the disk by
 # itself, then the random key is wiped; any failure stops the install.
-f cryptenroll 'echo "cryptenroll $* key=$(cat "${1#--unlock-key-file=}")" >> "$FAKE/tpm.log"; [ -z "${FAKE_ENROLL_FAILS:-}" ]'
+f cryptenroll 'echo "cryptenroll $* key=$(cat "${1#--unlock-key-file=}")" >> "$FAKE/tpm.log"; [ -z "${FAKE_ENROLL_FAILS:-}" ] || exit 1; case "$*" in *--wipe-slot*) [ -z "${FAKE_WIPE_FAILS:-}" ] ;; esac'
 f cryptsetup 'echo "cryptsetup $*" >> "$FAKE/tpm.log"; [ -z "${FAKE_TOKEN_FAILS:-}" ]'
 cp "$work/bin/lsblk" "$work/lsblk.orig"
 f lsblk 'case "$*" in "-rnpo PATH,FSTYPE /dev/nvme0n1") printf "/dev/nvme0n1 \n/dev/nvme0n1p1 vfat\n/dev/nvme0n1p3 crypto_LUKS\n" ;; *) exit 9 ;; esac'
@@ -166,6 +177,8 @@ FAKE_TOKEN_FAILS=1 tpm nvme0n1 && { echo "a TPM key that doesn't open the disk p
 grep -q 'wipe-slot' "$work/tpm.log" && { echo "the random key was wiped though the TPM can't open the disk" >&2; exit 1; }
 expect "$work/out" 'the install stops'
 FAKE_ENROLL_FAILS=1 tpm nvme0n1 && { echo "a failed enroll passed" >&2; exit 1; }
+FAKE_WIPE_FAILS=1 tpm nvme0n1 && { echo "a failed wipe of the random key passed" >&2; exit 1; }
+expect "$work/out" "random key couldn't be wiped"
 printf 'not a key\n' | HALOS_CRYPTENROLL="$work/bin/cryptenroll" "$repo/installer/guided/save-tpm" nvme0n1 > "$work/out" 2>&1 && { echo "a bad key passed" >&2; exit 1; }
 tpm 'nvme0n1;x' && { echo "a bad disk name passed" >&2; exit 1; }
 cp "$work/lsblk.orig" "$work/bin/lsblk"
@@ -184,12 +197,12 @@ disks "$(disk nvme0n1 $TB nvme 'WD_BLACK SN850X')" "$(disk sdb $STICK usb 'Cruze
 typed yes
 stopped || { echo "a disk with data was taken on a yes" >&2; exit 1; }
 expect "$work/out" '(has data: crypto_LUKS)'
-typed nvme1n1 nvme0n1
+typed nvme1n1 nvme0n1 ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
 expect "$work/out" "'nvme1n1' isn't one of the disks above"
 rm -f "$work/fs.nvme0n1" "$work/parts.nvme0n1"
 disks "$(disk nvme0n1 $TB nvme A)" "$(disk nvme1n1 $TB nvme B)"
-typed nvme1n1
+typed nvme1n1 ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
 expect "$ks" 'ignoredisk --only-use=nvme1n1'
 # An earlier install's halos volume group on the other disk stops it; on the chosen disk it doesn't.
@@ -197,7 +210,7 @@ echo '  /dev/nvme1n1p3 halos' > "$work/pvs"
 typed nvme0n1 ''
 stopped || { echo "a second halos volume group was allowed" >&2; exit 1; }
 expect "$work/out" 'Disk nvme1n1 already has a halOS volume group'
-typed nvme1n1
+typed nvme1n1 ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; echo "reinstalling over halos was refused" >&2; exit 1; }
 rm "$work/pvs"
 ok "a disk with data, or a choice of two, needs its name typed; one halos volume group only"
@@ -329,4 +342,11 @@ run < /dev/null
 expect "$ks" 'reboot'; expect "$ks" '/usr/libexec/halos/save-first-admin'
 grep -q "^/usr/libexec/halos/save-tpm vda <<'HALOS_KEY'\$" "$ks" || { cat "$ks" >&2; exit 1; }
 if grep -q '^user ' "$ks"; then echo "an account was made" >&2; exit 1; fi
-ok "unattended answers with no admin install as the one question does"
+printf 'disk=vda\nconfirm=vda\nencrypt=no\n' > "$work/answers"
+run < /dev/null
+[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
+if grep -q 'save-tpm' "$ks"; then echo "encrypt=no encrypted" >&2; exit 1; fi
+printf 'disk=vda\nconfirm=vda\nencrypt=maybe\n' > "$work/answers"
+run < /dev/null
+stopped || { echo "a bad encrypt answer was taken" >&2; exit 1; }
+ok "unattended answers with no admin install as the one question does (encrypt=no for a plain disk)"

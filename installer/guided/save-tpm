@@ -36,9 +36,8 @@ say "binding $part to the TPM"
 "$cryptsetup" open --test-passphrase --token-only --token-type systemd-tpm2 "$part" 2>&1 | sed 's/^/halOS: /'
 [ "${PIPESTATUS[0]}" = 0 ] || fail "the TPM's key didn't open the disk"
 "$cryptenroll" --unlock-key-file="$kf" --wipe-slot=password "$part" 2>&1 | sed 's/^/halOS: /'
-if [ "${PIPESTATUS[0]}" != 0 ]; then
-  # Not fatal: the TPM unlocks; the random key, which nobody knows, stays until setup.
-  say "the install's random key couldn't be wiped; the TPM unlocks the disk all the same"
-fi
+# Fatal: a random key left in a slot reads as "a passphrase is set", so first-boot setup would
+# never ask for the recovery passphrase nor bind the TPM to Secure Boot (code review).
+[ "${PIPESTATUS[0]}" = 0 ] || fail "the install's random key couldn't be wiped"
 say "the TPM unlocks the disk; first-boot setup adds your recovery passphrase"
 exit 0

@@ -22,6 +22,9 @@ if [ -L "$var/lib" ] || [ -L "$var/lib/halos" ]; then
   say "$var/lib/halos is a link"; rc=1
 elif install -d -m 0755 "$var/lib" && install -d -m 0750 "$var/lib/halos" \
     && install -m 0600 /dev/null "$var/lib/halos/first-admin"; then
+  # The installer's own labels may not be the installed policy's: label what was made here
+  # as /var/lib's own (var_lib_t), so services that make folders under it inherit that.
+  chcon -t var_lib_t "$var/lib" "$var/lib/halos" "$var/lib/halos/first-admin" 2> /dev/null || true
   say "first-boot setup will ask for the admin account on the display"
 else
   say "the first-boot setup marker couldn't be written"; rc=1

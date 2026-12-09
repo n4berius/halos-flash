@@ -161,7 +161,7 @@ func diskPassMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 	}
 	dev := cryptDevice(c)
 	run := func(env []string, a ...string) error {
-		tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		cmd := command(tctx, c.Cryptenroll, a...)
 		cmd.Env = append([]string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}, env...)

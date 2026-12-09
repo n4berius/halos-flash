@@ -280,12 +280,13 @@ While this file is there and no admin account exists (no account other than `roo
 
 1. **Admin account**: a name and a password (typed twice). You cannot skip this step. After
    it, the new admin is signed in on the display.
-2. **Boot menu password**: the password of the recovery boot (`halos recovery password`).
-3. **Disk recovery passphrase**: only while the encrypted disk has no passphrase, after a guided
-   install (`halos disk-passphrase set`).
+2. **Disk recovery passphrase**: only while the encrypted disk has no passphrase, after a guided
+   install (`halos disk-passphrase set`). You cannot skip this step.
+3. **Boot menu password**: the password of the recovery boot (`halos recovery password`). It
+   must not be the disk passphrase. On an encrypted disk you cannot skip this step.
 4. **Host name**, 5. **Time zone**, 6. **Network (IPv4)**: as in the console's Settings.
 
-Esc skips steps 2 to 6; an unchanged value is not sent. Setup does not yet set other ways to
+Esc skips the other steps; an unchanged value is not sent. Setup does not yet set other ways to
 unlock the disk (SSH, tang), the Hugging Face token or HTTPS: for these, use `sudo halos setup`
 over SSH. Setup removes `/var/lib/halos/first-admin` when it makes the account, so the display
 does not show setup again, also not if you remove all admin accounts later: without this file,
