@@ -143,6 +143,11 @@ has '^SHUTDOWNCMD "/sbin/shutdown -h \+0"$' "$work/etc/upsmon.conf"; hasnt 'POWE
 has '^systemctl enable nut-monitor.service nut.target$' "$work/log"; has '^systemctl restart nut-monitor.service$' "$work/log"
 has 'ups +off -> on +\(by owner\)' "$work/history"; hasnt 's3cret' "$work/history"; hasnt 's3cret' "$work/out"
 [ "$("$ups" target)" = "ups@127.0.0.1:$port" ]
+# A file an older release wrote (its first line said halosctl) is still halOS's.
+cp "$work/etc/upsmon.conf" "$work/upsmon.keep"
+sed -i '1s/sudo halos ups on/sudo halosctl ups on/' "$work/etc/upsmon.conf"
+[ "$("$ups" target)" = "ups@127.0.0.1:$port" ] || { echo "an older release's upsmon.conf isn't found" >&2; exit 1; }
+cp "$work/upsmon.keep" "$work/etc/upsmon.conf"
 "$ctl" ups > "$work/out"; has "^UPS: watching ups@127.0.0.1:$port, upsmon active" "$work/out"
 has 'Now: on mains, charging \(OL CHRG\), battery 97%, about 41 min left' "$work/out"
 if grep -q $'\033' "$work/out"; then echo "upsc's output passed a control character through" >&2; exit 1; fi

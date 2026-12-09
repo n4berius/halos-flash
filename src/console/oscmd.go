@@ -116,7 +116,7 @@ type osEnv struct {
 
 // scrubHooks drops every HALOS_*/HALOGEN_* variable under sudo, so the helpers these commands run
 // (ups, platform-profile) never take a test hook either (sudo's env_reset already drops them;
-// this covers a sudoers env_keep), as halos's loop did.
+// this covers a sudoers env_keep), as the old bash tools did.
 func scrubHooks() {
 	if os.Getenv("SUDO_COMMAND") == "" {
 		return
@@ -168,7 +168,7 @@ func osHooks() osEnv {
 	}
 	e.httpsEtc = hook("HALOS_HTTPS_ETC", "/etc/halos")
 	e.endpoint = hook("HALOS_ENDPOINT_HELPER", "/usr/libexec/halogen/endpoint")
-	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // halos's gpu_lock folder
+	e.lockDir = hook("HALOS_LOCK_DIR", "/run/halos-locks") // the GPU lock's folder
 	e.eng = engineHooks(hook)
 	e.feat = featureHooks(hook)
 	e.set = settingsHooks(hook)
@@ -236,7 +236,7 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 			r.reboot = true
 		case "--check":
 			r.check = true
-		case "--skip": // setup's; halos took it with any command
+		case "--skip": // setup's; the old bash tool took it with any command
 			skip = true
 		case "--json":
 			r.json = true
@@ -1094,7 +1094,7 @@ func (r *osRun) switchCmd(words []string) {
 
 func (r *osRun) rollbackCmd() {
 	// Web search's drop-in (root's, in /etc) names a network file that older images don't have,
-	// and Quadlet then makes no halogen.service at all; the older halos has no web-search off.
+	// and Quadlet then makes no halogen.service at all; an older image's halogenctl has no web-search off.
 	if _, err := os.Lstat(webSearchDrop); err == nil {
 		r.say("Note: web search is on. An image from before web search can't start Halogen with it on. Turn it off first (sudo halos web-search off), or after the rollback remove %s.", webSearchDrop)
 	}

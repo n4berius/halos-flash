@@ -3,13 +3,14 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// The release commands' behaviour is checked by tests/os-commands.sh (the old halos's tests, with
+// The release commands' behaviour is checked by tests/os-commands.sh (the old bash tool's tests, with
 // fake bootc and skopeo), run here with this test binary standing in for halos.
 func TestOSCommandsScript(t *testing.T) { runShellTest(t, "os-commands.sh", "bash", "jq") }
 
@@ -184,6 +185,25 @@ func TestCompletionTopLevel(t *testing.T) {
 	for w := range want {
 		if !got[w] {
 			t.Errorf("completion doesn't offer %q", w)
+		}
+	}
+}
+
+// upsTarget finds halOS's upsmon.conf by its first line, in this release's wording and in the
+// older releases' (an upgraded machine keeps its file), and nothing else.
+func TestUPSTargetMarkers(t *testing.T) {
+	d := t.TempDir()
+	for first, want := range map[string]string{
+		"# halOS: written by sudo halos ups on (halOS).":    "ups@nas.lan:3493",
+		"# halOS: written by sudo halosctl ups on (halOS).": "ups@nas.lan:3493",
+		"# someone else's file":                             "",
+	} {
+		p := filepath.Join(d, "upsmon.conf")
+		if err := os.WriteFile(p, []byte(first+"\nMONITOR ups@nas.lan:3493 1 upsmon pw secondary\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := upsTarget(p); got != want {
+			t.Errorf("%q: %q, want %q", first, got, want)
 		}
 	}
 }

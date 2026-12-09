@@ -44,7 +44,7 @@ mkdir -p "$work/efivars"; printf '\x06\x00\x00\x00\x01' > "$work/efivars/SecureB
 export HALOS_EFIVARS="$work/efivars" HALOS_TANG_RECORD="$work/tang.keys" HALOS_FETCH_AS_ROOT=1
 export PATH="$work/bin:$PATH" HALOS_CRYPTTAB="$work/crypttab" HALOS_TANG_UNLOCK="$repo/files/usr/libexec/halogen/tang-unlock" \
   HALOS_HISTORY="$work/history" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_DEV="$work/dev" SUDO_USER=owner
-tang="$HALOS_TANG_UNLOCK" ctl="$HALOS_BIN" dev=/dev/disk/by-uuid/1234
+tang="$HALOS_TANG_UNLOCK" dev=/dev/disk/by-uuid/1234
 ok() { echo "ok: $*"; }
 has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2; exit 1; }; }
 hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
@@ -146,6 +146,7 @@ printf 'luks-1 UUID=1234 none discard\n' > "$work/crypttab"
 ok "tang alone, a missing thumbprint or a bad one is refused, remove takes every binding away, and an unencrypted disk is off"
 
 source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
+ctl="$HALOS_BIN"
 # halos tang-unlock: the key must be confirmed (or given), TPM and tang is the default with a TPM, tang
 # alone without one; renew keeps the servers and the mode.
 fresh; touch "$work/dev/tpmrm0"

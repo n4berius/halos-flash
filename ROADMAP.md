@@ -19,20 +19,20 @@ How halOS uses each release channel:
 `v0.20.6` (2026-11-18) is the stable release on Halogen 0.20.6. It passed the hardware checklist on
 the test machine (#147). It contains all the work since `v0.20.0` (2026-11-09). `v0.20.0` was the
 first stable release, with first-boot setup (#43), the guided installer (#42), a full security audit
-(#69), the benchmark (#15), `flash check` (#56), `halos npu on|off` (#40) and tab completion
+(#69), the benchmark (#15), `flash check` (#56), `halosctl npu on|off` (#40) and tab completion
 (#14). Since then:
 
 - Halogen 0.20.1 to 0.20.6 (#95, #100, #111, #140, #143), and the 4-bit `:qad` form of LFM3 on the
   NPU (#144).
 - Machines refuse unsigned images (#46, done in #91, hardening in #96).
 - Disk unlock over SSH (#13, done in #93 and #94).
-- `halos flash convert` (#97) and the tokenizer fix for checkpoints that have no
+- `halogenctl flash convert` (#97) and the tokenizer fix for checkpoints that have no
   vocabulary (#88).
 - The dashboard on port 8732, next to the API (#98, #99, #101, #103). Replaced on `linux-next` by
   halOS's own engine collector and the console.
 - HTTPS for the API and the dashboard (#102), with Caddy in front of both (#104): a self-signed
   certificate or your own (#105), Let's Encrypt through DNS-01 (#108), and the offer in
-  `halos setup` on new installs (#145).
+  `halosctl setup` on new installs (#145).
 - Logs (#107): request records in `/srv/logs` on their own volume (#113), and journal limits,
   audit logs with auditd, and rotation (#118).
 - fail2ban for SSH and the Halogen API (#92, done in #129, #132 and #134).

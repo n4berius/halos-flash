@@ -283,7 +283,7 @@ func (r *osRun) halogenOut(extra ...string) (string, error) {
 }
 
 // gpuLock is root's lock for what needs the GPU while Halogen is stopped or restarted (#119),
-// the same file halos's gpu_lock takes, held until halos ends.
+// held until halos ends (the old bash tool's gpu_lock took the same file).
 func (r *osRun) gpuLock(extra string) {
 	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/gpu.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)

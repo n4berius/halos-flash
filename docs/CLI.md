@@ -10,7 +10,7 @@ data in short form. If you give `halos` a command that it doesn't know, it print
 | [`halos console`](#halos-the-console) | A full-screen view of the machine, and the changes that halosd makes |
 | [`halogen-enroll-tpm`](#halogen-enroll-tpm) | The TPM unlock of the encrypted disk |
 
-Releases before `linux-next` had two older commands, `halosctl` (the operating system) and
+Until this change, halOS had two older commands, `halosctl` (the operating system) and
 `halogenctl` (Halogen). Their commands are now `halos` commands with the same names: for
 example, `sudo halosctl upgrade` is now `sudo halos upgrade`, and `sudo halogenctl status` is now
 `sudo halos status`.
@@ -103,7 +103,7 @@ after a change, halOS puts back the previous setting automatically.
 
 | Command | What it does |
 |---|---|
-| `halos status` | Shows the state of the download-and-check step and of the server, which Flash checkpoint Halogen serves, and the model name that apps must use. This is the default. |
+| `halos status` | Shows the state of the download-and-check step and of the server, which Flash checkpoint Halogen serves, and the model name that apps must use. |
 | `sudo halos status --json` | Gives the same data as JSON, for scripts. It contains no secret. |
 | `halos start`, `stop`, `restart` | Starts, stops or restarts Halogen. Before a restart, it downloads only what is missing or changed. |
 | `halos logs [lines]` | Shows the logs of Halogen and of the download step together (100 lines by default). On a terminal, it shows new lines as they come. |
@@ -291,7 +291,7 @@ recovery shell, or with the display's sign-in (`L`). This rule is for the record
 mistakes. It does not stop a program that already runs as root: such a program can do the
 change itself. The read actions do not need a login. The audit log also records each change, with
 the name of the admin or the laptop: `sudo ausearch -m USER_CMD -i`. The commands that `halosd`
-runs for an admin have that admin's audit login id, so `sudo ausearch -k halos -i` also
+runs for an admin have that admin's audit login id, so `sudo ausearch -i -w -k halos` also
 shows them under the admin's name.
 
 `sudo halos do list` shows the list, and `sudo halos do <change> [<value>...]` sends one change

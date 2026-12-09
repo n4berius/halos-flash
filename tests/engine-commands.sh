@@ -40,7 +40,7 @@ export HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
 . "$repo/tests/halos-bin.sh"
 halos_bin || exit 0
 ctl="$HALOS_BIN"
-# root by default; a test says otherwise with FAKE_UID (halos) or HALOS_FAKE_UID (halos).
+# root by default; a test says otherwise with HALOS_FAKE_UID (halos itself) or FAKE_UID (the fake id).
 f id 'if [ "$1" = -u ] && [ $# = 1 ]; then echo "${FAKE_UID:-0}"; else exec /usr/bin/id "$@"; fi'
 # Enough memory for the Flash model unless a test says otherwise.
 printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"; export HALOGEN_MEMINFO="$work/meminfo"

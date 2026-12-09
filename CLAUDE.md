@@ -1077,7 +1077,7 @@ name, but allows saying halOS runs Halogen.
   file watches) is deleted; `files/etc/audit/rules.d/50-halos.rules` (`-D -i -b 8192
   --backlog_wait_time 60000 -f 1`, `-a task,never -F uid=970` so Halogen's processes carry no audit
   cost, then `-w` watches with keys halos-config, halogen-config, signature-policy, sshd-config,
-  sudoers, accounts, and exit rules `-F path=… -F perm=x -F auid!=unset` with keys luks-tpm, os-update, halos, halos
+  sudoers, accounts, and exit rules `-F path=… -F perm=x -F auid!=unset` with keys luks-tpm, os-update, halos (that one also `-F euid=0`)
   (only runs from a login: `halos-status.timer` runs `halos version` and so `bootc` every 10 minutes; `auditctl -l` prints these as `-a always,exit … -F key=`); logins/sudo come from PAM) is
   compiled by `augenrules` at build (it says "You must be root" without CAP_AUDIT_CONTROL and still
   writes `audit.rules`, exit 0). `auditd.conf` (sed + checked at build): 50 MB × 20 (1 GB: 100 MB × 20 plus `admin_space_left` wouldn't fit the 2 GiB a custom install may give `/var/log/audit`, and SUSPEND lasts until a restart with more room), ROTATE,

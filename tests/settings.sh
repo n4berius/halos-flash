@@ -69,6 +69,14 @@ HALOGEN_KV_POOL_POSITIONS=262144
 HALOGEN_KV8=1
 EOF
 grep -qx 'restart no' "$d/choices" || fail "restart no wasn't kept"
+# A file an older release wrote keeps its heading: a new value goes under it, with no second one.
+printf 'HALOGEN_KV8=1\n\n# Set with sudo halogenctl settings\nHALOGEN_MTP=1\n' > "$work/env3"
+batch "$work/env3" "" 'set HALOGEN_KV_SLOTS 4
+restart no'
+[ "$rc" = 0 ] || fail "old heading: exit $rc"
+if [ "$(grep -c '^# Set with sudo' "$d/env.new")" != 1 ] || [ "$(tail -n 1 "$d/env.new")" != HALOGEN_KV_SLOTS=4 ]; then
+  cat "$d/env.new" >&2; fail "a value next to an older release's heading went wrong"
+fi
 # A name the file has that halOS's list doesn't know stays, in its place.
 printf 'HALOGEN_NPU_MODELS=future-model,qwen3.5-2b\n' > "$work/env3"
 batch "$work/env3" "" 'npu on decider-0.8b'

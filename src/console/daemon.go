@@ -558,7 +558,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		}
 		argv := a.argv(d.c, req.Args)
 		if d.needLogin && who.loginUID != "" {
-			// halos _as-login sets the command's login uid to the admin's, so the audit rules
+			// halos _as-login sets the command's login uid to the admin's, so the audit rule
 			// on halos (auid set) records it under the admin's name.
 			argv = append([]string{d.c.Self, "_as-login", who.loginUID}, argv...)
 		}
@@ -571,9 +571,9 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 
 // runAction runs one command with no terminal (its own session), a plain environment, a time
 // limit, and its output (both streams) cut to printable text, at most 256 KiB. At the limit the
-// whole group gets SIGTERM, so halos's and halos's traps put things back (Halogen
+// whole group gets SIGTERM, so the commands' own clean-ups put things back (Halogen
 // started again, a switch undone), and SIGKILL 30 s later. user (the caller's login name) is
-// SUDO_USER, which halos's history records.
+// SUDO_USER, which halos history records.
 func runAction(ctx context.Context, limit time.Duration, argv []string, user string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -617,7 +617,7 @@ func cleanLines(s string) string {
 	return strings.Join(ls, "\n")
 }
 
-// peer is who connected: for the journal, and the login name for halos's history.
+// peer is who connected: for the journal, and the login name for halos history.
 type peer struct {
 	text string // uid, pid and login uid; or the laptop and its address
 	user string // the login uid's name, if it is a plain name; remote-<laptop>

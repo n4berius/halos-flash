@@ -604,7 +604,7 @@ for the passphrase without the server. Nobody has tested this on real hardware y
 | The fabric clock is not held | `systemctl status halogen-fabric-clock` |
 | The selftest warns about the power profile | `sudo halos power` shows the profile. `systemctl status halos-platform-profile` tells what occurred at boot |
 | Halogen does not start after a change to the config | Run `sudo halos status`, then check the NPU model names |
-| "start of the service was attempted too often" | Halogen crashed 3 times in 15 minutes. This is its guard against a crash loop. To see why, run `sudo halos logs`. If the GPU is stuck, reboot. If not, `sudo halos restart` tries again. On releases before `v0.19.1-alpha.4`, first run `sudo systemctl --user -M halogen@ reset-failed halogen.service`, then `sudo halos restart` |
+| "start of the service was attempted too often" | Halogen crashed 3 times in 15 minutes. This is its guard against a crash loop. To see why, run `sudo halos logs`. If the GPU is stuck, reboot. If not, `sudo halos restart` tries again. On releases before `v0.19.1-alpha.4`, first run `sudo systemctl --user -M halogen@ reset-failed halogen.service`, then `sudo halogenctl restart` |
 | Halogen does not start after `flash use` | `sudo halos logs` tells why. `sudo halos flash use official` goes back |
 | Halogen's start does not finish, or GTT stays in use after a crash | Reboot, as Halogen's troubleshooting guide tells |
 

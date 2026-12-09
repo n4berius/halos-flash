@@ -41,7 +41,7 @@ die() { echo "$*" >&2; exit 1; }
 # long as a leftover container runs: every podman call closes it.
 podman() { command podman "$@" 9>&- 6>&-; }
 # GPU work run as halogen: a GGUF conversion and a flash check's measurement must not overlap
-# (both use the GPU; halos's own GPU lock is root's and covers only its own commands). Held
+# (both use the GPU; halos's GPU lock is root's and covers only its own commands). Held
 # on fd 6 until this ends (7 is the drafter list's lock). A conversion waits for a check; a check refuses (75) while a
 # conversion runs, since halos has stopped Halogen for it.
 gpu_work() {

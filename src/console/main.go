@@ -77,12 +77,12 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "_boot" { // root, under unshare (recovery.go)
 		os.Exit(bootMain(os.Args[2], os.Stdin, os.Stderr))
 	}
-	if len(os.Args) >= 2 && osCommands[os.Args[1]] { // root: the OS commands that were halos's (oscmd.go)
+	if len(os.Args) >= 2 && osCommands[os.Args[1]] { // root: the OS commands (oscmd.go)
 		e := osHooks()
 		scrubHooks()
 		os.Exit(osMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	if len(os.Args) >= 2 && engineCommands[os.Args[1]] { // root: the engine commands that were halos's (enginecmd.go)
+	if len(os.Args) >= 2 && engineCommands[os.Args[1]] { // root: the engine commands (enginecmd.go)
 		e := osHooks()
 		scrubHooks()
 		os.Exit(engineMain(e, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))

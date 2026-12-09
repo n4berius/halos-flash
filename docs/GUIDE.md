@@ -169,7 +169,7 @@ The [command reference](CLI.md#files) lists every file that the commands write.
 ## Updates and rollback
 
 Automatic updates are off, because a reboot stops inference and Halogen must load the models
-again. `halos` controls the OS, and `halos` controls Halogen. OS changes apply at the next
+again. `halos` controls the OS and Halogen. OS changes apply at the next
 reboot, or immediately with `--reboot`. Each command asks before it changes something:
 
 ```bash
@@ -198,7 +198,7 @@ If you use `bootc` directly: a `bootc switch` to the name that the machine alrea
 nothing ("Image specification is unchanged"), even when that tag now points to a newer build. To
 get the newest build of the current name, use `sudo bootc upgrade` (or `sudo halos upgrade`).
 
-Machines from before `halos` (`v0.19.0-alpha.1` and older, also those on the old image name
+Machines from before `halosctl` (`v0.19.0-alpha.1` and older, also those on the old image name
 `ghcr.io/n4berius/halogen-flash-bootc`, which gets no new builds) must switch one time by hand.
 Run `sudo bootc switch ghcr.io/n4berius/halos-flash:alpha` (or `stable`; on the no-NPU
 edition, add `-no-npu`). Files, settings and models do not change. Then use `halos`.
@@ -216,8 +216,8 @@ is correct. So nobody can give you a different image as a halOS image. `sudo hal
 selftest` shows this check as `image-signatures`. Machines that you install from `v0.20.0-alpha.4`
 or later do the check from the start.
 
-Older installs turn the check on at their next `sudo halos upgrade`, after a reboot into
-`v0.20.0-alpha.4` or later. `halos` tells you about the check and asks. Then it stages the newest
+Older installs turn the check on at their next `sudo halosctl upgrade`, after a reboot into
+`v0.20.0-alpha.4` or later. `halosctl` tells you about the check and asks. Then it stages the newest
 image of the name that the machine follows, with the check on. So the first upgrade to such a
 release installs without the check, and the next upgrade turns it on. Each upgrade needs a reboot.
 
@@ -661,7 +661,7 @@ a DNS name. The relay uses IPv4 only, so give an IPv4 address or a name with an 
 
 **Warning:** Turn web search off before you go back to a halOS image from before web search
 (`sudo halos rollback`). That image can't start Halogen while web search is on, and its
-`halos` can't turn it off. If you forgot, remove the file
+`halogenctl` can't turn it off. If you forgot, remove the file
 `/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf` and run
 `sudo halos restart`.
 
@@ -962,7 +962,7 @@ The audit log records these events:
 - Logins, `sudo` and account changes
 - Changes that an admin or root makes to the halOS settings, the update signature policy, and
   the SSH and sudo settings
-- Each time a logged-in user runs the disk-encryption tools, the update tools, `halos` or
+- Each time a logged-in user runs the disk-encryption tools, the update tools or
   `halos`
 
 auditd keeps 20 files of 50 MB (1 GB) and rotates them itself. If its disk becomes full, auditd
