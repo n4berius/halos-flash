@@ -723,7 +723,7 @@ name, but allows saying halOS runs Halogen.
   zone, Network (IPv4): `dhcp` or `static <addr>/<prefix> <gw> [<dns>,...]`). Tests:
   `tests/host-commands.sh` (fake hostnamectl/timedatectl/nmcli and `/proc/net`),
   `TestHostCommandsScript`, `TestHostRequests`, `hostcmd_test.go`. Hardening (security audit of
-  #244, owner agreed all six, #HARDEN): `endpoint` uses a full name (set, DHCP's, `hostname -f`)
+  #244, owner agreed all six, #248): `endpoint` uses a full name (set, DHCP's, `hostname -f`)
   only when `resolvectl query -4 --protocol=dns --synthesize=no --cache=no` gives one of
   `hostname -I`'s addresses (resolved and nss-myhostname always answer the machine's own name;
   no resolvectl = no name); `hostNameTaken` refuses `wpad`/`isatap` as the first label and the
