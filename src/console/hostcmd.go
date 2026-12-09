@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -65,6 +66,9 @@ func (r *osRun) hostnameCmd(words []string) {
 	if !validHostName(want) {
 		r.die("%q isn't a host name: a-z, 0-9 and dashes (not first or last), dots between parts, at most 63 characters, not only digits", cut(clean(words[0]), 70))
 	}
+	if why := r.hostNameTaken(want); why != "" {
+		r.die("%s", why)
+	}
 	if want == now {
 		r.say("Already %s.", want)
 		return
@@ -76,6 +80,66 @@ func (r *osRun) hostnameCmd(words []string) {
 	r.say("Host name: %s.", want)
 	r.say("The login screen, the address shown for Halogen and HTTPS's self-signed names follow within a minute.")
 	r.say("Apps that reach this machine by its old name need the new one (or its address).")
+}
+
+// hostNameTaken says why a name must not be this machine's, or "". This machine answers its own
+// name itself (systemd's nss-myhostname and resolved), before DNS is asked: named after a server
+// halOS talks to (the UPS's NUT server, a tang server, your SearXNG), it would talk to itself
+// instead, and the unlock, the UPS's shutdown or web search would stop working. wpad and isatap
+// are names other machines look up by themselves (a browser's proxy settings, an IPv6 tunnel),
+// so a machine with that name would be asked by every one of them on the network.
+func (r *osRun) hostNameTaken(want string) string {
+	first := func(n string) string { f, _, _ := strings.Cut(n, "."); return f }
+	switch first(want) {
+	case "wpad", "isatap":
+		return fmt.Sprintf("%q is a name other machines look up on their own (wpad: a browser's proxy settings; isatap: an IPv6 tunnel): pick another", want)
+	}
+	for _, s := range r.serverNames() {
+		if s.name == want || first(s.name) == first(want) {
+			return fmt.Sprintf("%q is the name of %s (%s): this machine would then answer for it and talk to itself. Pick another name", want, s.what, s.name)
+		}
+	}
+	return ""
+}
+
+type namedServer struct{ what, name string }
+
+// serverNames: the host names (not addresses) of the servers halOS's settings name: the UPS's
+// NUT server, the tang servers, and your own SearXNG.
+func (r *osRun) serverNames() []namedServer {
+	var out []namedServer
+	add := func(what, h string) {
+		h = strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
+		if h != "" && net.ParseIP(h) == nil {
+			out = append(out, namedServer{what, cut(clean(h), 70)})
+		}
+	}
+	urlHost := func(u string) string {
+		if x, err := url.Parse(strings.TrimSpace(u)); err == nil {
+			return x.Hostname()
+		}
+		return ""
+	}
+	if t := upsTarget(r.upsConf); t != "" { // <ups>@<host>[:port]
+		if _, h, ok := strings.Cut(t, "@"); ok {
+			if hh, _, err := net.SplitHostPort(h); err == nil {
+				h = hh
+			}
+			add("the UPS's NUT server", h)
+		}
+	}
+	if st, err := os.Lstat(r.tangRecord); err == nil && st.Mode().IsRegular() && st.Size() <= 64<<10 {
+		b, _ := os.ReadFile(r.tangRecord)
+		for _, l := range strings.Split(string(b), "\n") {
+			if u, _, ok := strings.Cut(l, " "); ok {
+				add("a tang server", urlHost(u))
+			}
+		}
+	}
+	if u := envFile(r.feat.searchConf)["HALOS_SEARCH_UPSTREAM"]; u != "" {
+		add("your SearXNG", urlHost(u))
+	}
+	return out
 }
 
 func (r *osRun) hostName() string {
@@ -159,13 +223,19 @@ func (r *osRun) timezoneCmd(words []string) {
 
 // netConf is a connection's IPv4 settings as NetworkManager keeps them.
 type netConf struct {
-	method, addresses, gateway, dns, ignoreAutoDNS string
+	method, addresses, gateway, dns, ignoreAutoDNS, dadTimeout string
 }
 
 func (n netConf) args() []string {
 	return []string{"ipv4.method", n.method, "ipv4.addresses", n.addresses, "ipv4.gateway", n.gateway,
-		"ipv4.dns", n.dns, "ipv4.ignore-auto-dns", n.ignoreAutoDNS}
+		"ipv4.dns", n.dns, "ipv4.ignore-auto-dns", n.ignoreAutoDNS, "ipv4.dad-timeout", n.dadTimeout}
 }
+
+// dadTimeout: how long NetworkManager listens for another device answering for a fixed address
+// before it uses it (ms). Its default (-1, which means 0 unless NetworkManager.conf sets one) asks
+// nobody, so a fixed address another machine already has would come up and both would lose
+// traffic; with a timeout the connection fails to come up and the old settings come back.
+const dadTimeout = "3000"
 
 // staticPlan is a checked fixed address: the address with its prefix, the gateway and the
 // name servers (empty: keep what the link has now).
@@ -389,22 +459,22 @@ func (r *osRun) networkLock() {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// readConn reads the connection's type and its five IPv4 settings in one call; ok is false when
-// nmcli fails or gives fewer lines (then nothing may change: the revert needs all five).
+// readConn reads the connection's type and its six IPv4 settings in one call; ok is false when
+// nmcli fails or gives fewer lines (then nothing may change: the revert needs all six).
 func (r *osRun) readConn(uuid string) (typ string, n netConf, ok bool) {
-	out, err := r.nm("-g", "connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns", "connection", "show", uuid)
+	out, err := r.nm("-g", "connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,ipv4.dad-timeout", "connection", "show", uuid)
 	if err != nil {
 		return "", n, false
 	}
 	l := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(l) != 6 {
+	if len(l) != 7 {
 		return "", n, false
 	}
 	for i := range l {
 		l[i] = unescapeNM(l[i])
 	}
-	n = netConf{method: l[1], addresses: l[2], gateway: l[3], dns: l[4], ignoreAutoDNS: l[5]}
-	return l[0], n, l[1] != "" && l[5] != ""
+	n = netConf{method: l[1], addresses: l[2], gateway: l[3], dns: l[4], ignoreAutoDNS: l[5], dadTimeout: l[6]}
+	return l[0], n, l[1] != "" && l[5] != "" && l[6] != ""
 }
 
 func (r *osRun) networkCmd(words []string) {
@@ -473,7 +543,7 @@ func (r *osRun) networkCmd(words []string) {
 			r.say("Already DHCP.")
 			return
 		}
-		want = netConf{method: "auto", ignoreAutoDNS: "no"}
+		want = netConf{method: "auto", ignoreAutoDNS: "no", dadTimeout: old.dadTimeout}
 	case "static":
 		p, err := parseStatic(words[1:])
 		if err != nil {
@@ -494,8 +564,10 @@ func (r *osRun) networkCmd(words []string) {
 			}
 		}
 		addr, gw = p.addr.String(), p.gateway
-		want = netConf{method: "manual", addresses: addr, gateway: gw.String(), dns: strings.Join(dns, ","), ignoreAutoDNS: "yes"}
-		if old == want {
+		want = netConf{method: "manual", addresses: addr, gateway: gw.String(), dns: strings.Join(dns, ","), ignoreAutoDNS: "yes", dadTimeout: dadTimeout}
+		same := old
+		same.dadTimeout = want.dadTimeout // the address check alone is no reason to drop the link
+		if same == want {
 			r.say("Already %s.", addr)
 			return
 		}
@@ -581,6 +653,9 @@ func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 	}
 	r.netStopped()
 	if _, err := r.nm("connection", "up", uuid); err != nil {
+		if want.method == "manual" {
+			fail("the connection didn't come up with the new settings (%v; another device may already use %s), so the settings from before are back", err, want.addresses)
+		}
 		fail("the connection didn't come up with the new settings (%v), so the settings from before are back", err)
 	}
 	r.netStopped()
@@ -598,6 +673,12 @@ func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 			r.netStopped()
 		}
 	}
+	// The gateway's neighbour entry may be left from before the change (STALE still reads as
+	// complete in /proc/net/arp): drop it, so only an answer to the new settings counts.
+	if err := quietOut(r, r.ipCmd, "-4", "neigh", "flush", "to", gw.String(), "dev", dev); err != nil {
+		fail("couldn't clear the gateway's old neighbour entry (%v), so the settings from before are back", err)
+	}
+	r.netStopped()
 	if !r.gatewayAnswers(dev, gw, r.netWait) {
 		fail("the gateway %s didn't answer within %d seconds, so the settings from before are back", gw, int(r.netWait/time.Second))
 	}

@@ -77,7 +77,7 @@ RUN dnf -y --setopt=install_weak_deps=False install \
     if grep -q '^ExecCondition' /usr/lib/systemd/system/nut-monitor.service; then echo "nut-monitor.service now checks nut.conf's MODE, which halOS keeps at none" >&2; exit 1; fi && \
     [ "$(systemctl is-enabled nut.target 2> /dev/null)" = disabled ] && \
     id nut > /dev/null && \
-    for c in runuser setpriv prlimit nano auditctl augenrules ausearch aureport clevis jose curl upsmon upsc; do command -v "$c" > /dev/null || { echo "missing: $c" >&2; exit 1; }; done && \
+    for c in runuser setpriv prlimit nano auditctl augenrules ausearch aureport clevis jose curl upsmon upsc resolvectl ip; do command -v "$c" > /dev/null || { echo "missing: $c" >&2; exit 1; }; done && \
     rm -f /etc/audit/rules.d/audit.rules && \
     sed -i -E -e 's/^max_log_file *=.*/max_log_file = 50/' -e 's/^num_logs *=.*/num_logs = 20/' \
       -e 's/^max_log_file_action *=.*/max_log_file_action = ROTATE/' \
@@ -393,6 +393,10 @@ RUN set -eu; \
     fail2ban-regex /tmp/f2b.log /etc/fail2ban/filter.d/halos-api.conf > /tmp/f2b.out; grep -q '^Lines: 4 lines, 0 ignored, 2 matched, 2 missed' /tmp/f2b.out; rm -f /tmp/f2b.log /tmp/f2b.out; \
     augenrules; \
     grep -q -- '-w /etc/halos -p wa -k halos-config' /etc/audit/audit.rules; \
+    grep -q -- '-w /etc/NetworkManager -p wa -k host-settings' /etc/audit/audit.rules; \
+    # No LLMNR: the endpoint helper trusts DNS answers only, and no device on the link may answer
+    # for a server's name (resolved.conf.d/60-halos.conf).
+    systemd-analyze cat-config systemd/resolved.conf | grep -qx 'LLMNR=no'; \
     grep -qx -- '-a task,never -F uid=970 -F auid=970' /etc/audit/audit.rules; \
     [ "$(grep -c -- '^-a task,never' /etc/audit/audit.rules)" = 1 ]; \
     [ "$(grep -v -e '^#' -e '^$' /etc/audit/audit.rules | tail -n 1)" = '-e 2' ]; \

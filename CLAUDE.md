@@ -722,12 +722,22 @@ name, but allows saying halOS runs Halogen.
   security audit; a laptop could cut itself off); Settings group "This machine" (Host name, Time
   zone, Network (IPv4): `dhcp` or `static <addr>/<prefix> <gw> [<dns>,...]`). Tests:
   `tests/host-commands.sh` (fake hostnamectl/timedatectl/nmcli and `/proc/net`),
-  `TestHostCommandsScript`, `TestHostRequests`, `hostcmd_test.go`. Left for the owner (security
-  audit of #244): `endpoint`'s `fqdn` to check a dotted host name resolves here (DNS only),
-  refusing names of the UPS/tang/search servers and `wpad`/`isatap`, `ipv4.dad-timeout`, a fresh
-  neighbour entry before the gateway check (a STALE one reads as complete), audit watches on
-  `/etc/hostname`, `/etc/localtime` and NetworkManager's connections, LLMNR off. Not run on a real NetworkManager, systemd or
-  freyja yet: the VM test doesn't change them.
+  `TestHostCommandsScript`, `TestHostRequests`, `hostcmd_test.go`. Hardening (security audit of
+  #244, owner agreed all six, #HARDEN): `endpoint` uses a full name (set, DHCP's, `hostname -f`)
+  only when `resolvectl query -4 --protocol=dns --synthesize=no --cache=no` gives one of
+  `hostname -I`'s addresses (resolved and nss-myhostname always answer the machine's own name;
+  no resolvectl = no name); `hostNameTaken` refuses `wpad`/`isatap` as the first label and the
+  name or first label of the UPS's NUT server (`upsTarget`), tang servers (root's
+  `tang-unlock.keys`, `HALOS_TANG_RECORD`) and external SearXNG (`web-search.env`'s upstream),
+  addresses skipped (nss-myhostname would make the machine its own server); static sets
+  `ipv4.dad-timeout 3000` (NetworkManager's default asks nobody; dhcp keeps the old value; the
+  "Already" check ignores it; readConn reads seven fields); before the gateway check `ip -4 neigh
+  flush to <gw> dev <dev>` (`HALOS_IP`; a failure reverts), since a STALE entry left from before
+  has flags 0x2 in `/proc/net/arp`; audit watches `host-settings` on `/etc/hostname`,
+  `/etc/localtime` (the link itself; timedated replaces it) and `/etc/NetworkManager`;
+  `resolved.conf.d/60-halos.conf` `LLMNR=no` (the build checks it with `systemd-analyze
+  cat-config`). Not run on a real NetworkManager, systemd or freyja yet: the VM test doesn't
+  change them.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the

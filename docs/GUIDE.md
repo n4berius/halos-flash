@@ -276,6 +276,18 @@ name servers that the port uses now. You can change the name and the network onl
 address can lose its connection, and halOS shows a full host name as the address of the API. IPv6
 stays automatic.
 
+Some names are not accepted:
+
+- The name of a server that halOS uses: the NUT server of the UPS, a tang server, or your own
+  SearXNG. The first part counts too (`nas` when the NUT server is `nas.lan`). The machine
+  answers for its own name, so it would then connect to itself.
+- `wpad` and `isatap` (also as the first part). Other computers look for these names
+  automatically, for proxy settings and for IPv6 tunnels.
+
+Before a fixed address is used, halOS checks for 3 seconds that no other device uses it. If one
+does, the settings from before come back. The gateway check counts only an answer that comes
+after the change.
+
 ## UPS: power cuts
 
 halOS can watch a UPS that a NUT server on your network shares. NUT is Network UPS Tools. TrueNAS
@@ -611,9 +623,12 @@ The address that halOS shows (in the SSH login message and in `halos`) is the fi
 
 1. The Let's Encrypt name, when you use [Let's Encrypt](#lets-encrypt).
 2. The host name, when it has a domain (`freyja.example.com`).
-3. The host name and the domain that your DHCP server gives (`freyja.lan`). halOS uses this name
-   only when your DNS gives the address of this machine for it.
+3. The host name and the domain that your DHCP server gives (`freyja.lan`).
 4. The first IPv4 address of this machine.
+
+halOS uses a name (2 or 3) only when your DNS server gives the address of this machine for it.
+halOS asks only DNS. The answers of this machine itself and of other devices on the network do
+not count. halOS does not use LLMNR (link-local name resolution).
 
 ## Web search
 

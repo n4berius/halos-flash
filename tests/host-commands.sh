@@ -37,9 +37,9 @@ case "$*" in
   "-g IP4.ADDRESS device show enp1s0") get addr_now ;;
   "-g IP4.GATEWAY device show enp1s0") get gw_now ;;
   "-g IP4.DNS device show enp1s0") get dns_now | sed "s/,/ | /g" ;;
-  "-g connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns connection show 1b2c3d4e-0000-4000-8000-123456789abc")
+  "-g connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,ipv4.dad-timeout connection show 1b2c3d4e-0000-4000-8000-123456789abc")
     [ -z "${FAKE_READ_FAILS:-}" ] || exit 8
-    echo "${FAKE_TYPE:-802-3-ethernet}"; for k in method addresses gateway dns ignore-auto-dns; do get "$k"; done ;;
+    echo "${FAKE_TYPE:-802-3-ethernet}"; for k in method addresses gateway dns ignore-auto-dns dad-timeout; do get "$k"; done ;;
   "connection modify "*)
     [ -z "${FAKE_MODIFY_FAILS:-}" ] || { echo "Error: invalid IPv4 address" >&2; exit 1; }
     shift 2; temp=; [ "$1" != --temporary ] || { temp=1; shift; }
@@ -60,8 +60,14 @@ case "$*" in
     printf "IP address       HW type     Flags       HW address            Mask     Device\n%s 0x1 %s 52:54:00:12:34:56 * enp1s0\n" "$g" "$flags" > "$FAKE/net/arp" ;;
   *) echo "nmcli fake: unexpected $*" >&2; exit 9 ;;
 esac'
+# ip -4 neigh flush to <gateway> dev <dev>: drops the gateway's entry, and the next ARP answer
+# fills it again unless FAKE_STALE says the entry was only left from before (nobody answers now).
+f ip 'echo "ip $*" >> "$FAKE/log"
+[ -z "${FAKE_IP_FAILS:-}" ] || { echo "Cannot send dump request" >&2; exit 1; }
+[ "$1 $2 $3 $4 $6 $7" = "-4 neigh flush to dev enp1s0" ] || exit 9
+[ -z "${FAKE_STALE:-}" ] || sed -i "s/ 0x2 / 0x0 /" "$FAKE/net/arp"'
 reset_nm() {
-  printf 'method=auto\naddresses=\ngateway=\ndns=\nignore-auto-dns=no\naddr_now=192.0.2.50/24\ngw_now=192.0.2.1\ndns_now=192.0.2.1\n' > "$work/nm"
+  printf 'method=auto\naddresses=\ngateway=\ndns=\nignore-auto-dns=no\ndad-timeout=-1\naddr_now=192.0.2.50/24\ngw_now=192.0.2.1\ndns_now=192.0.2.1\n' > "$work/nm"
   printf 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nenp1s0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n' > "$work/net/route"
   : > "$work/net/arp"; : > "$work/log"
 }
@@ -79,6 +85,20 @@ for bad in -ai ai- 'a b' 'a_b' 10.0.0.5 localhost "$(printf 'a%.0s' {1..64})" 'a
   if "$ctl" hostname "$bad" > "$work/out" 2>&1; then fail "hostname took $bad"; fi
 done
 [ "$(cat "$work/hostname")" = ai-box ] || fail "a refused name changed nothing"
+# Names of the servers halOS talks to, and names other machines look up on their own.
+printf '# halOS: written by sudo halos ups on (halOS).\nMONITOR ups@nas.lan.example:3493 1 upsmon "x" secondary\n' > "$work/upsmon.conf"
+printf 'http://tang1.lan.example:7500 abc\nhttp://192.0.2.9 def\n' > "$work/tang.keys"
+printf 'HALOS_SEARCH_UPSTREAM=https://Search.Lan.Example\n' > "$work/search.env"
+export HALOS_UPS_CONF="$work/upsmon.conf" HALOS_TANG_RECORD="$work/tang.keys" HALOS_SEARCH_CONF="$work/search.env"
+for bad in nas nas.lan.example nas.other.example tang1 search wpad wpad.lan.example isatap; do
+  if "$ctl" hostname "$bad" > "$work/out" 2>&1; then fail "hostname took $bad"; fi
+done
+"$ctl" hostname nas > "$work/out" 2>&1 || true; grep -q "the UPS's NUT server (nas.lan.example)" "$work/out" || fail "it names the server"
+"$ctl" hostname wpad > "$work/out" 2>&1 || true; grep -q "proxy settings" "$work/out" || fail "it says why wpad is refused"
+"$ctl" hostname 192 > "$work/out" 2>&1 && fail "a digits-only name passes"
+"$ctl" hostname nas2 > "$work/out" 2>&1 && [ "$(cat "$work/hostname")" = nas2 ] || fail "a name near a server's passes"
+"$ctl" hostname ai-box > "$work/out" 2>&1 || fail "back to ai-box"
+unset HALOS_UPS_CONF HALOS_TANG_RECORD HALOS_SEARCH_CONF
 ok "hostname"
 FAKE_HOSTNAMECTL_FAILS=1 "$ctl" hostname other > "$work/out" 2>&1 && fail "a hostnamectl failure fails"
 grep -q 'Access denied' "$work/out" || fail "hostnamectl's reason is shown"
@@ -100,6 +120,8 @@ grep -q -- '--yes' "$work/out" || fail "it says to add --yes"
 grep -q '^method=manual' "$work/nm" && grep -q '^addresses=192.0.2.20/24' "$work/nm" && grep -q '^dns=192.0.2.1$' "$work/nm" \
   && grep -q '^ignore-auto-dns=yes' "$work/nm" || fail "static keeps the link's name servers when none are given"
 grep -q 'network   dhcp -> 192.0.2.20/24 via 192.0.2.1' "$work/history" || fail "network is in the history"
+grep -q '^dad-timeout=3000$' "$work/nm" || fail "a fixed address is checked for another device using it first"
+grep -q '^ip -4 neigh flush to 192.0.2.1 dev enp1s0$' "$work/log" || fail "the gateway's old neighbour entry is dropped before the check"
 "$ctl" network static 192.0.2.20/24 192.0.2.1 --yes > "$work/out" 2>&1 && grep -q 'Already' "$work/out" || fail "the same address changes nothing"
 grep -q '^method=manual' "$work/nm.saved" || fail "the new settings are saved once the gateway answers"
 "$ctl" network static 192.0.2.21/24 192.0.2.1 9.9.9.9,1.1.1.1 --yes > "$work/out" 2>&1 || fail "network static with name servers"
@@ -112,9 +134,15 @@ FAKE_NO_GW=1 "$ctl" network static 192.0.2.30/24 192.0.2.254 --yes > "$work/out"
 grep -q "didn't answer" "$work/out" || fail "it says the gateway didn't answer"
 grep -q '^addresses=192.0.2.21/24' "$work/nm" && grep -q '^gateway=192.0.2.1$' "$work/nm" || fail "the old settings are back"
 cmp -s "$work/nm.saved" "$work/saved.before" || fail "a change that didn't work is never saved"
+# The gateway's entry was only left from before (STALE reads as complete): it doesn't count.
+FAKE_STALE=1 "$ctl" network static 192.0.2.33/24 192.0.2.1 --yes > "$work/out" 2>&1 && fail "a gateway known only from before passes"
+grep -q "didn't answer" "$work/out" && grep -q '^addresses=192.0.2.21/24' "$work/nm" || fail "an old neighbour entry puts the old settings back"
+FAKE_IP_FAILS=1 "$ctl" network static 192.0.2.34/24 192.0.2.1 --yes > "$work/out" 2>&1 && fail "a failed neighbour flush passes"
+grep -q "neighbour entry" "$work/out" && grep -q '^addresses=192.0.2.21/24' "$work/nm" || fail "a failed neighbour flush puts the old settings back"
 # The connection doesn't come up with the new address: the old one is back, with nmcli's reason.
 FAKE_UP_FAILS=192.0.2.31/24 "$ctl" network static 192.0.2.31/24 192.0.2.1 --yes > "$work/out" 2>&1 && fail "a failed activation fails"
 grep -q 'activation failed' "$work/out" && grep -q '^addresses=192.0.2.21/24' "$work/nm" || fail "a failed activation puts the old settings back and says why"
+grep -q 'another device may already use 192.0.2.31/24' "$work/out" || fail "a failed activation names an address conflict as a cause"
 # A signal while it waits for the gateway puts the old settings back; 128+15 for TERM.
 FAKE_NO_GW=1 HALOS_NET_WAIT_MS=5000 "$ctl" network static 192.0.2.32/24 192.0.2.254 --yes > "$work/out" 2>&1 & pid=$!
 for _ in $(seq 50); do grep -q '192.0.2.32' "$work/nm" && break; sleep 0.1; done
