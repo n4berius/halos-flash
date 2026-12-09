@@ -166,20 +166,21 @@ f cryptenroll 'echo "cryptenroll $* key=$(cat "${1#--unlock-key-file=}")" >> "$F
 f cryptsetup 'echo "cryptsetup $*" >> "$FAKE/tpm.log"; [ -z "${FAKE_TOKEN_FAILS:-}" ]'
 cp "$work/bin/lsblk" "$work/lsblk.orig"
 f lsblk 'case "$*" in "-rnpo PATH,FSTYPE /dev/nvme0n1") printf "/dev/nvme0n1 \n/dev/nvme0n1p1 vfat\n/dev/nvme0n1p3 crypto_LUKS\n" ;; *) exit 9 ;; esac'
-tpm() { : > "$work/tpm.log"; printf '%s\n' "$key" | HALOS_CRYPTENROLL="$work/bin/cryptenroll" HALOS_CRYPTSETUP="$work/bin/cryptsetup" \
+mkdir -p "$work/keydir"
+tpm() { : > "$work/tpm.log"; printf '%s\n' "$key" | HALOS_KEY_DIR="$work/keydir" HALOS_CRYPTENROLL="$work/bin/cryptenroll" HALOS_CRYPTSETUP="$work/bin/cryptsetup" \
   "$repo/installer/guided/save-tpm" "$@" > "$work/out" 2>&1; }
 tpm nvme0n1 || { cat "$work/out" >&2; exit 1; }
-sed -n 1p "$work/tpm.log" | grep -q "^cryptenroll --unlock-key-file=/run/halos-key\.[A-Za-z0-9]* --tpm2-device=auto --tpm2-pcrs= /dev/nvme0n1p3 key=$key\$" || { cat "$work/tpm.log" >&2; exit 1; }
+sed -n 1p "$work/tpm.log" | grep -q "^cryptenroll --unlock-key-file=$work/keydir/halos-key\.[A-Za-z0-9]* --tpm2-device=auto --tpm2-pcrs= /dev/nvme0n1p3 key=$key\$" || { cat "$work/tpm.log" >&2; exit 1; }
 sed -n 2p "$work/tpm.log" | grep -qx "cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2 /dev/nvme0n1p3" || { cat "$work/tpm.log" >&2; exit 1; }
 sed -n 3p "$work/tpm.log" | grep -q "^cryptenroll --unlock-key-file=.* --wipe-slot=password /dev/nvme0n1p3 key=$key\$" || { cat "$work/tpm.log" >&2; exit 1; }
-if ls /run/halos-key.* > /dev/null 2>&1; then echo "the key file was left" >&2; exit 1; fi
+if ls "$work"/keydir/halos-key.* > /dev/null 2>&1; then echo "the key file was left" >&2; exit 1; fi
 FAKE_TOKEN_FAILS=1 tpm nvme0n1 && { echo "a TPM key that doesn't open the disk passed" >&2; exit 1; }
 grep -q 'wipe-slot' "$work/tpm.log" && { echo "the random key was wiped though the TPM can't open the disk" >&2; exit 1; }
 expect "$work/out" 'the install stops'
 FAKE_ENROLL_FAILS=1 tpm nvme0n1 && { echo "a failed enroll passed" >&2; exit 1; }
 FAKE_WIPE_FAILS=1 tpm nvme0n1 && { echo "a failed wipe of the random key passed" >&2; exit 1; }
 expect "$work/out" "random key couldn't be wiped"
-printf 'not a key\n' | HALOS_CRYPTENROLL="$work/bin/cryptenroll" "$repo/installer/guided/save-tpm" nvme0n1 > "$work/out" 2>&1 && { echo "a bad key passed" >&2; exit 1; }
+printf 'not a key\n' | HALOS_KEY_DIR="$work/keydir" HALOS_CRYPTENROLL="$work/bin/cryptenroll" "$repo/installer/guided/save-tpm" nvme0n1 > "$work/out" 2>&1 && { echo "a bad key passed" >&2; exit 1; }
 tpm 'nvme0n1;x' && { echo "a bad disk name passed" >&2; exit 1; }
 cp "$work/lsblk.orig" "$work/bin/lsblk"
 # save-first-admin: root's marker in the new /var, 0600 in a 0750 folder; a link refuses.

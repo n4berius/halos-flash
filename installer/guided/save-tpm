@@ -15,6 +15,7 @@ say() { echo "halOS: $*" | tee /dev/console 2> /dev/null || echo "halOS: $*"; }
 fail() { say "$*"; say "The TPM couldn't take the disk's key, so the install stops: the disk would not unlock. Check the TPM is on in the firmware settings, or install with the custom partitioning entry."; exit 1; }
 cryptenroll="${HALOS_CRYPTENROLL:-systemd-cryptenroll}"   # test hooks
 cryptsetup="${HALOS_CRYPTSETUP:-cryptsetup}"
+keydir="${HALOS_KEY_DIR:-/run}"
 [[ "$disk" =~ ^[a-z0-9]+$ ]] || fail "no disk named"
 key="$(head -c 100)"; key="${key%$'\n'}"
 [[ "$key" =~ ^[0-9a-f]{64}$ ]] || fail "no key on standard input"
@@ -26,7 +27,7 @@ if [ -z "$part" ]; then
   done
 fi
 [ -n "$part" ] || fail "no encrypted partition on /dev/$disk"
-kf="$(umask 077; mktemp /run/halos-key.XXXXXX)" || fail "no place for the key"
+kf="$(umask 077; mktemp "$keydir/halos-key.XXXXXX")" || fail "no place for the key"
 trap 'rm -f "$kf"' EXIT
 printf '%s' "$key" > "$kf"
 say "binding $part to the TPM"
