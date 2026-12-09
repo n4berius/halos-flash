@@ -142,7 +142,7 @@ func (r *osRun) flashCmd(words []string) {
 // gives (name=) says how to serve it.
 func (r *osRun) flashPull(args []string) {
 	var out bytes.Buffer
-	err := r.halogenRun(io.MultiWriter(r.err, &out), append([]string{"/usr/libexec/halogen/flash-checkpoint", "pull"}, args...)...)
+	err := r.halogenRun(teeKeep{&out, r.err}, append([]string{"/usr/libexec/halogen/flash-checkpoint", "pull"}, args...)...)
 	if err != nil {
 		panic(osExit{1})
 	}
@@ -187,8 +187,21 @@ func (r *osRun) flashCheck(name string) {
 	wasRunning := r.unit("is-active", "--quiet", "halogen.service")
 	wasRunning.Stdout, wasRunning.Stderr = nil, nil
 	running := wasRunning.Run() == nil
-	r.noteSigs()
-	defer signal.Stop(r.sigs)
+	// INT/TERM/HUP end it with 130 once the running step is over, as bash's trap 'exit 130' did:
+	// noted on a channel of its own, and wait leaves them to it (trapping) instead of deciding
+	// by how the child ended (systemd-run may handle a Ctrl-C and exit 0).
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	r.trapping = true
+	defer func() { r.trapping = false }()
+	interrupted := func() {
+		select {
+		case <-sigs:
+			panic(osExit{130})
+		default:
+		}
+	}
 	// From here a write to a closed pipe fails instead of ending halos (Go dies of SIGPIPE on
 	// stdout and stderr otherwise, and runs no deferred clean-up then).
 	pipe := make(chan os.Signal, 1)
@@ -199,21 +212,27 @@ func (r *osRun) flashCheck(name string) {
 		stop.Stdin, stop.Stdout, stop.Stderr = nil, nil, nil
 		stop.Run()
 		if running {
-			r.startQuiet("start")
+			start := r.unit("reset-failed", "halogen.service")
+			start.Stdin, start.Stdout, start.Stderr = nil, nil, nil
+			start.Run()
+			start = r.unit("start", "halogen.service")
+			start.Stdin, start.Stdout, start.Stderr = nil, nil, nil
+			start.Run()
 			r.say("\nHalogen is starting again; follow it with: sudo halos logs")
 		} else {
 			r.say("\nHalogen was not running before the check, so it is left stopped.")
 		}
 	}()
-	r.checkSig()
-	r.exitWith(r.wait(r.unit("stop", "halogen.service")))
-	r.checkSig()
+	interrupted()
+	err := r.wait(r.unit("stop", "halogen.service"))
+	interrupted()
+	r.exitWith(err)
 	// A named unit the clean-up can stop, ended after 3 hours if ppl hangs. Its output comes back
 	// through a pipe with control characters taken out, so the script (run as halogen) never
 	// holds root's terminal and the decoded tokens it prints can't drive it.
-	err := r.halogenRun(r.out, "--unit=halogen-flash-check", "--collect", "-p", "RuntimeMaxSec=3h",
+	err = r.halogenRun(r.out, "--unit=halogen-flash-check", "--collect", "-p", "RuntimeMaxSec=3h",
 		"/usr/libexec/halogen/flash-checkpoint", "check", name)
-	r.checkSig()
+	interrupted()
 	r.exitWith(err)
 }
 
@@ -714,4 +733,17 @@ func (r *osRun) flashRemove(name string) {
 		panic(osExit{1})
 	}
 	r.namesNow()
+}
+
+// teeKeep writes to keep, then to show, whose errors it ignores: like bash's tee, a closed
+// terminal never stops the copy that the command reads its answer from.
+type teeKeep struct {
+	keep *bytes.Buffer
+	show io.Writer
+}
+
+func (t teeKeep) Write(p []byte) (int, error) {
+	t.keep.Write(p)
+	t.show.Write(p)
+	return len(p), nil
 }

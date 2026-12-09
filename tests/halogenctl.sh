@@ -272,7 +272,8 @@ f systemd-run 'case "$*" in
     echo "Downloading..."; echo "name=mine" ;;
   *flash-checkpoint*verify*) echo "verify $*" >> "$FAKE/log" ;;
   *flash-checkpoint\ check-prepare*) echo "prepare $*" >> "$FAKE/log"; [ -z "${FAKE_PREPARE_FAILS:-}" ] || exit 1 ;;
-  *flash-checkpoint\ check*) echo "check $*" >> "$FAKE/log"; echo $'"'"'measured \e[2J'"'"'; [ -z "${FAKE_CHECK_FAILS:-}" ] || exit 1 ;;
+  *flash-checkpoint\ check*) echo "check $*" >> "$FAKE/log"; echo $'"'"'measured \e[2J'"'"'; [ -z "${FAKE_CHECK_FAILS:-}" ] || exit 1
+    if [ -n "${FAKE_CHECK_SLOW:-}" ]; then trap "exit 0" INT; : > "$FAKE/measuring"; sleep 2; fi ;;
 esac'
 fm="$work/fmodels"; mkdir -p "$fm/flash/mine" "$fm/flash/broken" "$fm/flash/partial"
 printf 'repo=someone/Mine-HGN\ncommit=0123456789abcdef\ncheckpoint=model.hgn\nverified=pass\nverified_with=0.19.1\n' > "$fm/flash/mine/halos.info"
@@ -572,6 +573,17 @@ grep -q 'left stopped' "$work/out" || { cat "$work/out" >&2; echo "no word that 
 : > "$work/log"
 if FAKE_CHECK_FAILS=1 "$ctl" flash check mine --yes > "$work/out" 2>&1; then echo "a failed check passed" >&2; exit 1; fi
 grep -q 'start halogen.service' "$work/log" || { echo "Halogen stayed stopped after a failed check" >&2; exit 1; }
+# A TERM to halos (a closed SSH session) or a Ctrl-C the measurement handles itself ends the
+# check with 130 once the measurement is over, as bash's trap did, and Halogen comes back.
+for sig in TERM INT; do
+  : > "$work/log"; rm -f "$work/measuring"
+  FAKE_CHECK_SLOW=1 "$ctl" flash check mine --yes > "$work/out" 2>&1 & pid=$!
+  for _ in $(seq 50); do [ -e "$work/measuring" ] && break; sleep 0.1; done
+  [ -e "$work/measuring" ] || { cat "$work/out" >&2; echo "the slow check didn't start" >&2; exit 1; }
+  kill -s "$sig" "$pid"; rc=0; wait "$pid" || rc=$?
+  [ "$rc" = 130 ] || { cat "$work/out" >&2; echo "a $sig during the check ended with $rc, not 130" >&2; exit 1; }
+  grep -q 'start halogen.service' "$work/log" || { echo "Halogen stayed stopped after a $sig during the check" >&2; exit 1; }
+done
 for bad in official ../mine nothing; do
   if "$ctl" flash check "$bad" --yes > "$work/out" 2>&1; then echo "check took $bad" >&2; exit 1; fi
 done

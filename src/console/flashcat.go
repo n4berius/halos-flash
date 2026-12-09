@@ -1,8 +1,8 @@
 package main
 
 // halOS's list of the Flash checkpoints it knows (files/usr/share/halogen/flash-catalog) and the
-// checkpoint families, as halogenctl read them: the settings screen (settingscmd.go) needs them
-// now, flash later. A line-by-line port of halogenctl's listed, listed_repo, listed_names,
+// checkpoint families, as halogenctl read them, for the settings screen (settingscmd.go) and
+// halos flash (flashcmd.go). A line-by-line port of halogenctl's listed, listed_repo, listed_names,
 // listed_there, first_fetch_done, pull_blocked, pull_listed, flash_family and is_peonist.
 
 import (
