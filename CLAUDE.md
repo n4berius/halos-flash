@@ -488,6 +488,21 @@ name, but allows saying halOS runs Halogen.
   built with gcc and pam-devel in the console stage, 0700): stdin `<user>\0<password>\0`, PAM
   service `halos-console` (`/etc/pam.d`, system-auth), then wheel membership; exit 0 ok, 1 wrong,
   2 not wheel, 3 error. Selftest `kiosk`.
+  The real display (#256, freyja's first boot with setup): kernel notices and systemd's status
+  lines were drawn over setup and the boxes stacked. `sysctl.d/60-halos.conf` has `kernel.printk
+  = 3 4 1 3` (only critical and worse on the console), `system.conf.d/60-halos.conf`
+  `ShowStatus=error` (status lines only for failed units; the serial logs of the VM test lost
+  them too), `udev/rules.d/70-halos-usb-power.rules` keeps AMD xHCI controllers (class 0c0330) at
+  `power/control=on` at add and bind (freyja's c4:00.3 logged "Refused to change power state from
+  D0 to D3hot" every second; that it is xHCI and the rule stops it: freyja), and the kiosk sends
+  `tea.ClearScreen` when the setup step changes and on the first system tick 30 s after the last
+  redraw (`Update` wraps `update`, `repaint`). On `TERM=linux` (`vt` in view.go, the kiosk's unit
+  sets it) the selected tab is reverse video (bold black on the accent was dark grey on blue),
+  a bar's empty part `─` in the dim colour (`░` is a dot pattern in the console font, the border
+  grey is black in 16 colours), corners square and the pointer `>`; tests force `vt = false`.
+  irqbalance is removed from the image: on freyja every affinity write failed ("Permission
+  denied", ~30 IRQs then "unmanaged"), cause not established; unmeasured, put back if a bench
+  shows a difference.
   Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
   [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`
   (stdio JSON-RPC 2.0, protocol versions 2025-11-25 back to 2024-11-05, the client's if known;
@@ -709,7 +724,15 @@ name, but allows saying halOS runs Halogen.
 - Host settings (owner's end state: everything from the console; linux-next): `halos hostname
   [<name>]` (`hostnamectl hostname`, lower-cased; labels of a-z0-9 and dashes, 63 characters, not
   digits only, not localhost), `halos timezone [<Area/City>|list [<start>]]` (`timedatectl
-  set-timezone`, the name must be a file under `/usr/share/zoneinfo`) and `halos network
+  set-timezone`, the name must be a file under `/usr/share/zoneinfo` starting `TZif`; shown from
+  the `/etc/localtime` link first). Both run `restorecon` on `/etc/hostname`/`/etc/localtime`
+  first, and when the daemon is refused for rights (`refusedByRights`: access denied, not allowed,
+  permission denied, read-only; any other refusal stands) halos writes `/etc/hostname`
+  (`writeReplace`, which now fsyncs the file and folder) plus `hostnamectl --transient hostname`,
+  or links `/etc/localtime` (`../usr/share/zoneinfo/<zone>`, a temporary name of its own renamed
+  over it), relabels and says why (#256: on freyja after Anaconda's bootc install hostnamed said
+  "Not allowed to update /etc/hostname" and timedated "Access denied"; cause not established,
+  the AVC check is the owner's). Hooks `HALOS_LOCALTIME`, `HALOS_RESTORECON`. And `halos network
   [dhcp|static <addr>/<prefix> <gateway> [<dns>,...]] [--device <dev>] [--yes]`
   (`src/console/hostcmd.go`; hooks `HALOS_HOSTNAMECTL`, `_TIMEDATECTL`, `_NMCLI`, `_HOSTNAME_FILE`,
   `_ZONEINFO`, `_PROC_NET`, `_NET_WAIT_MS`). network changes the IPv4 settings of the active

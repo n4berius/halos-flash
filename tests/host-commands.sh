@@ -18,10 +18,10 @@ fail() { echo "FAIL: $*"; [ ! -f "$work/out" ] || cat "$work/out"; exit 1; }
 ok() { echo "ok: $*"; }
 
 f hostnamectl 'echo "hostnamectl $*" >> "$FAKE/log"
-[ -z "${FAKE_HOSTNAMECTL_FAILS:-}" ] || { echo "Failed to set static hostname: Access denied" >&2; exit 1; }
+[ -z "${FAKE_HOSTNAMECTL_FAILS:-}" ] || { echo "Could not set static hostname: $FAKE_HOSTNAMECTL_FAILS" >&2; exit 1; }
 [ "$1" = hostname ] && echo "$2" > "$FAKE/hostname"'
 f timedatectl 'echo "timedatectl $*" >> "$FAKE/log"
-[ -z "${FAKE_TIMEDATECTL_FAILS:-}" ] || [ "$1" != set-timezone ] || { echo "Failed to set time zone: Access denied" >&2; exit 1; }
+[ -z "${FAKE_TIMEDATECTL_FAILS:-}" ] || [ "$1" != set-timezone ] || { echo "Failed to set time zone: $FAKE_TIMEDATECTL_FAILS" >&2; exit 1; }
 case "$1" in
   show) case "$3" in Timezone) cat "$FAKE/tz" ;; NTPSynchronized) echo yes ;; esac ;;
   list-timezones) printf "Europe/Berlin\nEurope/London\nUTC\n" ;;
@@ -73,7 +73,7 @@ reset_nm() {
   printf 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nenp1s0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n' > "$work/net/route"
   : > "$work/net/arp"; : > "$work/log"
 }
-echo old-name > "$work/hostname"; echo UTC > "$work/tz"; : > "$work/zoneinfo/Europe/Berlin"; : > "$work/zoneinfo/UTC"
+echo old-name > "$work/hostname"; echo UTC > "$work/tz"; printf 'TZif2' > "$work/zoneinfo/Europe/Berlin"; printf 'TZif2' > "$work/zoneinfo/UTC"; echo '# leap seconds' > "$work/zoneinfo/leapseconds"
 export PATH="$work/bin:$PATH" HALOS_HISTORY="$work/history" SUDO_USER=owner \
   HALOS_HOSTNAME_FILE="$work/hostname" HALOS_ZONEINFO="$work/zoneinfo" HALOS_LOCALTIME="$work/etc/localtime" HALOS_PROC_NET="$work/net" HALOS_NET_WAIT_MS=300
 reset_nm
@@ -105,16 +105,19 @@ ok "hostname"
 # hostnamed refuses (a real machine: "Not allowed to update /etc/hostname"): halos writes the file
 # itself, labels it again and still says why.
 : > "$work/log"
-FAKE_HOSTNAMECTL_FAILS=1 "$ctl" hostname other > "$work/out" 2>&1 || fail "a hostnamectl refusal falls back to writing the file"
+FAKE_HOSTNAMECTL_FAILS="Access denied" "$ctl" hostname other > "$work/out" 2>&1 || fail "a hostnamectl refusal falls back to writing the file"
 [ "$(cat "$work/hostname")" = other ] || fail "the file has the new name"
 grep -q 'Access denied' "$work/out" || fail "hostnamectl's reason is shown"
 grep -q "^restorecon $work/hostname\$" "$work/log" || fail "the file is labelled again"
 grep -q 'hostnamectl --transient hostname other' "$work/log" || fail "the running name is set too"
 grep -q 'hostname  ai-box -> other' "$work/history" || fail "the fallback is in the history"
+# A refusal of the name itself (not of the rights) stands: nothing is written.
+FAKE_HOSTNAMECTL_FAILS="Invalid static hostname" "$ctl" hostname fourth > "$work/out" 2>&1 && fail "hostnamed's own refusal is kept"
+[ "$(cat "$work/hostname")" = other ] || fail "nothing was written after hostnamed's own refusal"
 # Neither works: nothing changes, and both reasons are said.
 mkdir "$work/ro"; echo other > "$work/ro/hostname"; chmod 555 "$work/ro"
 if [ "$(id -u)" != 0 ]; then
-  FAKE_HOSTNAMECTL_FAILS=1 HALOS_HOSTNAME_FILE="$work/ro/hostname" "$ctl" hostname third > "$work/out" 2>&1 && fail "both failing fails"
+  FAKE_HOSTNAMECTL_FAILS="Access denied" HALOS_HOSTNAME_FILE="$work/ro/hostname" "$ctl" hostname third > "$work/out" 2>&1 && fail "both failing fails"
   grep -q 'nothing changed' "$work/out" && grep -q 'Access denied' "$work/out" || fail "both reasons are said"
 fi
 chmod 755 "$work/ro"
@@ -124,16 +127,19 @@ chmod 755 "$work/ro"
 "$ctl" timezone > "$work/out" && grep -q '^Time zone: UTC' "$work/out" && grep -q 'synchronised' "$work/out" || fail "timezone shows the zone"
 "$ctl" timezone Europe/Berlin > "$work/out" && [ "$(cat "$work/tz")" = Europe/Berlin ] || fail "timezone sets it"
 "$ctl" timezone list europe > "$work/out" && [ "$(wc -l < "$work/out")" = 2 ] || fail "timezone list filters by its start"
-for bad in Europe/Nowhere ../etc/passwd 'Europe/../../x' 'Europe Berlin' -UTC; do
+for bad in Europe/Nowhere ../etc/passwd 'Europe/../../x' 'Europe Berlin' -UTC leapseconds; do
   if "$ctl" timezone "$bad" > "$work/out" 2>&1; then fail "timezone took $bad"; fi
 done
 # timedated refuses (a real machine: "Access denied"): halos points the link at the zone itself.
 : > "$work/log"
-FAKE_TIMEDATECTL_FAILS=1 "$ctl" timezone UTC > "$work/out" 2>&1 || fail "a timedatectl refusal falls back to the link"
+FAKE_TIMEDATECTL_FAILS="Access denied" "$ctl" timezone UTC > "$work/out" 2>&1 || fail "a timedatectl refusal falls back to the link"
 [ "$(readlink "$work/etc/localtime")" = ../zoneinfo/UTC ] || fail "the link points at the zone: $(readlink "$work/etc/localtime")"
 grep -q 'Access denied' "$work/out" || fail "timedatectl's reason is shown"
 grep -q "^restorecon $work/etc/localtime\$" "$work/log" || fail "the link is labelled again"
 [ -z "$(find "$work/etc" -name '.#*')" ] || fail "no temporary link is left"
+"$ctl" timezone > "$work/out" && grep -q '^Time zone: UTC' "$work/out" || fail "the zone shown is the link's"
+FAKE_TIMEDATECTL_FAILS="Invalid or not installed time zone" "$ctl" timezone Europe/Berlin > "$work/out" 2>&1 && fail "timedated's own refusal is kept"
+[ "$(readlink "$work/etc/localtime")" = ../zoneinfo/UTC ] || fail "the link didn't move after timedated's own refusal"
 ok "timezone"
 
 # --- network ---

@@ -179,7 +179,7 @@ func (m *model) viewHistory(h int) string {
 	var tabs []string
 	for i, r := range histRanges {
 		if i == m.hRange {
-			tabs = append(tabs, lipgloss.NewStyle().Background(cAccent).Foreground(lipgloss.Color("#0B1220")).Bold(true).Render(" "+r.Name+" "))
+			tabs = append(tabs, sSelected().Render(" "+r.Name+" "))
 		} else {
 			tabs = append(tabs, sDim.Render(" "+r.Name+" "))
 		}

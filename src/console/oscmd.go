@@ -1334,6 +1334,9 @@ func writeReplace(path string, b []byte) error {
 	if err == nil {
 		err = f.Chmod(0o644)
 	}
+	if err == nil {
+		err = f.Sync() // a power cut right after must not leave an empty file
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -1342,8 +1345,13 @@ func writeReplace(path string, b []byte) error {
 	}
 	if err != nil {
 		os.Remove(f.Name())
+		return err
 	}
-	return err
+	if d, derr := os.Open(filepath.Dir(path)); derr == nil { // the rename itself, on disk
+		d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 func (r *osRun) historyCmd() {

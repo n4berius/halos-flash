@@ -221,3 +221,27 @@ func TestKioskRepaints(t *testing.T) {
 		}
 	}
 }
+
+// On the Linux text console (TERM=linux) the screens use only characters its font has and reverse
+// video for the selected tab.
+func TestTextConsoleGlyphs(t *testing.T) {
+	old := vt
+	defer func() { vt = old }()
+	for _, plain := range []bool{false, true} {
+		vt = plain
+		m := newModel(context.Background(), Config{})
+		m.w, m.h = 140, 40
+		out := m.render()
+		for _, r := range []string{"▸", "░", "╭", "╰"} {
+			if strings.Contains(out, r) == plain {
+				t.Fatalf("vt=%v: %q shown=%v", plain, r, !plain)
+			}
+		}
+		if plain && !strings.Contains(m.titleBar(), "\x1b[1;7m") && !strings.Contains(m.titleBar(), "\x1b[7;1m") {
+			t.Fatalf("the selected tab isn't in reverse video: %q", m.titleBar())
+		}
+	}
+}
+
+// The tests draw the screens as a full terminal shows them, whatever TERM the test runs under.
+func init() { vt = false }

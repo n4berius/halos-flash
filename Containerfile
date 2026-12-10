@@ -43,6 +43,10 @@ ARG HALOGEN_35B_SHA256
 # No btop, nvtop, htop, amd-smi, rocm-smi, tmux or vim (owner's choice, image-slimming report): the
 # console (halos console) shows CPU, memory, GPU, disks and network, reading the GPU from sysfs, and
 # Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
+# No irqbalance: on the first Strix Halo machine it failed to move every interrupt it tried ("Cannot
+# change IRQ N affinity: Permission denied", then "now unmanaged", about 30 pairs at each boot) and so
+# only filled the warnings log. The kernel spreads the NVMe's queues itself; the rest (GPU, NPU, one
+# network port) are few. Not measured: put it back if a bench on freyja shows a difference.
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
       pciutils usbutils nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
@@ -62,12 +66,12 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       passim flatpak-session-helper iptables-services zram-generator \
       'nfs*-utils' nfs-common-utils rpcbind gssproxy quota quota-nls squashfs-tools \
       ntfs-3g-libs ntfs-3g-system-compression unzip whois-nls mkpasswd pinentry \
-      libibverbs rdma-core-common vim-minimal vim-data man-db groff-base && \
+      libibverbs rdma-core-common vim-minimal vim-data man-db groff-base irqbalance && \
     dnf clean all && \
     rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf && \
     rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli console-login-helper-messages-profile && \
     ls /usr/lib/firmware/rtl_nic > /dev/null && \
-    for p in atheros-firmware realtek-firmware mt7xxx-firmware wireless-regdb libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
+    for p in atheros-firmware realtek-firmware mt7xxx-firmware wireless-regdb libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal irqbalance; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
     python3 -I -c 'import curses' && \

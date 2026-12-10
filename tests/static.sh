@@ -519,6 +519,12 @@ if grep -rhE '^\s*-?\s*uses:' .github/workflows | grep -vE 'uses: [^@ ]+@[0-9a-f
 fi
 echo "ok: actions are pinned to commits"
 grep -qx 'dev.tty.legacy_tiocsti = 0' files/usr/lib/sysctl.d/60-halos.conf || { echo "60-halos.conf lost dev.tty.legacy_tiocsti = 0" >&2; exit 1; }
+# The display is the console's: kernel notices and systemd's status lines stay off it (#256).
+grep -qx 'kernel.printk = 3 4 1 3' files/usr/lib/sysctl.d/60-halos.conf || { echo "60-halos.conf lost kernel.printk = 3 4 1 3" >&2; exit 1; }
+grep -qx 'ShowStatus=error' files/usr/lib/systemd/system.conf.d/60-halos.conf || { echo "system.conf.d/60-halos.conf lost ShowStatus=error" >&2; exit 1; }
+grep -q '^ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x1022", ATTR{class}=="0x0c0330", ATTR{power/control}="on"$' files/usr/lib/udev/rules.d/70-halos-usb-power.rules \
+  || { echo "70-halos-usb-power.rules changed: it must run at add and bind (the xhci driver turns power management on when it binds)" >&2; exit 1; }
+echo "ok: the display stays the console's"
 # shellcheck disable=SC2016 # the literal text in build.sh
 grep -q -- '--label "io.github.n4berius.halos.edition=$VARIANT"' scripts/build.sh || { echo "build.sh lost the edition label halos reads" >&2; exit 1; }
 # Every system unit halOS installs to start on its own is enabled in the image.

@@ -175,6 +175,9 @@ func (r *osRun) setHostName(want string) error {
 	if err == nil {
 		return nil
 	}
+	if !refusedByRights(err) { // any other refusal is hostnamed's own check: it stands
+		return fmt.Errorf("hostnamectl refused it, so nothing changed: %v", err)
+	}
 	if werr := writeReplace(r.hostFile, []byte(want+"\n")); werr != nil {
 		return fmt.Errorf("hostnamectl refused it (%v), and writing %s failed too (%v), so nothing changed", err, r.hostFile, werr)
 	}
@@ -195,6 +198,9 @@ func (r *osRun) setTimeZone(want string) error {
 	if err == nil {
 		return nil
 	}
+	if !refusedByRights(err) {
+		return fmt.Errorf("timedatectl refused it, so nothing changed: %v", err)
+	}
 	if lerr := r.linkZone(want); lerr != nil {
 		return fmt.Errorf("timedatectl refused it (%v), and pointing %s at the zone failed too (%v), so nothing changed", err, r.localtime, lerr)
 	}
@@ -203,16 +209,34 @@ func (r *osRun) setTimeZone(want string) error {
 	return nil
 }
 
+// refusedByRights: the daemon was refused (D-Bus, polkit, SELinux or the file system), not the
+// value. Only then does halos do the change itself, so the daemons' own checks still stand.
+func refusedByRights(err error) bool {
+	m := strings.ToLower(err.Error())
+	for _, s := range []string{"access denied", "not allowed", "permission denied", "read-only file system"} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *osRun) linkZone(want string) error {
 	dir := filepath.Dir(r.localtime)
 	target, err := filepath.Rel(dir, filepath.Join(r.zoneinfo, want)) // ../usr/share/zoneinfo/<zone>
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, ".#"+filepath.Base(r.localtime)+".halos")
-	os.Remove(tmp)
-	if err := os.Symlink(target, tmp); err != nil {
-		return err
+	var tmp string
+	for try := 0; ; try++ { // a name of its own: two changes at once never take each other's
+		tmp = filepath.Join(dir, fmt.Sprintf(".#%s.halos%d-%d", filepath.Base(r.localtime), os.Getpid(), time.Now().UnixNano()))
+		err := os.Symlink(target, tmp)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) || try > 5 {
+			return err
+		}
 	}
 	if err := os.Rename(tmp, r.localtime); err != nil {
 		os.Remove(tmp)
@@ -233,6 +257,30 @@ func (r *osRun) relabel(path string) {
 	_ = exec.Command(r.restorecon, path).Run()
 }
 
+// isZoneFile: a compiled time zone (it starts with TZif). zoneinfo also holds text files
+// (leapseconds, zone.tab) that a name check alone would take.
+func isZoneFile(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, 4)
+	n, _ := f.Read(b)
+	return n == 4 && string(b) == "TZif"
+}
+
+// zoneNow: the zone /etc/localtime points at (what timedated reads too; timedated itself may
+// still hold the old one for a while after halos changed the link), else timedated's answer.
+func (r *osRun) zoneNow(show func(string) string) string {
+	if t, err := os.Readlink(r.localtime); err == nil {
+		if _, z, ok := strings.Cut(t, "zoneinfo/"); ok && validTimeZone(z) {
+			return z
+		}
+	}
+	return show("Timezone")
+}
+
 // --- time zone --------------------------------------------------------------------------------
 
 func (r *osRun) timezoneCmd(words []string) {
@@ -240,7 +288,7 @@ func (r *osRun) timezoneCmd(words []string) {
 		out, _ := exec.Command(r.timedatectl, "show", "-p", p, "--value").Output()
 		return cut(clean(strings.TrimSpace(string(out))), 60)
 	}
-	now := show("Timezone")
+	now := r.zoneNow(show)
 	if len(words) == 0 {
 		r.say("Time zone: %s", or(now, "UTC"))
 		sync := show("NTPSynchronized")
@@ -275,7 +323,7 @@ func (r *osRun) timezoneCmd(words []string) {
 	if !validTimeZone(want) {
 		r.die("%q isn't a time zone name: such as Europe/Berlin, America/New_York or UTC", cut(clean(want), 70))
 	}
-	if fi, err := os.Stat(filepath.Join(r.zoneinfo, want)); err != nil || !fi.Mode().IsRegular() {
+	if fi, err := os.Stat(filepath.Join(r.zoneinfo, want)); err != nil || !fi.Mode().IsRegular() || !isZoneFile(filepath.Join(r.zoneinfo, want)) {
 		r.die("there is no time zone %s (sudo halos timezone list shows them)", want)
 	}
 	if want == now {

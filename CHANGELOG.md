@@ -17,7 +17,10 @@ it promotes.
   "Refused to change power state from D0 to D3hot" message about once a second on Strix Halo.
   The host name and time zone steps work again where hostnamed or timedated refuse the change
   ("Not allowed to update /etc/hostname", "Access denied"): halos then writes `/etc/hostname` or
-  the `/etc/localtime` link itself and says so.
+  the `/etc/localtime` link itself and says so. The selected tab and the gauges are readable on
+  the machine's own display (reverse video, plain lines instead of a dot pattern). irqbalance is
+  no longer in the image: on Strix Halo it only filled the warnings log with "Cannot change IRQ
+  affinity: Permission denied" at every boot.
 - The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
   shows they were built by the release workflow from the commit the release's tag names.
