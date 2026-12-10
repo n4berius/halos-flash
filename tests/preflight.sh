@@ -39,20 +39,22 @@ mkdir -p "$work/models/npu" "$work/models/decider"; run > /dev/null
 rmdir "$work/models/decider"; ln -s "$work/elsewhere" "$work/models/decider"; expect_fail "a link in place of an own-checkpoint folder"
 rm "$work/models/decider"; rmdir "$work/models/npu"; ln -s "$work/elsewhere" "$work/models/npu"; expect_fail "a link in place of the NPU models folder"
 rm "$work/models/npu"
-# Links where Halogen loads files from (the official names, the tokenizer, anything under npu),
+# Links where Halogen loads files from (the official folder and its files, the tokenizer, anything under npu),
 # or anything but files and folders there, stop the start.
-mkdir -p "$work/models/npu/embed" "$work/models/tokenizer"; : > "$work/models/npu/embed/a.hnpw"; : > "$work/models/tokenizer/tokenizer.json"; run > /dev/null
-ln -s "$work/elsewhere" "$work/models/qwen38-flash-next-ngram.hgn"; expect_fail "a link at an official file"; rm "$work/models/qwen38-flash-next-ngram.hgn"
-ln -s "$work/elsewhere" "$work/models/qwen38-flash-next-drafter-r2.hgn"; expect_fail "a link at the draft head"; rm "$work/models/qwen38-flash-next-drafter-r2.hgn"
-ln -s "$work/elsewhere" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; expect_fail "a link at the -ht4 draft head"; rm "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+od="$work/models/flash/qwen3.8-flash-next"
+mkdir -p "$work/models/npu/embed" "$od/tokenizer"; : > "$work/models/npu/embed/a.hnpw"; : > "$od/tokenizer/tokenizer.json"; run > /dev/null
+ln -s "$work/elsewhere" "$od/qwen38-flash-next-ngram.hgn"; expect_fail "a link at an official file"; rm "$od/qwen38-flash-next-ngram.hgn"
+ln -s "$work/elsewhere" "$od/qwen38-flash-next-drafter-r2.hgn"; expect_fail "a link at the draft head"; rm "$od/qwen38-flash-next-drafter-r2.hgn"
+ln -s "$work/elsewhere" "$od/qwen38-flash-next-drafter-r2-ht4.hgn"; expect_fail "a link at the -ht4 draft head"; rm "$od/qwen38-flash-next-drafter-r2-ht4.hgn"
 ln -s "$work/elsewhere" "$work/models/npu/embed/b.hnpw"; expect_fail "a link inside the NPU folder"; rm "$work/models/npu/embed/b.hnpw"
 mkfifo "$work/models/npu/embed/fifo"; expect_fail "a FIFO inside the NPU folder"; rm "$work/models/npu/embed/fifo"
-ln -s "$work/elsewhere" "$work/models/tokenizer/merges.txt"; expect_fail "a link inside the tokenizer folder"; rm "$work/models/tokenizer/merges.txt"
+ln -s "$work/elsewhere" "$od/tokenizer/merges.txt"; expect_fail "a link inside the tokenizer folder"; rm "$od/tokenizer/merges.txt"
+mv "$od" "$work/od-aside"; ln -s "$work/elsewhere" "$od"; expect_fail "a link in place of the official folder"; rm "$od"; mv "$work/od-aside" "$od"
 # A folder that can't be listed hides what is in it (a link at a listed name, say).
 # (Empty here: this test may run as root, who would list it anyway.)
 mkdir -p "$work/models/npu/hidden"; chmod 0111 "$work/models/npu/hidden"
 expect_fail "an NPU folder that can't be listed"; chmod 0755 "$work/models/npu/hidden"; rm -rf "$work/models/npu/hidden"
-run > /dev/null; rm -rf "$work/models/npu" "$work/models/tokenizer"
+run > /dev/null; rm -rf "$work/models/npu" "$od/tokenizer"
 : > "$work/models/LFM"; expect_fail "a file in place of an own-checkpoint folder"; rm "$work/models/LFM"
 rm "$work/dev/accel/accel0"; expect_fail "a missing NPU"
 touch "$work/dev/accel/accel0"
@@ -72,7 +74,8 @@ if grep -q 'already in use' <<< "$out" || ! grep -q 'by the running server' <<< 
 fi
 echo "ok: GTT held by the running server is not a warning"
 # An adapters/ folder beside the official checkpoint or an own one (Halogen 0.21.0 would read it).
-mkdir "$work/models/adapters"; expect_fail "an adapters folder beside the official checkpoint"; rmdir "$work/models/adapters"
+mkdir "$work/models/adapters"; expect_fail "an adapters folder at the top of the models"; rmdir "$work/models/adapters"
+mkdir "$od/adapters"; expect_fail "an adapters folder beside the official checkpoint"; rmdir "$od/adapters"
 mkdir -p "$work/models/flash/mine/adapters"; expect_fail "an adapters folder beside an own checkpoint"
 rmdir "$work/models/flash/mine/adapters"; ln -s "$work/elsewhere" "$work/models/flash/mine/adapters"; expect_fail "a link named adapters beside an own checkpoint"
 rm "$work/models/flash/mine/adapters"; run > /dev/null; echo "ok: an own checkpoint without adapters passes"

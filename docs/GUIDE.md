@@ -176,6 +176,7 @@ console works in the same way as `sudo halos settings`, with these differences:
 | `/usr/share/halogen` | Locked settings and the list of allowed options | Rebuild only (read-only) |
 | `/srv/models` | Flash weights and NPU models, about 130 GB (about 120 GB without the NPU), on their own volume | The first boot downloads them |
 | `/srv/logs/halogen` | Halogen's request records, when they are on: only counts, unless you choose text | `sudo halos records` ([how](#request-records)) |
+| `/srv/models/flash/qwen3.8-flash-next` | The official Flash checkpoint: the checkpoint, its lookup table, its draft head, the vision tower and the tokenizer, about 118 GB | The download at each start |
 | `/srv/models/flash` | Your own Flash checkpoints, about 60 to 110 GB each | `sudo halos flash pull` ([how](#your-own-flash-checkpoint)) |
 | BIOS | UMA frame buffer at its explicit minimum, not Auto; the newest firmware | Set it by hand |
 
@@ -223,6 +224,16 @@ the record of the new version, so a new version downloads only the NPU files tha
 rollback to a version that also uses one folder downloads only the files that are different. A
 rollback to an image from before the single folder (the 0.18.23 releases and earlier) downloads
 all its NPU models again, about 15 GB.
+
+The official Flash files are in `/srv/models/flash/qwen3.8-flash-next`. Before, they were at the
+top of `/srv/models`. The first start after the update moves them into that folder. halOS does
+not download or copy them, and does not check them again. An image from before this change looks
+for the files at the top of `/srv/models`. Thus a rollback to such an image downloads them again,
+about 118 GB. To prevent this, move the files back before you restart on the old image:
+
+```
+sudo runuser -u halogen -- sh -c 'cd /srv/models/flash/qwen3.8-flash-next && mv -n qwen38-* tokenizer /srv/models/ && rm -rf .cache && cd .. && rmdir qwen3.8-flash-next'
+```
 
 ### Signed images
 
@@ -1134,14 +1145,16 @@ Peonist's own checkpoint, and you can add builds from other people (third-party 
 
 | Family | Peonist's checkpoint | Get it | Choose it | Model name for apps |
 |---|---|---|---|---|
-| `flash-next` (Qwen3.8-Flash-Next) | the official files, always on disk | the download at each start | `flash use flash-next` | `halogen-qwen3.8-flash-next` |
+| `flash-next` (Qwen3.8-Flash-Next) | the official files in `qwen3.8-flash-next`, always on disk | the download at each start | `flash use flash-next` | `halogen-qwen3.8-flash-next` |
 | `35b-a3b` (Qwen4-35B-A3B) | `qwen4-35b-a3b` | `flash pull 35b-a3b` | `flash use 35b-a3b` | `halogen-qwen4-35b-a3b` |
 | `27b` (Qwen3.8-27B) | `qwen3.8-27b` | `flash pull 27b` | `flash use 27b` | `halogen-qwen3.8-27b` |
 
 `flash pull <repository>` adds a third-party checkpoint. halOS puts it in a family from the model
 name inside its file, as Halogen does to choose its engine. `sudo halos flash list` shows the
 checkpoints by family, and shows which ones are Peonist's. All of them stay in
-`/srv/models/flash/<name>/`. `flash use <name>` chooses a third-party checkpoint.
+`/srv/models/flash/<name>/`. The official files are in the same folder, in
+`/srv/models/flash/qwen3.8-flash-next/`. halOS keeps that folder. `flash use <name>` chooses a
+third-party checkpoint.
 
 **The model name follows the checkpoint.** Apps ask for a model by its name (`/v1/models` lists
 it). halOS gives Halogen the name of the checkpoint that it serves:
@@ -1257,7 +1270,9 @@ Things to know for every checkpoint of your own:
 - **The model name in the file.** Since 0.21.0, Halogen reads the model name inside a checkpoint
   file and refuses a name that it doesn't know. Then the check after the update fails, and halOS
   serves the official checkpoint. `sudo halos status` tells you this.
-- **Where things live.** Checkpoints are in `/srv/models/flash/<name>/`. The choice is in
+- **Where things live.** Checkpoints are in `/srv/models/flash/<name>/`, and the official files
+  are in `/srv/models/flash/qwen3.8-flash-next/`. The name `qwen3.8-flash-next` is for the
+  official files only: `flash pull --as` refuses it. The choice is in
   `/srv/configs/flash-checkpoint`, which only `halos flash use` writes. You can't set
   `HALOGEN_CHECKPOINT` in `halogen.env`.
 - **Disk activity.** Downloads and checks read from the disk while Halogen continues to serve.
@@ -1415,7 +1430,7 @@ sudo halos flash pull someone/Some-Flash-HGN --revision <commit> --as mine
   changes. To use the draft head file from the repository, run
   `sudo halos flash drafter <name> <file>`. To use the draft head inside the checkpoint, run
   `sudo halos flash drafter <name> off`. To use the draft head of Halogen 0.20.6
-  (`qwen38-flash-next-drafter-r2.hgn`, if it is still in `/srv/models`), run
+  (`qwen38-flash-next-drafter-r2.hgn`, if it is still in `/srv/models/flash/qwen3.8-flash-next`), run
   `sudo halos flash drafter <name> official-r2`. If you do not give `<name>`, the command
   sets the checkpoint that Halogen serves. Compare the speed with `sudo halos bench`. A
   checkpoint with a quality sidecar keeps its sidecar and its own draft head. halOS uses the

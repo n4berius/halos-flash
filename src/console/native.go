@@ -296,6 +296,9 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 	}
 	h.Flash.Saved = cut(saved, 80)
 	h.Flash.Chosen = h.Flash.Saved
+	if saved == officialName { // the official files' folder: render-config serves the official one
+		h.Flash.Chosen = "official"
+	}
 	if saved == "auto" {
 		h.Flash.ByMemory = true
 		h.Flash.Chosen = "official"

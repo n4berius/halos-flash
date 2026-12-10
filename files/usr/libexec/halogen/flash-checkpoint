@@ -19,6 +19,11 @@ state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 # shellcheck disable=SC1090
 . "$release"
 
+# The official Flash-Next files (the checkpoint, its lookup table, draft head, vision tower and
+# tokenizer) live in a folder of their own beside yours; the fetch keeps it, and no pull, removal
+# or choice here touches it.
+official_name=qwen3.8-flash-next
+official_dir="$models/flash/$official_name"
 table=qwen38-flash-next-ngram.hgn
 vision=qwen38-flash-next-vision.hgn
 vision27=qwen38-27b-vision.hgn
@@ -75,13 +80,14 @@ drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-${HALOGEN_CONFIGS_DIR:-/srv/confi
 # under auto); empty for the official one or when render-config can't tell.
 served_name() {
   "${HALOGEN_RENDER:-/usr/libexec/halogen/render-config}" --show 2> /dev/null \
-    | sed -n 's|^HALOGEN_CHECKPOINT=/models/flash/\([A-Za-z0-9._-]*\)/.*|\1|p' | tail -n 1 || true
+    | sed -n 's|^HALOGEN_CHECKPOINT=/models/flash/\([A-Za-z0-9._-]*\)/.*|\1|p' | tail -n 1 | grep -vxF "$official_name" || true
 }
 valid_name() {
   case "$1" in [A-Za-z0-9]*) ;; *) return 1 ;; esac
   # off and official-r2 are flash drafter choices, auto and the family names (flash-next, 27b,
   # 35b-a3b) flash use ones: a checkpoint of that name would be read as one.
-  case "$1" in *[!A-Za-z0-9._-]*|official|off|official-r2|auto|flash-next|27b|35b-a3b) return 1 ;; esac
+  # qwen3.8-flash-next is the official files' folder.
+  case "$1" in *[!A-Za-z0-9._-]*|official|off|official-r2|auto|flash-next|27b|35b-a3b|qwen3.8-flash-next) return 1 ;; esac
 }
 case "${1:-}" in
   use|remove|drafter|convert-clear) ;;
@@ -211,7 +217,7 @@ model_id_of() {
   timeout 5 head -c 104 -- "$1" 2>/dev/null | tail -c 64 | tr -d '\0'
 }
 # The model families Halogen serves from one image, each from Peonist (official) or a third party:
-#   flash-next  Qwen3.8-Flash-Next (the official files at the top of /srv/models)
+#   flash-next  Qwen3.8-Flash-Next (the official files in /srv/models/flash/qwen3.8-flash-next)
 #   27b         Qwen3.8-27B (0.21.0; Peonist's is flash pull 27b): no lookup table, no draft head
 #               file, its vision tower qwen38-27b-vision.hgn
 #   35b-a3b     Qwen4-35B-A3B (0.22.0; Peonist's is flash pull 35b-a3b): its lookup table and
@@ -251,31 +257,42 @@ is_drafter_name() { [[ "$1" =~ ^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$ ]]; 
 # repositories ship only a chat template and settings there (Signal-3.8-Flash-Next-HGN-v2 does):
 # the vocabulary files then come from the official tokenizer, the model's own, and the
 # repository's chat template and settings stay. A folder with none at all gets the official one.
+# After copying the official tokenizer: only plain files and folders may have come along (a
+# download writing the official folder at the same time could have swapped one for a link after
+# the check before the copy). Anything else is removed and the copy refused.
+copied_plain() {
+  local odd
+  odd="$(find "$1" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print -quit 2>/dev/null)" || odd=x
+  [ -z "$odd" ] && return 0
+  rm -rf -- "$1"; echo "The official tokenizer changed while it was copied (a download is running?); try again once it is done." >&2
+  return 1
+}
 fill_tokenizer() {
   local dir="$1" f added=""
   [ ! -L "$dir/tokenizer" ] || { echo "$dir/tokenizer is a link; pull it again." >&2; return 1; }
   [ ! -f "$dir/tokenizer/tokenizer.json" ] || return 0
   # The official tokenizer's files are copied into the checkpoint, where the next download
   # container can read them: a link among them could point at something private.
-  if [ -L "$models/tokenizer" ] || [ -n "$(find "$models/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
-    echo "The official tokenizer folder holds a link; download it again (sudo rm -r $models/tokenizer, then sudo halos restart)." >&2; return 1
+  if [ -L "$official_dir/tokenizer" ] || [ -n "$(find "$official_dir/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
+    echo "The official tokenizer folder holds a link; download it again (sudo rm -r $official_dir/tokenizer, then sudo halos restart)." >&2; return 1
   fi
-  [ -f "$models/tokenizer/tokenizer.json" ] || { echo "The official tokenizer is missing; let the download finish (sudo halos fetch-logs)." >&2; return 1; }
-  if [ ! -d "$dir/tokenizer" ]; then cp -r -P "$models/tokenizer" "$dir/tokenizer" || return 1; return 0; fi
+  [ -f "$official_dir/tokenizer/tokenizer.json" ] || { echo "The official tokenizer is missing; let the download finish (sudo halos fetch-logs)." >&2; return 1; }
+  if [ ! -d "$dir/tokenizer" ]; then cp -r -P "$official_dir/tokenizer" "$dir/tokenizer" || return 1; copied_plain "$dir/tokenizer"; return; fi
   # A repository with a vocabulary of its own says it differs from the official one: halOS
   # can't build its tokenizer.json, and mixing the two would tokenize wrongly without a word.
   # Files identical to the official ones are the copies an earlier check added.
   for f in "$dir"/tokenizer/vocab.json "$dir"/tokenizer/merges.txt "$dir"/tokenizer/tokenizer.model "$dir"/tokenizer/*.tiktoken; do
-    if [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$models/tokenizer/$(basename "$f")" ] \
-       && [ "$(sha256sum < "$f")" = "$(sha256sum < "$models/tokenizer/$(basename "$f")")" ]; then continue; fi
+    if [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$official_dir/tokenizer/$(basename "$f")" ] \
+       && [ "$(sha256sum < "$f")" = "$(sha256sum < "$official_dir/tokenizer/$(basename "$f")")" ]; then continue; fi
     if [ -e "$f" ] || [ -L "$f" ]; then
       echo "Its tokenizer/ has a vocabulary of its own ($(basename "$f")) but no tokenizer.json, which halOS can't build." >&2
       return 1
     fi
   done
   for f in tokenizer.json vocab.json merges.txt; do
-    if [ -f "$models/tokenizer/$f" ] && [ ! -e "$dir/tokenizer/$f" ] && [ ! -L "$dir/tokenizer/$f" ]; then
-      cp -P "$models/tokenizer/$f" "$dir/tokenizer/$f" || return 1
+    if [ -f "$official_dir/tokenizer/$f" ] && [ ! -e "$dir/tokenizer/$f" ] && [ ! -L "$dir/tokenizer/$f" ]; then
+      cp -P "$official_dir/tokenizer/$f" "$dir/tokenizer/$f" || return 1
+      if [ -L "$dir/tokenizer/$f" ] || [ ! -f "$dir/tokenizer/$f" ]; then rm -rf -- "${dir:?}/tokenizer/$f"; echo "The official tokenizer changed while it was copied; try again." >&2; return 1; fi
       added+=" $f"
     fi
   done
@@ -373,10 +390,10 @@ get_corpus() {
 # ships. The prose goes to the terminal; the --json object to $1.
 ppl() {
   local json="$1" mode="$2"; shift 2
-  if ! plain_dir "$check_dir" || ! plain_dir "$models/tokenizer"; then die "$check_dir or $models/tokenizer isn't a plain folder under $models (a link stands in its path)."; fi
+  if ! plain_dir "$check_dir" || ! plain_dir "$official_dir/tokenizer"; then die "$check_dir or $official_dir/tokenizer isn't a plain folder under $models (a link stands in its path)."; fi
   podman run --rm --pull=never --device /dev/kfd --device /dev/dri --group-add keep-groups \
     --ipc=host --ulimit memlock=-1:-1 -v "$models:/models:ro" "${hide_cache[@]}" -v "$check_dir:/models/flash/.check:$mode" \
-    -v "$models/tokenizer:/tokenizer:ro" -e HALOGEN_TOKENIZER=/tokenizer \
+    -v "$official_dir/tokenizer:/tokenizer:ro" -e HALOGEN_TOKENIZER=/tokenizer \
     --network=none --cap-drop=all --security-opt no-new-privileges "$HALOGEN_IMAGE" ppl "$@" --json > "$json"
 }
 # What can be checked before Halogen stops: the checkpoint is there and verified, and the text.
@@ -385,7 +402,7 @@ check_prepare() {
   file="$(info_get "$info" checkpoint)"
   if ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] || [ ! -f "$models/flash/$name/$file" ]; then die "$name is missing its checkpoint file; pull it again."; fi
   [ "$(info_get "$info" verified)" = pass ] || die "$name has not passed Halogen's verify: sudo halos flash verify $name"
-  [ -f "$models/tokenizer/tokenizer.json" ] || die "the official tokenizer is missing; let the download finish (sudo halos fetch-logs)"
+  [ -f "$official_dir/tokenizer/tokenizer.json" ] || die "the official tokenizer is missing; let the download finish (sudo halos fetch-logs)"
   mkdir -p "$check_dir" || die "cannot create $check_dir"
   get_corpus || exit 1
 }
@@ -397,7 +414,7 @@ check_dir_run() {
   if [ ! -s "$ref" ] || ! jq -e '.ppl' "$refjson" > /dev/null 2>&1; then
     rm -f "$check_dir"/official-*.ref "$check_dir"/official-*.json
     echo "Measuring the official checkpoint first (once per Halogen version)..."
-    ppl "$refjson.new" rw /models/qwen38-flash-next-v2.hgn --corpus /models/flash/.check/wikitext-2-raw-test.txt \
+    ppl "$refjson.new" rw /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn --corpus /models/flash/.check/wikitext-2-raw-test.txt \
       --ref-out "/models/flash/.check/official-$HALOGEN_VERSION.ref.new" \
       || { rm -f "$refjson.new" "$ref.new"; die "Halogen's ppl failed on the official checkpoint (above)."; }
     if ! mv -f "$ref.new" "$ref" || ! mv -f "$refjson.new" "$refjson"; then die "cannot save the reference"; fi
@@ -788,8 +805,8 @@ case "${1:-}" in
       # Halogen 0.20.6's official draft head, kept in /srv/models after the upgrade (the fetch
       # still checks its hash).
       official-r2)
-        if [ -L "$models/qwen38-flash-next-drafter-r2.hgn" ] || [ ! -f "$models/qwen38-flash-next-drafter-r2.hgn" ]; then
-          die "$models/qwen38-flash-next-drafter-r2.hgn isn't there, so official-r2 can't be chosen."
+        if [ -L "$official_dir/qwen38-flash-next-drafter-r2.hgn" ] || [ ! -f "$official_dir/qwen38-flash-next-drafter-r2.hgn" ]; then
+          die "$official_dir/qwen38-flash-next-drafter-r2.hgn isn't there, so official-r2 can't be chosen."
         fi ;;
       *) if ! is_drafter_name "$want" || [ "$want" = "$(info_get "$d/halos.info" checkpoint)" ] \
             || ! info_get_all "$d/halos.info" drafter | grep -qxF -- "$want" || [ -L "$d/$want" ] || [ ! -f "$d/$want" ]; then
@@ -979,7 +996,7 @@ fam="$(family_of_name "$checkpoint")"
 # own (refused below without), so they pull also where the Flash model was never downloaded (a
 # machine that serves the 27B by memory). Checked again once the header decides.
 no_official_tokenizer() {
-  [ "$fam" = flash-next ] && [ ! -f "$models/tokenizer/tokenizer.json" ] &&
+  [ "$fam" = flash-next ] && [ ! -f "$official_dir/tokenizer/tokenizer.json" ] &&
     die "The official model isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs"
   return 0
 }
@@ -1088,9 +1105,9 @@ for f in "${drafters[@]}"; do
   if [ -e "$dir/$f" ] && [ "$(sha256sum "$dir/$f" | cut -d' ' -f1)" != "$(sha_of "$f")" ]; then rm -f -- "$dir/$f"; fi
   if [ ! -e "$dir/$f" ]; then
     for o in qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn; do
-      if [ -f "$models/$o" ] && [ ! -L "$models/$o" ] && [ "$(stat -c %s "$models/$o")" = "$(size_of "$f")" ] &&
-         [ "$(sha256sum "$models/$o" | cut -d' ' -f1)" = "$(sha_of "$f")" ]; then
-        if cp --reflink=auto -- "$models/$o" "$dir/$f"; then echo "Its draft head $f is the official $o, so that file is copied rather than downloaded."; break
+      if [ -f "$official_dir/$o" ] && [ ! -L "$official_dir/$o" ] && [ "$(stat -c %s "$official_dir/$o")" = "$(size_of "$f")" ] &&
+         [ "$(sha256sum "$official_dir/$o" | cut -d' ' -f1)" = "$(sha_of "$f")" ]; then
+        if cp --reflink=auto -- "$official_dir/$o" "$dir/$f"; then echo "Its draft head $f is the official $o, so that file is copied rather than downloaded."; break
         else rm -f -- "$dir/$f"; fi
       fi
     done
@@ -1146,9 +1163,9 @@ elif has "$table"; then
   # else a plain copy. Either way it is a file of its own, never a hard link: the next pull's
   # container gets this folder writable, and would reach the official table through one.
   [ ! -L "$dir/$table" ] || rm -f -- "$dir/$table"
-  if [ "$(stat -c %s "$models/$table" 2>/dev/null)" = "$(size_of "$table")" ] && [ ! -e "$dir/$table" ] &&
-     [ "$(sha256sum "$models/$table" | cut -d' ' -f1)" = "$(sha_of "$table")" ]; then
-    if cp --reflink=auto -- "$models/$table" "$dir/$table"; then
+  if [ "$(stat -c %s "$official_dir/$table" 2>/dev/null)" = "$(size_of "$table")" ] && [ ! -e "$dir/$table" ] &&
+     [ "$(sha256sum "$official_dir/$table" | cut -d' ' -f1)" = "$(sha_of "$table")" ]; then
+    if cp --reflink=auto -- "$official_dir/$table" "$dir/$table"; then
       echo "Its lookup table is the official one, so that file is copied rather than downloaded."
     else rm -f -- "$dir/$table"; fi
   fi
@@ -1194,11 +1211,12 @@ if [ "${#tokenizer[@]}" = 0 ] && [ "$fam" != flash-next ]; then
 elif [ "${#tokenizer[@]}" = 0 ]; then
   echo "$repo has no tokenizer/, so the official tokenizer is copied in."
   # The official tokenizer must be a folder of plain files: a link there would be copied as one.
-  if [ -L "$models/tokenizer" ] || [ -n "$(find "$models/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
-    die "The official tokenizer folder holds a link; download it again (sudo rm -r $models/tokenizer, then sudo halos restart)."
+  if [ -L "$official_dir/tokenizer" ] || [ -n "$(find "$official_dir/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
+    die "The official tokenizer folder holds a link; download it again (sudo rm -r $official_dir/tokenizer, then sudo halos restart)."
   fi
   rm -rf "$dir/tokenizer" || exit 1
-  cp -r -P "$models/tokenizer" "$dir/tokenizer" || exit 1
+  cp -r -P "$official_dir/tokenizer" "$dir/tokenizer" || exit 1
+  copied_plain "$dir/tokenizer" || exit 1
 fi
 
 # Qwen4-35B-A3B: Halogen reads tokenizer/generation_config.json for the model's second end-of-turn

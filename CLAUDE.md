@@ -1546,6 +1546,37 @@ name, but allows saying halOS runs Halogen.
     in the trap (its containers run in pipelines and `$(...)`), and only a pull or a conversion
     (`ctr_owned`) names or removes one, so `verify`/`check` never touch a running pull's.
 
+- Official files' folder (#259, owner asked, December 2026, reversing #194's layout choice): the
+  official Flash-Next files (`qwen38-flash-next-v2.hgn`, `-ngram`, `-drafter-r2-ht4`, 0.20.6's
+  `-drafter-r2` when kept, `-vision`, `tokenizer/`) live in `/srv/models/flash/qwen3.8-flash-next`,
+  not at the top. Halogen's entrypoint reads every companion beside `dirname $HALOGEN_CHECKPOINT`
+  (table, draft head, tower, `tokenizer/` when `/tokenizer` isn't mounted), so render-config only
+  names `/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn` (and that folder's draft heads
+  for own checkpoints). `fetch-models` moves the old files once (`mv -T -n`, same volume; links at
+  the old names removed; a name already in the folder leaves the old copy and names it), moves hf's
+  `.cache/huggingface/download/<name>.metadata` records (the selftest's weights line) and removes
+  the top `.cache`; the stamp and `weights-unchecked` name no path, so nothing is fetched or
+  hashed again. The download container now always has `/models:ro`; the official folder is its
+  own mount, writable only when an official file is missing (`fetch-in-container` writes there
+  with `--local-dir`), and after such a download everything in it but the official names and
+  hf's `.cache` is removed (a `<ckpt>.overlay.hgn` or `adapters/` there would change what Halogen
+  serves). `qwen3.8-flash-next` is refused as a checkpoint name (`valid_name`), left out of
+  `flash list`, the settings state and completion, mapped to `official` by `flash use`, and the
+  selftest/`servedFlash` read its path as official. The fetch's and login-status's size counts
+  add the folder (they exclude `flash`). A rollback to an older image finds no files at the top
+  and downloads them again (GUIDE.md gives the `mv` back). Review and audit of #259: an own
+  checkpoint already called `qwen3.8-flash-next` (valid before; a pull names the folder after
+  its repository) is renamed aside to `qwen3.8-flash-next-own[N]` while official files still lie
+  at the top (has `halos.info`); a move across filesystems (`flash` on its own disk: `mv` copies)
+  sets `weights-unchecked`; a link at the new name is removed before the move; the official
+  verify gets `-e HALOGEN_CHECKPOINT=` (the entrypoint's `--served` default was the old top
+  path); the check opens the folder whole (`chmod -R`) and removes a non-file at an official
+  name, links under `.cache` (the selftest reads a record there as halogen) and tokenizer
+  entries by `find` (`..x` names); `fill_tokenizer` refuses links that came with its copy;
+  bench, bench-tools and root-shell completion treat the folder as official. Left for the owner
+  (audit): run the non-official sweep at every fetch, preflight refusing unexpected entries in
+  the folder, a shared lock between the fetch's writable download and flash-checkpoint's reads
+  of the folder. Not run on freyja yet.
 - crun 1.31 (Fedora, Nov 2026; crun#2480, podman#30265 proposed) no longer creates a missing mount
   point under a read-only root (commit ef668b8, "do not defer the read-only remount of bind
   mounts"), so podman's `--read-only` with a file mounted at `/run/secrets/…` (Halogen's key; its
@@ -2185,8 +2216,9 @@ pipeline, console); the notes below are the history per Halogen version. When th
   `qwen4-35b-a3b-ht4-ngram.hgn` and draft head `qwen4-35b-a3b-drafter-v1.hgn` beside the checkpoint,
   the entrypoint's `drafter_head` picks the head itself after `halogen-tools head-file --base` says it
   fits; its own tokenizer, and the entrypoint refuses a Qwen 3 tokenizer with it and a Qwen4 one with
-  the others). Owner's layout choice: files stay where they are (official Flash-Next at the top,
-  everything else in `flash/<name>`), grouped by family only in the commands. `flash-checkpoint`'s
+  the others). Owner's layout choice then: files stay where they are (official Flash-Next at the top,
+  everything else in `flash/<name>`), grouped by family only in the commands (since #259 the
+  official files are in `flash/qwen3.8-flash-next` too: see "Official files' folder"). `flash-checkpoint`'s
   `family_of_id/_file/_name` (`flash-next|27b|35b-a3b`), `model=` in halos.info gains
   `qwen4-35b-a3b`; `flash pull 35b-a3b` is pinned like the 27B (`HALOGEN_35B_REPO/_REVISION/_SHA256`,
   `scripts/pin-model.sh 27B|35B`, which replaced `pin-27b.sh`; `halogen-update.sh` moves both), needs

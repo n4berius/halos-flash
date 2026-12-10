@@ -58,7 +58,7 @@ func (r *osRun) setupState() setupState {
 	st.Running = exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "--quiet", "halogen.service").Run() == nil
 	r.checkSig()
 	flashDir := r.eng.models + "/flash"
-	for _, name := range r.ownerNames(flashDir, "d", plainName) {
+	for _, name := range withoutOfficial(r.ownerNames(flashDir, "d", plainName)) {
 		v := r.flashInfo(name, "verified")
 		if !plainName.MatchString(v) {
 			v = "none"
@@ -75,7 +75,7 @@ func (r *osRun) setupState() setupState {
 	// The checkpoints halOS knows, whether each is on disk as listed, and whether one can be
 	// downloaded now.
 	st.PullReady = r.firstFetchDone()
-	st.PullTokenizer = r.ownerTest("-f", r.eng.models+"/tokenizer/tokenizer.json")
+	st.PullTokenizer = r.ownerTest("-f", r.eng.models+"/"+officialDir+"/tokenizer/tokenizer.json")
 	for _, fam := range []string{"flash-next", "35b-a3b", "27b"} {
 		for _, name := range r.listedNames(fam) {
 			st.Listed = append(st.Listed, setupListed{name, r.listedThere(name)})

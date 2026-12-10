@@ -21,7 +21,7 @@ for want in "search_conf=$work/web-search.env" "search_dropin=$work/30-web-searc
   grep -qxF "$want" "$work/render-config" || { echo "the test couldn't point render-config at $want" >&2; exit 1; }
 done
 chmod +x "$work/render-config"; touch "$work/api-key-off"
-official=HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn
+official=HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn
 export HALOGEN_ALLOWED_FILE="$repo/variants/npu/usr/share/halogen/options.allowed"
 render="$work/render-config"
 cat > "$work/config" <<'S'
@@ -48,7 +48,7 @@ grep -qx "halogen-config: HALOGEN_KV_SLOTS is set more than once in $work/config
 [ ! -e /tmp/halogen-config-injected ] || { echo "the config ran as shell" >&2; exit 1; }
 echo "ok: only allowed settings pass, the last value wins with a warning, and the file never runs as shell"
 # HALOGEN_CK_OVERLAY (Halogen 0.20.6): only none passes, the way back to the checkpoint's own draft head.
-printf 'HALOGEN_CK_OVERLAY=/models/qwen38-flash-next-ngram.hgn\n' > "$work/config"
+printf 'HALOGEN_CK_OVERLAY=/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn\n' > "$work/config"
 if "$render" --show 2>"$work/log" | grep -q '^HALOGEN_CK_OVERLAY='; then echo "a path reached HALOGEN_CK_OVERLAY" >&2; exit 1; fi
 grep -q 'ignored HALOGEN_CK_OVERLAY: the only value halOS accepts is none' "$work/log" || { cat "$work/log" >&2; exit 1; }
 printf 'HALOGEN_CK_OVERLAY=none\n' > "$work/config"
@@ -84,9 +84,15 @@ ck() { "$render" --show 2>"$work/log" | sed -n 's/^HALOGEN_CHECKPOINT=//p'; }
 mkdir -p "$work/models/flash/mine/tokenizer"
 printf 'repo=a/b\ncheckpoint=model.hgn\nverified=pass\n' > "$work/models/flash/mine/halos.info"
 touch "$work/models/flash/mine/model.hgn"
-[ "$(ck)" = /models/qwen38-flash-next-v2.hgn ] || { echo "no choice did not mean official" >&2; exit 1; }
+[ "$(ck)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] || { echo "no choice did not mean official" >&2; exit 1; }
 echo official > "$work/flash-checkpoint"
-[ "$(ck)" = /models/qwen38-flash-next-v2.hgn ] || exit 1
+[ "$(ck)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] || exit 1
+# The official files' folder is no checkpoint of yours, whatever stands in it.
+mkdir -p "$work/models/flash/qwen3.8-flash-next"; printf 'checkpoint=qwen38-flash-next-v2.hgn\nverified=pass\n' > "$work/models/flash/qwen3.8-flash-next/halos.info"
+echo qwen3.8-flash-next > "$work/flash-checkpoint"
+{ [ "$(ck)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] && ! "$render" --show 2>/dev/null | grep -q '^HALOGEN_MODEL_ID='; } \
+  || { echo "the official folder's name was served as a checkpoint of yours" >&2; exit 1; }
+rm "$work/models/flash/qwen3.8-flash-next/halos.info"
 echo mine > "$work/flash-checkpoint"
 [ "$(ck)" = /models/flash/mine/model.hgn ] || { echo "the chosen checkpoint was not used" >&2; exit 1; }
 if "$render" --show 2>/dev/null | grep -q '^HALOGEN_VISION_TOWER='; then echo "vision on with no tower beside the checkpoint" >&2; exit 1; fi
@@ -94,21 +100,21 @@ grep -q 'ignored HALOGEN_VISION_TOWER' "$work/log" || exit 1
 touch "$work/models/flash/mine/qwen38-flash-next-vision.hgn"
 "$render" --show 2>/dev/null | grep -qx 'HALOGEN_VISION_TOWER=1' || { echo "vision dropped though the tower is there" >&2; exit 1; }
 sed -i 's/^verified=pass$/verified=fail/' "$work/models/flash/mine/halos.info"
-if [ "$(ck)" != /models/qwen38-flash-next-v2.hgn ] || ! grep -q "not passed Halogen's verify" "$work/log"; then
+if [ "$(ck)" != /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] || ! grep -q "not passed Halogen's verify" "$work/log"; then
   echo "an unverified checkpoint was used" >&2; exit 1
 fi
 sed -i 's/^verified=fail$/verified=pass/; s/^checkpoint=.*/checkpoint=..\/..\/x.hgn/' "$work/models/flash/mine/halos.info"
-[ "$(ck)" = /models/qwen38-flash-next-v2.hgn ] || { echo "a checkpoint path outside its folder was used" >&2; exit 1; }
+[ "$(ck)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] || { echo "a checkpoint path outside its folder was used" >&2; exit 1; }
 for bad in ../mine missing '.hidden' 'a b'; do
   printf '%s\n' "$bad" > "$work/flash-checkpoint"
-  [ "$(ck)" = /models/qwen38-flash-next-v2.hgn ] || { echo "'$bad' did not fall back to the official checkpoint" >&2; exit 1; }
+  [ "$(ck)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] || { echo "'$bad' did not fall back to the official checkpoint" >&2; exit 1; }
 done
 echo "ok: the Flash checkpoint is the official one unless a verified one is chosen; vision follows its tower"
 
 # A link in a checkpoint folder could lead to a file that changed after it was checked.
 mkdir -p "$work/models/flash/linked"; printf 'checkpoint=model.hgn\nverified=pass\n' > "$work/models/flash/linked/halos.info"
 ln -s /etc/hostname "$work/models/flash/linked/model.hgn"; echo linked > "$work/flash-checkpoint"
-[ "$(ck)" = /models/qwen38-flash-next-v2.hgn ] || { echo "a linked checkpoint was used" >&2; exit 1; }
+[ "$(ck)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn ] || { echo "a linked checkpoint was used" >&2; exit 1; }
 grep -q 'holds links' "$work/log" || exit 1
 echo "ok: a checkpoint folder holding links falls back to the official checkpoint"
 
@@ -116,10 +122,10 @@ echo "ok: a checkpoint folder holding links falls back to the official checkpoin
 # link, starting as a draft head does); off keeps the built-in head; a file its pull listed and
 # checked when chosen; never over a quality sidecar, a converted GGUF or HALOGEN_CK_OVERLAY=none.
 export HALOGEN_DRAFTER_CHOICE_FILE="$work/flash-drafter"
-dh=/models/qwen38-flash-next-drafter-r2-ht4.hgn
+dh=/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn
 ovl() { "$render" --show 2>"$work/log" | sed -n 's/^HALOGEN_CK_OVERLAY=//p'; }
-mkdir -p "$work/models/flash/mine"; printf 'repo=a/b\ncheckpoint=model.hgn\ndrafter=their-drafter.hgn\nown_precision=1\nverified=pass\n' > "$work/models/flash/mine/halos.info"
-printf 'HGN1rest' > "$work/models/flash/mine/model.hgn"; printf 'HGN1head' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+mkdir -p "$work/models/flash/mine" "$work/models/flash/qwen3.8-flash-next"; printf 'repo=a/b\ncheckpoint=model.hgn\ndrafter=their-drafter.hgn\nown_precision=1\nverified=pass\n' > "$work/models/flash/mine/halos.info"
+printf 'HGN1rest' > "$work/models/flash/mine/model.hgn"; printf 'HGN1head' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 printf 'HGN1them' > "$work/models/flash/mine/their-drafter.hgn"
 echo mine > "$work/flash-checkpoint"; : > "$work/config"
 "$render" --show 2> /dev/null > "$work/out"
@@ -144,11 +150,11 @@ printf 'notmine=off\n' > "$work/flash-drafter"
 # official-r2: Halogen 0.20.6's draft head while it is a plain draft head file in /srv/models.
 printf 'mine=official-r2\n' > "$work/flash-drafter"
 { [ "$(ovl)" = "$dh" ] && grep -q "0.20.6's draft head" "$work/log"; } || { echo "official-r2 without the file didn't fall back" >&2; exit 1; }
-printf 'HGN1r2' > "$work/models/qwen38-flash-next-drafter-r2.hgn"
-[ "$(ovl)" = /models/qwen38-flash-next-drafter-r2.hgn ] || { echo "official-r2 wasn't used" >&2; exit 1; }
-rm "$work/models/qwen38-flash-next-drafter-r2.hgn"; ln -s "$work/models/flash/mine/their-drafter.hgn" "$work/models/qwen38-flash-next-drafter-r2.hgn"
+printf 'HGN1r2' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
+[ "$(ovl)" = /models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn ] || { echo "official-r2 wasn't used" >&2; exit 1; }
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"; ln -s "$work/models/flash/mine/their-drafter.hgn" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
 [ "$(ovl)" = "$dh" ] || { echo "a link at official-r2's name was used" >&2; exit 1; }
-rm "$work/models/qwen38-flash-next-drafter-r2.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
 # Only for a checkpoint that carries its own precision: with a w4b-style one the setting selects
 # the precision sidecar. Unknown (a pull from before this) waits for flash verify.
 for p in 0 unknown; do
@@ -171,25 +177,25 @@ rm "$work/models/flash/mine/model.overlay.hgn"
 { printf 'HGN1'; head -c 46 /dev/zero; printf 'qwen-gguf'; head -c 60 /dev/zero; } > "$work/models/flash/mine/model.hgn"
 { [ -z "$(ovl)" ] && grep -q "converted GGUF" "$work/log"; } || { echo "a draft head was named for a converted GGUF" >&2; exit 1; }
 printf 'HGN1rest' > "$work/models/flash/mine/model.hgn"
-printf 'XXXXhead' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+printf 'XXXXhead' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 [ -z "$(ovl)" ] || { echo "an official file that isn't a draft head was named" >&2; exit 1; }
-rm "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; ln -s "$work/models/flash/mine/their-drafter.hgn" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; ln -s "$work/models/flash/mine/their-drafter.hgn" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 { [ -z "$(ovl)" ] && grep -q "isn't downloaded" "$work/log"; } || { echo "a link at the draft head's name was used" >&2; exit 1; }
-rm "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 [ -z "$(ovl)" ] || { echo "a missing draft head was named" >&2; exit 1; }
 # A checkpoint in Peonist's layout (named qwen38-flash-next-*.hgn, with a draft head file under
 # Halogen's own name beside it): Halogen's entrypoint would pick that file by itself, so off says
 # none and a quality sidecar is named outright.
 mkdir -p "$work/models/flash/peo"; printf 'repo=a/b\ncheckpoint=qwen38-flash-next-v2-ft.hgn\ndrafter=qwen38-flash-next-drafter-r2.hgn\nown_precision=1\nverified=pass\n' > "$work/models/flash/peo/halos.info"
 printf 'HGN1' > "$work/models/flash/peo/qwen38-flash-next-v2-ft.hgn"; printf 'HGN1' > "$work/models/flash/peo/qwen38-flash-next-drafter-r2.hgn"
-printf 'HGN1head' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+printf 'HGN1head' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 echo peo > "$work/flash-checkpoint"; : > "$work/config"
 [ "$(ovl)" = "$dh" ] || { echo "Peonist's layout didn't get the official draft head" >&2; exit 1; }
 printf 'peo=off\n' > "$work/flash-drafter"
 [ "$(ovl)" = none ] || { echo "off left Halogen to pick the folder's draft head" >&2; exit 1; }
 : > "$work/flash-drafter"; printf 'x' > "$work/models/flash/peo/qwen38-flash-next-v2-ft.overlay.hgn"
 [ "$(ovl)" = /models/flash/peo/qwen38-flash-next-v2-ft.overlay.hgn ] || { echo "the sidecar wasn't named, so the folder's draft head would replace it" >&2; exit 1; }
-rm -f "$work/flash-drafter" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; rm -rf "$work/models/flash/mine" "$work/models/flash/peo"
+rm -f "$work/flash-drafter" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; rm -rf "$work/models/flash/mine" "$work/models/flash/peo"
 echo "ok: your own checkpoint drafts with the official draft head by default, with its repository's when chosen, and never over a sidecar or HALOGEN_CK_OVERLAY=none"
 
 # Qwen3.8-27B (Halogen 0.21.0), by the model its header names: its own
@@ -197,7 +203,7 @@ echo "ok: your own checkpoint drafts with the official draft head by default, wi
 # composable context, which Halogen refuses on it.
 mkdir -p "$work/models/flash/q27"; printf 'repo=a/b\ncheckpoint=model.hgn\nown_precision=1\nverified=pass\n' > "$work/models/flash/q27/halos.info"
 { printf 'HGN1'; head -c 36 /dev/zero; printf 'qwen3.8-27b-ht4'; head -c 49 /dev/zero; } > "$work/models/flash/q27/model.hgn"
-printf 'HGN1head' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; touch "$work/models/flash/q27/qwen38-flash-next-vision.hgn"
+printf 'HGN1head' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; touch "$work/models/flash/q27/qwen38-flash-next-vision.hgn"
 echo q27 > "$work/flash-checkpoint"; : > "$work/flash-drafter"
 printf 'HALOGEN_VISION_TOWER=1\nHALOGEN_COMPOSABLE_CONTEXT=1\n' > "$work/config"
 "$render" --show 2> "$work/log" > "$work/out"
@@ -211,8 +217,8 @@ touch "$work/models/flash/q27/qwen38-27b-vision.hgn"; printf 'HALOGEN_VISION_TOW
 # keeps such a file from being served): it gets Flash-Next's draft head like any other.
 { printf 'HGN1'; head -c 100 /dev/zero; } > "$work/models/flash/q27/qwen38-27b-x.hgn"; sed -i 's/^checkpoint=.*/checkpoint=qwen38-27b-x.hgn/' "$work/models/flash/q27/halos.info"
 "$render" --show 2> /dev/null > "$work/out"
-grep -qx "HALOGEN_CK_OVERLAY=/models/qwen38-flash-next-drafter-r2-ht4.hgn" "$work/out" || { echo "a name alone was taken for a 27B" >&2; exit 1; }
-rm -rf "$work/models/flash/q27" "$work/flash-drafter" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; : > "$work/config"
+grep -qx "HALOGEN_CK_OVERLAY=/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn" "$work/out" || { echo "a name alone was taken for a 27B" >&2; exit 1; }
+rm -rf "$work/models/flash/q27" "$work/flash-drafter" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; : > "$work/config"
 echo "ok: a Qwen3.8-27B checkpoint gets its own vision tower and model name, no draft head and no composable context"
 
 # Qwen4-35B-A3B (Halogen 0.22.0), by its header: no draft head named (the entrypoint finds its own
@@ -223,7 +229,7 @@ mkdir -p "$work/models/flash/qwen4-35b-a3b"
 printf 'repo=peonist-ai/halogen-qwen4-35b-a3b-ht4\ncheckpoint=qwen4-35b-a3b-ht4.hgn\nown_precision=1\nverified=pass\n' > "$work/models/flash/qwen4-35b-a3b/halos.info"
 { printf 'HGN1'; head -c 36 /dev/zero; printf 'qwen4-35b-a3b-ht4'; head -c 47 /dev/zero; } > "$work/models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4.hgn"
 touch "$work/models/flash/qwen4-35b-a3b/qwen38-flash-next-vision.hgn"
-printf 'HGN1head' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+printf 'HGN1head' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 echo qwen4-35b-a3b > "$work/flash-checkpoint"; printf 'HALOGEN_VISION_TOWER=1\n' > "$work/config"
 "$render" --show 2> "$work/log" > "$work/out"
 { grep -qx HALOGEN_CHECKPOINT=/models/flash/qwen4-35b-a3b/qwen4-35b-a3b-ht4.hgn "$work/out" && grep -qx HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b "$work/out" \
@@ -257,7 +263,7 @@ mv "$work/models/flash/OvisOCR3" "$work/models/flash/Signal-Next"; : > "$work/co
 echo official > "$work/flash-checkpoint"
 "$render" --show 2> /dev/null > "$work/out"
 ! grep -q '^HALOGEN_MODEL_ID=' "$work/out" || { echo "the official checkpoint got a model id line (Halogen's default is its name)" >&2; exit 1; }
-rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/Signal-Next" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; rm -f "$work/flash-checkpoint"
+rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/Signal-Next" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; rm -f "$work/flash-checkpoint"
 echo "ok: a Qwen4-35B-A3B checkpoint gets no draft head, only its own vision tower, and the model id follows what is served unless halogen.env sets one"
 
 # No choice (or auto): by memory. Under 100 GiB, qwen3.8-27b once it is there; else the official one.
