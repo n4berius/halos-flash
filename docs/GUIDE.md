@@ -217,7 +217,7 @@ for the files at the top of `/srv/models`. Thus a rollback to such an image down
 about 118 GB. To prevent this, move the files back before you restart on the old image:
 
 ```
-sudo runuser -u halogen -- sh -c 'mv -n /srv/models/flash/qwen3.8-flash-next/qwen38-* /srv/models/flash/qwen3.8-flash-next/tokenizer /srv/models/'
+sudo runuser -u halogen -- sh -c 'cd /srv/models/flash/qwen3.8-flash-next && mv -n qwen38-* tokenizer /srv/models/ && rm -rf .cache && cd .. && rmdir qwen3.8-flash-next'
 ```
 
 ### Signed images

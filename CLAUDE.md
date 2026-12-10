@@ -1519,7 +1519,19 @@ name, but allows saying halOS runs Halogen.
   `flash list`, the settings state and completion, mapped to `official` by `flash use`, and the
   selftest/`servedFlash` read its path as official. The fetch's and login-status's size counts
   add the folder (they exclude `flash`). A rollback to an older image finds no files at the top
-  and downloads them again (GUIDE.md gives the `mv` back). Not run on freyja yet.
+  and downloads them again (GUIDE.md gives the `mv` back). Review and audit of #259: an own
+  checkpoint already called `qwen3.8-flash-next` (valid before; a pull names the folder after
+  its repository) is renamed aside to `qwen3.8-flash-next-own[N]` while official files still lie
+  at the top (has `halos.info`); a move across filesystems (`flash` on its own disk: `mv` copies)
+  sets `weights-unchecked`; a link at the new name is removed before the move; the official
+  verify gets `-e HALOGEN_CHECKPOINT=` (the entrypoint's `--served` default was the old top
+  path); the check opens the folder whole (`chmod -R`) and removes a non-file at an official
+  name, links under `.cache` (the selftest reads a record there as halogen) and tokenizer
+  entries by `find` (`..x` names); `fill_tokenizer` refuses links that came with its copy;
+  bench, bench-tools and root-shell completion treat the folder as official. Left for the owner
+  (audit): run the non-official sweep at every fetch, preflight refusing unexpected entries in
+  the folder, a shared lock between the fetch's writable download and flash-checkpoint's reads
+  of the folder. Not run on freyja yet.
 - crun 1.31 (Fedora, Nov 2026; crun#2480, podman#30265 proposed) no longer creates a missing mount
   point under a read-only root (commit ef668b8, "do not defer the read-only remount of bind
   mounts"), so podman's `--read-only` with a file mounted at `/run/secrets/…` (Halogen's key; its

@@ -29,7 +29,8 @@ _halos_names() {
     esac
     for d in "${dirs[@]}"; do
       [ -d "$d" ] || continue
-      while IFS= read -r -d '' n; do _halos_add "$n"; done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -printf '%f\0' 2>/dev/null | head -z -n 500)
+      # The official files' folder is no checkpoint of yours (as model-names leaves it out).
+      while IFS= read -r -d '' n; do [ "$kind/$n" = flash/qwen3.8-flash-next ] || _halos_add "$n"; done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -printf '%f\0' 2>/dev/null | head -z -n 500)
     done
     return 0
   fi

@@ -639,11 +639,26 @@ mkdir -p "$work/elsewhere2"; mv "$od" "$work/od-aside"; ln -s "$work/elsewhere2"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 { [ ! -L "$od" ] && [ -z "$(ls -A "$work/elsewhere2")" ]; } || { echo "the fetch wrote through a link at the official folder" >&2; exit 1; }
 rm -rf "$od"; mv "$work/od-aside" "$od"
+# A link at a new name doesn't keep the real file at the top (which would cost a download).
+mv "$od/qwen38-flash-next-ngram.hgn" "$work/models/"; ln -s "$work/private" "$od/qwen38-flash-next-ngram.hgn"; rm -f "$work/hf.log"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ [ -f "$od/qwen38-flash-next-ngram.hgn" ] && [ ! -L "$od/qwen38-flash-next-ngram.hgn" ] && [ ! -e "$work/models/qwen38-flash-next-ngram.hgn" ] && [ ! -s "$work/hf.log" ]; } \
+  || { cat "$work/out" >&2; echo "a link at the new name kept the file at the top, or cost a download" >&2; exit 1; }
+# Your own checkpoint that was called qwen3.8-flash-next before (a pull names a folder after its
+# repository) is renamed aside on the move, never served or swept as the official one.
+mv "$od" "$work/od-aside"; mkdir -p "$od"; printf 'repo=x/qwen3.8-flash-next\ncheckpoint=model.hgn\nverified=pass\n' > "$od/halos.info"; : > "$od/model.hgn"
+mv "$work/od-aside"/qwen38-flash-next-v2.hgn "$work/models/"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ [ -f "$work/models/flash/qwen3.8-flash-next-own/halos.info" ] && [ -f "$work/models/flash/qwen3.8-flash-next-own/model.hgn" ] && [ ! -e "$od/halos.info" ] \
+  && [ -f "$od/qwen38-flash-next-v2.hgn" ] && grep -q 'is now qwen3.8-flash-next-own' "$work/out"; } || { cat "$work/out" >&2; echo "an own checkpoint of that name wasn't renamed aside" >&2; exit 1; }
+mv "$od/qwen38-flash-next-v2.hgn" "$work/od-aside/"; rm -rf "$od" "$work/models/flash/qwen3.8-flash-next-own"; mv "$work/od-aside" "$od"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 ok "links at the old names or at the official folder are removed, never followed; a leftover copy is named"
 # After a download that could write the official folder, anything in it that isn't official goes
 # (a quality sidecar there would change what Halogen serves).
 rm "$od/qwen38-flash-next-ngram.hgn"
-printf 'printf x > "%s/qwen38-flash-next-v2.overlay.hgn"; mkdir -p "%s/adapters"\n' "$od" "$od" > "$work/plant"
+printf 'printf x > "%s/qwen38-flash-next-v2.overlay.hgn"; mkdir -p "%s/adapters/ro"; chmod 0555 "%s/adapters"; ln -s "%s/private" "%s/.cache/huggingface/download/x.metadata"\n' "$od" "$od" "$od" "$work" "$od" > "$work/plant"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-{ [ ! -e "$od/qwen38-flash-next-v2.overlay.hgn" ] && [ ! -e "$od/adapters" ] && [ -d "$od/.cache" ]; } || { cat "$work/out" >&2; echo "a file that isn't official stayed in the official folder" >&2; exit 1; }
+{ [ ! -e "$od/qwen38-flash-next-v2.overlay.hgn" ] && [ ! -e "$od/adapters" ] && [ -d "$od/.cache" ] && [ ! -L "$od/.cache/huggingface/download/x.metadata" ]; } \
+  || { cat "$work/out" >&2; echo "a file that isn't official, or a link in hf's records, stayed in the official folder" >&2; exit 1; }
 ok "after a download the official folder keeps only the official files and hf's records"

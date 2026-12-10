@@ -100,40 +100,70 @@ mkdir -p "$npu_dir" || exit 1
 # machine whose files were checked needs no new check, and one with a check still owed gets it here.
 official_dir="$models/flash/qwen3.8-flash-next"
 official_names=(qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn qwen38-flash-next-vision.hgn tokenizer)
+declare -A keep_names=([.cache]=1)
+for f in "${official_names[@]}"; do keep_names["$f"]=1; done
 if [ -L "$official_dir" ]; then
   rm -f -- "$official_dir" || exit 1; echo "halogen-fetch: removed a link at $official_dir"
 fi
 [ -d "$models/flash" ] || mkdir -m 0750 "$models/flash" || exit 1
+# Before this release qwen3.8-flash-next was a name your own checkpoint could have (flash pull
+# names a folder after its repository). Such a folder (it has halos.info) is no official one: it
+# is renamed aside, so its files are kept and never served as the official checkpoint. Only
+# while official files still lie at the top (the move below is still owed): afterwards the folder
+# is the official one, and whatever a download left in it is the check's to remove.
+at_top=0
+for f in "${official_names[@]}"; do if [ -e "$models/$f" ] && [ ! -L "$models/$f" ]; then at_top=1; fi; done
+if [ "$at_top" = 1 ] && [ -d "$official_dir" ] && { [ -e "$official_dir/halos.info" ] || [ -L "$official_dir/halos.info" ]; }; then
+  n=1; aside="$official_dir-own"
+  while [ -e "$aside" ] || [ -L "$aside" ]; do n=$((n + 1)); aside="$official_dir-own$n"; done
+  mv -T -n -- "$official_dir" "$aside" || exit 1
+  echo "halogen-fetch: your checkpoint in $official_dir is now ${aside##*/} (that name is the official files' folder now); sudo halos flash use ${aside##*/} serves it"
+fi
 [ -d "$official_dir" ] || mkdir -m 0750 "$official_dir" || exit 1
-left_at_top=0
+moved=0
 for f in "${official_names[@]}"; do
   old="$models/$f"
   if [ -L "$old" ]; then
     rm -f -- "$old" || exit 1; echo "halogen-fetch: removed a link at $old"; continue
   fi
   [ -e "$old" ] || continue
-  if [ -e "$official_dir/$f" ] || [ -L "$official_dir/$f" ]; then
-    left_at_top=1
+  # A link at the new name is nobody's file: it goes (the fetch would remove it anyway), and the
+  # real file is moved in.
+  if [ -L "$official_dir/$f" ]; then rm -f -- "$official_dir/$f" || exit 1; fi
+  if [ -e "$official_dir/$f" ]; then
     echo "halogen-fetch: $old is still there, but Halogen now uses $official_dir/$f. To free its space: sudo runuser -u halogen -- rm -r -- $old" >&2
     continue
   fi
   mv -T -n -- "$old" "$official_dir/$f" || exit 1
+  moved=1
   echo "halogen-fetch: moved $old to $official_dir/$f"
 done
+# On one volume the move is a rename, and the files are the ones checked before. With flash on a
+# disk of its own, mv copies: a copy cut short would look complete, so everything is checked once.
+if [ "$moved" = 1 ] && [ "$(stat -c %d "$models")" != "$(stat -c %d "$official_dir")" ]; then
+  : | write_new "$state/weights-unchecked" || exit 1
+fi
 # hf's download records of those files (the selftest's weights line reads the commit there) go
-# with them; the rest of that folder held only the official files' records.
-if [ "$left_at_top" = 0 ] && [ -d "$models/.cache" ] && [ ! -L "$models/.cache" ]; then
+# with them, each one whose name isn't there yet; the rest of that folder held only the official
+# files' records.
+if [ -d "$models/.cache" ] && [ ! -L "$models/.cache" ]; then
   old_meta="$models/.cache/huggingface/download" new_meta="$official_dir/.cache/huggingface/download"
   if [ -d "$old_meta" ] && [ ! -L "$models/.cache/huggingface" ] && [ ! -L "$old_meta" ] &&
-     [ ! -e "$official_dir/.cache" ] && [ ! -L "$official_dir/.cache" ]; then
+     [ ! -L "$official_dir/.cache" ] && [ ! -L "$official_dir/.cache/huggingface" ] && [ ! -L "$new_meta" ]; then
     mkdir -p -- "$new_meta" || exit 1
     for f in "${official_names[@]}"; do
-      if [ -f "$old_meta/$f.metadata" ] && [ ! -L "$old_meta/$f.metadata" ]; then
+      if [ -f "$old_meta/$f.metadata" ] && [ ! -L "$old_meta/$f.metadata" ] && [ ! -e "$new_meta/$f.metadata" ] && [ ! -L "$new_meta/$f.metadata" ]; then
         mv -T -n -- "$old_meta/$f.metadata" "$new_meta/$f.metadata" || exit 1
       fi
     done
   fi
-  rm -rf -- "$models/.cache" || exit 1
+  # Only once no official file is left at the top (a copy named above keeps its record).
+  left=0
+  for f in "${official_names[@]}"; do if [ -e "$models/$f" ]; then left=1; fi; done
+  if [ "$left" = 0 ]; then
+    chmod -R u+rwX -- "$models/.cache" || exit 1
+    rm -rf -- "$models/.cache" || exit 1
+  fi
 fi
 
 # Before 0.19, NPU models were kept per Halogen version (npu/0.18.23/<model>). Move them into
@@ -447,10 +477,9 @@ if [ -e "$unchecked" ] && [ "$skip_flash" = 0 ]; then
   # The download could also make the folders read-only to keep a link it planted (a failed rm
   # would then leave it, and what follows would go through it): they are opened up first, and
   # any removal that fails stops the fetch. chmod -R doesn't follow links.
-  chmod u+rwx -- "$official_dir" || exit 1
+  chmod -R u+rwX -- "$official_dir" || exit 1
   if [ -L "$official_dir/tokenizer" ]; then rm -f -- "$official_dir/tokenizer" || exit 1; bad=" tokenizer"; fi
   [ ! -L "$official_dir/tokenizer" ] || exit 1
-  if [ -d "$official_dir/tokenizer" ]; then chmod -R u+rwX -- "$official_dir/tokenizer" || exit 1; fi
   # The vision tower too when it is kept but not wanted now: turned on later, it would be there
   # and never checked.
   # So is 0.20.6's draft head when kept: a rollback to 0.20.6 reads it.
@@ -465,7 +494,8 @@ if [ -e "$unchecked" ] && [ "$skip_flash" = 0 ]; then
     want_sum="$(awk -v f="$f" '$2 == f { print $1; exit }' "$sums")"
     if [ -z "$want_sum" ]; then echo "halogen-fetch: $sums has no hash for $f" >&2; exit 1; fi
     if [ -L "$official_dir/$f" ] || [ ! -f "$official_dir/$f" ] || [ "$(sha256sum < "$official_dir/$f" | cut -d' ' -f1)" != "$want_sum" ]; then
-      rm -f -- "$official_dir/$f" || exit 1
+      # A folder standing at a file's name goes too, or the next download would fail on it forever.
+      rm -rf -- "${official_dir:?}/$f" || exit 1
       case "$f" in
         tokenizer/*) rm -f -- "$official_dir/tokenizer/tokenizer.json" || exit 1; bad="$bad $f" ;;
         # 0.20.6's draft head is only kept for a rollback: this release doesn't read it, so it
@@ -478,24 +508,29 @@ if [ -e "$unchecked" ] && [ "$skip_flash" = 0 ]; then
   # Anything else beside them isn't official either: Halogen reads more than the checkpoint from
   # this folder (a quality sidecar <checkpoint>.overlay.hgn, adapters/), so it goes. hf's own
   # .cache (its download records) stays, unless it is a link.
-  declare -A keep_names=([.cache]=1)
-  for f in "${official_names[@]}"; do keep_names["$f"]=1; done
   while IFS= read -r -d '' p; do
     n="${p##*/}"
     if [ -n "${keep_names["$n"]+x}" ] && { [ "$n" != .cache ] || [ ! -L "$p" ]; }; then continue; fi
     rm -rf -- "$p" || exit 1; echo "halogen-fetch: removed flash/qwen3.8-flash-next/${n//[^[:print:]]/?}, which isn't one of the official files"
   done < <(find "$official_dir" -mindepth 1 -maxdepth 1 -print0)
+  # Under hf's .cache only plain files and folders: the selftest reads a record there as halogen,
+  # and a link would hand it whatever halogen can read.
+  if [ -d "$official_dir/.cache" ]; then
+    while IFS= read -r -d '' p; do
+      rm -f -- "$p" || exit 1
+    done < <(find "$official_dir/.cache" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print0)
+  fi
   # Anything else in tokenizer/ isn't this release's (Halogen reads the folder whole): it goes.
   # Exact names: one holding a newline must not pass for a listed one.
   declare -A sum_names=()
   while read -r _ n; do sum_names["$n"]=1; done < <(awk '/^[0-9a-f]{64}  /{print}' "$sums")
-  for f in "$official_dir"/tokenizer/* "$official_dir"/tokenizer/.[!.]*; do
-    if [ ! -d "$official_dir/tokenizer" ] || [ -L "$official_dir/tokenizer" ]; then break; fi
-    [ -e "$f" ] || [ -L "$f" ] || continue
-    if [ -z "${sum_names["tokenizer/${f##*/}"]+x}" ] || [ -L "$f" ] || [ ! -f "$f" ]; then
-      rm -rf -- "$f" || exit 1; echo "halogen-fetch: removed tokenizer/${f##*/}, which isn't one of this release's files"
-    fi
-  done
+  if [ -d "$official_dir/tokenizer" ] && [ ! -L "$official_dir/tokenizer" ]; then
+    while IFS= read -r -d '' f; do
+      if [ -z "${sum_names["tokenizer/${f##*/}"]+x}" ] || [ -L "$f" ] || [ ! -f "$f" ]; then
+        rm -rf -- "$f" || exit 1; echo "halogen-fetch: removed tokenizer/${f##*/}, which isn't one of this release's files"
+      fi
+    done < <(find "$official_dir/tokenizer" -mindepth 1 -maxdepth 1 -print0)
+  fi
   if [ -n "$bad" ]; then
     echo "halogen-fetch: these files didn't match this release's hashes and were removed:$bad. Download them again: sudo halos restart" >&2
     exit 1
@@ -508,6 +543,7 @@ fi
 if [ "$skip_flash" = 0 ] && ! podman run --rm --pull=never --device /dev/kfd --device /dev/dri --group-add keep-groups \
     --ipc=host --ulimit memlock=-1:-1 -v "$models:/models:ro" "${hide_cache[@]}" \
     --network=none --cap-drop=all --security-opt no-new-privileges \
+    -e HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn \
     "$HALOGEN_IMAGE" verify /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn; then
   echo "halogen-fetch: the checkpoint failed verification; remove it and restart" >&2
   exit 1
