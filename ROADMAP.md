@@ -71,7 +71,10 @@ Simplified Technical English (#152).
    on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
    SSH, only the console and an API. Also try the host settings (#244) and the first-boot setup
    on the display (#245), and the installer that asks only which disk to erase and if it
-   encrypts it (TPM key at install, recovery passphrase at setup).
+   encrypts it (TPM key at install, recovery passphrase at setup). Then accounts: add an admin
+   and a read-only account in Settings, invite a laptop for each, and check that removing an
+   account stops its laptop. Next on this branch: a metrics endpoint for Grafana over a read
+   account's certificate, saved console settings, SELinux for halOS's services, trusted boot.
 9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
    with `sudo halos npu off` and back.
 

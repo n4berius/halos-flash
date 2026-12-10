@@ -555,7 +555,7 @@ name, but allows saying halOS runs Halogen.
   audit). Laptop: `halos remote enroll|machines|<machine> <action>` (enroll reads the code from a prompt or stdin's first line, never argv; the old `<code>` argument is refused with exit 2)
   (`~/.config/halos/hosts/<machine>`, written as a new folder renamed into place, refused when
   there unless `--replace`, checked before the code is used; `termSafe` on printed JSON); `sudo halos do` is the same
-  against the local socket. Settings group "Remote access (laptops)". Selftest
+  against the local socket. Settings group "Remote access (devices)". Selftest
   `remote-access` (`HALOS_REMOTE_FLAG`, `HALOS_API_DIR` hooks). Left for the owner (audit):
   the read role sees `logs everything` and every setting; the inviter isn't recorded in
   clients.json (the journal has it); a `remote-filter` selftest line; shorter admin certificates. Laptop builds (#247; provenance: release.yml's `client-attest` job, the only one with `id-token`/`attestations: write` for it, no checkout, `sha256sum -c` against the client job's `sums` output (not the artifact's own list: any job of the run can overwrite the artifact; security audit) then `actions/attest` on the archives; publish checks the same output and publishes it as the `.sha256`; channels and publish need it; verify with `--signer-workflow …/release.yml`; a workflow_dispatch release records refs/heads/main, the tag's commit): `scripts/build-client.sh <dir> [<version>]` builds the client-only `halos` (`-tags halosclient`: `client_main.go` replaces `main.go`'s dispatcher with `remote`, `version` (`-X main.clientVersion`) and help; the script checks `halos status` answers "not in this build" with exit 2) static for
@@ -824,6 +824,43 @@ name, but allows saying halOS runs Halogen.
   `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
   Not yet in setup: SSH/tang unlock, HF token, HTTPS. Not run on freyja or in the VM test (the
   VM test's unattended answers still make the admin).
+- Accounts (end-state step 4, owner asked 2026-12-07; `src/console/accountmgmt.go`, `accountcli.go`;
+  linux-next): an account is a user of the machine. `admin` = wheel (home folder, password, signs in
+  on the display and over SSH while it's on); `read` = group `halos-read` (`sysusers.d/halos-accounts.conf`;
+  `useradd --no-create-home --home-dir / --shell /usr/sbin/nologin --gid halos-read`, password
+  locked: never signs in). halOS manages only uid 1000-59999 users of those groups with a name
+  `adminNameOK` takes (`accountRoles`, getent; admin wins over read). halosd actions, all `local`:
+  `account-add <name> admin|read` (a new admin has no password yet), `account-password <name> <pw>`
+  (`secret`, admins only, chpasswd stdin), `account-role <name> read` (only down: `gpasswd -a
+  halos-read`, `gpasswd -d wheel`, `usermod --lock --shell nologin`; refused when wheel is the
+  account's own group; up is refused, a read account has no home), `account-remove <name>` (its
+  devices and invitations first, `removeAccountDevices`; `userdel --remove` only for an admin whose
+  home is `/var/home/<name>`), `device-invite <account> <device>` (`newInviteFor`: the invitation
+  and then `clients.json` carry `account`). Removing or demoting an admin needs another admin
+  with a password (`otherAdmin`). `accounts` and `clients` are data actions with `admin: true`: a
+  read device can't list them (`may`). Devices follow their account at every request
+  (`remoteRole` in halosd's loop: the account's role caps the enrolled one, no account = no role;
+  `who.user` and `loginUID` become the account's, so `_as-login` and the audit name the person);
+  a device without `account` (enrolled before, or by `client-invite`) keeps its own role. Owner's
+  choice 2026-12-10: dashboards such as Grafana sign in with a client certificate of a read
+  account (not a token). CLI `sudo halos accounts [list|add|password|read-only|remove|invite|devices]`
+  sends through halosd's socket (password asked twice without echo, or stdin's first line).
+  Console: Settings group "Accounts" (Add an admin, Add a read-only account, Set a password, Make
+  an admin read-only, Remove an account) and "Remote access (devices)" (Invite a device, Remove a
+  device; the old "Invite a laptop" rows are gone). Rows with two values use `Kind.Then` (the
+  editor's second step; the value is `first\x00second`); `Kind.Secret` types without echo, twice,
+  checked with `adminPasswordOK`, and never goes into the preview or onto the screen. Review and
+  audit fixes: demotion is `usermod --lock --expiredate 1970-01-02 --shell nologin` (sshd with PAM
+  lets a key past a locked password, never past an expired account; read accounts are made
+  expired too), then `loginctl terminate-user` (sessions keep wheel; also before `userdel`, which
+  refuses an account with processes; `Config.Loginctl`, "" in tests); the home goes by path alone
+  (an admin made read-only keeps `/var/home/<name>` until removed); halosd takes the kiosk's
+  `for:<name>` only while `accountRole` says admin; the kiosk never offers an `account-*` or
+  `device-invite` change chosen before a sign-in; `apiSettings` blanks "Remove an account" and
+  "Remove a device" (read devices). Left for the owner (audit): `AllowGroups wheel` in sshd,
+  the account's uid stored with each device, `By` recorded, `client-invite` retired or tied to the
+  caller, refusing names that are already groups, a 1-2 s getent cache in `remoteRole`. Tests:
+  `accountmgmt_test.go` (`fakeUsers`), `TestInviteScreen`. Not run on freyja or in the VM test.
 - One-question installer (owner's choice, December 2026: the installer asks only which disk to
   erase; encryption: "TPM key now, passphrase at setup", and optional (owner, 2026-12-09)):
   `plan-install` without unattended answers (or unattended without `admin_user`) asks the disk,
