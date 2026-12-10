@@ -1,9 +1,7 @@
 #!/bin/bash
-# Exit 0 if the changed files, read from stdin, can affect an image.
-# Docs and their images, repository settings, the tests (the build and test job runs them whatever changed)
-# and Claude's own files do not, so CI can skip the build.
-# --iso: exit 0 if they can affect the USB installer or its VM install test (build.yml's install test steps):
-# the image's own files, the installer's, and the VM test's scripts.
+# Exit 0 if the changed files, read from stdin, can affect an image. Docs, repository settings,
+# tests (always run anyway) and Claude's own files don't, so CI can skip the build.
+# --iso: exit 0 if they can affect the USB installer or its VM install test.
 set -uo pipefail
 iso=0; [ "${1:-}" != --iso ] || iso=1
 while IFS= read -r file; do

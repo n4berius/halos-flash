@@ -20,8 +20,8 @@ elif [ ! -r "$dev/kfd" ] || [ ! -w "$dev/kfd" ]; then
   fail "this service cannot open $dev/kfd. Check its group with ls -l"
 fi
 
-# The prompt cache folder is mounted writable into Halogen's container, from a place the download
-# container can write: a link there would hand Halogen whatever it points to (/srv/configs, say).
+# The prompt cache is mounted writable into Halogen's container, from a place the download container
+# can write: a link there would hand Halogen its target (/srv/configs, say).
 pcache="${HALOGEN_MODELS_DIR:-/srv/models}/.prompt-cache"
 if [ -L "$pcache" ]; then
   fail "$pcache is a link, not a folder. Remove it; the next boot (or sudo systemctl restart halogen-prepare.service) makes the folder again"
@@ -33,10 +33,8 @@ elif [ "$(stat -c %a "$pcache" 2>/dev/null)" != 700 ]; then
   warn "$pcache has mode $(stat -c %a "$pcache" 2>/dev/null), not 700: others may read saved conversation state (the next boot resets it)"
 fi
 
-# The same for the folders mounted into Halogen's container one by one (the NPU edition's models
-# and your own checkpoints, three of them writable): the download container can write the top of
-# /srv/models, and a link in a folder's place would mount whatever it points to (/srv/configs, with
-# the keys). A folder that isn't there is fine here: this edition may not use it.
+# The same for the folders mounted one by one (NPU models and your own checkpoints, three writable).
+# A missing folder is fine: this edition may not use it.
 for f in npu decider LFM custom; do
   d="${HALOGEN_MODELS_DIR:-/srv/models}/$f"
   if [ -L "$d" ]; then
@@ -48,12 +46,9 @@ for f in npu decider LFM custom; do
   fi
 done
 
-# Since 0.21.0 Halogen reads an adapters/ folder beside the checkpoint (LoRA adapters, for
-# Qwen3.8-27B) and converts what is in it at every start. halOS makes none, and the download and
-# pull containers can write there, so one beside the official checkpoint or an own one stops the
-# start rather than let a download choose what Halogen loads.
-# Only folders render-config could serve (a checkpoint name: letters, digits, '.', '_', '-', not
-# starting with '.'), so the path in the message is safe to paste.
+# Halogen reads and converts an adapters/ folder beside the checkpoint at every start (0.21.0).
+# halOS makes none and the download containers can write there, so one stops the start rather than
+# let a download choose what Halogen loads. Only servable names, so the path is safe to paste.
 for d in "${HALOGEN_MODELS_DIR:-/srv/models}/adapters" "${HALOGEN_MODELS_DIR:-/srv/models}"/flash/*/adapters; do
   case "$d" in */flash/*/adapters)
     n="${d%/adapters}"; n="${n##*/}"
@@ -64,11 +59,9 @@ for d in "${HALOGEN_MODELS_DIR:-/srv/models}/adapters" "${HALOGEN_MODELS_DIR:-/s
   fi
 done
 
-# The official Flash files Halogen loads (in their own folder, flash/qwen3.8-flash-next), and
-# everything under npu: the download container could write there, and Halogen's container would
-# follow a link it left into whatever it points to. halOS never makes a link there (hf writes
-# plain files, also in its .cache), so any link, or anything but files and folders, stops the
-# start. One find each, stopping at the first.
+# The official Flash files and everything under npu: the download container could leave a link
+# there for Halogen's container to follow. halOS and hf make none, so any link, or anything but files
+# and folders, stops the start.
 m="${HALOGEN_MODELS_DIR:-/srv/models}"
 od="$m/flash/qwen3.8-flash-next"
 if [ -L "$od" ]; then
@@ -81,8 +74,7 @@ for f in qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-
 done
 for d in "$od/tokenizer" "$m/npu"; do
   if [ ! -d "$d" ] || [ -L "$d" ]; then continue; fi
-  # A folder its owner can't list hides what is in it (find skips it with an error): that counts
-  # too, as does find failing at all.
+  # A folder its owner can't list hides its contents from find, so it counts too, as does find failing.
   if ! odd="$(find "$d" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) -o \( -type d ! -perm -u=rx \) \) -print -quit 2>/dev/null)"; then
     fail "$d can't be read through. Restart Halogen (sudo halos restart): the fetch opens it up and cleans it"
   elif [ -n "$odd" ]; then
@@ -91,10 +83,8 @@ for d in "$od/tokenizer" "$m/npu"; do
 done
 
 mem_gib="$(awk '$1 == "MemTotal:" { printf "%d", $2 / 1048576 }' "$meminfo")"
-# Under 100 GiB the Flash model doesn't fit: Qwen3.8-27B does (render-config serves it there by
-# memory), and so does Qwen4-35B-A3B (Halogen 0.22.0: about 17 GiB of weights, 25 GiB for its
-# context and up to 20.5 GB of file cache for its table), when you choose it. The model its header
-# names (bytes 40..103 of an HGN1 file), as Halogen's entrypoint reads it.
+# Under 100 GiB the Flash model doesn't fit, but Qwen3.8-27B (served by memory) and Qwen4-35B-A3B
+# (when chosen) do. The model is read from the header, as the entrypoint does.
 if [ "${mem_gib:-0}" -lt 100 ]; then
   ck="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' "$effective" 2>/dev/null | tail -n 1)"; mid=""
   case "$ck" in /models/flash/*.hgn)

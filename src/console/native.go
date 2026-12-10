@@ -1,13 +1,11 @@
 package main
 
-// The console reads the machine itself (bootc, systemd, the files halOS keeps), not through
-// other commands. Only the selftest runs as its own program (halos selftest, a long hardware
-// checklist written in bash).
+// The console reads the machine itself (bootc, systemd, halOS's files); only the selftest runs
+// as its own program.
 //
-// Root never opens files in Halogen's folders (/srv/configs, /srv/models): the halogen user
-// can put a link or a FIFO there. The console reads those by running itself as halogen
-// (`halos _read <file>`, a hidden step with a time limit and a size limit), as halos's
-// runuser did.
+// Root never opens files in Halogen's folders, where halogen can put a link or a FIFO. The
+// console reads those by running itself as halogen (`halos _read <file>`, with time and size
+// limits).
 
 import (
 	"bufio"
@@ -126,8 +124,7 @@ func asHalogen(ctx context.Context, c Config, env []string, name string, args ..
 	return cmd
 }
 
-// readHalogenFile gives a file in Halogen's folders, read by the halogen user: at most 1 MiB,
-// "" and an error when it isn't there or isn't a plain file.
+// readHalogenFile reads a plain file in Halogen's folders as halogen, at most 1 MiB.
 func readHalogenFile(ctx context.Context, c Config, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -142,8 +139,8 @@ func readHalogenFile(ctx context.Context, c Config, path string) (string, error)
 
 var hgnName = regexp.MustCompile(`^[A-Za-z0-9._-]+\.hgn$`)
 
-// readHalogenHead is the first 4 bytes of a file in Halogen's folders, read as halogen: proof
-// that a plain file (not a link) is there, without reading a checkpoint of many GiB.
+// readHalogenHead is a file's first 4 bytes, read as halogen: proof a plain file is there
+// without reading a large checkpoint.
 func readHalogenHead(ctx context.Context, c Config, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -156,12 +153,10 @@ func readHalogenHead(ctx context.Context, c Config, path string) (string, error)
 	return out.String(), nil
 }
 
-// readStep is `halos _read <file>`, run as halogen: a plain file, opened without following a
-// link at its own name and without waiting on a FIFO, at most 1 MiB to standard output. It
-// reads only what its caller could read anyway.
+// readStep is `halos _read <file>`, run as halogen: a plain file, no link and no FIFO, at most
+// 1 MiB to stdout.
 func readStep(path string, limit int64, w io.Writer) int {
-	// Every folder on the way must be itself (no link anywhere), as render-config refuses a
-	// checkpoint folder that is a link.
+	// No link anywhere on the path, as render-config requires.
 	if d := filepath.Dir(path); !filepath.IsAbs(path) {
 		return 2
 	} else if real, err := filepath.EvalSymlinks(d); err != nil || real != d {
@@ -179,8 +174,7 @@ func readStep(path string, limit int64, w io.Writer) int {
 	return 0
 }
 
-// halogenUnit asks halogen's own service manager (over its private socket, as the halogen
-// user) whether one of its units runs: one word, or "unknown".
+// halogenUnit asks halogen's service manager whether one of its units runs: one word, or "unknown".
 func halogenUnit(ctx context.Context, c Config, unit string) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -308,8 +302,7 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 			}
 		}
 	}
-	// render-config serves the official checkpoint instead of an own one that isn't verified
-	// (or has gone): the same test, read from the folder's halos.info.
+	// render-config serves the official checkpoint instead of an unverified or missing one.
 	h.Flash.Served = h.Flash.Chosen
 	if h.Flash.Chosen != "official" && validCheckpoint(h.Flash.Chosen) {
 		dir := filepath.Join(c.Models, "flash", h.Flash.Chosen)
@@ -342,8 +335,7 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 	if id, ok := set["HALOGEN_MODEL_ID"]; ok && id != "" {
 		h.ModelID, h.ModelIDSet = id, true
 	} else if h.Flash.Served != "official" {
-		// render-config's default for an own checkpoint: Halogen's family name for Peonist's
-		// own downloads, else the folder's name (halos-engine's /health answer wins when it runs).
+		// render-config's default: Halogen's family name for Peonist's, else the folder's name.
 		h.ModelID = map[string]string{"qwen3.8-27b": "halogen-qwen3.8-27b", "qwen4-35b-a3b": "halogen-qwen4-35b-a3b"}[h.Flash.Served]
 		if h.ModelID == "" {
 			h.ModelID = h.Flash.Served
@@ -360,8 +352,7 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 			h.Duplicates = append(h.Duplicates, d)
 		}
 	}
-	// As render-config: the off file (followed, like its -f), unless web search is on, which
-	// keeps the key (its container reaches Halogen past the front door).
+	// As render-config: the off file, unless web search is on, which keeps the key.
 	h.APIKey = "on"
 	if st, err := os.Stat(filepath.Join(c.Etc, "halos/api-key-off")); err == nil && st.Mode().IsRegular() {
 		h.APIKey = "off"
