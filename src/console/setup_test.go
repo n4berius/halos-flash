@@ -1,6 +1,7 @@
 package main
 
 import (
+	"charm.land/lipgloss/v2"
 	"context"
 	"net"
 	"os"
@@ -404,5 +405,43 @@ func TestSetupClosed(t *testing.T) {
 		r: Response{Error: "an admin exists already (bob): sign in as one; more accounts come later"}})
 	if m.setup != nil || m.login == nil || !strings.Contains(m.notice, "Setup is closed") {
 		t.Fatalf("%+v %q", m.setup, m.notice)
+	}
+}
+
+// Review H2: a word of wide characters longer than the width panicked.
+func TestWrapTextWideWord(t *testing.T) {
+	for _, w := range []int{1, 8, 9, 40} {
+		for _, s := range []string{strings.Repeat("漢", 25), "ab" + strings.Repeat("漢", 30), strings.Repeat("x", 50)} {
+			for _, l := range wrapText(s, w) {
+				if lipgloss.Width(l) > max(8, w) {
+					t.Fatalf("wrapText(%q, %d): line %q wider than the width", s, w, l)
+				}
+			}
+		}
+	}
+}
+
+// Review H3: ignored halogen.env lines reach read-only laptops, MCP and the kiosk: a value shows
+// only for an allowed name that doesn't look like a secret.
+func TestIgnoredValueHidesSecrets(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		allowed bool
+		shown   bool
+	}{
+		{"HALOGEN_API_KEY", false, false},
+		{"HALOGEN_API_KEY", true, false},
+		{"HF_TOKEN", false, false},
+		{"MY_PASSWORD", true, false},
+		{"HALOGEN_SOMETHING", false, false},
+		{"HALOGEN_CONC_MODE", true, true},
+	} {
+		got := ignoredValue(c.name, "sk-secret", c.allowed)
+		if (got == "sk-secret") != c.shown {
+			t.Errorf("ignoredValue(%s, allowed=%v) = %q", c.name, c.allowed, got)
+		}
+	}
+	if ignoredValue("HALOGEN_API_KEY", "", false) != "" {
+		t.Error("an empty value should stay empty")
 	}
 }

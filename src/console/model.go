@@ -44,6 +44,8 @@ type model struct {
 	screen int
 	host   string
 
+	refreshing int // reads that r started and that haven't answered yet
+
 	osInfo   OSInfo
 	osErr    string
 	endpoint string
@@ -149,8 +151,9 @@ type sysMsg struct {
 }
 type sysTick struct{}
 type halMsg struct {
-	st  HalogenStatus
-	err error
+	st     HalogenStatus
+	err    error
+	manual bool // from r: schedules no next read
 }
 type halTick struct{}
 type seriesMsg map[string][]float64
@@ -158,6 +161,7 @@ type osMsg struct {
 	info     OSInfo
 	err      error
 	endpoint string
+	manual   bool
 }
 type logMsg struct {
 	ch   chan LogLine
@@ -199,14 +203,29 @@ func (m *model) readSys() tea.Cmd {
 
 func (m *model) readHal() tea.Cmd {
 	cfg, ctx := m.cfg, m.ctx
-	return func() tea.Msg { st, err := readHalogen(ctx, cfg); return halMsg{st, err} }
+	return func() tea.Msg { st, err := readHalogen(ctx, cfg); return halMsg{st: st, err: err} }
+}
+
+// refreshNow (r): one read at a time; its answer starts no polling loop.
+func (m *model) refreshNow() tea.Cmd {
+	if m.refreshing > 0 {
+		return nil
+	}
+	m.refreshing = 2
+	cfg, ctx := m.cfg, m.ctx
+	return tea.Batch(
+		func() tea.Msg { st, err := readHalogen(ctx, cfg); return halMsg{st: st, err: err, manual: true} },
+		func() tea.Msg {
+			info, err := readOS(ctx, cfg)
+			return osMsg{info, err, readEndpoint(ctx, cfg), true}
+		})
 }
 
 func (m *model) readOS() tea.Cmd {
 	cfg, ctx := m.cfg, m.ctx
 	return func() tea.Msg {
 		info, err := readOS(ctx, cfg)
-		return osMsg{info, err, readEndpoint(ctx, cfg)}
+		return osMsg{info, err, readEndpoint(ctx, cfg), false}
 	}
 }
 
@@ -372,6 +391,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.hal, m.halErr, m.halAt = msg.st, "", m.now()
 		}
+		if msg.manual {
+			m.refreshing = max(0, m.refreshing-1)
+			return m, nil
+		}
 		if m.screen == screenSettings && m.edit == nil {
 			return m, tea.Batch(after(statusEvery, halTick{}), m.readSettings())
 		}
@@ -384,6 +407,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.endpoint != "" {
 			m.endpoint = msg.endpoint
+		}
+		if msg.manual {
+			m.refreshing = max(0, m.refreshing-1)
 		}
 		return m, m.readSettings() // the channel and edition come from here
 	case histTick:
@@ -542,7 +568,7 @@ func (m *model) key(k string) tea.Cmd {
 	case screenOverview, screenEngine:
 		switch k {
 		case "r":
-			return tea.Batch(m.readHal(), m.readOS())
+			return m.refreshNow()
 		}
 		switch k {
 		case "up", "k":
