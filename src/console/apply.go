@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -151,10 +152,11 @@ func effect(req Request) string {
 			"over SSH or at a screen, stay until they end). The ways in are then this console (sign in with L), enrolled laptops and the recovery boot " +
 			"(the boot menu's halOS recovery entry, behind its password). It refuses without the recovery boot."
 	case "settings-save":
-		if strings.Contains(first, `"restart":true`) {
-			return "Halogen restarts once if it runs: requests in progress stop."
+		var ch setupChanges
+		if json.Unmarshal([]byte(first), &ch) == nil && ch.Restart {
+			return "Halogen restarts once (or starts, if it is stopped): requests in progress stop."
 		}
-		return "Halogen keeps running; the changes take effect at its next start."
+		return "Halogen isn't restarted; the changes take effect at its next start."
 	case "records", "cache", "flash-use":
 		return "It restarts Halogen if it is running: requests in progress stop."
 	}
@@ -164,7 +166,11 @@ func effect(req Request) string {
 // describe is how a request is shown (footer, sign-in box, notices, halos do's question); a
 // password (a secret action's last argument) never is.
 func describe(req Request) string {
-	if req.Action == "settings-save" { // its argument is the whole change set: never shown
+	if req.Action == "settings-save" { // its argument is the whole change set: only names shown
+		var ch setupChanges
+		if len(req.Args) == 1 && json.Unmarshal([]byte(req.Args[0]), &ch) == nil {
+			return cut(clean("settings-save ("+ch.summary()+")"), 200)
+		}
 		return "settings-save (the changes reviewed)"
 	}
 	args := req.Args

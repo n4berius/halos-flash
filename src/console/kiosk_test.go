@@ -84,7 +84,7 @@ exit 2
 	if m.login == nil || m.login.then == nil {
 		t.Fatal("no sign-in asked")
 	}
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "Sign in") || !strings.Contains(out, "Then: settings-save (the changes reviewed)") {
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Sign in") || !strings.Contains(out, "Then: settings-save (HALOGEN_ACCESS_LOG restart)") {
 		t.Fatalf("sign-in not shown:\n%s", out)
 	}
 	typ := func(s string) {
@@ -104,8 +104,11 @@ exit 2
 	}
 	typ("pw")
 	run(m, m.key("enter"))
-	if m.signedIn != "adm1" || m.pending == nil || !strings.Contains(m.notice, "Apply settings-save (the changes reviewed)?") {
-		t.Fatalf("no second question after sign-in: %q", m.notice)
+	if m.signedIn != "adm1" || m.pending != nil || m.hsView == nil || m.hsView.kind != hsReview || !strings.Contains(m.notice, "Check the changes below") {
+		t.Fatalf("the changes weren't shown again after sign-in: %q", m.notice)
+	}
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Review and save") || !strings.Contains(out, "HALOGEN_ACCESS_LOG") {
+		t.Fatalf("review after sign-in:\n%s", out)
 	}
 	if b, _ := os.ReadFile(c.Configs + "/halogen.env"); strings.Contains(string(b), "HALOGEN_ACCESS_LOG=quiet") {
 		t.Fatal("the change ran before the admin confirmed it")

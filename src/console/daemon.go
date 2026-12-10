@@ -166,7 +166,7 @@ func actions() map[string]action {
 		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halos flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "flash", "use", a[0], "--yes") }},
 		"settings-save": {about: "Save the Settings screen's changes together: Halogen's options, the checkpoint, draft heads and saved settings (as sudo halos settings saves them), then restart Halogen once if asked",
-			args: [][]string{nil}, restart: true, limit: 20 * time.Minute, check: changesOK,
+			args: [][]string{nil}, restart: true, local: true, check: changesOK,
 			argv:  func(c Config, a []string) []string { return []string{c.Halos, "settings", "--apply"} },
 			stdin: func(a []string) string { return a[0] }},
 		"halogen-restart": {about: "Restart Halogen, so saved settings take effect (sudo halos restart)", restart: true,

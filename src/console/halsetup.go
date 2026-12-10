@@ -675,10 +675,12 @@ func (m *model) changesRequest(restart bool) (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
-	if len(b) > 60<<10 {
+	req := Request{Action: "settings-save", Args: []string{string(b)}}
+	// halosd reads one line of at most 64 KiB; the change set is escaped again inside it.
+	if line, err := json.Marshal(req); err != nil || len(b) > 60<<10 || len(line) > 60<<10 {
 		return Request{}, fmt.Errorf("the changes are too large to send at once; save some first")
 	}
-	return Request{Action: "settings-save", Args: []string{string(b)}}, nil
+	return req, nil
 }
 
 // clearChanges drops every change waiting.

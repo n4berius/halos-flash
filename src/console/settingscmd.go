@@ -170,7 +170,7 @@ func (r *osRun) settingsCmd(words []string) {
 	default:
 		r.fail("The settings screen stopped (exit %d); nothing changed. Edit the file instead: sudo halos settings --editor", rc)
 	}
-	r.applyChoices(tmp, saveEnv, noRestart)
+	r.applyChoices(tmp, saveEnv, noRestart, false)
 }
 
 // envSaver writes a new halogen.env (from a file) as halogen, only if nobody changed the file
@@ -266,7 +266,7 @@ func (r *osRun) copyProfiles(tmp string) {
 
 // applyChoices carries out the screen's answer: a listed checkpoint downloaded first, then
 // halogen.env, saved settings, the checkpoint and draft heads, and one restart when asked.
-func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bool) {
+func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, noPull bool) {
 	raw, _ := os.ReadFile(tmp + "/choices")
 	var choices [][]string
 	restart := false
@@ -293,6 +293,9 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bo
 			continue
 		}
 		if name != "official" && r.flashInfo(name, "repo") == "" && r.listed(name) != nil {
+			if noPull { // halosd's settings-save: no download (it can outlast the action's limit)
+				r.fail("%s isn't downloaded. Download it first: sudo halos flash pull %s. Nothing was saved.", name, name)
+			}
 			r.yes = true
 			if !r.pullListed(name, "then switch Halogen to it") {
 				r.fail("Nothing was saved.")

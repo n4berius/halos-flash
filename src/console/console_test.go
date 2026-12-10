@@ -996,8 +996,17 @@ func TestModelSettings(t *testing.T) {
 		ch.Drafter["my-ft"] != "my-ft-drafter.hgn" || ch.Set[npuKey] == nil || ch.EnvSum != m.hs.st.EnvSum || ch.ProfileSave[0] != "night" {
 		t.Fatalf("changes: %s", req.Args[0])
 	}
-	if describe(req) != "settings-save (the changes reviewed)" {
+	if describe(req) != "settings-save (HALOGEN_NPU_MODELS drafter:my-ft flash=qwen3.8-27b restart save:night)" {
 		t.Fatalf("describe shows the changes: %q", describe(req))
+	}
+	running := m.hs.st.Running
+	m.hs.st.Running = false
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "saves and starts Halogen") {
+		t.Fatalf("a stopped Halogen isn't said to start:\n%s", out)
+	}
+	m.hs.st.Running = running
+	if !actions()["settings-save"].local {
+		t.Fatal("settings-save must not be open to laptops")
 	}
 	m.key("esc")
 

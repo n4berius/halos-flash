@@ -222,6 +222,9 @@ func parseChanges(raw []byte, allowed map[string]bool, locked map[string]string,
 			return ch, fmt.Errorf("%q isn't a checkpoint name", cut(clean(ch.Flash), 60))
 		}
 	}
+	if len(ch.Drafter) > 256 {
+		return ch, fmt.Errorf("too many draft head choices at once")
+	}
 	for n, v := range ch.Drafter {
 		if !plainName.MatchString(n) || !plainName.MatchString(v) || n == "official" {
 			return ch, fmt.Errorf("a draft head choice for %q isn't plain names", cut(clean(n), 60))
@@ -370,5 +373,5 @@ func (r *osRun) settingsApply() {
 		r.say("Nothing to change.")
 		return
 	}
-	r.applyChoices(tmp, r.envSaver(before), false)
+	r.applyChoices(tmp, r.envSaver(before), false, true)
 }

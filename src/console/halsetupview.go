@@ -612,7 +612,7 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 			"D deletes the selected one when S saves.", "",
 			"Examples", "  Save the settings for long documents as \"long-context\", and the everyday ones as \"daily\"; load either later."}
 	case hsReview:
-		return "Saving", []string{"Every change is saved together: halogen.env (only if nobody changed it since it was read), the Flash checkpoint, the draft heads and saved settings. Then Halogen restarts once, if it runs and a change needs it.",
+		return "Saving", []string{"Every change is saved together: halogen.env (only if nobody changed it since it was read), the Flash checkpoint, the draft heads and saved settings. Then Halogen restarts once when a change needs it (a stopped Halogen is started).",
 			"If halogen.env changed meanwhile, nothing is saved: r reads it again, and the changes stay on the screen.",
 			"With n the changes are saved but Halogen keeps running as it is; they take effect at its next start (R restarts it)."}
 	}
@@ -730,8 +730,11 @@ func (m *model) viewHS(rows int) string {
 			}
 		}
 		b = append(b, "")
-		if m.needsRestart() {
-			b = append(b, sWarn.Render("Enter (or y) saves and restarts Halogen once if it runs: requests in progress stop."),
+		if m.needsRestart() && !m.hs.st.Running {
+			b = append(b, sWarn.Render("Enter (or y) saves and starts Halogen, which is stopped now."),
+				sDim.Render("n saves only (they take effect at Halogen's next start), Esc goes back, ? explains."))
+		} else if m.needsRestart() {
+			b = append(b, sWarn.Render("Enter (or y) saves and restarts Halogen once: requests in progress stop."),
 				sDim.Render("n saves without a restart (they take effect at Halogen's next start), Esc goes back, ? explains."))
 		} else {
 			b = append(b, sWarn.Render("Enter (or y) saves; Halogen keeps running."), sDim.Render("Esc goes back, ? explains."))

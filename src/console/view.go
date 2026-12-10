@@ -113,7 +113,7 @@ func (m *model) footer() string {
 	}
 	if m.screen == screenSettings && m.edit != nil {
 		if m.edit.ask != nil {
-			return sDim.Render(cut(" Enter or y applies it, Esc keeps it as a preview only.", m.w))
+			return sDim.Render(cut(" Enter or y applies it now, Esc leaves it as it is.", m.w))
 		}
 		return sDim.Render(cut(" Trying a value: Esc cancels. Nothing is saved until you apply it.", m.w))
 	}

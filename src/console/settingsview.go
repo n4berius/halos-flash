@@ -39,11 +39,15 @@ func editable(s Setting) bool {
 	return !strings.HasPrefix(s.Group, "Halogen: fixed") && !strings.HasPrefix(s.Group, "In halogen.env")
 }
 
-// shownSettings: every setting, or with c only those halogen.env sets and those previewed.
+// shownSettings: every setting, or with c only those halogen.env sets and those with a change waiting.
 func (m *model) shownSettings() []int {
 	var out []int
 	for i, s := range m.settings {
-		if _, p := m.preview[s.Name]; !m.setOnly || s.Source == "halogen.env" || p {
+		_, p := m.preview[s.Name]
+		if s.Group == modelGroup && m.hs.loaded {
+			_, p = m.hsRowValue(s.Name) // a model row with a change waiting
+		}
+		if !m.setOnly || s.Source == "halogen.env" || p {
 			out = append(out, i)
 		}
 	}
@@ -360,7 +364,7 @@ func (m *model) settingsDetail(s Setting, w int) string {
 			label("Then", ef)
 		}
 		b = append(b, "", sWarn.Render(cut("Apply it to this machine?", w)),
-			sDim.Render(cut("Enter (or y) applies, Esc keeps it as a preview only.", w)))
+			sDim.Render(cut("Enter (or y) applies it now, Esc leaves it as it is.", w)))
 		return strings.Join(b, "\n")
 	}
 	if e := m.edit; e != nil {
