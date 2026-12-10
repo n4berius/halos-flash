@@ -111,6 +111,33 @@ func flashOnDisk(ctx context.Context, c Config, a []string) error {
 	return nil
 }
 
+// changesOK checks the settings-save payload as halos settings --apply will (which checks again).
+func changesOK(ctx context.Context, c Config, a []string) error {
+	_, err := readChanges(c, a[0])
+	return err
+}
+
+func readChanges(c Config, raw string) (setupChanges, error) {
+	allowed := map[string]bool{}
+	if b, err := os.ReadFile(filepath.Join(c.Usr, "options.allowed")); err == nil {
+		for _, n := range strings.Fields(string(b)) {
+			allowed[n] = true
+		}
+	}
+	lb, _ := os.ReadFile(filepath.Join(c.Usr, "locked.env"))
+	locked, _, _ := envLines(string(lb))
+	kb, _ := os.ReadFile(filepath.Join(c.Usr, "option-kinds"))
+	return parseChanges([]byte(raw), allowed, locked, parseKinds(string(kb)))
+}
+
+func changesSummary(c Config, raw string) string {
+	ch, err := readChanges(c, raw)
+	if err != nil {
+		return "(unreadable)"
+	}
+	return ch.summary()
+}
+
 func actions() map[string]action {
 	simple := func(about string, choices []string, run func(Config, string) []string) action {
 		return action{about: about, args: [][]string{choices}, argv: func(c Config, a []string) []string { return run(c, a[0]) }}
@@ -138,6 +165,10 @@ func actions() map[string]action {
 			argv: func(c Config, a []string) []string { return halosArgv(c, "web-search", a[0], "--yes") }},
 		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halos flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "flash", "use", a[0], "--yes") }},
+		"settings-save": {about: "Save the Settings screen's changes together: Halogen's options, the checkpoint, draft heads and saved settings (as sudo halos settings saves them), then restart Halogen once if asked",
+			args: [][]string{nil}, restart: true, local: true, check: changesOK,
+			argv:  func(c Config, a []string) []string { return []string{c.Halos, "settings", "--apply"} },
+			stdin: func(a []string) string { return a[0] }},
 		"halogen-restart": {about: "Restart Halogen, so saved settings take effect (sudo halos restart)", restart: true,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "restart") }},
 		"set": {about: "Set one Halogen option in halogen.env (as the settings screen does); takes effect at Halogen's next restart",
@@ -582,6 +613,9 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	shown := req.Action + " " + strings.Join(req.Args, " ")
 	if req.Action == "set" {
 		shown = "set " + req.Args[0] // a value could be private; the name is enough for the log
+	}
+	if req.Action == "settings-save" {
+		shown = "settings-save " + changesSummary(d.c, req.Args[0]) // names only, never values
 	}
 	if a.secret {
 		shown = strings.TrimSpace(req.Action + " " + strings.Join(req.Args[:len(req.Args)-1], " "))

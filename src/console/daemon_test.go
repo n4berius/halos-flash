@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -137,7 +138,7 @@ func daemonConfig(t *testing.T) Config {
 	// The selftest still answers as fakeConfig's halos; every other command is echoed.
 	self := c.Halos
 	c.Halos = filepath.Join(d, "halos")
-	write(t, c.Halos, "#!/bin/sh\n[ \"$1\" = selftest ] && exec "+self+" \"$@\"\necho \"halos $*\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$2\" = performance ] && exit 4\nexit 0\n")
+	write(t, c.Halos, "#!/bin/sh\n[ \"$1\" = selftest ] && exec "+self+" \"$@\"\n[ \"$1 $2\" = \"settings --state\" ] && exec "+self+" \"$@\"\necho \"halos $*\"\n[ \"$2\" = --apply ] && cat > \""+d+"/applied\"\nprintf 'bad \\033[2J escape\\n' >&2\n[ \"$2\" = performance ] && exit 4\nexit 0\n")
 	os.Chmod(c.Halos, 0o755)
 	return c
 }
@@ -317,7 +318,7 @@ func TestApply(t *testing.T) {
 	m := newModel(context.Background(), c)
 	run(m, m.readOS())
 	run(m, m.readHal())
-	run(m, m.readSettings())
+	run(m, m.readAll())
 	m.screen = screenSettings
 	find := func(name string) int {
 		for n, i := range m.shownSettings() {
@@ -333,23 +334,20 @@ func TestApply(t *testing.T) {
 	m.key("home")
 	m.key("down") // quiet
 	m.key("enter")
-	if m.edit == nil || m.edit.ask == nil {
-		t.Fatal("no question")
+	if m.edit != nil || m.preview["HALOGEN_ACCESS_LOG"] != "quiet" {
+		t.Fatal("not waiting")
 	}
-	run(m, m.key("y"))
-	if m.applying != "" || !strings.HasPrefix(m.notice, "Done: set HALOGEN_ACCESS_LOG") {
-		t.Fatalf("apply: %q", m.notice)
+	m.key("S")
+	if m.hsView == nil || m.hsView.kind != hsReview {
+		t.Fatalf("no review: %q", m.notice)
 	}
-	if b, _ := os.ReadFile(c.Configs + "/halogen.env"); !strings.Contains(string(b), "\nHALOGEN_ACCESS_LOG=quiet\n") {
-		t.Errorf("halogen.env: %q", b)
+	run(m, m.key("enter"))
+	if m.applying != "" || !strings.HasPrefix(m.notice, "Saved.") || len(m.preview) != 0 {
+		t.Fatalf("save: %q %v", m.notice, m.preview)
 	}
-	if _, ok := m.preview["HALOGEN_ACCESS_LOG"]; ok {
-		t.Error("the preview stayed after applying")
-	}
-	run(m, m.readSettings()) // what applied() asks for next
-	m.setSel = find("HALOGEN_ACCESS_LOG")
-	if s := m.settings[m.shownSettings()[m.setSel]]; s.Value != "quiet" {
-		t.Errorf("not read again: %+v", s)
+	b, _ := os.ReadFile(filepath.Join(filepath.Dir(c.Halos), "applied"))
+	if !strings.Contains(string(b), `"set":{"HALOGEN_ACCESS_LOG":"quiet"}`) {
+		t.Errorf("what halos settings --apply got: %q", b)
 	}
 
 	m.setSel = find("Power profile")
@@ -529,5 +527,60 @@ func TestHostRequests(t *testing.T) {
 	if a := acts["network-static"].argv(Config{Halos: "/usr/bin/halos"}, []string{"192.168.1.20/24", "192.168.1.1", "-"}); strings.Join(a, " ") !=
 		"/usr/bin/halos network static 192.168.1.20/24 192.168.1.1 --yes" {
 		t.Errorf("argv %q", a)
+	}
+}
+
+// settings-save: the change set is checked before halos runs, passed on standard input, and the
+// journal names what it touches, never a value.
+func TestSettingsSave(t *testing.T) {
+	c := daemonConfig(t)
+	sock := filepath.Join(t.TempDir(), "api.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	d := &daemon{c: c, acts: actions(), allowed: func(uint32) bool { return true },
+		logf: func(f string, a ...any) { log.WriteString(fmt.Sprintf(f, a...) + "\n") }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.serve(ctx, l, 0)
+	ask := func(raw string) Response {
+		t.Helper()
+		cctx, ccancel := context.WithTimeout(ctx, 10*time.Second)
+		defer ccancel()
+		r, err := call(cctx, sock, Request{Action: "settings-save", Args: []string{raw}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	s64 := strings.Repeat("a", 64)
+	for raw, why := range map[string]string{
+		`not json`:           "aren't readable",
+		`{"env_sha256":"x"}`: "which halogen.env",
+		`{"env_sha256":"` + s64 + `","set":{"HALOGEN_NOT_ALLOWED":"1"}}`:               "isn't an option",
+		`{"env_sha256":"` + s64 + `","set":{"HALOGEN_ACCESS_LOG":"loud"}}`:             "isn't one of",
+		`{"env_sha256":"` + s64 + `","set":{"HALOGEN_ACCESS_LOG":"all\nHALOGEN_X=1"}}`: "HALOGEN_ACCESS_LOG",
+		`{"env_sha256":"` + s64 + `","flash":"../configs"}`:                            "isn't a checkpoint name",
+		`{"env_sha256":"` + s64 + `","flash":"27b"}`:                                   "isn't a checkpoint name",
+		`{"env_sha256":"` + s64 + `","drafter":{"my-ft":"/etc/passwd"}}`:               "plain names",
+		`{"env_sha256":"` + s64 + `","profile_save":["../x"]}`:                         "saved settings",
+	} {
+		if r := ask(raw); r.OK || !strings.Contains(r.Error, why) {
+			t.Errorf("%s: %+v", raw, r)
+		}
+	}
+	r := ask(`{"env_sha256":"` + s64 + `","set":{"HALOGEN_ACCESS_LOG":"quiet","HALOGEN_MTP":null},"flash":"qwen3.8-27b","drafter":{"my-ft":"off"},"profile_save":["night"],"restart":true}`)
+	if !r.OK || !strings.Contains(r.Output, "halos settings --apply") {
+		t.Fatalf("save: %+v", r)
+	}
+	b, _ := os.ReadFile(filepath.Join(filepath.Dir(c.Halos), "applied"))
+	if !strings.Contains(string(b), `"HALOGEN_ACCESS_LOG":"quiet"`) {
+		t.Errorf("stdin: %q", b)
+	}
+	if lg := log.String(); strings.Contains(lg, "quiet") || !strings.Contains(lg, "HALOGEN_ACCESS_LOG HALOGEN_MTP") ||
+		!strings.Contains(lg, "flash=qwen3.8-27b") || !strings.Contains(lg, "save:night") {
+		t.Errorf("journal: %q", lg)
 	}
 }

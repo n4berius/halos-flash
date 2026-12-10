@@ -97,6 +97,16 @@ func (r *osRun) ownerNames(dir, kind string, re *regexp.Regexp, extra ...string)
 
 func (r *osRun) settingsCmd(words []string) {
 	editor, noRestart := false, false
+	if len(words) == 1 && (words[0] == "--state" || words[0] == "--apply") {
+		// The console's Settings screen (halsetup.go): what is on the machine as JSON, and its
+		// changes applied with no terminal (from halosd's settings-save action).
+		if words[0] == "--state" {
+			r.settingsState()
+		} else {
+			r.settingsApply()
+		}
+		return
+	}
 	for _, w := range words {
 		switch w {
 		case "--editor":
@@ -136,20 +146,7 @@ func (r *osRun) settingsCmd(words []string) {
 	if err := os.WriteFile(envCopy, before, 0o600); err != nil {
 		r.die("can't write %s: %v", envCopy, err)
 	}
-	// saveEnv: only if nobody changed the file meanwhile (another admin, a model pull's offer).
-	saveEnv := func(file string) bool {
-		now, ok := r.readOwnerPlain(envFile, envLimit)
-		if !ok || !bytes.Equal(now, before) {
-			fmt.Fprintf(r.err, "%s changed while you were editing it, so nothing was saved. Run this again.\n", envFile)
-			return false
-		}
-		data, err := os.ReadFile(file)
-		if err != nil || !r.writeOwner(envFile, data) {
-			fmt.Fprintf(r.err, "Could not write %s.\n", envFile)
-			return false
-		}
-		return true
-	}
+	saveEnv := r.envSaver(before)
 	if editor {
 		r.editEnv(envCopy, before, saveEnv)
 		return
@@ -173,7 +170,26 @@ func (r *osRun) settingsCmd(words []string) {
 	default:
 		r.fail("The settings screen stopped (exit %d); nothing changed. Edit the file instead: sudo halos settings --editor", rc)
 	}
-	r.applyChoices(tmp, saveEnv, noRestart)
+	r.applyChoices(tmp, saveEnv, noRestart, false)
+}
+
+// envSaver writes a new halogen.env (from a file) as halogen, only if nobody changed the file
+// since before was read (another admin, a model pull's offer).
+func (r *osRun) envSaver(before []byte) func(string) bool {
+	envFile := r.eng.configs + "/halogen.env"
+	return func(file string) bool {
+		now, ok := r.readOwnerPlain(envFile, envLimit)
+		if !ok || !bytes.Equal(now, before) {
+			fmt.Fprintf(r.err, "%s changed while you were editing it, so nothing was saved. Run this again.\n", envFile)
+			return false
+		}
+		data, err := os.ReadFile(file)
+		if err != nil || !r.writeOwner(envFile, data) {
+			fmt.Fprintf(r.err, "Could not write %s.\n", envFile)
+			return false
+		}
+		return true
+	}
 }
 
 // screenCode is the screen's exit status as bash reported it: 128+n when a signal killed it,
@@ -224,67 +240,7 @@ func (r *osRun) editEnv(copy string, before []byte, saveEnv func(string) bool) {
 // writeState tells the screen what is on the machine, as plain names only (halogen and its
 // containers write these folders).
 func (r *osRun) writeState(tmp string) {
-	var b strings.Builder
-	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
-	running := exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "--quiet", "halogen.service").Run() == nil
-	r.checkSig()
-	if running {
-		line("running yes")
-	}
-	line("flash-chosen %s", r.chosenFlash())
-	flashDir := r.eng.models + "/flash"
-	for _, name := range withoutOfficial(r.ownerNames(flashDir, "d", plainName)) {
-		v := r.flashInfo(name, "verified")
-		if !plainName.MatchString(v) {
-			v = "none"
-		}
-		info, _ := r.readAsOwner(flashDir+"/"+name+"/halos.info", 65536)
-		var drafters []string
-		for _, l := range strings.Split(info, "\n") {
-			if d, ok := strings.CutPrefix(l, "drafter="); ok && plainName.MatchString(d) {
-				drafters = append(drafters, d+" ")
-			}
-		}
-		line("flash %s %s %s", name, v, strings.Join(drafters, ""))
-		switch r.flashFamily(name) {
-		case "27b":
-			line("flash-27b %s", name)
-		case "35b-a3b":
-			line("flash-35b %s", name)
-		}
-	}
-	// The checkpoints halOS knows, whether each is on disk as listed, and whether one can be
-	// downloaded now.
-	if !r.firstFetchDone() {
-		line("flash-pull-ready no")
-	}
-	if !r.ownerTest("-f", r.eng.models+"/"+officialDir+"/tokenizer/tokenizer.json") {
-		line("flash-pull-tokenizer no")
-	}
-	for _, fam := range []string{"flash-next", "35b-a3b", "27b"} {
-		for _, name := range r.listedNames(fam) {
-			if r.listedThere(name) {
-				line("listed %s yes", name)
-			} else {
-				line("listed %s no", name)
-			}
-		}
-	}
-	drafters, _ := r.readAsOwner(r.eng.configs+"/flash-drafter", envLimit)
-	for _, l := range strings.Split(drafters, "\n") {
-		if drafterLine.MatchString(l) {
-			line("drafter %s", l)
-		}
-	}
-	for _, n := range r.ownerNames(r.eng.models+"/npu", "d", plainName) {
-		line("npu-downloaded %s", n)
-	}
-	for _, kind := range []string{"decider", "LFM", "custom"} {
-		for _, n := range r.ownerNames(r.eng.models+"/"+kind, "d", plainName) {
-			line("own %s/%s", kind, n)
-		}
-	}
-	if err := os.WriteFile(tmp+"/state", []byte(b.String()), 0o600); err != nil {
+	if err := os.WriteFile(tmp+"/state", []byte(r.setupState().text()), 0o600); err != nil {
 		r.die("can't write the screen's state: %v", err)
 	}
 }
@@ -310,7 +266,7 @@ func (r *osRun) copyProfiles(tmp string) {
 
 // applyChoices carries out the screen's answer: a listed checkpoint downloaded first, then
 // halogen.env, saved settings, the checkpoint and draft heads, and one restart when asked.
-func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bool) {
+func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, noPull bool) {
 	raw, _ := os.ReadFile(tmp + "/choices")
 	var choices [][]string
 	restart := false
@@ -337,6 +293,9 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bo
 			continue
 		}
 		if name != "official" && r.flashInfo(name, "repo") == "" && r.listed(name) != nil {
+			if noPull { // halosd's settings-save: no download (it can outlast the action's limit)
+				r.fail("%s isn't downloaded. Download it first: sudo halos flash pull %s. Nothing was saved.", name, name)
+			}
 			r.yes = true
 			if !r.pullListed(name, "then switch Halogen to it") {
 				r.fail("Nothing was saved.")

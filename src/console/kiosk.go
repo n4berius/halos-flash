@@ -159,7 +159,14 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 		m.signedIn, m.lastKey, m.login, m.fails = msg.user, m.now(), nil, 0
 		m.signedAt = m.now()
 		m.notice = "Signed in as " + msg.user + ". L signs out; so do 5 minutes without a key, and 15 minutes in all."
-		if l.then != nil {
+		if l.then != nil && l.then.Action == "settings-save" {
+			// The changes are still on the screen: show them again rather than a bare question,
+			// so the admin sees what a passer-by may have queued before saving it.
+			m.openReview()
+			if m.hsView != nil {
+				m.notice = "Signed in as " + msg.user + ". Check the changes below; Enter saves them, Esc doesn't."
+			}
+		} else if l.then != nil {
 			m.pending = &pendingApply{l.thenName, *l.then}
 			m.notice = "Signed in as " + msg.user + ". Apply " + describe(*l.then) + "? Enter or y applies it, any other key doesn't."
 		}

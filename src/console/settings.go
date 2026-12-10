@@ -494,15 +494,21 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		"A boot menu password, and a menu entry only it opens: it restarts into a root shell on the display. Set it at the machine, where the password is typed.",
 		"sudo halos recovery password", nil)
 
+	const modelG = modelGroup // values from halos settings --state (halsetup.go): the list draws them
+	add(modelG, rowFlash, "", "/srv/configs/flash-checkpoint", "auto",
+		"The model Halogen serves on the GPU: auto (by memory), Peonist's official Qwen3.8-Flash-Next, Qwen3.8-27B, Qwen4-35B-A3B or a fine-tune, by family and author.",
+		"sudo halos flash use <name>", nil)
+	add(modelG, rowDrafter, "", "/srv/configs/flash-drafter", "official",
+		"The draft head of each of your own Qwen3.8-Flash-Next checkpoints: Peonist's official one, the checkpoint's own (off), or a file its repository ships.",
+		"sudo halos flash drafter <checkpoint> official|off|<file>", nil)
+	add(modelG, rowNPU, "", "halogen.env (HALOGEN_NPU_MODELS)", "",
+		"The models that run on the NPU beside the Flash model: halOS's list of Halogen's models and your own NPU checkpoints.",
+		"sudo halos settings, or HALOGEN_NPU_MODELS in halogen.env", nil)
+	add(modelG, rowProfiles, "", "/srv/configs/profiles", "",
+		"Settings kept under a name (the Flash checkpoint, the NPU models and halogen.env's options) to go back to later.",
+		"sudo halos settings", nil)
+
 	const hg = "Halogen switches"
-	ck := h.Flash.Saved
-	if ck == "" {
-		ck = "auto"
-	}
-	add(hg, "Checkpoint", ck, "/srv/configs/flash-checkpoint", "auto",
-		"The model Halogen serves on the GPU: auto (by memory), official, a family (27b, 35b-a3b) or one of your own.",
-		"sudo halos flash use <name>", &Kind{Kind: "form", Form: nameRe, Presets: []string{"auto", "official", "27b", "35b-a3b"}, MaxLen: 80,
-			Hint: "auto, official, flash-next, 27b, 35b-a3b, or a checkpoint you pulled"})
 	add(hg, "API key", h.APIKey, "/etc/halos/api-key-off", "on", "Whether the API asks for the key. Off lets anyone who reaches port 8731 use it.",
 		"sudo halos api-key on|off", onOffKind)
 	add(hg, "Request records", onOff(exists(filepath.Join(c.Etc, "containers/systemd/users/970/halogen.container.d/20-records.conf"))),

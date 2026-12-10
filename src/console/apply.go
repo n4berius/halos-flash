@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -43,8 +44,6 @@ func (s Setting) request(v string) (Request, bool) {
 		if v == "off" || v == "self-signed" {
 			return r("https", v)
 		}
-	case "Checkpoint":
-		return r("flash-use", v)
 	case "API key":
 		if onoff {
 			return r("api-key", v)
@@ -152,6 +151,12 @@ func effect(req Request) string {
 		return "New SSH logins stop at once and the other screens lose their login prompts (sessions already open, " +
 			"over SSH or at a screen, stay until they end). The ways in are then this console (sign in with L), enrolled laptops and the recovery boot " +
 			"(the boot menu's halOS recovery entry, behind its password). It refuses without the recovery boot."
+	case "settings-save":
+		var ch setupChanges
+		if json.Unmarshal([]byte(first), &ch) == nil && ch.Restart {
+			return "Halogen restarts once (or starts, if it is stopped): requests in progress stop."
+		}
+		return "Halogen isn't restarted; the changes take effect at its next start."
 	case "records", "cache", "flash-use":
 		return "It restarts Halogen if it is running: requests in progress stop."
 	}
@@ -161,6 +166,13 @@ func effect(req Request) string {
 // describe is how a request is shown (footer, sign-in box, notices, halos do's question); a
 // password (a secret action's last argument) never is.
 func describe(req Request) string {
+	if req.Action == "settings-save" { // its argument is the whole change set: only names shown
+		var ch setupChanges
+		if len(req.Args) == 1 && json.Unmarshal([]byte(req.Args[0]), &ch) == nil {
+			return cut(clean("settings-save ("+ch.summary()+")"), 200)
+		}
+		return "settings-save (the changes reviewed)"
+	}
 	args := req.Args
 	if secretAction(req.Action) && len(args) > 0 {
 		args = append(append([]string{}, args[:len(args)-1]...), "(password)")
@@ -233,6 +245,10 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 	default:
 		delete(m.preview, msg.name)
 		m.notice = "Done: " + what
+		if msg.req.Action == "settings-save" {
+			m.clearChanges()
+			m.notice = "Saved."
+		}
 		if msg.req.Action == "client-invite" {
 			m.codeUntil = m.now().Add(2 * time.Minute)
 		}
@@ -240,5 +256,5 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 			m.notice += "\n" + strings.Join(tail, "\n")
 		}
 	}
-	return m.readSettings()
+	return m.readAll()
 }

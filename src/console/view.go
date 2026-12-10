@@ -92,14 +92,28 @@ func (m *model) footer() string {
 		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
 		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
 		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history",
-		screenSettings: "↑↓ select  Enter change  R restart Halogen  c set only  x clear previews  r reread",
+		screenSettings: "↑↓ select  Enter change  ? help  S save changes  x drop changes  R restart Halogen  c set only  r reread",
 	}[m.screen]
 	if m.screen == screenHealth && !m.stView {
 		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest"
 	}
+	if m.screen == screenSettings && m.hsView != nil && m.edit == nil {
+		k := map[int]string{
+			hsFlash:    " ↑↓ select  Enter choose  ? help  Esc back",
+			hsDrafter:  " ↑↓ select  Enter/←→ change  ? help  Esc back",
+			hsNPU:      " ↑↓ select  Space tick  d default list  Enter done  ? help  Esc back",
+			hsProfiles: " ↑↓ select  Enter load/save as  D delete  ? help  Esc back",
+			hsHelp:     " ↑↓ scroll  any other key closes",
+			hsReview:   " Enter save (and restart)  n save without restart  ? help  Esc back",
+		}[m.hsView.kind]
+		if m.hsView.typing {
+			k = " Typing a name: Enter keeps it, Esc cancels."
+		}
+		return sDim.Render(cut(k, m.w))
+	}
 	if m.screen == screenSettings && m.edit != nil {
 		if m.edit.ask != nil {
-			return sDim.Render(cut(" Enter or y applies it, Esc keeps it as a preview only.", m.w))
+			return sDim.Render(cut(" Enter or y applies it now, Esc leaves it as it is.", m.w))
 		}
 		return sDim.Render(cut(" Trying a value: Esc cancels. Nothing is saved until you apply it.", m.w))
 	}

@@ -39,11 +39,15 @@ func editable(s Setting) bool {
 	return !strings.HasPrefix(s.Group, "Halogen: fixed") && !strings.HasPrefix(s.Group, "In halogen.env")
 }
 
-// shownSettings: every setting, or with c only those halogen.env sets and those previewed.
+// shownSettings: every setting, or with c only those halogen.env sets and those with a change waiting.
 func (m *model) shownSettings() []int {
 	var out []int
 	for i, s := range m.settings {
-		if _, p := m.preview[s.Name]; !m.setOnly || s.Source == "halogen.env" || p {
+		_, p := m.preview[s.Name]
+		if s.Group == modelGroup && m.hs.loaded {
+			_, p = m.hsRowValue(s.Name) // a model row with a change waiting
+		}
+		if !m.setOnly || s.Source == "halogen.env" || p {
 			out = append(out, i)
 		}
 	}
@@ -52,6 +56,20 @@ func (m *model) shownSettings() []int {
 
 func (m *model) openEditor(idx int) {
 	s := m.settings[idx]
+	switch s.Name {
+	case rowFlash:
+		m.openHS(hsFlash)
+		return
+	case rowDrafter:
+		m.openHS(hsDrafter)
+		return
+	case rowNPU, npuKey:
+		m.openHS(hsNPU)
+		return
+	case rowProfiles:
+		m.openHS(hsProfiles)
+		return
+	}
 	if !editable(s) {
 		m.notice = s.Name + " can't be changed here: " + s.Command
 		return
@@ -108,15 +126,30 @@ func (m *model) try(v string) {
 			return
 		}
 	}
-	m.preview[s.Name] = v
 	shown := v
 	if v == "" {
 		shown = "Halogen's default"
+	}
+	if s.option() { // halogen.env's options wait, and S saves them all with one restart
+		now := ""
+		if s.Source == "halogen.env" {
+			now = s.Value
+		}
+		if v == now {
+			delete(m.preview, s.Name)
+			m.notice = s.Name + " is " + shown + " already; nothing waits for it."
+		} else {
+			m.preview[s.Name] = v
+			m.notice = s.Name + " → " + shown + ". It waits to be saved: S shows every change and saves them together."
+		}
+		m.edit = nil
+		return
 	}
 	if req, ok := s.request(v); ok {
 		e.ask, e.value, e.err = &req, v, ""
 		return
 	}
+	m.preview[s.Name] = v
 	m.notice = "Preview only, nothing was saved: " + s.Name + " → " + shown + ". halosd can't change this one; to change it: " + s.Command
 	m.edit = nil
 }
@@ -129,7 +162,7 @@ func (m *model) editKey(k string) tea.Cmd {
 		return tea.Quit
 	case "esc":
 		if e.ask != nil {
-			m.notice = "Kept as a preview, nothing was saved: " + m.settings[e.idx].Name + ". x clears previews."
+			m.notice = "Not applied: " + m.settings[e.idx].Name + " stays as it is."
 			m.edit = nil
 			return nil
 		}
@@ -205,8 +238,17 @@ func (m *model) settingsKey(k string) tea.Cmd {
 	case "R":
 		m.askRestart, m.notice = true, ""
 		return nil
+	case "S":
+		m.openReview()
+		return nil
+	case "?", "f1":
+		if len(shown) > 0 {
+			t, l := m.settingHelp(m.settings[shown[clamp(m.setSel, 0, len(shown)-1)]])
+			m.hsView = &hsPicker{kind: hsHelp, title: t, lines: l}
+		}
+		return nil
 	case "r":
-		return m.readSettings()
+		return m.readAll()
 	case "enter", "e":
 		if len(shown) > 0 {
 			m.openEditor(shown[clamp(m.setSel, 0, len(shown)-1)])
@@ -217,7 +259,8 @@ func (m *model) settingsKey(k string) tea.Cmd {
 		m.setSel = 0
 		return nil
 	case "x":
-		m.preview, m.notice = map[string]string{}, "Previews cleared."
+		m.clearChanges()
+		m.notice = "Every change waiting was dropped; nothing was saved."
 		return nil
 	case "up", "k":
 		m.setSel--
@@ -267,6 +310,13 @@ func wrapText(s string, w int) []string {
 }
 
 func (m *model) settingValue(s Setting) string {
+	if isHSRow(s.Name) {
+		v, changed := m.hsRowValue(s.Name)
+		if changed {
+			return sWarn.Render("→ " + v)
+		}
+		return v
+	}
 	if v, ok := m.preview[s.Name]; ok {
 		if v == "" {
 			v = "default"
@@ -288,6 +338,9 @@ func (m *model) settingValue(s Setting) string {
 }
 
 func (m *model) settingsDetail(s Setting, w int) string {
+	if isHSRow(s.Name) {
+		return m.hsDetail(s, w)
+	}
 	var b []string
 	label := func(l, v string) {
 		for i, line := range wrapText(clean(v), max(8, w-11)) {
@@ -311,11 +364,15 @@ func (m *model) settingsDetail(s Setting, w int) string {
 			label("Then", ef)
 		}
 		b = append(b, "", sWarn.Render(cut("Apply it to this machine?", w)),
-			sDim.Render(cut("Enter (or y) applies, Esc keeps it as a preview only.", w)))
+			sDim.Render(cut("Enter (or y) applies it now, Esc leaves it as it is.", w)))
 		return strings.Join(b, "\n")
 	}
 	if e := m.edit; e != nil {
-		b = append(b, sBold.Render(cut(s.Name, w)), sWarn.Render(cut("Preview: nothing is saved yet.", w)), "")
+		note := "Preview: nothing is saved yet."
+		if s.option() {
+			note = "The new value waits until S saves every change."
+		}
+		b = append(b, sBold.Render(cut(s.Name, w)), sWarn.Render(cut(note, w)), "")
 		if e.typing {
 			in := string(e.input)
 			room := max(4, w-4)
@@ -340,7 +397,7 @@ func (m *model) settingsDetail(s Setting, w int) string {
 				}
 				l = cut(l, w-2)
 				if i == e.sel {
-					l = lipgloss.NewStyle().Background(cBarBg).Width(w).Render(sAccent.Render(glyph("▸ ", "> ")) + l)
+					l = selRow(w).Render(sAccent.Render(glyph("▸ ", "> ")) + l)
 				} else {
 					l = "  " + l
 				}
@@ -379,7 +436,11 @@ func (m *model) settingsDetail(s Setting, w int) string {
 		if v == "" {
 			v = "Halogen's default"
 		}
-		label("Preview", v+" (not saved)")
+		if s.option() {
+			label("Waiting", v+" (S saves it with the other changes)")
+		} else {
+			label("Preview", v+" (not saved)")
+		}
 	}
 	label("Change it", s.Command)
 	return strings.Join(b, "\n")
@@ -395,9 +456,12 @@ func wrapStyled(st lipgloss.Style, s string, w int) []string {
 
 func (m *model) viewSettings(h int) string {
 	var head []string
-	head = append(head, sDim.Render(cut(" halOS's switches and Halogen's options, as they are now. Enter tries a new value; applying it asks first.", m.w)))
-	if n := len(m.preview); n > 0 {
-		head = append(head, sWarn.Render(cut(fmt.Sprintf(" %d change(s) previewed, not saved (x clears them)", n), m.w)))
+	head = append(head, sDim.Render(cut(" Enter changes a setting, ? explains it. Halogen's changes wait until S saves them together.", m.w)))
+	if n := m.changeCount(); n > 0 {
+		head = append(head, sWarn.Render(cut(fmt.Sprintf(" %d change(s) waiting: S reviews and saves them with one Halogen restart, x drops them", n), m.w)))
+	}
+	if n := len(m.preview) - len(m.optionChanges()); n > 0 {
+		head = append(head, sDim.Render(cut(fmt.Sprintf(" %d preview(s) of switches this screen can't change (their commands are in Details; x clears)", n), m.w)))
 	}
 	if m.askRestart {
 		head = append(head, sWarn.Render(cut(" Restart Halogen now? Requests in progress stop. Enter or y restarts, any other key doesn't.", m.w)))
@@ -415,6 +479,9 @@ func (m *model) viewSettings(h int) string {
 	}
 	if len(m.settings) == 0 {
 		return strings.Join(head, "\n") + "\n\n " + sDim.Render("Reading the settings…")
+	}
+	if m.hsView != nil {
+		return strings.Join(head, "\n") + "\n" + m.viewHS(max(6, h-len(head)))
 	}
 	shown := m.shownSettings()
 	sel := clamp(m.setSel, 0, max(0, len(shown)-1))
@@ -467,7 +534,7 @@ func (m *model) viewSettings(h int) string {
 		l := " " + fmt.Sprintf("%-*s", nw, cut(name, nw)) + " " + cut(m.settingValue(s), max(4, lw-nw-3))
 		if n == sel {
 			selLine = len(lines)
-			l = lipgloss.NewStyle().Background(cBarBg).Width(lw).Render(l)
+			l = selRow(lw).Render(l)
 		}
 		lines = append(lines, l)
 	}

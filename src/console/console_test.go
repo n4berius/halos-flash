@@ -260,10 +260,17 @@ exec cat -- "$2"`)
 	write(t, c.VarLib+"/tang-unlock.keys", "http://tang.lan abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq\n")
 	write(t, c.Usr+"/options.allowed", "HALOGEN_SLOTS\nHALOGEN_MTP\nHALOGEN_KV_SLOTS\nHALOGEN_ACCESS_LOG\n")
 	for from, to := range map[string]string{"../../variants/npu/usr/share/halogen/halogen.env.default": "halogen.env.default",
-		"../../files/usr/share/halogen/option-kinds": "option-kinds", "../../files/usr/share/halogen/locked.env": "locked.env"} {
+		"../../files/usr/share/halogen/option-kinds": "option-kinds", "../../files/usr/share/halogen/locked.env": "locked.env",
+		"../../files/usr/share/halogen/flash-catalog": "flash-catalog", "../../files/usr/share/halogen/npu-models.list": "npu-models.list"} {
 		write(t, filepath.Join(c.Usr, to), repoFile(t, from))
 	}
+	// halos settings --state: what is on the machine (setupstate.go), as fakeSetupState says.
+	env, _ := os.ReadFile(c.Configs + "/halogen.env")
+	st := fakeSetupState(string(env))
+	sb0, _ := json.Marshal(st)
+	write(t, d+"/state.json", string(sb0))
 	c.Halos = bin("halos-cmd", `case "$*" in
+"settings --state") cat `+d+`/state.json ;;
 "selftest --json") echo '{"type":"header","edition":"npu","halogen":"0.22.2","kernel":"7.3","board":"AMD board","bios":"1.0"}'
   echo 'stray text the selftest printed'
   echo '{"type":"check","status":"PASS","name":"gpu","message":"found"}'
@@ -308,6 +315,20 @@ exec cat -- "$2"`)
 var sgrOnly = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
 
 // checkFrame: every line fits the window and the only escapes are colours.
+// fakeSetupState: a machine with the official checkpoint and Qwen3.8-27B on disk, a fine-tune of
+// its own with a draft head of its repository's, an NPU checkpoint of its own and saved settings.
+func fakeSetupState(env string) setupState {
+	return setupState{Running: true, Chosen: "official", Saved: "auto",
+		Flash: []setupFlash{{Name: "my-ft", Verified: "pass", Family: "flash-next", Drafters: []string{"my-ft-drafter.hgn"}},
+			{Name: "qwen3.8-27b", Verified: "pass", Family: "27b", Drafters: []string{}},
+			{Name: "half-done", Verified: "none", Family: "flash-next", Drafters: []string{}}},
+		Listed:    []setupListed{{"official", true}, {"qwen3.8-27b", true}},
+		PullReady: true, PullTokenizer: true, Drafter: [][2]string{{"my-ft", "off"}},
+		NPUDownloaded: []string{"decider-4b"}, Own: []string{"custom/OvisOCR3"},
+		Env: env, EnvSum: sum(env),
+		Profiles: map[string]string{"daily": "HALOGEN_KV_SLOTS=6\nHALOGEN_NPU_MODELS=decider-4b,d3-lite\n#halos flash=qwen3.8-27b\n"}}
+}
+
 func checkFrame(t *testing.T, s string, w, h int) {
 	t.Helper()
 	lines := strings.Split(s, "\n")
@@ -577,7 +598,7 @@ func TestSettings(t *testing.T) {
 	}
 	for name, want := range map[string]string{"Update channel": "alpha", "Edition": "npu", "Power profile": "balanced (the firmware says performance)",
 		"HTTPS": "self-signed (freyja.lan)", "UPS": "ups@nas.lan:3493 (not started at boot)", "Tang unlock": "on (http://tang.lan)",
-		"Checkpoint": "auto", "API key": "on", "Prompt cache on disk": "on", "Web search": "off",
+		"API key": "on", "Prompt cache on disk": "on", "Web search": "off",
 		"HALOGEN_ACCESS_LOG": "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "2"} {
 		if got[name].Value != want {
 			t.Fatalf("%s = %q, want %q", name, got[name].Value, want)
@@ -621,29 +642,22 @@ func TestSettings(t *testing.T) {
 	}
 	m.key("backspace")
 	m.key("enter")
-	if m.edit == nil || m.edit.ask == nil || describe(*m.edit.ask) != "set HALOGEN_MAX_TOKENS_CAP 12" {
-		t.Fatalf("no question: %+v", m.edit)
-	}
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "Apply it to this machine?") || !strings.Contains(out, "Halogen restarts") {
-		t.Fatalf("question not shown:\n%s", out)
-	}
-	m.key("esc")
-	if m.edit != nil || m.preview["HALOGEN_MAX_TOKENS_CAP"] != "12" || !strings.Contains(m.notice, "nothing was saved") {
-		t.Fatalf("preview: %+v %v %q", m.edit, m.preview, m.notice)
+	// Halogen's options wait: S saves them all together, with one restart.
+	if m.edit != nil || m.preview["HALOGEN_MAX_TOKENS_CAP"] != "12" || !strings.Contains(m.notice, "waits to be saved") {
+		t.Fatalf("waiting: %+v %v %q", m.edit, m.preview, m.notice)
 	}
 	plain := ansi.Strip(m.render())
-	if !strings.Contains(plain, "→ 12") || !strings.Contains(plain, "1 change(s) previewed") {
-		t.Fatalf("preview not shown:\n%s", plain)
+	if !strings.Contains(plain, "→ 12") || !strings.Contains(plain, "1 change(s) waiting") {
+		t.Fatalf("change not shown:\n%s", plain)
 	}
 	// A choice, and back to the default.
 	m.setSel = find("HALOGEN_ACCESS_LOG")
 	m.key("enter")
 	m.key("home")
 	m.key("enter")
-	if v, ok := m.preview["HALOGEN_ACCESS_LOG"]; !ok || v != "" || m.edit == nil || describe(*m.edit.ask) != "unset HALOGEN_ACCESS_LOG" {
+	if v, ok := m.preview["HALOGEN_ACCESS_LOG"]; !ok || v != "" || m.edit != nil {
 		t.Fatal("default")
 	}
-	m.key("esc")
 	// SSH unlock: halosd can't change it, so it stays a preview with its command.
 	m.setSel = find("SSH unlock")
 	m.key("enter")
@@ -843,4 +857,194 @@ func repoFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// The Halogen model part of Settings: the Flash list by family and author, draft heads, the NPU
+// checklist, saved settings, help, and every change reviewed and sent as one settings-save.
+func TestModelSettings(t *testing.T) {
+	c := fakeConfig(t)
+	m := newModel(context.Background(), c)
+	run(m, m.readOS())
+	run(m, m.readHal())
+	m.key("5") // reads the list and halos settings --state
+	run(m, m.readAll())
+	if !m.hs.loaded || m.hs.err != "" {
+		t.Fatalf("state: %q", m.hs.err)
+	}
+	drive(t, m, tea.WindowSizeMsg{Width: 140, Height: 45})
+	find := func(name string) int {
+		for n, i := range m.shownSettings() {
+			if m.settings[i].Name == name {
+				return n
+			}
+		}
+		t.Fatalf("no %s", name)
+		return 0
+	}
+	if v, _ := m.hsRowValue(rowFlash); v != "auto (serves official)" {
+		t.Fatalf("flash row: %q", v)
+	}
+
+	// The Flash list: families, authors, a listed one not on disk can't be chosen.
+	m.setSel = find(rowFlash)
+	m.key("enter")
+	if m.hsView == nil || m.hsView.kind != hsFlash {
+		t.Fatal("no Flash list")
+	}
+	out := ansi.Strip(m.render())
+	for _, want := range []string{"Qwen3.8-Flash-Next", "Qwen4-35B-A3B", "Qwen3.8-27B", "Quat3rnion", "johnlockejrr", "yours", "CHECKPOINT", "my-ft", "CYBER-FROST"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("%q missing:\n%s", want, out)
+		}
+	}
+	items := m.flashItems()
+	at := func(name string) int {
+		for i, it := range items {
+			if it.row != nil && it.row.name == name {
+				return i
+			}
+		}
+		t.Fatalf("no row %s", name)
+		return 0
+	}
+	m.hsView.sel = at("CYBER-FROST-3.8-HGN")
+	m.key("enter")
+	if m.hs.flash != "" || !strings.Contains(m.hsView.err, "sudo halos flash pull CYBER-FROST-3.8-HGN") {
+		t.Fatalf("a checkpoint not on disk was chosen: %q", m.hsView.err)
+	}
+	m.hsView.sel = at("half-done")
+	m.key("enter")
+	if m.hs.flash != "" {
+		t.Fatal("an incomplete download was chosen")
+	}
+	m.key("?")
+	if m.hsView.kind != hsHelp || !strings.Contains(strings.Join(m.hsView.lines, "\n"), "sudo halos flash remove half-done") {
+		t.Fatalf("help: %+v", m.hsView)
+	}
+	m.key("q") // any key closes the help, back to the list
+	if m.hsView == nil || m.hsView.kind != hsFlash {
+		t.Fatal("help didn't go back to the list")
+	}
+	m.hsView.sel = at("qwen3.8-27b")
+	m.key("enter")
+	if m.hsView != nil || m.hs.flash != "qwen3.8-27b" || !strings.Contains(m.notice, "waits to be saved") {
+		t.Fatalf("choose: %q %q", m.hs.flash, m.notice)
+	}
+
+	// Draft heads: Enter goes through official, off and the repository's own file.
+	m.setSel = find(rowDrafter)
+	m.key("enter")
+	if m.hs.drafterOf("my-ft") != "off" {
+		t.Fatalf("saved draft head: %q", m.hs.drafterOf("my-ft"))
+	}
+	m.key("enter")
+	if m.hs.drafterOf("my-ft") != "my-ft-drafter.hgn" {
+		t.Fatalf("next: %q", m.hs.drafterOf("my-ft"))
+	}
+	m.key("esc")
+
+	// The NPU checklist: halOS's list, then your own; Space ticks.
+	m.setSel = find(rowNPU)
+	m.key("enter")
+	npu := m.npuItems()
+	if len(npu) < 10 || !npu[len(npu)-1].own || npu[len(npu)-1].id != "/models/custom/OvisOCR3" {
+		t.Fatalf("NPU items: %+v", npu[len(npu)-1])
+	}
+	m.key("space")
+	if _, now := m.npuNow(); !contains(now, npu[0].id) {
+		t.Fatalf("not ticked: %v", now)
+	}
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "[x] "+npu[0].id) {
+		t.Fatalf("tick not shown:\n%s", out)
+	}
+	m.key("enter")
+
+	// Saved settings: save under a new name, delete one.
+	m.setSel = find(rowProfiles)
+	m.key("enter")
+	m.key("down") // the "save as" line
+	m.key("enter")
+	for _, k := range []string{"n", "i", "g", "h", "t"} {
+		m.key(k)
+	}
+	m.key("enter")
+	if !contains(m.hs.profSave, "night") || m.hsView != nil {
+		t.Fatalf("save as: %v", m.hs.profSave)
+	}
+
+	// S: every change at once.
+	m.key("S")
+	if m.hsView == nil || m.hsView.kind != hsReview {
+		t.Fatal("no review")
+	}
+	out = ansi.Strip(m.render())
+	for _, want := range []string{"Flash checkpoint: auto → qwen3.8-27b", "Draft head of my-ft: off → my-ft-drafter.hgn", "NPU models added", "Saved settings night: new", "restarts Halogen once"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("%q missing from the review:\n%s", want, out)
+		}
+	}
+	for _, size := range [][2]int{{140, 45}, {100, 30}, {80, 24}, {60, 20}} {
+		drive(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		checkFrame(t, m.render(), size[0], size[1])
+	}
+	req, err := m.changesRequest(true)
+	if err != nil || req.Action != "settings-save" {
+		t.Fatal(err)
+	}
+	var ch setupChanges
+	if err := json.Unmarshal([]byte(req.Args[0]), &ch); err != nil || ch.Flash != "qwen3.8-27b" || !ch.Restart ||
+		ch.Drafter["my-ft"] != "my-ft-drafter.hgn" || ch.Set[npuKey] == nil || ch.EnvSum != m.hs.st.EnvSum || ch.ProfileSave[0] != "night" {
+		t.Fatalf("changes: %s", req.Args[0])
+	}
+	if describe(req) != "settings-save (HALOGEN_NPU_MODELS drafter:my-ft flash=qwen3.8-27b restart save:night)" {
+		t.Fatalf("describe shows the changes: %q", describe(req))
+	}
+	running := m.hs.st.Running
+	m.hs.st.Running = false
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "saves and starts Halogen") {
+		t.Fatalf("a stopped Halogen isn't said to start:\n%s", out)
+	}
+	m.hs.st.Running = running
+	if !actions()["settings-save"].local {
+		t.Fatal("settings-save must not be open to laptops")
+	}
+	m.key("esc")
+
+	// Loading saved settings puts their values on the screen as changes.
+	m.key("x")
+	if m.changeCount() != 0 {
+		t.Fatal("x left changes")
+	}
+	m.setSel = find(rowProfiles)
+	m.key("enter")
+	m.key("enter") // daily
+	if m.preview["HALOGEN_KV_SLOTS"] != "6" || m.preview["HALOGEN_ACCESS_LOG"] != "" || m.hs.flash != "qwen3.8-27b" || m.preview[npuKey] != "decider-4b,d3-lite" {
+		t.Fatalf("load: %v %q %q", m.preview, m.hs.flash, m.notice)
+	}
+	// Every picker fits every size.
+	for _, kind := range []int{hsFlash, hsDrafter, hsNPU, hsProfiles} {
+		m.hsView = nil
+		m.openHS(kind)
+		for _, size := range [][2]int{{140, 45}, {80, 24}, {60, 20}} {
+			drive(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			for _, k := range []string{"end", "home", "down"} {
+				m.key(k)
+				checkFrame(t, m.render(), size[0], size[1])
+			}
+		}
+		m.key("?")
+		checkFrame(t, m.render(), 60, 20)
+	}
+	if dir := os.Getenv("HALOS_CONSOLE_PREVIEW"); dir != "" {
+		drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+		m.hsView = nil
+		m.openHS(hsFlash)
+		os.WriteFile(filepath.Join(dir, "settings-flash.ans"), []byte(m.render()), 0o644)
+		m.hsView = nil
+		m.openHS(hsNPU)
+		os.WriteFile(filepath.Join(dir, "settings-npu.ans"), []byte(m.render()), 0o644)
+		m.hsView = nil
+		m.key("S")
+		os.WriteFile(filepath.Join(dir, "settings-review.ans"), []byte(m.render()), 0o644)
+	}
 }
