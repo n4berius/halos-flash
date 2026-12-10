@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Two more Qwen4-35B-A3B checkpoints in the list (#PR): Quat3rnion's
+- Two more Qwen4-35B-A3B checkpoints in the list (#257): Quat3rnion's
   `qwen4-35b-a3b-ht4-abliterated-mtp1207` (the abliterated model with Qwen's newer built-in draft
   layer, about 11% faster replies by the author's measurement) and johnlockejrr's
   `ThinkingCap-Qwen4-35B-A3B-ht4-HGN`. `Qwen4-35B-A3B-abliterated-Halogen` moves to the
