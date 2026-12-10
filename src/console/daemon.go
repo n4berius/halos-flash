@@ -207,6 +207,7 @@ func actions() map[string]action {
 		// First-boot setup (accounts.go): the display makes the first admin while none exists.
 		"first-admin": {about: "Make the first admin account (only while none exists; first-boot setup on the display)",
 			args: [][]string{nil, nil}, native: firstAdmin, local: true, secret: true, setup: true},
+		"setup-done": {about: "End first-boot setup (its last step on the display)", native: setupDone, local: true},
 		"boot-password": {about: "Set the boot menu password, which guards the recovery boot (sudo halos recovery password)",
 			args: [][]string{nil}, local: true, secret: true, limit: 2 * time.Minute,
 			argv:  func(c Config, a []string) []string { return []string{c.Halos, "recovery", "password"} },

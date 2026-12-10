@@ -432,6 +432,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case applyMsg:
 		if m.setupApplied(msg) {
+			if m.setup == nil { // setup ended: read the settings it changed
+				return m, m.readSettings()
+			}
 			return m, nil
 		}
 		return m, m.applied(msg)
