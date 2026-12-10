@@ -36,6 +36,8 @@ if [ -e "$pending" ]; then
 fi
 flash_tool="${HALOGEN_FLASH_TOOL:-/usr/libexec/halogen/flash-checkpoint}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
+drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-/srv/configs/flash-drafter}"
+unchecked="$state/weights-unchecked"
 # The settings for the official checkpoint: what is fetched doesn't depend on which checkpoint
 # is chosen (the official vision tower stays, so going back downloads nothing).
 # (No choice now means auto, which goes by memory: an unreadable size means official.)
@@ -107,19 +109,43 @@ if [ -L "$official_dir" ]; then
 fi
 [ -d "$models/flash" ] || mkdir -m 0750 "$models/flash" || exit 1
 # Before this release qwen3.8-flash-next was a name your own checkpoint could have (flash pull
-# names a folder after its repository). Such a folder (it has halos.info) is no official one: it
-# is renamed aside, so its files are kept and never served as the official checkpoint. Only
-# while official files still lie at the top (the move below is still owed): afterwards the folder
-# is the official one, and whatever a download left in it is the check's to remove.
+# names a folder after its repository). Until the marker says the folder is halOS's, one with
+# halos.info is yours: it is renamed aside, kept whole, and your choice follows it.
+managed="$state/flash-official"
 at_top=0
 for f in "${official_names[@]}"; do if [ -e "$models/$f" ] && [ ! -L "$models/$f" ]; then at_top=1; fi; done
-if [ "$at_top" = 1 ] && [ -d "$official_dir" ] && { [ -e "$official_dir/halos.info" ] || [ -L "$official_dir/halos.info" ]; }; then
+if [ -d "$official_dir" ] && { [ ! -e "$managed" ] || [ "$at_top" = 1 ]; } &&
+   { [ -e "$official_dir/halos.info" ] || [ -L "$official_dir/halos.info" ]; }; then
   n=1; aside="$official_dir-own"
   while [ -e "$aside" ] || [ -L "$aside" ]; do n=$((n + 1)); aside="$official_dir-own$n"; done
   mv -T -n -- "$official_dir" "$aside" || exit 1
-  echo "halogen-fetch: your checkpoint in $official_dir is now ${aside##*/} (that name is the official files' folder now); sudo halos flash use ${aside##*/} serves it"
+  [ ! -e "$official_dir" ] || { echo "halogen-fetch: couldn't rename $official_dir aside" >&2; exit 1; }
+  new="${aside##*/}"
+  echo "halogen-fetch: your checkpoint in $official_dir is now $new (that name is the official files' folder now); sudo halos flash use $new serves it"
+  if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -cd 'A-Za-z0-9._-')" = qwen3.8-flash-next ]; then
+    if printf '%s\n' "$new" | ( umask 027; write_new "$flash_choice.new" ) && mv -T -f -- "$flash_choice.new" "$flash_choice"; then
+      echo "halogen-fetch: your choice of checkpoint now names $new"
+    else
+      rm -f -- "$flash_choice.new"
+      echo "halogen-fetch: couldn't save $new as your choice; until you run sudo halos flash use $new, Halogen serves the official checkpoint" >&2
+    fi
+  fi
+  # Its draft head line (name=value) follows it too, under flash-checkpoint's lock for that list.
+  if grep -q '^qwen3\.8-flash-next=' "$drafter_choice" 2>/dev/null; then
+    if ! ( flock -w 30 7 || exit 1
+           list="$(grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' -- "$drafter_choice" | N="$new" awk -F= '$1 == "qwen3.8-flash-next" { $1 = ENVIRON["N"] } $1 != "" { print $1 "=" $2 }' | sort -u)"
+           printf '%s\n' "$list" | ( umask 027; write_new "$drafter_choice.new" ) && mv -T -f -- "$drafter_choice.new" "$drafter_choice"
+         ) 7>> "$state/flash-drafter.lock"; then
+      rm -f -- "$drafter_choice.new"
+      echo "halogen-fetch: couldn't move its draft head choice; set it again: sudo halos flash drafter $new <choice>" >&2
+    fi
+  fi
+elif [ -d "$official_dir" ] && [ ! -e "$managed" ]; then
+  # A folder of unknown origin: every file in it is hashed before it is served (the check below).
+  : | write_new "$unchecked" || exit 1
 fi
 [ -d "$official_dir" ] || mkdir -m 0750 "$official_dir" || exit 1
+[ -e "$managed" ] || : | write_new "$managed" || exit 1
 moved=0
 for f in "${official_names[@]}"; do
   old="$models/$f"
@@ -252,7 +278,6 @@ fi
 # them, and when this machine has no stamp yet (an install from before the check, or one whose
 # stamp is gone); removed only once every file matched. A fetch cut short leaves it, so the
 # next one checks, whichever way it ended.
-unchecked="$state/weights-unchecked"
 [ -e "$stamp" ] || : | write_new "$unchecked" || exit 1
 # Something only files and folders stand in, every folder readable (find stops at one it
 # can't read, and a link behind it would go unseen); 1 when not, or when find fails.

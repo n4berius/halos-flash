@@ -654,6 +654,24 @@ mv "$work/od-aside"/qwen38-flash-next-v2.hgn "$work/models/"
 mv "$od/qwen38-flash-next-v2.hgn" "$work/od-aside/"; rm -rf "$od" "$work/models/flash/qwen3.8-flash-next-own"; mv "$work/od-aside" "$od"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 ok "links at the old names or at the official folder are removed, never followed; a leftover copy is named"
+# The same with no official file left at the top (a machine that downloaded nothing before): the
+# folder is still yours until the marker says it is halOS's, and the choice and draft head follow it.
+mv "$od" "$work/od-aside"; mkdir -p "$od"; rm -f "$work/state/flash-official"
+printf 'repo=x/qwen3.8-flash-next\ncheckpoint=model.hgn\nverified=pass\nverified_with=9.9.9\n' > "$od/halos.info"; echo mine-weights > "$od/model.hgn"
+echo qwen3.8-flash-next > "$work/flash-choice"; printf 'other=off\nqwen3.8-flash-next=d.hgn\n' > "$work/flash-drafter"
+HALOGEN_DRAFTER_CHOICE_FILE="$work/flash-drafter" "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+own="$work/models/flash/qwen3.8-flash-next-own"
+{ [ "$(cat "$own/model.hgn")" = mine-weights ] && grep -qx 'checkpoint=model.hgn' "$own/halos.info" && [ ! -e "$od/halos.info" ] && [ ! -e "$od/model.hgn" ] \
+  && [ "$(cat "$work/flash-choice")" = qwen3.8-flash-next-own ] && [ "$(cat "$work/flash-drafter")" = "$(printf 'other=off\nqwen3.8-flash-next-own=d.hgn')" ] \
+  && [ -e "$work/state/flash-official" ]; } || { cat "$work/out" >&2; echo "an own checkpoint of that name, with nothing at the top, wasn't kept aside with its choice" >&2; exit 1; }
+rm -rf "$od" "$own" "$work/flash-drafter"; mv "$work/od-aside" "$od"; echo mine > "$work/flash-choice"
+# A folder there without halos.info and no marker isn't trusted: every file is hashed, the rest swept.
+"$work/fetch" > /dev/null 2>&1 || exit 1
+rm -f "$work/state/flash-official"; echo notes > "$od/notes.txt"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ grep -q "checking the official files" "$work/out" && [ ! -e "$od/notes.txt" ] && [ ! -e "$work/state/weights-unchecked" ] && [ -e "$work/state/flash-official" ]; } \
+  || { cat "$work/out" >&2; echo "a folder of unknown origin at the official folder's name was used unchecked" >&2; exit 1; }
+ok "an own checkpoint at the official folder's name is kept aside with its choice; a folder of unknown origin there is hashed first"
 # After a download that could write the official folder, anything in it that isn't official goes
 # (a quality sidecar there would change what Halogen serves).
 rm "$od/qwen38-flash-next-ngram.hgn"

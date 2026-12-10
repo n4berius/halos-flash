@@ -1566,8 +1566,13 @@ name, but allows saying halOS runs Halogen.
   add the folder (they exclude `flash`). A rollback to an older image finds no files at the top
   and downloads them again (GUIDE.md gives the `mv` back). Review and audit of #259: an own
   checkpoint already called `qwen3.8-flash-next` (valid before; a pull names the folder after
-  its repository) is renamed aside to `qwen3.8-flash-next-own[N]` while official files still lie
-  at the top (has `halos.info`); a move across filesystems (`flash` on its own disk: `mv` copies)
+  its repository) is renamed aside to `qwen3.8-flash-next-own[N]` (has `halos.info`) until
+  `/var/lib/halogen/flash-official` (written once the folder is halOS's) exists, or while official
+  files still lie at the top; the choice file and its `flash-drafter` line (under
+  `flash-drafter.lock`) follow the new name. Without that marker a folder there with no
+  `halos.info` sets `weights-unchecked`, so it is hashed and swept before use (a linux-next
+  machine that moved its files before the marker is hashed once; code review of
+  linux-next); a move across filesystems (`flash` on its own disk: `mv` copies)
   sets `weights-unchecked`; a link at the new name is removed before the move; the official
   verify gets `-e HALOGEN_CHECKPOINT=` (the entrypoint's `--served` default was the old top
   path); the check opens the folder whole (`chmod -R`) and removes a non-file at an official

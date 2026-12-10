@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Your own Flash checkpoint saved under the name `qwen3.8-flash-next` is no longer deleted when
+  the official files move into that folder (#PR): it is renamed `qwen3.8-flash-next-own` with all
+  its files, and your choice of checkpoint and its draft head go with it. A folder of unknown
+  origin at that name is hash-checked before Halogen uses it.
 - The console's Settings screen can change the model again, as the old settings screen did
   (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
