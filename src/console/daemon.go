@@ -73,6 +73,7 @@ type action struct {
 	stdin   func(a []string) string                                      // what argv's command reads (a password), never on its command line
 	secret  bool                                                         // the last argument is a password: never logged
 	setup   bool                                                         // first-boot setup: from the display with no sign-in, while no admin exists
+	admin   bool                                                         // a read action a read-only device may not run
 }
 
 var (
@@ -233,8 +234,22 @@ func actions() map[string]action {
 				defer selftestMu.Unlock()
 				return apiSelftest(ctx, c), nil
 			}},
-		"clients": {about: "The laptops enrolled for remote access",
-			data: clientList},
+		"clients": {about: "The devices enrolled for remote access",
+			data: clientList, admin: true},
+		"accounts": {about: "The accounts (admins and read-only accounts) and their devices",
+			data: accountList, admin: true},
+
+		// Accounts (accountmgmt.go): only on the machine, by a signed-in admin.
+		"account-add": {about: "Add an account: admin (signs in with a password, set next) or read (no password; its devices only read)",
+			args: [][]string{nil, {"admin", "read"}}, local: true, native: addAccount},
+		"account-remove": {about: "Remove an account and all its devices (an admin's home folder too)", args: [][]string{nil},
+			local: true, native: removeAccount},
+		"account-role": {about: "Make an admin read-only: it no longer signs in, and its devices only read",
+			args: [][]string{nil, {"admin", "read"}}, local: true, native: setAccountRole},
+		"account-password": {about: "Set an admin's password (sudo halos accounts password <name>)", args: [][]string{nil, nil},
+			local: true, secret: true, native: setAccountPassword},
+		"device-invite": {about: "Make a one-time code (15 minutes) that enrols a device of an account (its role is the account's)",
+			args: [][]string{nil, nil}, local: true, native: deviceInvite},
 
 		// Remote access (phase 4): only on the machine.
 		"remote": {about: "Turn remote access for enrolled laptops on or off (port " + remotePort + ", private networks)", args: [][]string{onOffArgs},
@@ -284,6 +299,19 @@ func checkArgs(name string, a action, args []string) error {
 			}
 		case (name == "client-invite" || name == "client-remove") && !clientNameRe.MatchString(v):
 			return fmt.Errorf("%q isn't a laptop name: 1 to 32 of a-z, 0-9, dot, dash, underscore", cut(clean(v), 40))
+		case name == "account-add" && i == 0:
+			if err := adminNameOK(v); err != nil {
+				return fmt.Errorf("%q: %v", cut(clean(v), 40), err)
+			}
+		case (name == "account-remove" || name == "account-role" || name == "account-password" || name == "device-invite") && i == 0 &&
+			!loginName.MatchString(v):
+			return fmt.Errorf("%q isn't an account name", cut(clean(v), 40))
+		case name == "account-password" && i == 1:
+			if err := adminPasswordOK(args[0], v); err != nil {
+				return fmt.Errorf("the password: %v", err)
+			}
+		case name == "device-invite" && i == 1 && !clientNameRe.MatchString(v):
+			return fmt.Errorf("%q isn't a device name: 1 to 32 of a-z, 0-9, dot, dash, underscore", cut(clean(v), 40))
 		case name == "first-admin" && i == 0:
 			if err := adminNameOK(v); err != nil {
 				return fmt.Errorf("%q: %v", cut(clean(v), 40), err)
@@ -797,6 +825,34 @@ func (d *daemon) serveConn(ctx context.Context, conn net.Conn) {
 	d.loop(ctx, conn, who)
 }
 
+// remoteRole reads an enrolled device's role again. A device of an account takes the account's
+// role now (never more than it was enrolled with), runs as that account (SUDO_USER, and the
+// login uid the audit records), and stops when the account goes.
+func (d *daemon) remoteRole(ctx context.Context, who peer) peer {
+	cl, ok := clientFor(d.c.apiDir(), who.serial, who.client, time.Now())
+	who.role = ""
+	if !ok {
+		return who
+	}
+	who.role = cl.Role
+	if cl.Account == "" {
+		return who
+	}
+	switch accountRole(ctx, d.c, cl.Account) {
+	case "admin":
+	case "read":
+		who.role = "read"
+	default:
+		who.role = ""
+		return who
+	}
+	who.user, who.loginUID = cl.Account, accountUID(cl.Account)
+	if rest, ok := strings.CutPrefix(who.text, "laptop "+who.client); ok { // once: who goes round the loop
+		who.text = "device " + who.client + " of " + cl.Account + rest
+	}
+	return who
+}
+
 // loop reads requests and answers them until the client goes.
 func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {
 	sc := bufio.NewScanner(conn)
@@ -817,7 +873,7 @@ func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {
 			return
 		}
 		if who.client != "" { // a laptop removed meanwhile, or past its date, stops here
-			who.role = clientRole(d.c.apiDir(), who.serial, who.client, time.Now())
+			who = d.remoteRole(ctx, who)
 		}
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
 			r.Error = "not a request"

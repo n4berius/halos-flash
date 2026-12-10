@@ -31,6 +31,11 @@ type Kind struct {
 	MaxLen  int
 	Presets []string
 	Hint    string
+	// Then: a second value asked after this one (an account, then a device name or a
+	// password); the row's value is both, joined by a NUL. Secret: typed without echo, twice,
+	// and checked as an account's password for the first value.
+	Then   *Kind
+	Secret bool
 }
 
 type Choice struct{ Value, Label string }
@@ -463,28 +468,75 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		&Kind{Kind: "form", Form: netFormRe, MaxLen: 120, Presets: []string{"dhcp"},
 			Hint: "dhcp, or static 192.168.1.20/24 192.168.1.1 [192.168.1.1,9.9.9.9]"})
 
-	const rg = "Remote access (laptops)"
-	add(rg, "Remote access", remoteState(ctx, c), "/etc/halos/remote-access", "off",
-		"Lets enrolled laptops reach halosd over mTLS on port "+remotePort+", from private networks only (halos remote on the laptop).",
-		"sudo halos do remote on|off", onOffKind)
-	nameKind := func(hint string) *Kind {
-		return &Kind{Kind: "form", Form: clientNameRe, MaxLen: 32, Hint: hint}
+	const ag = "Accounts"
+	accts, aerr := listAccounts(ctx, c)
+	var summary []string
+	all, adminsK, withDev := &Kind{Kind: "choice"}, &Kind{Kind: "choice"}, &Kind{Kind: "choice"}
+	for _, a := range accts {
+		if len(summary) >= 50 {
+			break
+		}
+		what := a.Role
+		if a.Role == "admin" && !a.Password {
+			what += ", no password"
+		}
+		if n := len(a.Devices); n > 0 {
+			what += fmt.Sprintf(", %d device", n) + map[bool]string{true: "s", false: ""}[n > 1]
+		}
+		summary = append(summary, a.Name+" ("+what+")")
+		ch := Choice{a.Name, what}
+		all.Choices = append(all.Choices, ch)
+		withDev.Choices = append(withDev.Choices, ch)
+		if a.Role == "admin" {
+			adminsK.Choices = append(adminsK.Choices, ch)
+		}
 	}
-	add(rg, "Invite a laptop (admin)", "", "", "", "Shows a one-time code (15 minutes) for a laptop that may read and change settings. "+
-		"On the laptop: halos remote enroll <address>, then type the code.", "sudo halos do client-invite <name> admin", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
-	add(rg, "Invite a laptop (read only)", "", "", "", "Shows a one-time code (15 minutes) for a laptop that may only read.",
-		"sudo halos do client-invite <name> read", nameKind("a name for the laptop: a-z, 0-9, . _ -"))
+	list := strings.Join(summary, ", ")
+	if aerr != nil {
+		list = "couldn't be read: " + cut(clean(aerr.Error()), 80)
+	}
+	acctName := func(hint string) *Kind {
+		return &Kind{Kind: "form", Form: loginName, MaxLen: 32, Hint: hint}
+	}
+	add(ag, "Add an admin", "", "", "", "An admin signs in on this display (and over SSH while SSH is on) with a password, "+
+		"and its devices may read and change. Set its password next.", "sudo halos accounts add <name> admin",
+		acctName("a name: a-z, 0-9, - and _, starting with a letter"))
+	add(ag, "Add a read-only account", "", "", "", "An account with no password: it never signs in, and its devices only read. "+
+		"For a person who only watches, or an always-on dashboard such as Grafana (a device with a certificate).",
+		"sudo halos accounts add <name> read", acctName("a name: a-z, 0-9, - and _, starting with a letter"))
+	pwK := *adminsK
+	pwK.Then = &Kind{Kind: "text", Secret: true}
+	add(ag, "Set a password", "", "", "", "Sets an admin's password: typed twice, never shown.",
+		"sudo halos accounts password <name>", &pwK)
+	add(ag, "Make an admin read-only", "", "", "", "It no longer signs in, and its devices only read. Another admin with a password must remain.",
+		"sudo halos accounts read-only <name>", adminsK)
+	add(ag, "Remove an account", list, "accounts", "", "The accounts halOS manages. Removing one also removes its devices; "+
+		"an admin's home folder goes too. Another admin with a password must remain.", "sudo halos accounts remove <name>", all)
+
+	const rg = "Remote access (devices)"
+	add(rg, "Remote access", remoteState(ctx, c), "/etc/halos/remote-access", "off",
+		"Lets enrolled devices reach halosd over mTLS on port "+remotePort+", from private networks only (halos remote on a laptop).",
+		"sudo halos do remote on|off", onOffKind)
+	ik := *withDev
+	ik.Then = &Kind{Kind: "form", Form: clientNameRe, MaxLen: 32, Hint: "a name for the device: a-z, 0-9, . _ -"}
+	add(rg, "Invite a device", "", "", "", "Shows a one-time code (15 minutes) for a device of an account: a laptop, or a "+
+		"dashboard such as Grafana. It reads (and changes, for an admin) as that account. On a laptop: halos remote enroll <address>, then type the code.",
+		"sudo halos accounts invite <account> <device>", &ik)
 	cs, _ := loadClients(c.apiDir())
 	var names []string
 	rk := &Kind{Kind: "choice"}
 	for _, cl := range cs {
 		if clientNameRe.MatchString(cl.Name) && len(names) < 50 {
-			names = append(names, cl.Name+" ("+cut(clean(cl.Role), 8)+")")
-			rk.Choices = append(rk.Choices, Choice{cl.Name, cut(clean(cl.Role), 8) + ", until " + cl.NotAfter.Format("2006-01-02")})
+			who := cut(clean(cl.Role), 8)
+			if cl.Account != "" {
+				who = cut(clean(cl.Account), 32)
+			}
+			names = append(names, cl.Name+" ("+who+")")
+			rk.Choices = append(rk.Choices, Choice{cl.Name, who + ", until " + cl.NotAfter.Format("2006-01-02")})
 		}
 	}
-	add(rg, "Remove a laptop", strings.Join(names, ", "), "/var/lib/halos/api/clients.json", "",
-		"Enrolled laptops. Removing one stops its certificate at once.", "sudo halos do client-remove <name>", rk)
+	add(rg, "Remove a device", strings.Join(names, ", "), "/var/lib/halos/api/clients.json", "",
+		"Enrolled devices and their accounts. Removing one stops its certificate at once.", "sudo halos do client-remove <name>", rk)
 
 	const lg = "Lockdown and recovery"
 	add(lg, "Lockdown", lockdownState(c), "/etc/halos/lockdown", "off",

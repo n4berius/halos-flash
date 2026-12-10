@@ -53,6 +53,10 @@ type Client struct {
 	Added    time.Time `json:"added"`
 	NotAfter time.Time `json:"not_after"`
 	By       string    `json:"by,omitempty"`
+	// Account: the person's or service's account (accounts.go) the device belongs to. Its role
+	// then follows the account's at every request, and removing the account removes it. Empty
+	// for a device enrolled before accounts (its own role stands).
+	Account string `json:"account,omitempty"`
 }
 
 type invite struct {
@@ -63,6 +67,7 @@ type invite struct {
 	Expires time.Time `json:"expires"`
 	Tries   int       `json:"tries"`
 	By      string    `json:"by,omitempty"`
+	Account string    `json:"account,omitempty"`
 }
 
 func writePrivate(path string, data []byte) error {
@@ -248,22 +253,36 @@ func loadClients(dir string) ([]Client, error) {
 
 // clientRole is the role of an enrolled, unexpired client with this serial and name, or "".
 func clientRole(dir, serial, name string, now time.Time) string {
+	if c, ok := clientFor(dir, serial, name, now); ok {
+		return c.Role
+	}
+	return ""
+}
+
+// clientFor is the enrolled, unexpired client with this serial and name.
+func clientFor(dir, serial, name string, now time.Time) (Client, bool) {
 	cs, err := loadClients(dir)
 	if err != nil {
-		return ""
+		return Client{}, false
 	}
 	for _, c := range cs {
 		if c.Serial == serial && c.Name == name && now.Before(c.NotAfter) {
-			return c.Role
+			return c, true
 		}
 	}
-	return ""
+	return Client{}, false
 }
 
 // newInvite makes a one-time code for a laptop called name; it replaces an open one of the
 // same name. The code is 24 characters of base32 in groups of four: the first group names the
 // invitation, the rest (100 bits) is the secret.
 func newInvite(dir, name, role, by string, now time.Time) (string, error) {
+	return newInviteFor(dir, name, role, by, "", now)
+}
+
+// newInviteFor is newInvite for a device of an account: the enrolled device keeps the
+// account's name, and its role follows the account's.
+func newInviteFor(dir, name, role, by, account string, now time.Time) (string, error) {
 	if !clientNameRe.MatchString(name) {
 		return "", errors.New("a client's name is 1 to 32 characters: a-z, 0-9, dot, dash, underscore")
 	}
@@ -297,7 +316,7 @@ func newInvite(dir, name, role, by string, now time.Time) (string, error) {
 			keep = append(keep, i)
 		}
 	}
-	keep = append(keep, invite{ID: code[:4], Secret: code[4:], Name: name, Role: role, Expires: now.Add(inviteTTL), By: by})
+	keep = append(keep, invite{ID: code[:4], Secret: code[4:], Name: name, Role: role, Expires: now.Add(inviteTTL), By: by, Account: account})
 	if err := saveJSON(filepath.Join(dir, "invites.json"), keep); err != nil {
 		return "", err
 	}
@@ -400,7 +419,7 @@ func enroll(dir, id string, csrDER, mac []byte, now time.Time) (enrollAnswer, er
 	if err != nil {
 		return ans, err
 	}
-	cs = append(cs, Client{Name: in.Name, Role: in.Role, Serial: serial.Text(16), Added: now.UTC(), NotAfter: tpl.NotAfter.UTC(), By: in.By})
+	cs = append(cs, Client{Name: in.Name, Role: in.Role, Serial: serial.Text(16), Added: now.UTC(), NotAfter: tpl.NotAfter.UTC(), By: in.By, Account: in.Account})
 	if err := saveJSON(filepath.Join(dir, "clients.json"), cs); err != nil {
 		return ans, err
 	}
@@ -426,4 +445,43 @@ func removeClient(dir, name string) error {
 		return fmt.Errorf("no client called %s", name)
 	}
 	return saveJSON(filepath.Join(dir, "clients.json"), keep)
+}
+
+// removeAccountDevices removes every enrolled device and open invitation of an account, and
+// says which devices went.
+func removeAccountDevices(dir, account string) ([]string, error) {
+	pkiMu.Lock()
+	defer pkiMu.Unlock()
+	cs, err := loadClients(dir)
+	if err != nil {
+		return nil, err
+	}
+	var gone []string
+	keep := cs[:0]
+	for _, c := range cs {
+		if c.Account == account {
+			gone = append(gone, c.Name)
+			continue
+		}
+		keep = append(keep, c)
+	}
+	if len(gone) > 0 {
+		if err := saveJSON(filepath.Join(dir, "clients.json"), keep); err != nil {
+			return nil, err
+		}
+	}
+	var inv []invite
+	if err := loadJSON(filepath.Join(dir, "invites.json"), &inv); err != nil {
+		return gone, err
+	}
+	ki := inv[:0]
+	for _, i := range inv {
+		if i.Account != account {
+			ki = append(ki, i)
+		}
+	}
+	if len(ki) != len(inv) {
+		return gone, saveJSON(filepath.Join(dir, "invites.json"), ki)
+	}
+	return gone, nil
 }

@@ -102,7 +102,7 @@ or for every user of this computer:
 
   sudo install -m 0755 halos /usr/local/bin/halos
 
-Then, with a one-time code from the machine's console (Settings, "Remote access (laptops)"):
+Then, with a one-time code from the machine's console (Settings, "Remote access (devices)", "Invite a device"):
 
   halos remote enroll <machine's address>     (type the code when it asks)
   halos remote <machine> status

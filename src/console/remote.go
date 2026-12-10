@@ -146,12 +146,16 @@ func privateAddr(a net.Addr) bool {
 }
 
 // may says whether this caller may run the action: on the machine (root) everything; a laptop
-// never the local ones, and with the read role only the read actions.
+// never the local ones, and with the read role only the read actions that aren't admin-only
+// (who has an account, which devices exist).
 func (d *daemon) may(who peer, a action) bool {
 	if !who.remote {
 		return true
 	}
 	if a.local || who.role == "" {
+		return false
+	}
+	if a.admin && who.role != "admin" {
 		return false
 	}
 	return who.role == "admin" || a.data != nil
@@ -234,12 +238,18 @@ func remoteOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	return "Remote access is on: port " + remotePort + ", private networks only, enrolled laptops only.", nil
 }
 
-// clientInvite makes a one-time code, and turns remote access on.
+// clientInvite makes a one-time code, and turns remote access on. A device invited this way
+// belongs to no account (as before accounts); device-invite ties one to an account.
 func clientInvite(ctx context.Context, c Config, a []string) (string, error) {
 	code, err := newInvite(c.apiDir(), a[0], a[1], "", time.Now())
 	if err != nil {
 		return "", err
 	}
+	return inviteText(ctx, c, a[0], a[1], code)
+}
+
+// inviteText turns remote access on if it is off, and says how to use the code.
+func inviteText(ctx context.Context, c Config, device, what, code string) (string, error) {
 	on := ""
 	if !remoteOn(c) {
 		if _, err := remoteOnOff(ctx, c, []string{"on"}); err != nil {
@@ -252,7 +262,7 @@ func clientInvite(ctx context.Context, c Config, a []string) (string, error) {
 		addr = cut(clean(firstLine(out)), 80)
 	}
 	return fmt.Sprintf("Code for %s (%s): %s\nIt works once, within 15 minutes. On the laptop run:\n  halos remote enroll %s\nand type the code when it asks.%s",
-		a[0], a[1], code, addr, on), nil
+		device, what, code, addr, on), nil
 }
 
 func clientRemove(ctx context.Context, c Config, a []string) (string, error) {

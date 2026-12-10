@@ -250,6 +250,7 @@ case "$*" in
 [ $# = 3 ] && exec head -c "$3" -- "$2"
 exec cat -- "$2"`)
 	c.HalogenUID = -1
+	c.Getent = bin("getent", `case "$1" in passwd) echo root:x:0:0::/root:/bin/bash ;; *) exit 2 ;; esac`)
 	c.Release, c.Configs, c.Models, c.Etc, c.Usr, c.VarLib = d+"/release.env", d+"/configs", d+"/models", d+"/etc", d+"/usr", d+"/varlib"
 	write(t, c.Release, "HALOS_RELEASE=0.22.2-1-alpha\nHALOGEN_VARIANT=npu\nHALOGEN_VERSION=0.22.2\nHALOGEN_IMAGE=\"x\"\n")
 	write(t, c.Configs+"/halogen.env", "HALOGEN_SLOTS=8\n#HALOGEN_MTP=1\nHALOGEN_SLOTS=4\nHALOGEN_X=1\nHALOGEN_X=2\nHALOGEN_ACCESS_LOG=all\n")

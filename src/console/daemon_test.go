@@ -213,7 +213,7 @@ func TestDaemon(t *testing.T) {
 	}
 
 	r := ask(Request{ID: 1, Action: "list"})
-	if !r.OK || r.ID != 1 || len(r.Actions) < 10 || r.Actions[0].Name != "api-key" {
+	if !r.OK || r.ID != 1 || len(r.Actions) < 10 || r.Actions[0].Name != "account-add" {
 		t.Errorf("list: %+v", r)
 	}
 	r = ask(Request{ID: 2, Action: "power", Args: []string{"balanced"}})

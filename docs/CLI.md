@@ -293,6 +293,37 @@ does not show setup again, also not if you remove all admin accounts later: with
 nobody at the keyboard can make an admin. The guided installer writes this file, because it makes
 no account. The unattended VM test install makes the admin account and writes no such file.
 
+#### Accounts
+
+An account is a user of the machine. halOS has two types:
+
+| Type | Password | Signs in | Its devices (laptops, dashboards) |
+|---|---|---|---|
+| `admin` | Yes | On the display, and over SSH while SSH is on | Read and change |
+| `read` | No | Never | Read only |
+
+A `read` account is for a person who only looks, or for a dashboard that is always on, such as
+Grafana. Its devices use a client certificate (see "Remote access from your laptop").
+
+On the console, go to Settings, "Accounts". From a shell on the machine:
+
+```
+sudo halos accounts                         # the accounts, their type and their devices
+sudo halos accounts add <name> admin|read   # a new account
+sudo halos accounts password <name>         # an admin's password (asked two times, not shown)
+sudo halos accounts read-only <name>        # an admin becomes a read account
+sudo halos accounts remove <name>           # the account and all its devices
+sudo halos accounts invite <account> <device>   # a one-time code for a device of the account
+sudo halos accounts devices                 # the enrolled devices (JSON)
+```
+
+A new admin cannot sign in until you set its password. halOS changes only the accounts that it
+can manage: users with an id from 1000 to 59999 in the `wheel` group (admins) or in the
+`halos-read` group (read accounts). It does not touch `root`, `halogen` or other system users.
+When you remove an admin or make it read-only, another admin with a password must remain. When
+you remove an account, its devices stop at once, and the home folder of an admin goes too. A
+read-only account cannot become an admin: add a new admin account.
+
 ### halosd: how the console makes changes
 
 The console sends each change to `halosd`, a root service. systemd starts it when the console
@@ -306,6 +337,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
 | Host name, time zone | `halos hostname <name>` (only on the machine, never from a laptop: halOS shows a full name as the API's address), `halos timezone <Area/City>` |
 | Admin account (first-boot setup) | Makes the first admin account with `useradd` and `chpasswd` (the password goes on standard input). Only while `/var/lib/halos/first-admin` is there and no admin exists, and only from the display. It is the one change that needs no sign-in |
+| Accounts | `account-add <name> admin\|read` (`useradd`), `account-password <name>` (`chpasswd`, the password on standard input; the journal does not record it), `account-role <name> read` (`gpasswd`, `usermod --lock`), `account-remove <name>` (its devices first, then `userdel`), `device-invite <account> <device>`. Only on the machine, never from a laptop |
 | Boot menu password | `halos recovery password`, with the password on standard input. Only on the machine. The journal does not record the password |
 | Disk recovery passphrase | `halos disk-passphrase set`, with the passphrase on standard input. Only on the machine, and only while the disk has no passphrase. The journal does not record the passphrase |
 | Network (IPv4) | `halos network dhcp --yes` or `halos network static <address>/<prefix> <gateway> [<dns>,...] --yes`. Only on the machine (the display or `sudo halos do`), never from a laptop: a laptop that changes the address can lose its connection |
@@ -315,9 +347,9 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | One Halogen option | `set` and `unset` write one line in `halogen.env` in the same way (`sudo halos do set <option> <value>`). Halogen uses it after its next restart |
 | Restart Halogen | `halos restart` |
 
-`halos do` and `halos remote` refuse the admin account, the boot menu password and the disk
+`halos do` and `halos remote` refuse the admin account, an account's password, the boot menu password and the disk
 recovery passphrase: a password on a command line goes to the process list, sudo's journal line,
-the shell history and the audit log. Use the display, or `sudo halos recovery password` and
+the shell history and the audit log. Use the display, or `sudo halos accounts password <name>`, `sudo halos recovery password` and
 `sudo halos disk-passphrase set`.
 
 SSH, the other disk unlocks and the UPS are not in the list: they need a key, a passphrase or a
@@ -335,7 +367,7 @@ shows them under the admin's name.
 `sudo halos do list` shows the list, and `sudo halos do <change> [<value>...]` sends one change
 from a shell on the machine. It asks first, as the console does (`--yes` skips the question).
 The read actions (`status`, `engine`, `settings`, `history <span>`, `logs <source>`,
-`selftest`, `clients`) print JSON, as `halos api` does.
+`selftest`, `clients`, `accounts`) print JSON, as `halos api` does.
 
 ### Remote access from your laptop
 
@@ -373,10 +405,10 @@ install it for all users of the laptop, use `sudo install -m 0755 <folder>/halos
 for Linux only. Builds for macOS and Windows are not
 available yet.
 
-1. On the machine, invite the laptop. On the console, go to Settings, "Remote access
-   (laptops)", "Invite a laptop (admin)" (or "read only"), and type a name for the laptop. From
-   a shell: `sudo halos do client-invite <name> admin|read`. The machine shows a one-time code.
-   The code works once, for 15 minutes. Inviting turns remote access on.
+1. On the machine, invite the laptop for an account (see "Accounts"). On the console, go to
+   Settings, "Remote access (devices)", "Invite a device", select the account and type a name
+   for the laptop. From a shell: `sudo halos accounts invite <account> <name>`. The machine
+   shows a one-time code. The code works once, for 15 minutes. Inviting turns remote access on.
 2. On the laptop, run `halos remote enroll <machine's address>` and type the code when it asks
    (or give it on standard input: `printf '%s\n' <code> | halos remote enroll <address>`;
    `printf` is part of the shell, so `ps` does not show the code). The code is not
@@ -386,13 +418,19 @@ available yet.
 3. Use it: `halos remote <machine> status`, `halos remote <machine> list`,
    `halos remote <machine> power balanced`. A change asks first (`--yes` skips the question).
 
-| Role | What the laptop can do |
+| Account | What the laptop can do |
 |---|---|
 | `admin` | Every read action and every change in the list above |
-| `read` | The read actions only |
+| `read` | The read actions only, but not `clients` and `accounts` |
+
+The laptop does its changes as its account: the journal and the audit log show the account's
+name. Its role follows the account at each request. When you make the admin read-only, its
+laptops can only read; when you remove the account, its laptops stop. A laptop enrolled before
+accounts (with `sudo halos do client-invite <name> admin|read`, which still works) belongs to no
+account and keeps its own role.
 
 Only the machine can invite a laptop, remove a laptop, or turn remote access on or off. To
-remove a laptop: the console's "Remove a laptop", or `sudo halos do client-remove <name>`. Its
+remove a laptop: the console's "Remove a device", or `sudo halos do client-remove <name>`. Its
 certificate stops at its next request. To turn remote access off: `sudo halos do remote off`.
 The laptops stay enrolled, and `halosd` closes every connection on port 8733 before it reads
 anything. A laptop's certificate lasts 397 days; then invite it again with a new code

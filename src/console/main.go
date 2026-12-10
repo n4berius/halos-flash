@@ -47,6 +47,9 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             on the machine: sudo halos do list | <action> [<arg>...] [--yes]. Laptops:
             sudo halos do client-invite <name> admin|read (a one-time code), clients,
             client-remove <name>, remote on|off, lockdown on|off.
+  accounts  the accounts: sudo halos accounts [list] | add <name> admin|read | password <name> |
+            read-only <name> | remove <name> | invite <account> <device> | devices. Admins sign
+            in with a password; a read-only account's devices (a laptop, Grafana) only read.
   remote    on a laptop, as yourself: halos remote enroll <address> (it asks for the code), then
             halos remote <machine> list | <action> [<arg>...] (mTLS to port 8733).
   recovery  the recovery boot: sudo halos recovery status | password | off | next-boot. A boot
@@ -94,6 +97,13 @@ func main() {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "recovery" { // root (recovery.go)
 		os.Exit(recoveryMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "accounts" { // root, through halosd (accountcli.go)
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "halos: run it with sudo: sudo halos accounts")
+			os.Exit(1)
+		}
+		os.Exit(accountsMain(defaultConfig(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "remote" { // on a laptop, as yourself (remote.go)
 		os.Exit(remoteMain(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
