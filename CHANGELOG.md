@@ -17,6 +17,12 @@ it promotes.
   The download can now write only that folder, and anything in it that isn't official is removed
   after a download. A rollback to an older image would download them again; docs/GUIDE.md shows
   how to move them back first.
+- Two more Qwen4-35B-A3B checkpoints in the list (#257): Quat3rnion's
+  `qwen4-35b-a3b-ht4-abliterated-mtp1207` (the abliterated model with Qwen's newer built-in draft
+  layer, about 11% faster replies by the author's measurement) and johnlockejrr's
+  `ThinkingCap-Qwen4-35B-A3B-ht4-HGN`. `Qwen4-35B-A3B-abliterated-Halogen` moves to the
+  repository's newest commit, so a new pull also takes its vision tower. Get one with
+  `sudo halos flash use <name>`.
 - First-boot setup on the display is readable on real hardware (#256): kernel notices and
   systemd's "Starting …" lines no longer print over it (only critical kernel messages and failed
   units reach the display; everything is still in the journal), and the display redraws itself

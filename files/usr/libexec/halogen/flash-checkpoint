@@ -968,7 +968,7 @@ if [ -n "$pin_fam" ]; then
 fi
 
 # The checkpoint: a .hgn in the repository's top folder that isn't one of its companions.
-candidates="$(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|mtp|overlay|drafter' || true)"
+candidates="$(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|overlay|drafter|mtp\.hgn$' || true)"
 # A GGUF build (named with --file, or the repository has no .hgn checkpoint) is converted once.
 if { [ -n "$want_file" ] && [[ "$want_file" != *.hgn ]] && [ -n "$(gguf_builds)" ]; } \
    || { [ -z "$want_file" ] && [ -z "$candidates" ] && grep -qE '^[^[:space:]]+\.gguf[[:space:]]' <<< "$files"; }; then

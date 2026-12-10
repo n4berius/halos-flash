@@ -148,7 +148,7 @@ assert rows["official"][0] == "on disk" and rows["official"][1] == "Peonist", ro
 assert rows["qwen3.8-flash-next-ht43"][0] == "" and "downloaded when you save" in rows["qwen3.8-flash-next-ht43"][2]
 assert "gated" in rows["Qwen3.8-Flash-Next-HGN"][2] and rows["Qwen3.8-Flash-Next-HGN"][1] == "johnlockejrr"
 assert rows["mine"][1] == "yours" and rows["q4"][1] == "yours"
-assert [r.name for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for r in rs] == ["qwen4-35b-a3b", "Qwen4-35B-A3B-abliterated-Halogen", "q4"]
+assert [r.name for _, rs in m.flash_rows() if _ == "Qwen4-35B-A3B" for r in rs] == ["qwen4-35b-a3b", "Qwen4-35B-A3B-abliterated-Halogen", "qwen4-35b-a3b-ht4-abliterated-mtp1207", "ThinkingCap-Qwen4-35B-A3B-ht4-HGN", "q4"]
 assert rows["Qwen4-35B-A3B-abliterated-Halogen"][1] == "Quat3rnion", rows["Qwen4-35B-A3B-abliterated-Halogen"]
 st = {r.name: r.status for _, rs in m.flash_rows() for r in rs}
 assert st["official"] == "on disk" and st["qwen3.8-flash-next-ht43"] == "download" and st["mine"] == "on disk", st
