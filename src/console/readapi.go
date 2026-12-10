@@ -1,12 +1,9 @@
 package main
 
-// The read-only API (`sudo halos api <what>`) and the built-in MCP server (`sudo halos mcp`).
-// Both give the same facts as the console's screens, as JSON, and change nothing: no action of
-// halosd is reachable from here. Secrets never appear: the API key and the HF token are never
-// read, the UPS line gives only its target, tang only its addresses. The MCP server speaks
-// JSON-RPC 2.0 over standard input and output (MCP's stdio transport), so a coding agent can
-// use it today over SSH (ssh <admin>@<machine> sudo halos mcp) and later over halOS's own
-// mTLS transport.
+// The read-only API (`sudo halos api <what>`) and MCP server (`sudo halos mcp`): the console's
+// facts as JSON, with no halosd action reachable. The API key and HF token are never read; from
+// files that hold a secret (upsmon.conf) only the target is given. The MCP server speaks JSON-RPC
+// 2.0 over stdio, so an agent can use it over SSH (ssh <admin>@<machine> sudo halos mcp).
 
 import (
 	"bufio"
@@ -123,9 +120,8 @@ func apiSettings(ctx context.Context, c Config, filter string) ([]SettingView, e
 
 var spans = map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
 
-// apiHistory: the machine's numbers over a span, in at most points steps (averages), oldest
-// first; nulls where nothing was saved. Halogen's own history (halos-engine.service's files) isn't
-// offered here yet: the Health screen reads it.
+// apiHistory: the machine's numbers over a span, at most points averages, oldest first; nulls
+// where nothing was saved.
 func apiHistory(c Config, span string, points int) (map[string]any, error) {
 	d, ok := spans[span]
 	if !ok {

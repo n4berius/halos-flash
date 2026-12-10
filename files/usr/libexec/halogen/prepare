@@ -1,10 +1,9 @@
 #!/bin/bash
 # Runs as root on every boot. Safe to repeat.
 #
-# /srv/models, /srv/configs and /srv/logs belong to the halogen user, and the fetch containers can
-# write in /srv/models. So root only creates those three folders (their parent, /var/srv, is root's), and
-# everything inside them is created as halogen: a link planted there can then only reach what
-# halogen could reach anyway, never a root-owned file.
+# /srv/models, /srv/configs and /srv/logs belong to halogen, and the fetch containers can write in
+# /srv/models. So root only creates those three folders and everything inside is created as halogen:
+# a planted link can then only reach what halogen could anyway.
 set -euo pipefail
 models="${HALOGEN_MODELS_DIR:-/var/srv/models}"
 configs="${HALOGEN_CONFIGS_DIR:-/var/srv/configs}"
@@ -15,15 +14,13 @@ as_halogen() { runuser -u halogen -- "$@"; }
 
 install -d -o halogen -g halogen -m 0750 "$models" "$configs" "$logs" "$state"
 install -d -m 0750 "$halos_state"
-# A link where one of halogen's folders belongs (the download container can write the top of
-# /srv/models) is removed, as halogen, before the folder is made: install -d would follow it and
-# change another folder's mode, and a dangling one would fail this unit at every boot.
+# A link in place of one of halogen's folders is removed (as halogen) first: install -d would follow
+# it and change another folder's mode, and a dangling one would fail this unit at every boot.
 nolink() { local d; for d in "$@"; do if as_halogen test -L "$d"; then echo "halogen-prepare: removing the link $d (a folder belongs there)" >&2; as_halogen rm -f -- "$d"; fi; done; }
 nolink "$logs/halogen" "$models/.prompt-cache" "$models/flash" "$models/npu" "$models/decider" "$models/LFM" "$models/custom"
-# Halogen's request records (sudo halos records on mounts it at /records). On installs made
-# before #107 /srv/logs is a folder on /var; newer guided installs give it a volume of its own.
+# Halogen's request records (halos records on mounts it at /records).
 as_halogen install -d -m 0700 "$logs/halogen"
-# Halogen's prompt cache on disk (mounted writable in Halogen's container): conversation state, so private to halogen.
+# The prompt cache is conversation state, so private to halogen.
 as_halogen install -d -m 0700 "$models/.prompt-cache"
 # shellcheck source=/dev/null
 . "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
@@ -34,20 +31,20 @@ if [ "$HALOGEN_VARIANT" = npu ]; then
   as_halogen install -d -m 0750 "$models/npu" "$models/decider" "$models/LFM" "$models/custom"
 fi
 
-# A new install has no halogen.env yet. Only then is first-boot setup (sudo halos setup)
-# pending: the first download waits for it, up to 30 minutes. Upgrades never get the marker.
+# Only a new install (no halogen.env yet) gets the first-boot setup marker: the first download waits
+# for setup, up to 30 minutes.
 if ! as_halogen test -e "$configs/halogen.env" && ! as_halogen test -L "$configs/halogen.env" &&
    ! as_halogen test -e "$state/fetch-stamp" && ! as_halogen test -e "$models/.fetch-stamp"; then
   as_halogen touch "$state/setup-pending"
-  # Root's own note that this is a new install, which halogen can't make or remove: setup's HTTPS
-  # step defaults to yes until it has been answered once (#102).
+  # Root's own new-install note, which halogen can't make or remove: setup's HTTPS step defaults to
+  # yes until answered once (#102).
   [ -e "$halos_state/new-install" ] || install -m 0600 /dev/null "$halos_state/new-install"
 fi
 # shellcheck disable=SC2016 # expanded by the halogen shell, from its arguments
 as_halogen sh -c '[ -e "$1" ] || [ -L "$1" ] || install -m 0640 "$2" "$1"' \
   sh "$configs/halogen.env" "${HALOGEN_ENV_DEFAULT:-/usr/share/halogen/halogen.env.default}"
 # halogen.env is yours and never changes after the first boot. Beside it, a reference of every
-# option this release offers, rewritten at every boot (sudo halos options --new: what's new).
+# option, rewritten at every boot.
 # shellcheck disable=SC2016
 as_halogen sh -c 'umask 027
   { echo "# Reference only: every option this halOS release offers, rewritten at every boot."
@@ -63,7 +60,7 @@ if command -v selinuxenabled >/dev/null && selinuxenabled; then
   for dir in "$models" "$configs" "$logs"; do
     case "$(stat -c %C "$dir")" in
       *:container_file_t:*) ;;
-      # -R does not follow links (-P is the default), so this stays inside the folder.
+      # -R doesn't follow links (-P), so this stays inside the folder.
       *) chcon -R -P -t container_file_t "$dir" ;;
     esac
   done

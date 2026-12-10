@@ -8,11 +8,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// clean keeps text that is safe to draw on root's terminal. Much of what the console shows comes
-// from the halogen user's side (the journal, Halogen's answers, halos-engine's numbers), so a control
-// character could otherwise move the cursor, set the clipboard (OSC 52) or change the title.
-// An allow-list: tabs become spaces, and only graphic characters and the space stay, so control
-// and format characters (zero-width, bidirectional, line separators) and invalid UTF-8 go.
+// clean keeps text that is safe to draw on root's terminal. Much of it comes from the halogen
+// user's side, where a control character could move the cursor, set the clipboard or change the
+// title. Tabs become spaces; only graphic characters and the space stay.
 func clean(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

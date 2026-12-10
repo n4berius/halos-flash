@@ -1,9 +1,7 @@
 package main
 
-// History: `halos collect` (halos-history.service, a user of its own with nothing but its
-// state folder) writes the machine's numbers every 10 s, and the console's Health screen draws
-// them over 1 hour to 30 days. Halogen's own history comes from halos-engine.service
-// (engine_collect.go), the only reader of its /metrics, in files of the same form.
+// History: `halos collect` (halos-history.service) writes the machine's numbers every 10 s for
+// the Health screen. Halogen's history comes from engine_collect.go in files of the same form.
 //
 // Files, one per UTC day, plain CSV with a header naming the columns:
 //   raw-YYYY-MM-DD.csv  a row every 10 s, kept 2 days
@@ -310,9 +308,7 @@ func collectMain(c Config) int {
 // --- reading, by the console (root) ---------------------------------------------------------
 
 // readHistory averages the saved numbers from..to into n buckets per column (NaN where none).
-// It reads the minute files for spans over a day, the raw ones otherwise. The files belong to
-// the service's own user, so each is opened without following a link, refused unless plain, and
-// read only up to 16 MiB; only numbers come out of it.
+// The files belong to the service's user, so each must be a plain file, read up to 16 MiB.
 func readHistory(dir string, from, to time.Time, n int) map[string][]float64 {
 	return readHistoryCols(dir, histCols, from, to, n)
 }
