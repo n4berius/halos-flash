@@ -266,6 +266,11 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 			why = "it ended with an error"
 		}
 		m.notice = "Not applied (" + what + "): " + why
+		if msg.req.Action == "settings-save" && strings.Contains(msg.r.Output, "Partly saved:") {
+			// Some were saved: drop the edits; the list is read again below.
+			m.clearChanges()
+			m.notice = "Partly saved, Halogen not restarted (" + what + "): " + why
+		}
 		if len(tail) > 0 {
 			m.notice += "\n" + strings.Join(tail, "\n")
 		}

@@ -15,6 +15,11 @@ it promotes.
   device belongs to an account and follows it: remove the account, or make the admin read-only,
   and its devices change at once. Console Settings "Accounts", `sudo halos accounts`. Read-only
   devices no longer see the list of devices or accounts.
+- Console fixes from the linux-next review (#261): a long word of wide characters (such as
+  Chinese) in a setting no longer crashes the console; values of `halogen.env` lines that halOS
+  ignores are hidden, since they may hold a key; `r` on Overview no longer adds a background
+  read each time; and a Settings save that fails part way no longer restarts Halogen, and says
+  what was saved.
 - The console's Settings screen can change the model again, as the old settings screen did
   (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
