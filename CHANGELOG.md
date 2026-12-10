@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Console fixes from the linux-next review (#PR): a long word of wide characters (such as
+- Console fixes from the linux-next review (#261): a long word of wide characters (such as
   Chinese) in a setting no longer crashes the console; values of `halogen.env` lines that halOS
   ignores are hidden, since they may hold a key; `r` on Overview no longer adds a background
   read each time; and a Settings save that fails part way no longer restarts Halogen, and says
