@@ -76,7 +76,6 @@ RUN dnf -y --setopt=install_weak_deps=False install \
     for p in atheros-firmware realtek-firmware mt7xxx-firmware wireless-regdb libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
-    python3 -I -c 'import curses' && \
     for p in nut nut-server; do if rpm -q "$p" > /dev/null 2>&1; then echo "the NUT server ($p) came in with nut-client" >&2; exit 1; fi; done && \
     [ -x /sbin/shutdown ] && \
     rpm -q irqbalance && systemctl enable irqbalance.service && \

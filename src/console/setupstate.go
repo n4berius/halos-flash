@@ -2,13 +2,12 @@ package main
 
 // What the settings screens need from the machine, and the console's changes applied as one.
 //
-// halos settings --state prints, as JSON, what the old screen (settings-tui) gets in its state
-// file, plus halogen.env and the saved settings: the console's Settings screen (halsetup.go)
-// shows the Flash checkpoints, draft heads, NPU models and saved settings from it.
+// halos settings --state prints, as JSON, what is on the machine (the checkpoints, their
+// downloads' state, draft heads, NPU models), plus halogen.env and the saved settings: the
+// console's Settings screen (halsetup.go) shows them.
 //
 // halos settings --apply reads the console's changes as JSON on standard input (halosd's
-// settings-save action passes them) and carries them out as the old screen's answer is carried
-// out (applyChoices): halogen.env written back as halogen only if it still holds what the console
+// settings-save action passes them) and carries them out (applyChoices): halogen.env written back as halogen only if it still holds what the console
 // read, saved settings, the checkpoint and draft heads through flash-checkpoint, then one restart.
 
 import (
@@ -95,48 +94,6 @@ func (r *osRun) setupState() setupState {
 		}
 	}
 	return st
-}
-
-// text is the state file settings-tui reads.
-func (st setupState) text() string {
-	var b strings.Builder
-	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
-	if st.Running {
-		line("running yes")
-	}
-	line("flash-chosen %s", st.Chosen)
-	for _, f := range st.Flash {
-		var d []string
-		for _, x := range f.Drafters {
-			d = append(d, x+" ")
-		}
-		line("flash %s %s %s", f.Name, f.Verified, strings.Join(d, ""))
-		switch f.Family {
-		case "27b":
-			line("flash-27b %s", f.Name)
-		case "35b-a3b":
-			line("flash-35b %s", f.Name)
-		}
-	}
-	if !st.PullReady {
-		line("flash-pull-ready no")
-	}
-	if !st.PullTokenizer {
-		line("flash-pull-tokenizer no")
-	}
-	for _, l := range st.Listed {
-		line("listed %s %s", l.Name, map[bool]string{true: "yes", false: "no"}[l.There])
-	}
-	for _, d := range st.Drafter {
-		line("drafter %s=%s", d[0], d[1])
-	}
-	for _, n := range st.NPUDownloaded {
-		line("npu-downloaded %s", n)
-	}
-	for _, n := range st.Own {
-		line("own %s", n)
-	}
-	return b.String()
 }
 
 // settingsState (halos settings --state): the state, halogen.env and the saved settings as JSON.
@@ -373,5 +330,5 @@ func (r *osRun) settingsApply() {
 		r.say("Nothing to change.")
 		return
 	}
-	r.applyChoices(tmp, r.envSaver(before), false, true)
+	r.applyChoices(tmp, r.envSaver(before), false)
 }

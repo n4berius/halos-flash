@@ -69,7 +69,7 @@ name, but allows saying halOS runs Halogen.
 | `scripts/` | `build.sh`, `build-helpers.sh`, `build-info.sh` (an image's build record, #121), `build-iso.sh` (`installer` or `iso` builds one half: `build and test` builds the installer image in the background on the base it resolved once (`HALOS_BASE`), beside the image builds while it loads the OS image), `ci-background.sh` (runs a slow CI step in the background and waits for it later: the install test's disk cleanup, VM tools, ISO builder pull and installer image), `package-iso.sh` (single-file release ISO), `release-info.sh`, `gen-options.py` (options from upstream `FLAGS.md`), `halogen-update.sh` (pins a new Halogen release), `size-report.sh`, `channels.sh` (which channel tags a release moves), `next-tag.sh` (the next release tag), `push-image.sh`, `sign-image.sh` (cosign signing), `kernel-next-update.sh` (moves kernel-next's pin to Fedora's newest plain build), `searxng-update.sh` (moves the bundled web search's SearXNG pin to its newest dated release), `archive-digest.sh` and `ci-unpack-helpers.sh` (build.yml; the second only for local use now), `ci-runner.sh` (free-disk, vm-tools and cleanup: installs and deletes only on GitHub's runners, checks and cleans on the self-hosted one; build and test runs on the owner's runner, `vars.HALOS_RUNNER` (the runs that publish on `vars.HALOS_PUBLISH_RUNNER`, GitHub's by default, security audit of #224), while push, sign, publish, release, refresh and the update bots stay on GitHub's, `vars.HALOS_TRUSTED_RUNNER`, owner's decision, #216) and `runner-setup.sh` (the runner machine's one-time setup, `docs/RUNNER.md`), `trim-modules.sh` (level 3 of the image-slimming report, run by the Containerfile after the kernel step: deletes the kernel's Wi-Fi, Bluetooth, sound, media (CEC kept for amdgpu), other GPUs', InfiniBand, CAN, WWAN, NFC and staging drivers, every module that then needs a missing symbol (`depmod -e`), and the firmware only those drivers named (`modinfo -F firmware` before and after); then checks amdgpu, amdxdna, the NIC, NVMe, XFS, dm-crypt and TPM drivers still resolve; the same step removes dnf5 with `rpm -e`, so no later step can install a package; `dracut.conf.d/20-halos-slim.conf` leaves network-disk, RAID and FC/iSCSI parts out of the initramfs and compresses it with zstd -19), `build-client.sh` (the laptop client `halos` for Linux x86-64/ARM64, see the console's phase 4), `go-test.sh` (the Go tests of `src/caddy` without an image build; needs network; `build.yml`'s `build and test` job runs it and `tests/run.sh` once, before the builds) |
 | `files/usr/share/halogen/flash-catalog` | halOS's list of Flash checkpoints (name, family, by, repository, commit, file, licence, open/gated, GiB, about): Peonist's four (`official`, `qwen3.8-flash-next-ht43` at `HALOGEN_WEIGHTS_REVISION` (`weights`), and `27b`/`35b-a3b` pins) and Quat3rnion's and johnlockejrr's `.hgn` repositories (Flash-Next, plus Qwen4-35B-A3B: Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and `qwen4-35b-a3b-ht4-abliterated-mtp1207` (one repository, two checkpoints; their retired `qwen4-35b-a3b-abliterated-drafter-v1.hgn` is never taken, as a 35B pull takes only Peonist's draft-head names) and johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN`; a checkpoint file may have `mtp` in its name, only `*mtp.hgn` counts as a companion (pull and the update script); no 27B `.hgn` from them yet). `flash-checkpoint pull <name>` takes the listed repo, commit and file into `flash/<name>` (refuses `--revision`/`--as`/`--file`, a gated one without a token, another commit); `halos flash list [--all]`, `flash use <name>` (pulls first, one question) and the settings screen (`listed <name> yes|no` state lines, `--flash-catalog`; a chosen one not on disk is pulled before `use` when saving) read it; completion offers its names. `flash-catalog.sums` (name, path, LFS sha256 or `-`, git blob id or `-`, plus one `<name> @commit <40-hex> -` line, which `tests/static.sh` needs to equal the list's commit, `weights` read from versions.env, so ht43's need `flash-catalog-sums.sh qwen3.8-flash-next-ht43` after a weights pin; `scripts/flash-catalog-sums.sh [<name>...]` from HF's `revision/<commit>?blobs=true`, anonymous also for gated repos, skipping paths the pull never takes) holds every file a pull by listed name can take (the checkpoint, its own `.overlay.hgn`, top-level ngram/vision/drafter `.hgn`, plain `tokenizer/*`): the pull refuses a name without lines, sees only those files, refuses a listing that differs before downloading and checks each download against them (`pin=list`). `tests/static.sh` checks both files' format; `scripts/flash-catalog-update.sh` (`flash-catalog-update.yml`, Mondays 07:17 UTC) moves third parties' commits when the file is still there, updates open/gated, and adds new `.hgn` repos of the same authors when the file's header (a 104-byte range request; gated ones can't be read) names a known family and the card a licence (name: the repo's, or each file's when several), naming the rest with a reason; it rewrites the sums of moved and added names and lists the files whose hash changed |
 | `files/usr/share/halos/search/`, `files/usr/libexec/halogen/search-*` | Web search (`halos web-search`): SearXNG's settings template, the relay's Caddyfile, and the helpers that make the settings file and the relay's image |
-| `files/usr/libexec/halogen/settings-tui`, `files/usr/share/halogen/npu-models.list`, `files/usr/share/halogen/option-kinds` | The settings screen behind `halos settings` (Python curses), its list of Halogen's NPU models, and what each option takes (from FLAGS.md; check it with every Halogen pin) |
+| `files/usr/share/halogen/npu-models.list`, `files/usr/share/halogen/option-kinds` | The console's Settings screen (`halos settings`): its list of Halogen's NPU models, and what each option takes (from FLAGS.md; check it with every Halogen pin: `halos settings --check-kinds`). The old curses screen `settings-tui` is gone |
 | `docs/` | `GUIDE.md` (using the machine: settings, updates, each feature and its reasons; INSTALL.md holds only the installation, first boot and disk unlock), `CLI.md` (every command; update it with a command or option), `CLIENTS.md` (connecting apps and coding agents, and trusting the certificate per agent, from each project's docs and source) |
 | `CHANGELOG.md`, `ROADMAP.md` | What each release changed (PRs add to Unreleased), and the order of the work ahead |
 | `src/` | halOS's own source: `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
@@ -123,55 +123,53 @@ name, but allows saying halOS runs Halogen.
   test checks the pending line, then skips. On the serial console, `agetty --reload` can swallow
   output written while the status changes, so the VM test saves such output to a file and prints
   it later.
-- Settings screen (`halos settings`): `/usr/libexec/halogen/settings-tui`, halOS's only
-  Python helper (`#!/usr/bin/python3 -I`, the stdlib's curses; the Containerfile checks the import;
-  `tests/static.sh` parses it instead of `bash -n` and skips it in shellcheck). halos (root)
-  reads `halogen.env` as halogen into a `mktemp -d` folder with a `state` file of plain names only
-  (running, chosen checkpoint, own checkpoints with `verified` and `drafter=` files, `flash-drafter`
-  lines, downloaded `npu/*`, own `decider|LFM|custom/*`), runs the screen on root's terminal (it
-  never opens halogen's files; everything it draws is cut to printable characters), and applies its
-  answer: `env.new` (the whole file, edited line by line: the last active line replaced, older ones
-  commented, `#KEY=` uncommented, else appended under a marker; an empty entry or `r` = the
-  template's own value (halOS's, else commented out keeping the old value: `#KEY=old`); read as a
-  plain file of at most 1 MiB) written back as halogen through its own `mktemp` name, only if the
-  file still matches what was read (else exit 1 before any checkpoint switch or restart);
-  `choices` (`flash`, `drafter`, `restart`) through `flash-checkpoint use|drafter` (their own locks
-  and checks); then `gpu_lock` and one `start_halogen restart` when asked. Exit 3 = nothing to save.
+- Settings screen (`halos settings`, owner's choice, December 2026: one screen, the old
+  `settings-tui` (Python curses) and its tests are gone): on a terminal, as root, halos `exec`s
+  itself as `halos console --settings` (`HALOS_CONSOLE` test hook), which opens the console on its
+  Settings screen (`Init` then reads the model rows and the downloads too). `--editor` stays
+  (root edits a private copy in `$TMPDIR/halos-settings.*`, written back as halogen through its own
+  `mktemp` + `mv -fT` only if the file still matches, `envSaver`; INT/TERM/HUP noted, `checkSig`
+  between steps, so the folder goes); `--no-restart` is gone (setup's step 3 runs plain `halos
+  settings`; `n` in the console's review saves without a restart). `--state`/`--apply` are the
+  console's (see the console paragraph). `--check-kinds` (`kindcheck.go`, `tests/settings.sh` for
+  both editions, the halogen-bump agent): every option-kinds line readable (`kindProblems`: name,
+  kind, a range `min..max` of numbers, on/off naming 0 and 1, a text length), every form one RE2
+  compiles or the one look-ahead form `parseKinds` handles (Python's re is gone, so any other form
+  would go unchecked), a line for every template option the allowed list has (not
+  `HALOGEN_NPU_MODELS`), presets and halOS's template values that `Kind.check` accepts.
   The NPU checklist comes from `files/usr/share/halogen/npu-models.list` (from Halogen's NPU.md:
   update it with a Halogen pin that adds models) plus own checkpoints and any name the file already
-  has (kept, never dropped); no `:fast`/`:qad` forms yet. `halogen-spotter-0.6b` is left out
-  (`GUARD_ONLY`: only the agent guard uses it, and `HALOGEN_AGENT_GUARD` adds it at start); a file
-  that names it keeps it, unshown, also through `d`. Options, sections, descriptions and
-  defaults are parsed from the edition's template (`Default:` in the line above each option);
-  `COMMON` lists the "Common settings". `--batch` (stdin commands) is for `tests/settings.sh`, which
-  also drives the real screen in a pty (`xterm` keypad sends `ESC O B`, so the test types `j`).
-  `--editor` is setup's old step 3 (sudoedit-style).
-  Look (#199, owner asked): a title bar, column headers, family headings with a line and author
-  sub-headings in the Flash list (rows are `FlashRow`s: status, GiB, access, licence, about), cells
-  cut with `~` by `fit`, details of the selected line below the list. `?` (or F1) opens `help_box`
-  (a curses window over the screen: description, now, default, what it takes, examples, docs link).
-  Idle, `key()` repaints every 1.5 s (`redrawwin`, the help box too): wall(1) writes past curses;
-  five `get_wch` errors in a row under 0.1 s each mean a hung-up terminal and end it (it spun at 100%).
-  Ctrl-L clears and redraws. Saved settings: halos copies `/srv/configs/profiles/*.env` (as
-  halogen, plain names, `sed -n 1,50p` (head under pipefail died of SIGPIPE: review), 64 KiB each,
-  `timeout 5`) into `<dir>/profiles`; the screen parses each once (`profile_values`) and loads one
-  onto the screen (values the kinds refuse are kept, said; unknown NPU names shown as items, said), and writes saves to `<dir>/profiles-out`
-  with `profile-save|profile-delete <name>` lines in `choices`, which halos applies as halogen
-  (`install -d`, the `mktemp`+`mv` of halogen.env, refused when `profiles` is a link or not a
-  folder). A profile file is halogen.env's text plus `#halos flash=<name>`; draft heads aren't kept.
-  A profile change alone is saved with no restart (`needs_restart`). Batch: `profile save|load|delete`.
-  What each option takes (#179): `files/usr/share/halogen/option-kinds` (tab-separated: name, kind
+  has; `halogen-spotter-0.6b` is left out (`guardOnly`). What each option takes:
+  `files/usr/share/halogen/option-kinds` (tab-separated: name, kind
   `onoff|choice|int|dec|form|text`, accepted values/range/regex/length, presets, hint), read by hand
-  from FLAGS.md 0.20.7 and passed as `--kinds` (halos: `HALOGEN_OPTION_KINDS` test hook).
-  On/off and choices open a pick list (with `default`), numbers and forms a list of presets plus
-  `type a value`, text the line editor; a typed value is asked again until `Kind.check` accepts it,
-  and batch `set` exits 2 on a refused one. A value already in the file that fails is shown with
-  its reason and left alone. Without the file every value is typed and checked only for one line.
-  `--check-kinds` (in `tests/settings.sh`, both editions) needs a line for every template option,
-  presets and halOS's template values that pass; the test also refuses lines for options no edition
-  allows. So a Halogen pin that adds an option fails the tests until option-kinds has its line.
-  `halos setup` step 3 runs `halos
-  settings --no-restart` (Enter = yes while setup is pending) and asks to restart at its end.
+  from FLAGS.md and passed through `HALOGEN_OPTION_KINDS`; a Halogen pin that adds an option fails
+  the tests until option-kinds has its line. The marker line `# Set with sudo halos settings`
+  (and the old `halogenctl` wording) is how halosd's `editEnv` finds its block in existing files.
+  Saved settings stay `/srv/configs/profiles/<name>.env` (halogen.env's text plus `#halos
+  flash=<name>`), written by `--apply` as halogen, refused when `profiles` is a link.
+- Background downloads (`pulljob.go`, owner asked with the settings change): `flash pull`, `model
+  pull` and the console's downloads run as a transient unit in halogen's service manager,
+  `systemd-run --machine=halogen@.host --user --unit=halos-pull-<8 hex> --property=RemainAfterExit=yes
+  --property=TimeoutStopSec=90 --property=RuntimeMaxSec=1d <helper> <args>` (the helpers, their
+  locks, pins, hashes and verify are unchanged; `RemainAfterExit` keeps the exit status readable).
+  Root's record `/run/halos-locks/pulls/<id>.json` (0700 folder; kind, args, by, started, stopped,
+  ended); state from `systemctl --user show` through `r.manager` (setpriv + setsid), output from
+  `journalctl -o json _UID=<halogen> _SYSTEMD_USER_UNIT=<unit>`, each line `cleanText`ed and cut;
+  `name=`/`path=`/`fast=1` lines are for halos (not printed). Attached (the default) halos follows
+  the job (`HALOS_PULL_POLL_MS`); Ctrl-C/TERM/HUP stop only the following (exit 130, the job goes
+  on), `--detach` returns at once with `job=<id>`; after a followed success the old follow-ups run
+  (namesNow, "To serve it", model pull's offer to edit `HALOGEN_NPU_MODELS` and restart under the
+  GPU lock). A running job for the same kind and target is refused (75). `halos pulls [--json] |
+  follow <id> | stop <id> [--yes]` (stop marks the record, then `systemctl --user stop`); ended jobs
+  are forgotten after a day (unit `reset-failed`, record removed); a reboot loses both. halosd:
+  `pull flash|npu <name|repo>` (`flash pull … --detach` / `model pull … --detach`, 2 min limit, so
+  the 45-minute action limit never meets a download; a repository `owner/name` or, for flash, a
+  plain name), `pull-stop <id>`, and the data action `pulls`. The console (`pullview.go`): the
+  Flash list's `download` rows start one (Enter, asked first), show `pulling` with the size so far,
+  `x` stops; NPU models' last line takes a repository; the "Downloads" row lists jobs; while one
+  runs on the Settings screen, `halos pulls --json` is read every 3 s, and an end seen there says so
+  and rereads `--state`. `tests/pull-fakes.sh` fakes systemd-run/systemctl/journalctl/setpriv for
+  jobs. Not run on freyja: a real transient user unit, its journal lines, a reboot mid-download.
 - Settings: users edit `/srv/configs/halogen.env` (or use the settings screen above). `render-config` keeps only the names in
   `options.allowed`, and `locked.env` wins over it. `halos config` shows the result.
   `halogen.env` is copied once and never changed by halOS. `prepare` rewrites
@@ -428,13 +426,13 @@ name, but allows saying halOS runs Halogen.
   `settingsview.go`; owner asked for a "fake edit" to make real later): halOS's switches read
   where the halos commands keep them (the UPS line's target only, never its password), and
   every option of the installed `halogen.env.default` with `halogen.env`'s value, `option-kinds`
-  (the same checks as settings-tui's `value_ok` and `Kind.check`, lengths in characters; RE2 has
-  no look-ahead, so `(?!.*(X)).{a,b}` is checked as "no X, a to b characters", and the Go test
-  fails on any other form it can't compile), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
+  (the checks the old settings-tui had, `value_ok` and `Kind.check`, lengths in characters; RE2 has
+  no look-ahead, so `(?!.*(X)).{a,b}` is checked as "no X, a to b characters", and
+  `halos settings --check-kinds` fails on any other form it can't compile), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
   typed value; an accepted value goes into `m.preview` only. The model group (`halsetup.go`,
-  `halsetupview.go`; owner asked it to act like settings-tui): Flash checkpoint by family and
+  `halsetupview.go`; owner asked it to act like the old settings-tui, which it replaced): Flash checkpoint by family and
   author, draft heads, NPU checklist, saved settings, `?` help, from `halos settings --state`
-  (`setupstate.go`: JSON of settings-tui's state plus halogen.env, its sha256 and up to 50
+  (`setupstate.go`: JSON of the checkpoints' state plus halogen.env, its sha256 and up to 50
   profiles, read as halogen; the flash catalogue and npu-models.list from /usr). Option edits and
   model changes wait (`m.preview`, `m.hs`); `S` reviews them and sends halosd's `settings-save`
   (the change set as one JSON argument, `changesOK` checks it, stdin to `halos settings
@@ -703,7 +701,8 @@ name, but allows saying halOS runs Halogen.
   if the file didn't change. Every one needs root (halogenctl's `records` status and `stats` didn't).
   halosd's actions still run `halogenctl records|cache|web-search` (which hands over).
   Group 7 (#238): `halos settings [--editor] [--no-restart]` (`src/console/settingscmd.go`; the
-  screen itself stays `settings-tui`; hooks as halogenctl's: `HALOGEN_SETTINGS_TUI`,
+  screen itself stayed `settings-tui` until the console's Settings screen replaced it; hooks as
+  halogenctl's: `HALOGEN_SETTINGS_TUI` (gone with it),
   `HALOGEN_NPU_CATALOG`, `HALOGEN_OPTION_KINDS`, `HALOGEN_FLASH_CATALOG`). The flash catalog's
   readers (`listed`, `listedRepo`, `listedNames`, `listedThere`, `firstFetchDone`, `pullBlocked`,
   `pullListed`, `flashFamily`, `isPeonist`, `namesNow`) are in `src/console/flashcat.go` for the
