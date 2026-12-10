@@ -73,7 +73,7 @@ reserved='^(off|official-r2|auto|flash-next|27b|35b-a3b)$'
 new=(); added=()
 while IFS=$'\t' read -r id sha gated files; do
   awk -F '\t' -v r="$id" '!/^#/ && $4 == r { f = 1 } END { exit !f }' "$catalog" && continue
-  hgn="$(tr ' ' '\n' <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|mtp|overlay|drafter' | tr '\n' ' ' || true)"
+  hgn="$(tr ' ' '\n' <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|overlay|drafter|mtp\.hgn$' | tr '\n' ' ' || true)"
   [ -n "$hgn" ] || continue
   access=open; [ "$gated" = false ] || access=gated
   why=""

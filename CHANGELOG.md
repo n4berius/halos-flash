@@ -10,6 +10,12 @@ it promotes.
 
 ## Unreleased
 
+- Two more Qwen4-35B-A3B checkpoints in the list (#PR): Quat3rnion's
+  `qwen4-35b-a3b-ht4-abliterated-mtp1207` (the abliterated model with Qwen's newer built-in draft
+  layer, about 11% faster replies by the author's measurement) and johnlockejrr's
+  `ThinkingCap-Qwen4-35B-A3B-ht4-HGN`. `Qwen4-35B-A3B-abliterated-Halogen` moves to the
+  repository's newest commit, so a new pull also takes its vision tower. Get one with
+  `sudo halos flash use <name>`.
 - The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
   shows they were built by the release workflow from the commit the release's tag names.
