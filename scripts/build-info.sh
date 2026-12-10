@@ -1,10 +1,7 @@
 #!/bin/bash
-# Print what went into a built OS image (#121): its labels, release.env (the pins, the Fedora
-# base's digest and version, the source commit), the compilers of the build stages and every
-# installed package. Read from the image itself, so it describes that exact image. Two of these,
-# compared with diff, say what changed between two builds (such as two weekly rebuilds).
-# Images built before #121 lack the base, the toolchains and the package file: their packages are
-# read with rpm inside the image (no network). The release and refresh workflows run main's copy.
+# Print what went into a built OS image (#121): labels, release.env, the build stages' compilers and
+# every installed package, read from the image itself. Diff two to see what changed between builds.
+# Images from before #121 have no package file: rpm in the image lists them (no network).
 # Usage: scripts/build-info.sh <image in local storage>
 set -euo pipefail
 image="${1:?usage: build-info.sh <image>}"

@@ -1,12 +1,10 @@
 #!/bin/bash
-# Move the bundled web search's SearXNG pin (SEARXNG_VERSION, SEARXNG_IMAGE in versions.env) to the
-# newest dated release of SearXNG's own image on Docker Hub (tags <year>.<month>.<day>-<commit>,
-# never "latest"). SearXNG releases about every day and parses web pages from the internet, so its
-# fixes reach machines only when this pin moves. Never moves back: a newer date wins, and on the same
-# date only a tag pushed later than the pin's. The new pin is the image index's digest (as `podman
-# pull` by tag would get), checked to be an index with a linux/amd64 image whose revision label is
-# the tag's commit, to be what ghcr.io/searxng/searxng serves for the same tag (two registries), and
-# that commit to be on SearXNG's master branch on GitHub; a tag dated after tomorrow is refused.
+# Move the bundled SearXNG pin (SEARXNG_VERSION, SEARXNG_IMAGE in versions.env) to the newest dated
+# release on Docker Hub (<year>.<month>.<day>-<commit>, never "latest"). SearXNG parses web pages, so
+# its fixes reach machines only when this pin moves. Never moves back: a newer date wins, and on the
+# same date only a tag pushed later. The pin is the index's digest, which must have a linux/amd64
+# image labelled with the tag's commit, match ghcr.io/searxng/searxng's same tag, and have its
+# commit on SearXNG's master; a date after tomorrow is refused.
 # Writes a pull request description to the given file. Exit 0 with nothing changed when the pin is
 # already the newest.
 # Usage: scripts/searxng-update.sh pr-body.md
@@ -25,9 +23,8 @@ old="$SEARXNG_VERSION"
 
 compare_url="${SEARXNG_COMPARE_URL:-https://api.github.com/repos/searxng/searxng/compare}"
 fetch() { curl -fsSL --proto =https --proto-redir =https --retry 3 "$@"; }
-# The list's first page (sorted by last update, so the newest are there): dated names and when each
-# was pushed. Several releases share a day, and their commit part orders nothing, so a day's tags are
-# ordered by push time.
+# The list's first page (newest updates first): dated names and push times. A day's tags are ordered
+# by push time, since their commit part orders nothing.
 list="$(fetch "$tags_url" | jq -r '.results[] | "\(.name)\t\(.last_updated // "")"' \
   | while IFS=$'\t' read -r name when; do
       if [[ "$name" =~ $tag_re ]]; then printf '%s\t%s\t%s\n' "${name%%-*}" "$when" "$name"; fi
@@ -37,8 +34,8 @@ new="$(tail -n 1 <<< "$list" | cut -f 3)"
 day() { printf '%s\n' "${1%%-*}"; }
 uptodate() { echo "SearXNG is on the newest dated release: $old"; exit 0; }
 [ "$new" != "$old" ] || uptodate
-# An older date never wins (2026.11.9 < 2026.11.23 as versions); on the pin's own date, only a tag
-# pushed after the pin's (a pin the list no longer has counts as the newest of its day).
+# An older date never wins; on the pin's own date only a later push does (a pin the list no longer
+# has counts as the newest of its day).
 newer_day="$(printf '%s\n%s\n' "$(day "$old")" "$(day "$new")" | sort -V | tail -n 1)"
 if [ "$(day "$new")" = "$(day "$old")" ]; then
   old_when="$(awk -F '\t' -v t="$old" '$3 == t { print $2 }' <<< "$list" | tail -n 1)"
@@ -47,7 +44,7 @@ if [ "$(day "$new")" = "$(day "$old")" ]; then
 elif [ "$newer_day" = "$(day "$old")" ]; then
   uptodate
 fi
-# A date after tomorrow (UTC) is no real release: pinned, it would also stop every later update.
+# A date after tomorrow (UTC) is no real release, and pinned it would stop every later update.
 IFS=. read -r y m d <<< "$(day "$new")"
 tag_day="$(printf '%04d-%02d-%02d' "$((10#$y))" "$((10#$m))" "$((10#$d))")"
 today="${SEARXNG_TODAY:-$(date -u +%F)}"
@@ -68,12 +65,12 @@ rev="$(skopeo inspect --retry-times 3 --override-os linux --override-arch amd64 
   --format '{{index .Labels "org.opencontainers.image.revision"}}' "docker://$repo@$digest")"
 case "$rev" in "${new##*-}"*) ;; *) echo "$repo@$digest says it was built from ${rev:-no commit}, not ${new##*-}" >&2; exit 1 ;; esac
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "$repo@$digest names no full commit: ${rev:0:40}" >&2; exit 1; }
-# The same tag on SearXNG's other registry must be the same index: one registry's account alone
+# The same tag on SearXNG's other registry must be the same index, so one registry account alone
 # can't choose the pin.
 skopeo inspect --retry-times 3 --raw "docker://ghcr.io/searxng/searxng:$new" > "$work/ghcr.json"
 ghcr="sha256:$(sha256sum < "$work/ghcr.json" | cut -c1-64)"
 [ "$ghcr" = "$digest" ] || { echo "ghcr.io/searxng/searxng:$new is $ghcr, not Docker Hub's $digest" >&2; exit 1; }
-# And the commit is on SearXNG's master branch on GitHub (behind it, or master itself).
+# And the commit is on master (behind it, or master itself).
 status="$(fetch "$compare_url/$rev...master" | jq -r '.status // empty' || true)"
 case "$status" in behind|identical) ;; *) echo "commit $rev isn't on SearXNG's master branch (GitHub says ${status:-nothing})" >&2; exit 1 ;; esac
 

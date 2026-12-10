@@ -1,8 +1,7 @@
 #!/bin/bash
-# Unpack the helper jobs' artifacts (build.yml: helper-<name>.tar, each holding <name>/) and merge
-# them with scripts/build-helpers.sh --merge into <dir>.
-# Each tar is unpacked into a folder of its own, and only when every member is under <name>/, so
-# one part can't write another's files.
+# Unpack the helper artifacts (helper-<name>.tar, each holding <name>/) and merge them with
+# build-helpers.sh --merge into <dir>. Each tar is unpacked alone, and only when every member is
+# under <name>/, so one part can't write another's files.
 # Usage: scripts/ci-unpack-helpers.sh <folder with helper-*.tar> <dir>
 set -euo pipefail
 [ "$#" = 2 ] || { echo "usage: $0 <folder with helper-*.tar> <dir>" >&2; exit 2; }

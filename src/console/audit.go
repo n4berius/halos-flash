@@ -1,9 +1,8 @@
 package main
 
-// Audit records for halosd: halosd runs from systemd with no login uid, so the audit rule on
-// halos (auid set) can't name who asked. halosd writes one AUDIT_USER_CMD
-// record per change, naming the admin or the laptop, and runs each command with the admin's
-// login uid (halos _as-login), so the existing rules record it under the admin's name.
+// Audit records for halosd. halosd has no login uid, so the audit rules can't name who asked.
+// It writes one AUDIT_USER_CMD record per change, naming the admin or the laptop, and runs each
+// command with the admin's login uid (halos _as-login) so the existing rules name the admin.
 
 import (
 	"bufio"
@@ -36,9 +35,8 @@ func auditText(who peer, shown string) string {
 		hex.EncodeToString([]byte(acct)), via, hex.EncodeToString([]byte(shown)))
 }
 
-// auditUser sends one user record to the kernel's audit netlink socket (needs
-// CAP_AUDIT_WRITE, which halosd has as root). The kernel adds pid, uid, auid and the
-// SELinux context.
+// auditUser sends one user record to the kernel's audit socket (needs CAP_AUDIT_WRITE).
+// The kernel adds pid, uid, auid and the SELinux context.
 func auditUser(msg string) error {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_AUDIT)
 	if err != nil {
@@ -70,10 +68,9 @@ func auditUser(msg string) error {
 	return nil
 }
 
-// inUnit says whether a process runs in a system unit, from its cgroup ("0::/system.slice/<unit>").
-// systemd places it there; a process can't move itself into another unit's cgroup without
-// write access to cgroupfs, which only root has, and root could forge anything anyway: the
-// check keeps a root service with no login from passing as the display.
+// inUnit says whether a process runs in a system unit, from its cgroup. Only root can move a
+// process into another unit's cgroup, so this keeps a root service with no login from passing
+// as the display.
 func inUnit(pid int32, unit string) bool {
 	if pid <= 0 {
 		return false
@@ -92,8 +89,8 @@ func inUnit(pid int32, unit string) bool {
 	return false
 }
 
-// The login uid is written through /proc/self, whose write the kernel takes only from the
-// thread-group leader: keep main on the main thread for _as-login (and the recovery shell).
+// The kernel takes the login uid write only from the thread-group leader, so keep main on the
+// main thread for _as-login and the recovery shell.
 func init() {
 	if len(os.Args) > 1 && (os.Args[1] == "_as-login" || os.Args[1] == "recovery") {
 		runtime.LockOSThread()

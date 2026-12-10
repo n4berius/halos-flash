@@ -1,11 +1,8 @@
 package main
 
-// Halogen's optional features (group 6 of the Go rewrite): request
-// records, the prompt cache on disk, web search, and the benchmarks. A line-by-line port of
-// the old bash script. As there, root writes only its
-// own Quadlet drop-ins and files under /etc; Halogen's files are read and written as halogen,
-// its user units are driven through halogen's own service manager (over its private socket), and
-// Halogen's tools run as halogen with their output cleaned.
+// Halogen's optional features: request records, the prompt cache on disk, web search and the
+// benchmarks, ported from the old bash tool. Root writes only its own Quadlet drop-ins and files
+// under /etc; Halogen's files, units and tools are handled as halogen, output cleaned.
 
 import (
 	"bytes"
@@ -110,9 +107,9 @@ func (r *osRun) usage(code int, line string) {
 	panic(osExit{code})
 }
 
-// manager is systemctl in halogen's own service manager over its private socket, as login-status
-// reads it: through --machine=halogen@.host a daemon-reload failed with "Transport endpoint is not
-// connected" (VM test). In a session of its own, so nothing of halogen's holds root's terminal.
+// manager is systemctl in halogen's service manager over its private socket (--machine failed
+// daemon-reload with "Transport endpoint is not connected"), in a session of its own so nothing
+// of halogen's holds root's terminal.
 func (r *osRun) manager(args ...string) *exec.Cmd {
 	uid := "970"
 	if u, err := user.Lookup("halogen"); err == nil {
@@ -125,8 +122,7 @@ func (r *osRun) manager(args ...string) *exec.Cmd {
 // managerOK runs a manager command, its output dropped; true when it succeeded.
 func (r *osRun) managerOK(args ...string) bool { return r.wait(r.manager(args...)) == nil }
 
-// managerSays is managerOK with systemctl's own error text shown, cleaned (bash showed it for
-// daemon-reload, start and restart).
+// managerSays is managerOK with systemctl's error text shown, cleaned.
 func (r *osRun) managerSays(args ...string) bool {
 	cmd := r.manager(args...)
 	var b bytes.Buffer
@@ -136,9 +132,8 @@ func (r *osRun) managerSays(args ...string) bool {
 	return err == nil
 }
 
-// boundedOut runs a command and keeps at most limit bytes of its output; a process (halogen's,
-// or a container's) answering on a local port can't fill root's memory. Past the limit the
-// command is killed.
+// boundedOut keeps at most limit bytes of a command's output, then kills it, so whatever answers
+// on a local port can't fill root's memory.
 func boundedOut(limit int64, name string, args ...string) []byte {
 	cmd := exec.Command(name, args...)
 	pr, err := cmd.StdoutPipe()
@@ -151,9 +146,8 @@ func boundedOut(limit int64, name string, args ...string) []byte {
 	return out
 }
 
-// managerActive is whether a unit of halogen's runs. An answer that is neither running nor
-// stopped goes to fail: taking "couldn't ask" for "stopped" would skip a restart, or delete under
-// a running server. A unit still stopping counts as running.
+// managerActive is whether a unit of halogen's runs; one still stopping counts. Any other answer
+// goes to fail, since "stopped" would skip a restart or delete under a running server.
 func (r *osRun) managerActive(u string, fail func(s string)) bool {
 	out, _ := r.manager("is-active", u).Output()
 	s, _, _ := strings.Cut(string(out), "\n")
@@ -176,16 +170,14 @@ func (r *osRun) generated() string {
 	return string(out)
 }
 
-// writeDropin writes one of root's Quadlet drop-ins (or root's own settings file): readable by
-// halogen whatever root's umask (its Quadlet generator and render-config read it), through a
-// .new file renamed into place.
+// writeDropin writes one of root's Quadlet drop-ins or settings files, readable by halogen
+// whatever root's umask, through a .new file.
 func (r *osRun) writeDropin(file string, lines ...string) {
 	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.die("can't make %s: %v", dir, err)
 	}
-	// 0755 whatever root's umask (halosd runs with 0077), as install -d -m 0755 did: halogen's
-	// Quadlet generator must read it.
+	// 0755 whatever the umask (halosd's is 0077): halogen's Quadlet generator must read it.
 	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
 		r.die("%s isn't a folder", dir)
 	}
@@ -242,14 +234,12 @@ var (
 
 const pruneUsage = "usage: halos records prune --days <n> | --gib <g> | --session <hash> | --unit <hash> | --all [--yes]"
 
-// recordsCmd: Halogen's request records (#107), one JSON line per request in /srv/logs/halogen,
-// counts only unless HALOGEN_RECORD_TEXT says otherwise. On means a Quadlet drop-in (root's, in
-// /etc) mounts that folder at /records; render-config then sets HALOGEN_RECORD_DIR. Off removes it.
+// recordsCmd: Halogen's request records (#107) in /srv/logs/halogen. On is root's Quadlet
+// drop-in mounting the folder at /records; render-config then sets HALOGEN_RECORD_DIR.
 func (r *osRun) recordsCmd(words []string) {
 	args := r.splitYes(words)
 	dropin, logdir := r.feat.recordsDrop, r.feat.logs
-	// An answer other than running or stopped stops here: taking it for "stopped" would skip a
-	// restart and leave Halogen recording after off.
+	// Any answer but running or stopped stops here: "stopped" would skip a restart after off.
 	running := func() bool {
 		return r.managerActive("halogen.service", func(s string) {
 			fmt.Fprintf(r.err, "Couldn't ask halogen's service manager whether Halogen runs (%s); nothing restarted. Try again, or: sudo halos restart\n", s)
@@ -266,10 +256,8 @@ func (r *osRun) recordsCmd(words []string) {
 		v, ok := h["request_records"]
 		return ok && v != nil && v != false
 	}
-	// Halogen's own tool, as halogen; its output is cleaned (the client names in it come from
-	// requests). While Halogen records, inside its container, so two writers never meet; otherwise
-	// (off, or stopped) in a one-off container of the pinned image with only the folder mounted,
-	// so records kept before can still be read and deleted.
+	// Halogen's own tool, as halogen, output cleaned. It runs inside Halogen's container while it
+	// records, so two writers never meet; otherwise in a one-off container with only the folder.
 	tool := func(c string, extra ...string) {
 		if regular(dropin) && running() {
 			r.exitWith(r.halogenRun(r.out, append([]string{"podman", "exec", "halogen", "python3", "/halogen/tools/request_records.py", c, "/records"}, extra...)...))
@@ -401,9 +389,8 @@ func (r *osRun) recordsCmd(words []string) {
 
 var cacheMountRe = regexp.MustCompile(`(?m)-v [^ \n]*:/models/\.prompt-cache(:[^ \n]*)?( |$)`)
 
-// cacheCmd: Halogen's prompt cache on disk (its HALOGEN_CACHE_DIR): conversations survive a
-// restart of Halogen. On unless "off" is in /srv/configs/prompt-cache or root's read-only drop-in
-// exists; render-config reads both.
+// cacheCmd: Halogen's prompt cache on disk. On unless /srv/configs/prompt-cache says "off" or
+// root's read-only drop-in exists.
 func (r *osRun) cacheCmd(words []string) {
 	args := r.splitYes(words)
 	cdir, cchoice, coff := r.eng.models+"/.prompt-cache", r.eng.configs+"/prompt-cache", r.feat.cacheOff
@@ -457,9 +444,8 @@ func (r *osRun) cacheCmd(words []string) {
 				r.fail("Couldn't save the choice in %s.", cchoice)
 			}
 		}
-		// The mount as halogen's generated unit has it. Two mounts (a future podman reading both
-		// drop-ins, or a copy of the line elsewhere) would stop Halogen starting, so they count as a
-		// wrong answer, not as the first of them. Counted by where it lands in the container.
+		// The mount in the generated unit. Two mounts would stop Halogen starting, so they count
+		// as a wrong answer.
 		cmount := func() string {
 			all := cacheMountRe.FindAllString(r.generated(), -1)
 			if len(all) > 1 {
@@ -471,9 +457,8 @@ func (r *osRun) cacheCmd(words []string) {
 			return strings.ReplaceAll(all[0], " ", "")
 		}
 		isRO := func(m string) bool { return strings.HasPrefix(m, "-v") && strings.Contains(m, ":ro,") }
-		// Already there only when every half is: the choice, the drop-in and the generated unit's
-		// mount. Anything else (a switch cut short, or "off" from before the folder went
-		// read-only) is finished below.
+		// Already there only when the choice, the drop-in and the mount all agree; a half-done
+		// switch is finished below.
 		m := cmount()
 		_, offErr := os.Lstat(coff)
 		if want == "off" && cchosen == "off" && offErr == nil && isRO(m) {
@@ -485,8 +470,8 @@ func (r *osRun) cacheCmd(words []string) {
 		}
 		cask(fmt.Sprintf("Turn the prompt cache on disk %s?", want))
 		was := crunning()
-		// Halogen is told about the folder only while it is writable. Both ways start by saving
-		// "off", so a step that fails leaves the cache off; on saves "on" last.
+		// Halogen is told about the folder only while it is writable: save "off" first, so a
+		// failed step leaves the cache off; on saves "on" last.
 		cwrite("off")
 		if want == "off" {
 			r.writeDropin(coff, "# Written by sudo halos cache off; removed by cache on.", "[Container]",
@@ -509,8 +494,7 @@ func (r *osRun) cacheCmd(words []string) {
 			problem = "Halogen's service doesn't mount the folder writable after the reload (" + shown + ")"
 		}
 		if problem != "" {
-			// The choice says off, so a restart makes that true for a running Halogen too (it
-			// still has the settings it started with).
+			// The choice says off; a restart makes a running Halogen follow it.
 			extra := ""
 			if was {
 				r.startQuiet("restart")
@@ -540,8 +524,8 @@ func (r *osRun) cacheCmd(words []string) {
 			r.fail("%s isn't a folder of its own, so nothing was deleted.", cdir)
 		}
 		was := crunning()
-		// Whatever happens after the stop (a failed delete, Ctrl-C, a dropped SSH session), a
-		// Halogen that was running is started again. A signal is noted, and acted on between steps.
+		// Whatever happens after the stop, a Halogen that was running is started again. A signal
+		// is acted on between steps.
 		sigs := make(chan os.Signal, 1)
 		signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 		r.trapping = true
@@ -565,9 +549,8 @@ func (r *osRun) cacheCmd(words []string) {
 			r.exitWith(err) // as set -e did: nothing is deleted under a Halogen that didn't stop
 		}
 		stopped()
-		// As halogen, and only what is inside the folder: Halogen's container writes there, so a
-		// folder it made unreadable is opened up first (chmod -R follows no links it meets), names
-		// in error messages are cleaned, and "Deleted" is said only once the folder is empty.
+		// As halogen, only inside the folder. Halogen's container writes there, so open up any
+		// folder it made unreadable first (chmod -R follows no links).
 		out, _ := r.asOwnerAll("chmod", "-R", "u+rwX", "--", cdir)
 		io.WriteString(r.err, cleanText(out))
 		stopped()
@@ -588,8 +571,7 @@ func (r *osRun) cacheCmd(words []string) {
 	}
 }
 
-// startQuiet starts or restarts Halogen and goes on whatever happens (bash's "|| true", and the
-// clean-up that runs on the way out).
+// startQuiet starts or restarts Halogen and goes on whatever happens.
 func (r *osRun) startQuiet(verb string) {
 	exec.Command("systemctl", "--user", "--machine=halogen@.host", "reset-failed", "halogen.service").Run()
 	c := r.unit(verb, "halogen.service")
@@ -614,14 +596,10 @@ var (
 
 const webUsage = "usage: halos web-search [status | bundled | external <url> | off | restart | edit] [--yes]"
 
-// webSearchCmd: Halogen's web_search tool (Halogen 0.21.0, HALOGEN_WEB_SEARCH_URL in its
-// FLAGS.md), the server tool of /v1/messages that Claude Code's WebSearch uses. Off by default.
-// bundled: SearXNG in a container of its own (halos-search.container); external <url>: your own
-// SearXNG, through a relay (halos-search-relay.container), since Halogen's container has no way
-// out (#120). Either way Halogen joins only the internal halos-search network, through root's
-// drop-in, and finds the search at 10.89.250.2:8080; render-config then sets the URL. Root's
-// /etc/halos/web-search.env says which (and the relay's upstream). Off removes the drop-in and
-// stops both; SearXNG's settings in /srv/configs/searxng stay.
+// webSearchCmd: Halogen's web_search tool, off by default. bundled runs SearXNG in its own
+// container; external <url> reaches your own SearXNG through a relay, since Halogen's container
+// has no way out (#120). Either way root's drop-in puts Halogen on the internal halos-search
+// network, with the search at 10.89.250.2:8080. Off removes the drop-in and stops both.
 func (r *osRun) webSearchCmd(words []string) {
 	args := r.splitYes(words)
 	wdropin, wconf := r.eng.searchDrop, r.feat.searchConf
@@ -683,8 +661,7 @@ func (r *osRun) webSearchCmd(words []string) {
 		}
 		return false
 	}
-	// A request to your own server from this machine, as nobody, with no terminal (as tang-unlock
-	// reads a tang server): it must answer JSON, as Halogen will ask it.
+	// Ask your server as nobody, with no terminal: it must answer JSON.
 	wjson := func(base string) bool {
 		curl := []string{"curl", "-q", "-fsS", "-G", "-m", "20", "--max-filesize", "4194304", "--proto", "=http,https", "--proto-redir", "=http,https",
 			"--data-urlencode", "q=halOS", "--data", "format=json", base + "/search"}
@@ -712,8 +689,7 @@ func (r *osRun) webSearchCmd(words []string) {
 		}
 		return bytes.HasPrefix(bytes.TrimSpace(v.Results), []byte("["))
 	}
-	// Halogen's drop-in: on halos-search at its own address, IPv6 off on its second link, and the
-	// search unit started with it.
+	// Halogen's drop-in: on halos-search at its own address, with the search unit.
 	writeDropin := func(u string) {
 		r.writeDropin(wdropin, "# Written by sudo halos web-search; removed by web-search off.", "[Unit]",
 			"Wants="+u, "After="+u, "[Container]", "Network=halos-search.network:ip=10.89.250.3",
@@ -791,8 +767,7 @@ func (r *osRun) webSearchCmd(words []string) {
 			}
 		}
 	case "bundled", "external":
-		// The search container reaches Halogen's API on their shared network, past the front
-		// door: only with the API key on (security audit of #184).
+		// The search container reaches Halogen's API past the front door: only with the key on.
 		if regular(r.eng.keyOff) {
 			r.fail("The API key is off, and web search's container would reach Halogen's API directly. Turn the key on first: sudo halos api-key on")
 		}
@@ -894,9 +869,8 @@ func (r *osRun) webSearchCmd(words []string) {
 	}
 }
 
-// checkSearchURL takes http(s)://host[:port][/path], plain characters only: the parts go into the
-// relay's settings and into Halogen's URL. No user name or password, query or fragment. It
-// returns scheme://host[:port] and the path without a trailing slash.
+// checkSearchURL takes http(s)://host[:port][/path] in plain characters, with no user, query or
+// fragment, since the parts go into the relay's settings. It returns the base and the path.
 func (r *osRun) checkSearchURL(url string) (up, path string) {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		r.usage(2, "Give the address with http:// or https://, such as https://search.example.com")
@@ -933,9 +907,8 @@ func (r *osRun) checkSearchURL(url string) (up, path string) {
 	return scheme + "://" + hostport, path
 }
 
-// editSearchSettings edits SearXNG's settings in root's private copy, as the settings screen's
-// editor does: nothing of halogen's runs on root's terminal, and root never opens halogen's file
-// itself. It goes back as halogen, only if the file didn't change meanwhile.
+// editSearchSettings edits SearXNG's settings in root's private copy, written back as halogen
+// only if unchanged, so nothing of halogen's runs on root's terminal.
 func (r *osRun) editSearchSettings(wsettings string, bundledRunning func() bool, waitAnswer func() bool) {
 	outF, ok := r.out.(*os.File)
 	if !r.terminal() || !ok || !isTerminal(outF) {
@@ -1003,9 +976,8 @@ func (r *osRun) editSearchSettings(wsettings string, bundledRunning func() bool,
 
 // --- bench --------------------------------------------------------------------------------------
 
-// benchCmd: speed is Halogen's own sweep against the running server, the report in
-// /srv/configs/bench; tools is tool-eval-bench's scenarios, the report in /srv/configs/bench/tools.
-// Both run as halogen.
+// benchCmd runs Halogen's speed sweep or tool-eval-bench as halogen; reports go to
+// /srv/configs/bench.
 func (r *osRun) benchCmd(words []string) {
 	if len(words) > 0 && words[0] == "tools" {
 		if len(words) > 2 || (len(words) == 2 && words[1] != "--quick") {

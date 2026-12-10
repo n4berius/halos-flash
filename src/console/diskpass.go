@@ -1,16 +1,12 @@
 package main
 
-// halos disk-passphrase [status|set]: the recovery passphrase of a disk that only the TPM unlocks.
-// The one-question installer (owner's choice, December 2026) encrypts the disk with a random key,
-// gives the TPM a key of its own bound to no PCR (installer/guided/save-tpm) and wipes the random
-// one, so the disk has no passphrase anybody knows. First-boot setup on the display (or this
-// command) then adds the owner's recovery passphrase, for the day the TPM can't unlock (a BIOS
-// update, a new motherboard), and binds the TPM's key to PCR 7, the Secure Boot state, so the disk
-// unlocks only while this machine boots what Secure Boot lets through.
+// halos disk-passphrase [status|set]: the recovery passphrase of a disk only the TPM unlocks.
+// The one-question installer leaves the disk with a TPM key bound to no PCR and no passphrase.
+// set adds the owner's recovery passphrase (for when the TPM can't unlock, say after a BIOS
+// update) and binds the TPM key to PCR 7, the Secure Boot state.
 //
-// status prints one word: needed (encrypted, no passphrase, a TPM key), set (a passphrase is
-// there), none (not encrypted) or unknown (the header couldn't be read). set reads the passphrase
-// twice on a terminal, or one line on standard input (halosd's action).
+// status prints one word: needed, set, none (not encrypted) or unknown. set reads the
+// passphrase twice on a terminal, or one line on stdin (halosd's action).
 
 import (
 	"bufio"
@@ -34,8 +30,7 @@ const diskPassUsage = `Usage: sudo halos disk-passphrase [status|set]
            Secure Boot (PCR 7). Asks twice on a terminal; else reads one line on standard input.
 `
 
-// The disk passphrase is typed at boot, before any keyboard layout but US English is loaded:
-// printable ASCII, spaces allowed, 8 to 256 characters.
+// The passphrase is typed at boot with only the US layout loaded, so printable ASCII only.
 var diskPassRe = regexp.MustCompile(`^[ -~]{8,256}$`)
 
 func validDiskPassphrase(p string) error {
@@ -173,8 +168,7 @@ func diskPassMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 		}
 		return err
 	}
-	// The TPM unlocks the header for the change; the new passphrase comes from the environment,
-	// never the command line.
+	// The TPM unlocks the header; the passphrase goes through the environment, never argv.
 	if err := run([]string{"NEWPASSWORD=" + p}, "--unlock-tpm2-device=auto", "--password", dev); err != nil {
 		return fail("the passphrase couldn't be added (%v), so nothing changed", err)
 	}
@@ -183,8 +177,7 @@ func diskPassMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 		fmt.Fprintln(out, "Secure Boot is off, so the TPM's key stays bound to this TPM only (the disk is safe taken out of the machine, not with it). Turn Secure Boot on in the firmware settings, then run: sudo halogen-enroll-tpm")
 		return 0
 	}
-	// Bind the TPM's key to the Secure Boot state, unlocking with the new passphrase. The new key is
-	// enrolled first, then the old TPM key wiped, so a failure leaves the old one.
+	// Bind the TPM key to PCR 7. The new key is enrolled before the old one is wiped.
 	if err := run([]string{"PASSWORD=" + p}, "--wipe-slot=tpm2", "--tpm2-device=auto", "--tpm2-pcrs=7", dev); err != nil {
 		fmt.Fprintf(out, "The TPM's key couldn't be bound to Secure Boot (%v): it stays bound to this TPM only. Try again later with: sudo halogen-enroll-tpm\n", err)
 		return 0

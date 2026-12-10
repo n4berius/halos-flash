@@ -1,8 +1,7 @@
 #!/bin/bash
-# halOS status for people at the machine: one line on the console login screen, the same line
-# plus the release in the SSH login message, and a one-time notice when Halogen first answers.
-# Runs as root every 30 s from halos-status.timer. It writes only its files under /run, and
-# reads as the halogen user (setpriv) without logging it in.
+# halOS status for people at the machine: one line on the console login screen, the same plus the
+# release in the SSH login message. Runs as root every 30 s from halos-status.timer, writes only
+# under /run, and reads as halogen (setpriv) without logging it in.
 #   console:  /run/issue.d/50-halos.issue (agetty shows /run/issue.d beside /etc/issue)
 #   SSH:      /run/motd.d/50-halos        (pam_motd shows /run/motd.d)
 set -uo pipefail
@@ -10,8 +9,7 @@ release="${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
 run="${HALOS_RUN_DIR:-/run}"
 port="${HALOGEN_API_PORT:-8731}"
-# Halogen itself, on this machine only (behind halos-proxy): asking it every 30 s through Caddy would
-# add an access-log line each time.
+# Asked directly, not through Caddy, which would log an access line every 30 s.
 local_port="${HALOS_API_LOCAL_PORT:-18731}"
 # http:// or https:// in the address shown (sudo halos https).
 scheme=http
@@ -23,16 +21,14 @@ halogen_state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 state_dir="$run/halos"
 mkdir -p "$state_dir" "$run/issue.d" "$run/motd.d" || exit 1
 
-# Run as the halogen user without a login: no PAM session, no journal lines, no lastlog write.
-# (runuser and systemctl --machine both go through a full login, too much every 30 s.)
+# As halogen without a login: runuser and systemctl --machine open a full PAM session, too much
+# every 30 s.
 uid="${HALOGEN_UID:-970}"
 as_halogen() { setpriv --reuid="$uid" --regid="$uid" --clear-groups -- "$@"; }
 health() { curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$local_port/health" 2>/dev/null; }
 
-# What Halogen is doing, in the words the login screen shows. "ready" ends in agetty's \4,
-# which the console fills in with this machine's IPv4 address; the SSH message says the name.
-# When Halogen answers, that is all there is to know. Otherwise ask the halogen user's own
-# service manager about both units, through its socket in /run/user/970.
+# What Halogen is doing, in the login screen's words. "ready" ends in agetty's \4 (the IPv4
+# address). When Halogen answers that is enough; otherwise ask halogen's service manager.
 fetch=""; server=""
 if [ "$(health)" = 200 ]; then
   state=ready
@@ -43,8 +39,7 @@ fi
 if [ "${state:-}" = ready ]; then :
 elif as_halogen test -e "$halogen_state/setup-pending"; then state="waiting for setup: sudo halos setup"
 elif [ "$fetch" = activating ]; then
-  # As halogen: root never looks inside the halogen user's folders (see prepare).
-  # (The stamp in /srv/models is a machine from before #135, checking once after the upgrade.)
+  # As halogen: root never looks inside halogen's folders. The stamp in /srv/models is from before #135.
   if as_halogen test -f "$halogen_state/fetch-stamp" || as_halogen test -f "$models/.fetch-stamp"; then state="checking models"
   else
     # Your own Flash checkpoints don't count; the official files' folder under flash does.
@@ -63,9 +58,8 @@ elif [ -z "$server" ]; then state="starting up"
 else state="stopped: sudo halos logs"
 fi
 
-# The address apps should use, as other machines can reach it (the endpoint helper: Let's
-# Encrypt's public name, else this machine's full name, from DHCP's domain if need be, else its first
-# IPv4 address). A bare host name ("freyja") works only where the network's DNS knows it.
+# The address apps should use, from the endpoint helper. A bare host name works only where the
+# network's DNS knows it.
 where() { "${HALOS_ENDPOINT_HELPER:-/usr/libexec/halogen/endpoint}" 2>/dev/null || echo "<this machine>"; }
 name="halOS ${HALOS_RELEASE:-} (${HALOGEN_VARIANT:-} edition)"
 if [ "$state" = ready ]; then
@@ -86,8 +80,8 @@ if put "$run/issue.d/50-halos.issue" "$console"; then
   agetty --reload 2>/dev/null || true
 fi
 
-# The SSH message adds what halos version says (release, channel, staged update), refreshed
-# every 10 minutes because it asks bootc, and the free space for models.
+# The SSH message adds halos version's lines (cached 10 minutes, since it asks bootc) and the free
+# space for models.
 version="$state_dir/version"
 if [ ! -e "$version" ] || [ -n "$(find "$version" -mmin +10 2>/dev/null)" ]; then
   { halos version 2>/dev/null || true; } | grep -E '^(Channel|Halogen|Next boot|Rollback):|^Signatures: not' > "$version.new"
@@ -100,11 +94,9 @@ $(sed 's/^/  /' "$version")${free:+
   More:      sudo halos version, sudo halos status"
 put "$run/motd.d/50-halos" "$motd" || true
 
-# The names of your models for halos's tab completion, which runs as you under sudo and
-# can't read /srv/models itself (model-names says more).
+# Names for halos's tab completion, which runs as you under sudo and can't read /srv/models.
 "${HALOS_MODEL_NAMES:-/usr/libexec/halogen/model-names}" "$state_dir/model-names" || true
 
-# No wall(1) when Halogen first answers: it printed over every terminal, the console's full
-# screen too (owner's choice, December 2026). The console shows a box for 20 seconds instead,
-# and the login screen and SSH message above say it.
+# No wall(1) when Halogen first answers: it printed over every terminal, the console too. The
+# console shows a box instead, and the login screen and SSH message say it.
 exit 0
