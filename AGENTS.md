@@ -99,8 +99,8 @@ owner's order (December 2026):
 5. A check of each image: its edition and kernel labels and the kernel arguments that turn the
    NPU on or off. Each image is tested once.
 6. The USB installer of the NPU edition.
-7. Its VM install test with Secure Boot: LUKS with TPM unlock, the tang server, and the UPS's
-   forced shutdown. About 15 to 20 minutes. The no-NPU image gets no VM install (owner's choice).
+7. Its VM install test with Secure Boot: the one-question install (LUKS held by the TPM),
+   first-boot setup on the display, TPM unlock, the tang server, and the UPS's forced shutdown. About 15 to 20 minutes. The no-NPU image gets no VM install (owner's choice).
    A new push cancels the previous run: don't push mid-run unless you mean to.
 
 Then, on `main` and the long-lived branches only, on GitHub's runners: `push` (to a `-pending`

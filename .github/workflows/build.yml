@@ -291,8 +291,9 @@ jobs:
           scripts/package-iso.sh package-test/in.iso package-test/out "halos-flash-$HALOGEN_VARIANT.iso"
           rm -rf package-test
 
-      # 7. The installer in a VM with Secure Boot: the live boot, then an unattended install on
-      # LUKS with the TPM, the tang server and the UPS's forced shutdown (tests/iso-install.sh).
+      # 7. The installer in a VM with Secure Boot: the live boot, then the one-question install on
+      # LUKS with the TPM, first-boot setup on the display, the tang server and the UPS's forced
+      # shutdown (tests/iso-install.sh).
       - name: Boot with Secure Boot on
         if: env.ISO == 'true'
         run: tests/iso-boot.sh "$(sudo find output -name '*.iso' | head -1)" boot-test
@@ -320,6 +321,7 @@ jobs:
           path: |
             boot-test/*.png
             boot-test/serial.log
+            install-test/*.png
             install-test/*.log
             install-test/*.txt
           retention-days: 14
