@@ -109,7 +109,11 @@ func apiSettings(ctx context.Context, c Config, filter string) ([]SettingView, e
 		if f != "" && !strings.Contains(strings.ToLower(s.Name+" "+s.Group), f) {
 			continue
 		}
-		sv := SettingView{Group: s.Group, Name: s.Name, Value: s.Value, Source: s.Source, Default: s.Default, About: s.About, Change: s.Command}
+		v := s.Value
+		if s.Name == "Remove an account" || s.Name == "Remove a device" {
+			v = "" // who has an account and which devices exist: the admin-only accounts and clients actions
+		}
+		sv := SettingView{Group: s.Group, Name: s.Name, Value: v, Source: s.Source, Default: s.Default, About: s.About, Change: s.Command}
 		if s.option() && editable(s) {
 			sv.Takes = s.Kind.takes()
 		}

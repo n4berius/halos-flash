@@ -171,7 +171,7 @@ func TestCompletionTopLevel(t *testing.T) {
 	if os.Getenv("HALOS_TEST_NO_REPO") == "1" {
 		t.Skip("no repository here (the image build)")
 	}
-	want := map[string]bool{"console": true, "api": true, "mcp": true, "do": true, "remote": true, "recovery": true, "disk-passphrase": true}
+	want := map[string]bool{"console": true, "api": true, "mcp": true, "do": true, "remote": true, "recovery": true, "disk-passphrase": true, "accounts": true}
 	for c := range osCommands {
 		want[c] = true
 	}

@@ -23,6 +23,51 @@ type editor struct {
 	err    string
 	ask    *Request // applying the tried value through halosd: asked once, Enter applies
 	value  string
+	// A row with a second value (Kind.Then): first is the first value once chosen; held is a
+	// secret's first typing, waiting for the same again.
+	first   string
+	second  bool
+	held    string
+	holding bool
+}
+
+// kind is the Kind the editor asks for now: the row's, or its second one.
+func (e *editor) kind(s Setting) *Kind {
+	if e.second && s.Kind != nil {
+		return s.Kind.Then
+	}
+	return s.Kind
+}
+
+// setKind fills the pick list (or opens typing) for k, with cur selected.
+func (e *editor) setKind(k *Kind, cur string, option bool) {
+	e.pick, e.sel, e.typing, e.input, e.err = nil, 0, false, nil, ""
+	if option {
+		e.pick = append(e.pick, Choice{"", "Halogen's default: remove the line"})
+	}
+	switch {
+	case k != nil && len(k.Choices) > 0:
+		e.pick = append(e.pick, k.Choices...)
+	case k != nil && len(k.Presets) > 0:
+		for _, p := range k.Presets {
+			e.pick = append(e.pick, Choice{p, ""})
+		}
+		e.pick = append(e.pick, Choice{typeValue, "type a value…"})
+	default:
+		if len(e.pick) > 0 {
+			e.pick = append(e.pick, Choice{typeValue, "type a value…"})
+		} else {
+			e.typing = true
+		}
+	}
+	for i, c := range e.pick {
+		if c.Value == cur && cur != "" {
+			e.sel = i
+		}
+	}
+	if e.typing && (k == nil || !k.Secret) {
+		e.input = []rune(cur)
+	}
 }
 
 type settingsMsg struct {
@@ -82,36 +127,14 @@ func (m *model) openEditor(idx int) {
 		return
 	}
 	e := &editor{idx: idx}
-	if s.option() {
-		e.pick = append(e.pick, Choice{"", "Halogen's default: remove the line"})
-	}
-	switch k := s.Kind; {
-	case k != nil && len(k.Choices) > 0:
-		e.pick = append(e.pick, k.Choices...)
-	case k != nil && len(k.Presets) > 0:
-		for _, p := range k.Presets {
-			e.pick = append(e.pick, Choice{p, ""})
-		}
-		e.pick = append(e.pick, Choice{typeValue, "type a value…"})
-	default:
-		if len(e.pick) > 0 {
-			e.pick = append(e.pick, Choice{typeValue, "type a value…"})
-		} else {
-			e.typing = true
-		}
-	}
 	cur := s.Value
 	if v, ok := m.preview[s.Name]; ok {
 		cur = v
 	}
-	for i, c := range e.pick {
-		if c.Value == cur && cur != "" {
-			e.sel = i
-		}
+	if s.Kind != nil && s.Kind.Then != nil {
+		cur = "" // a row of two values shows a summary, not a value to start from
 	}
-	if e.typing {
-		e.input = []rune(cur)
-	}
+	e.setKind(s.Kind, cur, s.option())
 	m.edit, m.notice = e, ""
 }
 
@@ -119,6 +142,10 @@ func (m *model) openEditor(idx int) {
 func (m *model) try(v string) {
 	e := m.edit
 	s := m.settings[e.idx]
+	if s.Kind != nil && s.Kind.Then != nil {
+		m.tryPair(v)
+		return
+	}
 	if v != "" || !s.option() {
 		if why := s.Kind.check(v); why != "" {
 			e.err = "The value " + why + "."
@@ -157,6 +184,56 @@ func (m *model) try(v string) {
 	m.edit = nil
 }
 
+// tryPair is try for a row of two values: the first is kept and the second asked; a secret
+// second value is typed twice. The pair goes to halosd as one request, and a secret never
+// goes into the preview or onto the screen.
+func (m *model) tryPair(v string) {
+	e := m.edit
+	s := m.settings[e.idx]
+	if !e.second {
+		if why := s.Kind.check(v); why != "" || v == "" {
+			if v == "" {
+				why = "is empty"
+			}
+			e.err = "The value " + why + "."
+			return
+		}
+		e.first, e.second = v, true
+		e.setKind(s.Kind.Then, "", false)
+		return
+	}
+	k := s.Kind.Then
+	if k.Secret {
+		if why := adminPasswordOK(e.first, v); why != nil {
+			e.err, e.input = "The password: "+why.Error()+".", nil
+			return
+		}
+		if !e.holding {
+			e.held, e.holding, e.input, e.err = v, true, nil, ""
+			return
+		}
+		if v != e.held {
+			e.held, e.holding, e.input, e.err = "", false, nil, "They differ. Type the password again."
+			return
+		}
+	} else if why := k.check(v); why != "" || v == "" {
+		if v == "" {
+			why = "is empty"
+		}
+		e.err = "The value " + why + "."
+		return
+	}
+	if req, ok := s.request(e.first + "\x00" + v); ok {
+		shown := v
+		if k.Secret {
+			shown = "(password)"
+		}
+		e.ask, e.value, e.err, e.held = &req, e.first+": "+shown, "", ""
+		return
+	}
+	e.err = "This can't be applied here: " + s.Command
+}
+
 func (m *model) editKey(k string) tea.Cmd {
 	e := m.edit
 	switch k {
@@ -171,6 +248,13 @@ func (m *model) editKey(k string) tea.Cmd {
 		}
 		if e.typing && len(e.pick) > 0 {
 			e.typing, e.err = false, ""
+			return nil
+		}
+		if e.second { // back to the first value (the account)
+			s := m.settings[e.idx]
+			first := e.first
+			e.second, e.first, e.held, e.holding = false, "", "", false
+			e.setKind(s.Kind, first, false)
 			return nil
 		}
 		m.edit = nil
@@ -391,8 +475,21 @@ func (m *model) settingsDetail(s Setting, w int) string {
 			note = "The new value waits until S saves every change."
 		}
 		b = append(b, sBold.Render(cut(s.Name, w)), sWarn.Render(cut(note, w)), "")
+		k := e.kind(s)
+		if e.second {
+			label("For", e.first)
+			switch {
+			case k != nil && k.Secret && e.holding:
+				b = append(b, sDim.Render(cut("The same password again:", w)))
+			case k != nil && k.Secret:
+				b = append(b, sDim.Render(cut("The password (8 to 256 characters, no colon):", w)))
+			}
+		}
 		if e.typing {
 			in := string(e.input)
+			if k != nil && k.Secret {
+				in = strings.Repeat("•", len(e.input)) // as the sign-in box
+			}
 			room := max(4, w-4)
 			if r := []rune(in); len(r) > room {
 				in = "…" + string(r[len(r)-room+1:])
@@ -401,8 +498,8 @@ func (m *model) settingsDetail(s Setting, w int) string {
 			if e.err != "" {
 				b = append(b, wrapStyled(sBad, e.err, w)...)
 			}
-			if s.Kind != nil && s.Kind.Hint != "" {
-				b = append(b, wrapStyled(sDim, s.Kind.Hint, w)...)
+			if k != nil && k.Hint != "" {
+				b = append(b, wrapStyled(sDim, k.Hint, w)...)
 			}
 			b = append(b, "", sDim.Render(cut("Enter tries it, Esc goes back, Ctrl-U clears.", w)))
 		} else {
