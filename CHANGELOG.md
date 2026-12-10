@@ -14,6 +14,11 @@ it promotes.
   the official files move into that folder (#262): it is renamed `qwen3.8-flash-next-own` with all
   its files, and your choice of checkpoint and its draft head go with it. A folder of unknown
   origin at that name is hash-checked before Halogen uses it.
+- Accounts (#265, linux-next): admins sign in with a password; read-only accounts have none and
+  never sign in, and their devices (a laptop, or a dashboard such as Grafana) only read. Each
+  device belongs to an account and follows it: remove the account, or make the admin read-only,
+  and its devices change at once. Console Settings "Accounts", `sudo halos accounts`. Read-only
+  devices no longer see the list of devices or accounts.
 - One settings screen, and downloads that never hold it (#266): `sudo halos settings` now opens
   the console's Settings screen instead of the old screen of its own (`--editor` stays). There,
   Enter on a checkpoint that isn't downloaded yet downloads it, and NPU models can download your

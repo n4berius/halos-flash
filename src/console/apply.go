@@ -63,12 +63,24 @@ func (s Setting) request(v string) (Request, bool) {
 		if onoff {
 			return r("remote", v)
 		}
-	case "Invite a laptop (admin)":
-		return r("client-invite", v, "admin")
-	case "Invite a laptop (read only)":
-		return r("client-invite", v, "read")
-	case "Remove a laptop":
+	case "Invite a device":
+		if a, d, ok := strings.Cut(v, "\x00"); ok {
+			return r("device-invite", a, d)
+		}
+	case "Remove a device":
 		return r("client-remove", v)
+	case "Add an admin":
+		return r("account-add", v, "admin")
+	case "Add a read-only account":
+		return r("account-add", v, "read")
+	case "Set a password":
+		if a, p, ok := strings.Cut(v, "\x00"); ok {
+			return r("account-password", a, p)
+		}
+	case "Make an admin read-only":
+		return r("account-role", v, "read")
+	case "Remove an account":
+		return r("account-remove", v)
 	case "Lockdown":
 		if onoff {
 			return r("lockdown", v)
@@ -133,11 +145,26 @@ func effect(req Request) string {
 	case "network-dhcp", "network-static":
 		return "Connections over the network (SSH, laptops, apps) may drop for a moment. If the gateway doesn't answer " +
 			"within 30 seconds, the old settings come back. Apps that used the old address need the new one."
+	case "account-add":
+		if len(req.Args) > 1 && req.Args[1] == "read" {
+			return "A user with no password and no shell: it never signs in. Invite a device for it next (a laptop, or a dashboard such as Grafana); its devices only read."
+		}
+		return "A user in the wheel group with a home folder. It can't sign in until it has a password: Set a password, next."
+	case "account-remove":
+		return "Its devices stop working at once, and the account goes (an admin's home folder too). This can't be undone."
+	case "account-role":
+		return "It no longer signs in (its password is locked and its shell taken), and its devices only read, at once."
+	case "account-password":
+		return "The new password works at once, on this display and over SSH while SSH is on."
+	case "device-invite":
+		return "It shows a one-time code here, good for 15 minutes; type it on the device. The device belongs to the account: " +
+			"it reads (and changes, for an admin) as that account, and stops when the account goes. It turns remote access on " +
+			"(port " + remotePort + ", private networks only) if it is off."
 	case "client-invite":
 		return "It shows a one-time code here, good for 15 minutes; type it on the laptop. It turns remote access on " +
 			"(port " + remotePort + ", private networks only) if it is off."
 	case "client-remove":
-		return "That laptop's certificate stops working at once; to come back it needs a new invitation."
+		return "That device's certificate stops working at once; to come back it needs a new invitation."
 	case "remote":
 		if first == "off" {
 			return "Enrolled laptops can't reach this machine until it is on again; they stay enrolled."
@@ -256,7 +283,7 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 			m.clearChanges()
 			m.notice = "Saved."
 		}
-		if msg.req.Action == "client-invite" {
+		if msg.req.Action == "client-invite" || msg.req.Action == "device-invite" {
 			m.codeUntil = m.now().Add(2 * time.Minute)
 		}
 		if len(tail) > 0 {
