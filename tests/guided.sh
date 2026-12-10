@@ -149,16 +149,25 @@ expect "$ks" '/usr/libexec/halos/save-first-admin'
 parse "{'luks': [], 'admin': []}"
 ok "a no at the encryption question installs a plain disk"
 
-# No TPM 2.0: the disk isn't encrypted, and the screen says so before the question.
+# No TPM 2.0: the question is still asked, Enter means no; yes asks for a passphrase twice.
 echo 1 > "$work/tpm/tpm_version_major"
-typed yes
+typed yes ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-expect "$work/out" 'the disk is NOT encrypted'
-if grep -q 'encrypted\|save-tpm' "$ks"; then echo "encrypted without a TPM" >&2; exit 1; fi
+expect "$work/out" 'This machine has no TPM 2.0'
+expect "$work/out" 'Encrypt the disk? [y/N]'
+if grep -q 'encrypted\|save-tpm' "$ks"; then echo "encrypted without a TPM after Enter" >&2; exit 1; fi
 expect "$ks" '/usr/libexec/halos/save-first-admin'
 parse "{'luks': [], 'admin': []}"
+typed yes y 'short' 'short' 'long enough pass' 'other pass 123' 'long enough pass' 'long enough pass'
+[ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
+expect "$work/out" "That passphrase isn't valid."
+expect "$work/out" 'The two passphrases differ.'
+if grep -q 'long enough pass' "$work/out" || grep -q 'save-tpm' "$ks"; then cat "$work/out" "$ks" >&2; echo "the passphrase was shown, or save-tpm run without a TPM" >&2; exit 1; fi
+grep -q -- "--passphrase='long enough pass'" "$ks" || { cat "$ks" >&2; echo "not encrypted with the typed passphrase" >&2; exit 1; }
+expect "$ks" '/usr/libexec/halos/save-first-admin'
+parse "{'luks': ['long enough pass'], 'admin': []}"
 echo 2 > "$work/tpm/tpm_version_major"
-ok "without a TPM 2.0 the disk isn't encrypted, and that is said first"
+ok "without a TPM 2.0 encryption is still asked (Enter: no), and yes asks for the passphrase twice"
 
 # save-tpm, run by that %post: the TPM gets a key with no PCRs, the key must open the disk by
 # itself, then the random key is wiped; any failure stops the install.
@@ -352,4 +361,12 @@ if grep -q 'save-tpm' "$ks"; then echo "encrypt=no encrypted" >&2; exit 1; fi
 printf 'disk=vda\nconfirm=vda\nencrypt=maybe\n' > "$work/answers"
 run < /dev/null
 stopped || { echo "a bad encrypt answer was taken" >&2; exit 1; }
+echo 1 > "$work/tpm/tpm_version_major"
+printf 'disk=vda\nconfirm=vda\nencrypt=yes\n' > "$work/answers"
+run < /dev/null
+stopped || { echo "encrypt=yes without a TPM or a passphrase was taken" >&2; exit 1; }
+printf 'disk=vda\nconfirm=vda\nencrypt=yes\nluks_passphrase=a good passphrase\n' > "$work/answers"
+run < /dev/null
+{ [ "$rc" = 0 ] && grep -q -- "--passphrase='a good passphrase'" "$ks" && ! grep -q save-tpm "$ks"; } || { cat "$work/out" "$ks" >&2; echo "encrypt=yes without a TPM" >&2; exit 1; }
+echo 2 > "$work/tpm/tpm_version_major"
 ok "unattended answers with no admin install as the one question does (encrypt=no for a plain disk)"

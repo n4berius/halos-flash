@@ -9,13 +9,14 @@ package main
 //   2. the disk's recovery passphrase, only when the one-question installer left a disk that
 //      only the TPM unlocks (disk-passphrase, diskpass.go); before the boot menu password, so
 //      halos recovery password's own check refuses the same secret for both;
-//   3. the boot menu password, which guards the recovery boot (boot-password);
+//   3. the boot menu password, which guards the recovery boot (boot-password): on an encrypted
+//      disk only, recommended but skippable (owner's choice);
 //   4. host name, 5. time zone, 6. network (the Settings screen's actions);
-//   7. what is left for later.
+//   7. what is left for later; Enter there ends setup (setup-done removes the marker).
 //
-// Every step after the first can be skipped (Esc), except the disk's passphrase and, on an
-// encrypted disk, the boot menu password: the TPM unlocks that disk by itself, so without the
-// password anyone at the keyboard could edit a boot entry into a root shell (security audit). Values are checked here and again by halosd.
+// Every step after the first can be skipped (Esc), except the disk's passphrase. Setup cut short
+// after the admin step resumes at step 2 on the next start, after a sign-in. Values are checked
+// here and again by halosd.
 
 import (
 	"context"
@@ -62,8 +63,9 @@ type setupFlow struct {
 // setupMsg: whether setup is needed (no admin), and the values the later steps start with.
 type setupMsg struct {
 	need            bool
+	resume          bool // an admin exists: setup was cut short, and goes on from step 2
 	disk            bool // the disk needs its recovery passphrase
-	encrypted       bool // the disk is encrypted: the boot menu password can't be skipped
+	encrypted       bool // the disk is encrypted: the boot menu password is offered
 	host, zone, net string
 	netNow          string
 }
@@ -77,13 +79,14 @@ func (m *model) checkSetup() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		if !needsSetup(ctx, c) {
+		need, resume := setupStage(ctx, c)
+		if !need && !resume {
 			return setupMsg{}
 		}
 		// The network step starts with what it is now when that reads plainly, else empty
 		// (Enter then keeps it as it is).
 		disk := diskPassState(ctx, c)
-		msg := setupMsg{need: true, host: host, zone: zoneNow(c), disk: disk == "needed", encrypted: disk == "needed" || disk == "set"}
+		msg := setupMsg{need: true, resume: resume, host: host, zone: zoneNow(c), disk: disk == "needed", encrypted: disk != "none"}
 		msg.netNow = hostNetwork(ctx, c)
 		f := strings.Fields(msg.netNow)
 		switch {
@@ -113,6 +116,11 @@ func (m *model) setupBegin(msg setupMsg) {
 		return
 	}
 	m.setup = &setupFlow{netNow: msg.netNow, begin: msg}
+	if msg.resume {
+		m.setup.done = append(m.setup.done, "Admin account: made earlier (setup went on after a restart)")
+		m.setupStep(stepDisk)
+		return
+	}
 	m.setupStep(stepAdmin)
 }
 
@@ -121,6 +129,9 @@ func (m *model) setupStep(step int) {
 	s := m.setup
 	if step == stepDisk && !s.begin.disk {
 		step = stepBoot
+	}
+	if step == stepBoot && !s.begin.encrypted { // a plain disk: nothing for the password to guard
+		step = stepHost
 	}
 	s.step, s.field, s.err, s.busy = step, 0, "", false
 	for i := range s.fields {
@@ -166,9 +177,10 @@ func (m *model) setupKey(k string) tea.Cmd {
 	}
 	if s.step == stepDone {
 		if k == "enter" {
-			m.setup = nil
-			m.notice = "Setup is done. L signs in or out; the Settings screen (5) changes the rest."
-			return m.readSettings()
+			s.err = ""
+			cmd := m.apply("setup", Request{Action: "setup-done"}) // nil: the sign-in box opened
+			s.busy = cmd != nil
+			return cmd
 		}
 		return nil
 	}
@@ -183,8 +195,9 @@ func (m *model) setupKey(k string) tea.Cmd {
 			s.err = "The recovery passphrase can't be skipped: without it the disk's data is lost when the TPM can't unlock it."
 			return nil
 		}
-		if s.step == stepBoot && s.begin.encrypted {
-			s.err = "The boot menu password can't be skipped on an encrypted disk: without it anyone at the keyboard could start a root shell from the boot menu."
+		if s.step == stepBoot {
+			s.done = append(s.done, "Boot menu password: skipped (recommended later: sudo halos recovery password)")
+			m.setupStep(s.step + 1)
 			return nil
 		}
 		s.done = append(s.done, setupTitle(s.step)+": skipped")
@@ -357,6 +370,10 @@ func (m *model) setupApplied(msg applyMsg) bool {
 		s.done = append(s.done, "Admin account: "+name+" (signed in on this display now)")
 	case stepBoot:
 		s.done = append(s.done, "Boot menu password: set (user name root at the boot menu)")
+	case stepDone:
+		m.setup = nil
+		m.notice = "Setup is done. L signs in or out; the Settings screen (5) changes the rest."
+		return true
 	case stepDisk:
 		d := "Disk recovery passphrase: set"
 		if strings.Contains(msg.r.Output, "Secure Boot is off") {
@@ -387,6 +404,8 @@ func stepSends(step int, action string) bool {
 		return action == "timezone"
 	case stepNet:
 		return action == "network-dhcp" || action == "network-static"
+	case stepDone:
+		return action == "setup-done"
 	}
 	return false
 }
@@ -409,7 +428,7 @@ func (m *model) viewSetup(h int) string {
 	case stepAdmin:
 		add("Welcome to halOS. No admin account exists yet, so make one now. The admin signs in on this display to change the machine, and over SSH while SSH is on.")
 	case stepBoot:
-		add("The boot menu password guards the recovery boot: a root shell on this display, the way back in if the admin password is lost. At the boot menu the user name is root.")
+		add("Recommended: the boot menu password guards the recovery boot, a root shell on this display. Without it, anyone at the keyboard can start one. At the boot menu the user name is root.")
 		add("Use 8 to 64 letters, digits and US keyboard symbols, no spaces; not the admin's password. Keep it somewhere safe.")
 	case stepDisk:
 		add("The disk is encrypted, and this machine's TPM unlocks it at each boot. When it can't (after a BIOS update, or with a new motherboard), the disk asks for this passphrase instead. Without it, the disk's data would then be lost.")
@@ -428,7 +447,11 @@ func (m *model) viewSetup(h int) string {
 		}
 		b = append(b, "")
 		add("Still to do from an admin's SSH session (they move to this display next): the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
-		b = append(b, "", sDim.Render(cut("Enter opens the console.", w)))
+		if s.err != "" {
+			b = append(b, "")
+			b = append(b, wrapStyled(sBad, s.err, w)...)
+		}
+		b = append(b, "", sDim.Render(cut("Enter ends setup and opens the console.", w)))
 		return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel("Setup", strings.Join(b, "\n"), w+4, 0))
 	}
 	b = append(b, "")
@@ -458,15 +481,20 @@ func (m *model) viewSetup(h int) string {
 		b = append(b, wrapStyled(sBad, s.err, w)...)
 	}
 	keys := "Enter goes on, Tab changes field, Esc skips this step."
-	if s.step == stepAdmin || s.step == stepDisk || s.step == stepBoot && s.begin.encrypted {
+	if s.step == stepAdmin || s.step == stepDisk {
 		keys = "Enter goes on, Tab changes field."
 	}
 	b = append(b, "", sDim.Render(cut(keys, w)))
 	n, total := s.step+1, 6
-	if !s.begin.disk {
-		total--
-		if s.step > stepDisk {
-			n--
+	for _, gone := range []struct {
+		step int
+		off  bool
+	}{{stepDisk, !s.begin.disk}, {stepBoot, !s.begin.encrypted}} {
+		if gone.off {
+			total--
+			if s.step > gone.step {
+				n--
+			}
 		}
 	}
 	title := fmt.Sprintf("Setup %d of %d: %s", n, total, setupTitle(s.step))

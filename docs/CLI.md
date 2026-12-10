@@ -285,16 +285,18 @@ While this file is there and no admin account exists (no account other than `roo
    it, the new admin is signed in on the display.
 2. **Disk recovery passphrase**: only while the encrypted disk has no passphrase, after a guided
    install (`halos disk-passphrase set`). You cannot skip this step.
-3. **Boot menu password**: the password of the recovery boot (`halos recovery password`). It
-   must not be the disk passphrase. On an encrypted disk you cannot skip this step.
+3. **Boot menu password**: only on an encrypted disk. The password of the recovery boot
+   (`halos recovery password`). It must not be the disk passphrase. We recommend it: without it,
+   a person at the keyboard can edit a boot entry into a root shell.
 4. **Host name**, 5. **Time zone**, 6. **Network (IPv4)**: as in the console's Settings.
 
 Esc skips the other steps; an unchanged value is not sent. Setup does not yet set other ways to
 unlock the disk (SSH, tang), the Hugging Face token or HTTPS: for these, use `sudo halos setup`
-over SSH. Setup removes `/var/lib/halos/first-admin` when it makes the account, so the display
-does not show setup again, also not if you remove all admin accounts later: without this file,
-nobody at the keyboard can make an admin. The guided installer writes this file, because it makes
-no account. The unattended VM test install makes the admin account and writes no such file.
+over SSH. Setup removes `/var/lib/halos/first-admin` when it makes the account, so nobody at the
+keyboard can make an admin later, also not if you remove all admin accounts. Until the last step,
+setup keeps `/var/lib/halos/setup-resume`: if the machine stops during setup, the display shows
+the remaining steps at the next start, after the admin signs in. Enter on the last screen removes
+it. The guided installer writes `first-admin`, because it makes no account.
 
 #### Accounts
 
@@ -344,6 +346,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | Power profile, fail2ban | `halos power <profile>`, `halos fail2ban on\|off` |
 | Host name, time zone | `halos hostname <name>` (only on the machine, never from a laptop: halOS shows a full name as the API's address), `halos timezone <Area/City>` |
 | Admin account (first-boot setup) | Makes the first admin account with `useradd` and `chpasswd` (the password goes on standard input). Only while `/var/lib/halos/first-admin` is there and no admin exists, and only from the display. It is the one change that needs no sign-in |
+| End of first-boot setup | Removes `/var/lib/halos/setup-resume` (the last Enter of setup on the display) |
 | Accounts | `account-add <name> admin\|read` (`useradd`), `account-password <name>` (`chpasswd`, the password on standard input; the journal does not record it), `account-role <name> read` (`gpasswd`, `usermod --lock`), `account-remove <name>` (its devices first, then `userdel`), `device-invite <account> <device>`. Only on the machine, never from a laptop |
 | Boot menu password | `halos recovery password`, with the password on standard input. Only on the machine. The journal does not record the password |
 | Disk recovery passphrase | `halos disk-passphrase set`, with the passphrase on standard input. Only on the machine, and only while the disk has no passphrase. The journal does not record the passphrase |
@@ -473,7 +476,7 @@ sudo halos recovery next-boot    # make the next boot a recovery boot, to try it
 sudo halos recovery off          # remove both (not while lockdown is on)
 ```
 
-The guided installer asks for the boot menu password. Use 8 to 64 letters, digits and the
+First-boot setup asks for the boot menu password on an encrypted disk. Use 8 to 64 letters, digits and the
 symbols of a US keyboard, with no spaces: GRUB reads the keyboard as US English. The boot menu
 password must be different from your other passwords: the installer and `halos recovery
 password` refuse the disk passphrase and the admin password (the installer also refuses the

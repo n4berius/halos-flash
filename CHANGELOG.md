@@ -14,6 +14,11 @@ it promotes.
   the official files move into that folder (#262): it is renamed `qwen3.8-flash-next-own` with all
   its files, and your choice of checkpoint and its draft head go with it. A folder of unknown
   origin at that name is hash-checked before Halogen uses it.
+- First-boot setup (#264): if the machine stops during setup (a power failure), setup continues
+  at the next start after you sign in, so the recovery passphrase is never left unset. The
+  installer asks "Encrypt the disk?" also without a TPM (then the disk asks for its passphrase
+  at each boot). The boot menu password is now a recommended step that you can skip, and setup
+  does not ask for it on a disk that isn't encrypted.
 - Accounts (#265, linux-next): admins sign in with a password; read-only accounts have none and
   never sign in, and their devices (a laptop, or a dashboard such as Grafana) only read. Each
   device belongs to an account and follows it: remove the account, or make the admin read-only,

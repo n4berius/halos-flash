@@ -154,7 +154,7 @@ func TestSetupDiskStep(t *testing.T) {
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "Setup 2 of 6: Disk recovery passphrase") || !strings.Contains(out, "TPM unlocks it") {
 		t.Fatalf("disk step:\n%s", out)
 	}
-	// Neither the passphrase nor, on an encrypted disk, the boot menu password can be skipped.
+	// The passphrase can't be skipped; the boot menu password can (recommended, owner's choice).
 	if m.key("esc"); m.setup.step != stepDisk || !strings.Contains(m.setup.err, "can't be skipped") {
 		t.Fatalf("disk step skipped: %d %q", m.setup.step, m.setup.err)
 	}
@@ -181,20 +181,25 @@ func TestSetupDiskStep(t *testing.T) {
 	if out := ansi.Strip(m.render()); m.setup.step != stepBoot || !strings.Contains(out, "Setup 3 of 6: Boot menu password") || strings.Contains(out, "my disk") {
 		t.Fatalf("after the disk step: %d\n%s", m.setup.step, out)
 	}
-	if m.key("esc"); m.setup.step != stepBoot || !strings.Contains(m.setup.err, "encrypted disk") {
-		t.Fatalf("boot step skipped on an encrypted disk: %d %q", m.setup.step, m.setup.err)
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Recommended") || !strings.Contains(out, "Esc skips") {
+		t.Fatalf("boot step not offered as recommended:\n%s", out)
 	}
-	if !strings.Contains(strings.Join(m.setup.done, "\n"), "Disk recovery passphrase: set (Secure Boot is off") {
+	if m.key("esc"); m.setup.step != stepHost {
+		t.Fatalf("boot step not skippable: %d %q", m.setup.step, m.setup.err)
+	}
+	if d := strings.Join(m.setup.done, "\n"); !strings.Contains(d, "Disk recovery passphrase: set (Secure Boot is off") || !strings.Contains(d, "Boot menu password: skipped") {
 		t.Errorf("summary: %q", m.setup.done)
 	}
-	// Without the need, the step is left out and the count is five; on a plain disk the boot
-	// menu password can be skipped.
-	m.setupBegin(setupMsg{need: true, host: "halos"})
+	// Encrypted with a passphrase already (no TPM): no disk step, the boot step is 2 of 5.
+	m.setupBegin(setupMsg{need: true, host: "halos", encrypted: true})
 	m.setupStep(stepDisk)
 	if out := ansi.Strip(m.render()); m.setup.step != stepBoot || !strings.Contains(out, "Setup 2 of 5: Boot menu password") {
 		t.Fatalf("no disk step: %d\n%s", m.setup.step, out)
 	}
-	if m.key("esc"); m.setup.step != stepHost {
-		t.Fatalf("boot step not skipped on a plain disk: %d %q", m.setup.step, m.setup.err)
+	// A plain disk: no boot menu password step at all, and the count is four.
+	m.setupBegin(setupMsg{need: true, host: "halos"})
+	m.setupStep(stepDisk)
+	if out := ansi.Strip(m.render()); m.setup.step != stepHost || !strings.Contains(out, "Setup 2 of 4: Host name") {
+		t.Fatalf("plain disk: %d\n%s", m.setup.step, out)
 	}
 }

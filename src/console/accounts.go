@@ -4,7 +4,9 @@ package main
 // admin account, passwords and host settings are set on the machine's own display). While no
 // admin exists and the installer left root's marker /var/lib/halos/first-admin, the display's
 // console shows the setup screens instead of the dashboard, and halosd takes one change from it
-// with no sign-in: first-admin, which makes the first account in wheel and deletes the marker.
+// with no sign-in: first-admin, which makes the first account in wheel and then swaps the
+// marker for setup-resume. That one only resumes setup after a sign-in (a power cut before the
+// last step) and is removed by setup-done; it never reopens first-admin.
 // Without the marker (an upgraded machine, or one whose admins were all removed later) nothing
 // is offered: a person at the keyboard must never become root just because no admin exists
 // (security audit). Once any admin exists, first-admin is refused too.
@@ -98,22 +100,46 @@ func admins(ctx context.Context, c Config) ([]string, error) {
 	return out, nil
 }
 
-func (c Config) firstAdminMarker() string { return filepath.Join(c.VarLib, "first-admin") }
+func (c Config) firstAdminMarker() string  { return filepath.Join(c.VarLib, "first-admin") }
+func (c Config) setupResumeMarker() string { return filepath.Join(c.VarLib, "setup-resume") }
 
 // armed: the installer's marker is a plain file of root's (in tests, the test user's).
-func armed(c Config) bool {
-	fi, err := os.Lstat(c.firstAdminMarker())
+func armed(c Config) bool { return rootMarker(c.firstAdminMarker()) }
+
+func rootMarker(p string) bool {
+	fi, err := os.Lstat(p)
 	return err == nil && fi.Mode().IsRegular() && ownedByMe(fi)
 }
 
 // needsSetup: the marker, and no admin yet. An error counts as "an admin may exist": the
 // display then asks for a sign-in as always, and halosd refuses first-admin.
 func needsSetup(ctx context.Context, c Config) bool {
-	if !armed(c) {
-		return false
+	need, _ := setupStage(ctx, c)
+	return need
+}
+
+// setupStage: need (first-admin, no admin) or resume (setup-resume and an admin: setup was cut
+// short after its first step, and goes on after a sign-in).
+func setupStage(ctx context.Context, c Config) (need, resume bool) {
+	first, again := armed(c), rootMarker(c.setupResumeMarker())
+	if !first && !again {
+		return false, false
 	}
 	a, err := admins(ctx, c)
-	return err == nil && len(a) == 0
+	if err != nil {
+		return false, false
+	}
+	return first && len(a) == 0, again && len(a) > 0
+}
+
+// setupDone is the setup-done action (signed in): setup's last step removes its markers.
+func setupDone(ctx context.Context, c Config, a []string) (string, error) {
+	for _, p := range []string{c.setupResumeMarker(), c.firstAdminMarker()} {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return "", fmt.Errorf("couldn't remove %s (%v)", p, err)
+		}
+	}
+	return "First-boot setup is done.", nil
 }
 
 // runAccountTool runs useradd, chpasswd and the like with a plain environment, from /, with
@@ -182,15 +208,26 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 		}
 		return fmt.Errorf("%v; the account was removed again", err)
 	}
-	if err := run(tctx, "", c.Useradd, "--create-home", "--home-dir", home, "--shell", "/bin/bash", "--user-group",
-		"--groups", "wheel", "--comment", "halOS admin", "--", name); err != nil {
+	// Into wheel only once the password is set: a power cut in between leaves no admin that
+	// can't sign in (which would close setup with nobody able to use the machine).
+	// No login shell until it is in wheel: a cut in between leaves an account nobody can use.
+	if err := run(tctx, "", c.Useradd, "--create-home", "--home-dir", home, "--shell", "/sbin/nologin", "--user-group",
+		"--comment", "halOS admin", "--", name); err != nil {
 		return "", undo(err)
 	}
 	if err := run(tctx, name+":"+pw+"\n", c.Chpasswd); err != nil {
 		return "", undo(err)
 	}
+	// setup-resume before wheel: once an admin exists, first-admin must be closed for good.
+	if err := os.WriteFile(c.setupResumeMarker(), nil, 0o600); err != nil {
+		return "", undo(fmt.Errorf("couldn't write %s (%v)", c.setupResumeMarker(), err))
+	}
+	if err := run(tctx, "", c.Usermod, "--append", "--groups", "wheel", "--shell", "/bin/bash", "--", name); err != nil {
+		os.Remove(c.setupResumeMarker())
+		return "", undo(err)
+	}
 	if err := os.Remove(c.firstAdminMarker()); err != nil && !os.IsNotExist(err) {
-		return "", undo(fmt.Errorf("couldn't remove %s (%v)", c.firstAdminMarker(), err))
+		return "", fmt.Errorf("made %s, but couldn't remove %s (%v): remove it by hand", name, c.firstAdminMarker(), err)
 	}
 	return "Made the admin account " + name + " (in the wheel group). It signs in on this display, and over SSH while SSH is on.", nil
 }
