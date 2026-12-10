@@ -66,14 +66,13 @@ expect "$motd" 'ready: http://192.0.2.7:8731/v1'
 expect "$motd" 'Channel:   edge'
 expect "$motd" '900 GiB free'
 if grep -qE 'Image:' "$motd"; then echo "the SSH message shows more than it should" >&2; exit 1; fi
-grep -q 'wall halOS: Halogen is ready at http://192.0.2.7:8731/v1' "$work/log" || { echo "no ready notice" >&2; exit 1; }
+if grep -q wall "$work/log"; then echo "login-status broadcast with wall (the console shows its own box)" >&2; exit 1; fi
 grep -q 'curl .*http://127.0.0.1:18731/health' "$work/log" || { echo "login-status doesn't ask Halogen directly" >&2; exit 1; }
 if grep -q 'curl .*:8731/health' "$work/log"; then echo "login-status asks through Caddy (an access-log line every 30 s)" >&2; exit 1; fi
 FAKE_SERVER=active FAKE_HEALTH=200 run
-if grep -q wall "$work/log"; then echo "the ready notice repeated" >&2; exit 1; fi
 if grep -q systemctl "$work/log"; then echo "asked the service manager though Halogen answers" >&2; exit 1; fi
 if grep -q "^halos " "$work/log"; then echo "halos version ran again within 10 minutes" >&2; exit 1; fi
-ok "ready shows the address on the console, the name over SSH, and is announced once"
+ok "ready shows the address on the console and the name over SSH, with no wall"
 printf '#!/bin/bash\n[ "$1" = mode ] && echo self-signed\n' > "$work/https"; chmod +x "$work/https"
 HALOS_HTTPS_HELPER="$work/https" FAKE_SERVER=active FAKE_HEALTH=200 run
 expect "$issue" '- ready: https://\4:8731/v1'

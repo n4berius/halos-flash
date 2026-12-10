@@ -95,11 +95,15 @@ func (s Setting) request(v string) (Request, bool) {
 
 // effect says, before asking, what applying does besides the change itself.
 func effect(req Request) string {
+	first := ""
+	if len(req.Args) > 0 { // checkArgs ran before, but a missing word must never crash the question
+		first = req.Args[0]
+	}
 	switch req.Action {
 	case "set", "unset":
 		return "It is saved in halogen.env and takes effect when Halogen restarts: R on this screen restarts it (it asks first)."
 	case "npu":
-		if req.Args[0] == "off" {
+		if first == "off" {
 			return "It downloads the no-NPU edition now (a few minutes) and boots it at the next restart. " +
 				"It turns the IOMMU off: Halogen measured 13-16% faster prefill, and no NPU models run. Without the IOMMU, " +
 				"a device plugged into a USB4/Thunderbolt port or PCIe slot can read all memory, including the disk " +
@@ -109,14 +113,14 @@ func effect(req Request) string {
 	case "switch", "upgrade":
 		return "It downloads the image now (a few minutes) and boots it at the next restart; nothing stops before that."
 	case "api-key":
-		if req.Args[0] == "off" {
+		if first == "off" {
 			return "Anyone who can reach port 8731 can then use Halogen: send prompts, read the replies and fill its memory. " +
 				"The firewall lets every address reach 8731, also over IPv6, Tailscale or a port forward, and fail2ban " +
 				"has no wrong keys to count. Do this only on a network you control. Halogen restarts if it runs."
 		}
 		return "It restarts Halogen if it is running: requests in progress stop."
 	case "web-search":
-		if req.Args[0] == "bundled" {
+		if first == "bundled" {
 			return "Its first start downloads SearXNG's image (about 100 MB); searches then go from this machine to public " +
 				"search engines, and their queries can hold text from your conversations. Halogen restarts if it runs."
 		}
@@ -137,12 +141,12 @@ func effect(req Request) string {
 	case "client-remove":
 		return "That laptop's certificate stops working at once; to come back it needs a new invitation."
 	case "remote":
-		if req.Args[0] == "off" {
+		if first == "off" {
 			return "Enrolled laptops can't reach this machine until it is on again; they stay enrolled."
 		}
 		return "halosd listens on port " + remotePort + " for enrolled laptops, from private networks only."
 	case "lockdown":
-		if req.Args[0] == "off" {
+		if first == "off" {
 			return "SSH (if it is enabled) and the login prompts on the other screens come back, now and at every boot."
 		}
 		return "New SSH logins stop at once and the other screens lose their login prompts (sessions already open, " +

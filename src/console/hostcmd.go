@@ -73,8 +73,9 @@ func (r *osRun) hostnameCmd(words []string) {
 		r.say("Already %s.", want)
 		return
 	}
-	if err := quietOut(r, r.hostnamectl, "hostname", want); err != nil {
-		r.die("hostnamectl refused it, so nothing changed: %v", err)
+	r.relabel(r.hostFile) // a wrong SELinux label here makes hostnamed refuse (see setHostName)
+	if err := r.setHostName(want); err != nil {
+		r.die("%v", err)
 	}
 	r.record("hostname", or(now, "-"), want)
 	r.say("Host name: %s.", want)
@@ -163,6 +164,123 @@ func quietOut(r *osRun, name string, args ...string) error {
 	return err
 }
 
+// setHostName asks hostnamed first, as every other tool does. On the first real machine with
+// first-boot setup (December 2026, Fedora 45, installed by Anaconda's bootc install) hostnamed
+// refused with "Not allowed to update /etc/hostname" (Red Hat knows of such an install leaving
+// files there that SELinux keeps hostnamed from replacing). halos runs as root, so it then writes
+// /etc/hostname itself, as hostnamed would (a new file renamed over the old, labelled again), and
+// sets the running name through hostnamed's transient name, which needs no file.
+func (r *osRun) setHostName(want string) error {
+	err := quietOut(r, r.hostnamectl, "hostname", want)
+	if err == nil {
+		return nil
+	}
+	if !refusedByRights(err) { // any other refusal is hostnamed's own check: it stands
+		return fmt.Errorf("hostnamectl refused it, so nothing changed: %v", err)
+	}
+	if werr := writeReplace(r.hostFile, []byte(want+"\n")); werr != nil {
+		return fmt.Errorf("hostnamectl refused it (%v), and writing %s failed too (%v), so nothing changed", err, r.hostFile, werr)
+	}
+	r.relabel(r.hostFile)
+	r.say("Note: hostnamectl refused it (%v), so halos wrote %s itself.", err, r.hostFile)
+	if terr := quietOut(r, r.hostnamectl, "--transient", "hostname", want); terr != nil {
+		r.say("The running name changes at the next restart (hostnamectl refused that too: %v).", terr)
+	}
+	return nil
+}
+
+// setTimeZone asks timedated first; when it refuses (the same machine said "Access denied"),
+// halos points /etc/localtime at the zone itself, as timedated does: a new link renamed over the
+// old one, labelled again. Programs see the new zone at their next time lookup; the clock doesn't
+// move.
+func (r *osRun) setTimeZone(want string) error {
+	err := quietOut(r, r.timedatectl, "set-timezone", want)
+	if err == nil {
+		return nil
+	}
+	if !refusedByRights(err) {
+		return fmt.Errorf("timedatectl refused it, so nothing changed: %v", err)
+	}
+	if lerr := r.linkZone(want); lerr != nil {
+		return fmt.Errorf("timedatectl refused it (%v), and pointing %s at the zone failed too (%v), so nothing changed", err, r.localtime, lerr)
+	}
+	r.relabel(r.localtime)
+	r.say("Note: timedatectl refused it (%v), so halos pointed %s at the zone itself.", err, r.localtime)
+	return nil
+}
+
+// refusedByRights: the daemon was refused (D-Bus, polkit, SELinux or the file system), not the
+// value. Only then does halos do the change itself, so the daemons' own checks still stand.
+func refusedByRights(err error) bool {
+	m := strings.ToLower(err.Error())
+	for _, s := range []string{"access denied", "not allowed", "permission denied", "read-only file system"} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *osRun) linkZone(want string) error {
+	dir := filepath.Dir(r.localtime)
+	target, err := filepath.Rel(dir, filepath.Join(r.zoneinfo, want)) // ../usr/share/zoneinfo/<zone>
+	if err != nil {
+		return err
+	}
+	var tmp string
+	for try := 0; ; try++ { // a name of its own: two changes at once never take each other's
+		tmp = filepath.Join(dir, fmt.Sprintf(".#%s.halos%d-%d", filepath.Base(r.localtime), os.Getpid(), time.Now().UnixNano()))
+		err := os.Symlink(target, tmp)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) || try > 5 {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, r.localtime); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// relabel gives a file in /etc its SELinux label back (restorecon; it doesn't follow a link).
+// Quietly nothing when restorecon or the file isn't there: the step that follows says what failed.
+func (r *osRun) relabel(path string) {
+	if _, err := os.Lstat(path); err != nil {
+		return
+	}
+	if _, err := exec.LookPath(r.restorecon); err != nil {
+		return
+	}
+	_ = exec.Command(r.restorecon, path).Run()
+}
+
+// isZoneFile: a compiled time zone (it starts with TZif). zoneinfo also holds text files
+// (leapseconds, zone.tab) that a name check alone would take.
+func isZoneFile(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, 4)
+	n, _ := f.Read(b)
+	return n == 4 && string(b) == "TZif"
+}
+
+// zoneNow: the zone /etc/localtime points at (what timedated reads too; timedated itself may
+// still hold the old one for a while after halos changed the link), else timedated's answer.
+func (r *osRun) zoneNow(show func(string) string) string {
+	if t, err := os.Readlink(r.localtime); err == nil {
+		if _, z, ok := strings.Cut(t, "zoneinfo/"); ok && validTimeZone(z) {
+			return z
+		}
+	}
+	return show("Timezone")
+}
+
 // --- time zone --------------------------------------------------------------------------------
 
 func (r *osRun) timezoneCmd(words []string) {
@@ -170,7 +288,7 @@ func (r *osRun) timezoneCmd(words []string) {
 		out, _ := exec.Command(r.timedatectl, "show", "-p", p, "--value").Output()
 		return cut(clean(strings.TrimSpace(string(out))), 60)
 	}
-	now := show("Timezone")
+	now := r.zoneNow(show)
 	if len(words) == 0 {
 		r.say("Time zone: %s", or(now, "UTC"))
 		sync := show("NTPSynchronized")
@@ -205,15 +323,16 @@ func (r *osRun) timezoneCmd(words []string) {
 	if !validTimeZone(want) {
 		r.die("%q isn't a time zone name: such as Europe/Berlin, America/New_York or UTC", cut(clean(want), 70))
 	}
-	if fi, err := os.Stat(filepath.Join(r.zoneinfo, want)); err != nil || !fi.Mode().IsRegular() {
+	if fi, err := os.Stat(filepath.Join(r.zoneinfo, want)); err != nil || !fi.Mode().IsRegular() || !isZoneFile(filepath.Join(r.zoneinfo, want)) {
 		r.die("there is no time zone %s (sudo halos timezone list shows them)", want)
 	}
 	if want == now {
 		r.say("Already %s.", want)
 		return
 	}
-	if err := quietOut(r, r.timedatectl, "set-timezone", want); err != nil {
-		r.die("timedatectl refused it, so nothing changed: %v", err)
+	r.relabel(r.localtime)
+	if err := r.setTimeZone(want); err != nil {
+		r.die("%v", err)
 	}
 	r.record("timezone", or(now, "-"), want)
 	r.say("Time zone: %s. The clock itself doesn't move; times on the screen and in logs now show in it.", want)

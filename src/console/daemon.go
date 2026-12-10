@@ -122,7 +122,7 @@ func actions() map[string]action {
 			func(c Config, v string) []string { return halosArgv(c, "fail2ban", v) }),
 		"https": simple("HTTPS off or with a self-signed authority; your own certificate and Let's Encrypt need sudo halos https", []string{"off", "self-signed"},
 			func(c Config, v string) []string { return halosArgv(c, "https", v) }),
-		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "rc", "stable", "edge", "kernel-next", "linux-next"},
+		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "stable", "edge", "kernel-next", "linux-next"},
 			func(c Config, v string) []string { return halosArgv(c, "switch", v) }),
 		"npu": simple("Stage the NPU or no-NPU edition (sudo halos npu); it boots at the next restart", onOffArgs,
 			func(c Config, v string) []string { return halosArgv(c, "npu", v) }),

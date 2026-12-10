@@ -653,6 +653,25 @@ if have fail2ban-client && have systemctl; then
     say WARN fail2ban "turned on, but $f2bstate: sudo journalctl -u fail2ban"
   else say INFO fail2ban "off: nobody is shut out for failed logins (sudo halos fail2ban on)"; fi
 fi
+# irqbalance (owner: kept, #256): spreads the interrupts it may move over the CPUs. Interrupts the
+# kernel manages itself have a read-only smp_affinity; halOS's drop-in bans those at start, so a
+# "Cannot change IRQ" since it started means one it should have moved failed.
+if have irqbalance && have systemctl; then
+  irqst="$(run systemctl is-active irqbalance.service)"
+  if [ "$irqst" = active ]; then
+    irqmv=0; irqkern=0
+    for a in "${HALOS_PROC_IRQ:-/proc/irq}"/[0-9]*/smp_affinity; do
+      [ -e "$a" ] || continue
+      case "$(stat -L -c %a "$a" 2>/dev/null)" in [2367]??) irqmv=$((irqmv + 1)) ;; *) irqkern=$((irqkern + 1)) ;; esac
+    done
+    irqsince="$(run systemctl show --timestamp=unix -P ActiveEnterTimestamp irqbalance.service | head -n 1 | tr -cd '@0-9')"
+    irqfail=""
+    [ -z "$irqsince" ] || irqfail="$(run journalctl -u irqbalance.service --since "$irqsince" --no-pager -o cat \
+      --grep 'Cannot change IRQ' | tail -n 1 | tr -cd '[:print:]' | head -c 200)"
+    if [ -n "$irqfail" ]; then say WARN irqbalance "running, but it failed to move an interrupt ($irqfail): sudo journalctl -u irqbalance"
+    else say PASS irqbalance "balances $irqmv interrupt(s); $irqkern the kernel places itself"; fi
+  else say WARN irqbalance "$irqst: interrupts stay where they started (sudo journalctl -u irqbalance)"; fi
+fi
 # UPS (halos ups): upsmon watching a UPS a NUT server shares. Off is a choice (INFO); on, it must
 # run and the server must answer for the UPS. On battery or low battery WARNs.
 ups_helper="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
