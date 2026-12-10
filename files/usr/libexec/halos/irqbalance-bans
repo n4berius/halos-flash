@@ -1,0 +1,27 @@
+#!/bin/sh
+# Lists the interrupts irqbalance must leave alone, for irqbalance.service's ExecStartPre=-+
+# (root, before irqbalance starts): those whose /proc/irq/<n>/smp_affinity has no
+# owner-write bit. The kernel makes that file read-only (0444) for interrupts it manages
+# itself (per-CPU device queues such as the NVMe's; kernel/irq/proc.c,
+# irq_can_set_affinity_usr). irqbalance has no DAC override in Fedora's unit, so it failed on
+# each one at start ("Cannot change IRQ N affinity: Permission denied", then "now
+# unmanaged"); it could never move them. Given --banirq for each, it skips them quietly and
+# balances the rest. (Its --policyscript can't do this: SELinux lets irqbalance_t run no
+# shell.) The mode is read, not access(): root passes that test whatever the mode.
+# Writes HALOS_IRQ_BANS="--banirq=<n> ..." to $1 (default /run/irqbalance/halos-bans.env).
+# HALOS_PROC_IRQ: test hook (the unit's environment is root's).
+set -eu
+out="${1:-/run/irqbalance/halos-bans.env}"
+bans=""
+for f in "${HALOS_PROC_IRQ:-/proc/irq}"/[0-9]*/smp_affinity; do
+    [ -e "$f" ] || continue
+    n="${f%/smp_affinity}"; n="${n##*/}"
+    case $n in *[!0-9]*) continue ;; esac
+    case "$(stat -L -c %a "$f" 2> /dev/null)" in
+        [2367]??) ;;
+        *) bans="$bans --banirq=$n" ;;
+    esac
+done
+rm -f "$out.new"
+printf 'HALOS_IRQ_BANS="%s"\n' "${bans# }" > "$out.new"
+mv -fT "$out.new" "$out"

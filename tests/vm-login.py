@@ -153,6 +153,11 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     # firewalld lets through only the ports it opens itself, not ports others DNAT: its running
     # rules send DNAT'd traffic to a chain that rejects it.
     "echo FWSTRICT $(nft list chain inet firewalld filter_INPUT_dnat 2>/dev/null | grep -c -e reject) $(systemctl is-active firewalld); "
+    # irqbalance (#256) runs with the --banirq list of the kernel-managed interrupts (read-only
+    # smp_affinity) and failed to move none since boot.
+    "IRQPID=$(systemctl show -p MainPID --value irqbalance); "
+    "echo IRQB $(systemctl is-active irqbalance) $(tr '\\0' '\\n' < /proc/$IRQPID/cmdline | grep -c -e '^--banirq=') "
+    "$(find /proc/irq/[0-9]*/smp_affinity ! -perm -u+w | wc -l) $(journalctl -u irqbalance -b --no-pager -o cat | grep -c 'Cannot change IRQ'); "
     # fail2ban runs under its system-call filter and sees no system bus in its own mount namespace.
     "F2BPID=$(systemctl show -p MainPID --value fail2ban); "
     "echo F2BSEC $(grep -c -x 'Seccomp:.2' /proc/$F2BPID/status) $(nsenter -t $F2BPID -m test -S /run/dbus/system_bus_socket; echo $?); "

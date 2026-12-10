@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -841,6 +842,16 @@ func parseJournal(line []byte) (LogLine, bool) {
 	return l, true
 }
 
+// pollLine: one of the engine collector's own polls in Halogen's access log (`"GET /cache
+// HTTP/1.1" 200`, every few seconds; also /metrics and /health). Every client reaches Halogen
+// through the same bridge address, so only the path and a 2xx answer tell them apart; the
+// console's log views leave these out (the journal keeps them). A failed poll still shows.
+var pollLine = regexp.MustCompile(`"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`)
+
+func isPoll(l LogLine) bool {
+	return strings.HasPrefix(l.Unit, "970/") && pollLine.MatchString(l.Text)
+}
+
 // stderrLevel: a container's (Halogen's) standard error reaches the journal as errors
 // (priority 3) whatever it says, and Halogen writes its whole log there, so the Logs screen
 // showed uvicorn's "INFO:" lines and plain notes in red (a real machine, December 2026). The
@@ -862,11 +873,65 @@ func stderrLevel(t string) int {
 	return 6
 }
 
+// journalTail reads the newest lines of a source that keep accepts, at most n of them, and the
+// cursor of the newest entry read. It asks journalctl for 20 times as many (at most 10,000):
+// the engine collector's polls (isPoll) come about twice a second, so the newest n entries
+// alone would hold almost nothing else.
+func journalTail(ctx context.Context, c Config, src LogSource, n int, keep func(LogLine) bool) ([]LogLine, string, error) {
+	cmd := command(ctx, c.Journal, append([]string{"--no-pager", "-o", "json", "-n", strconv.Itoa(min(n*20, 10000))}, src.Args...)...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, "", err
+	}
+	var out []LogLine
+	cursor := ""
+	eachLine(stdout, 1<<20, func(b []byte) {
+		var e struct {
+			Cursor string `json:"__CURSOR"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Cursor != "" {
+			cursor = e.Cursor
+		}
+		if l, ok := parseJournal(b); ok && keep(l) {
+			out = append(out, l)
+			if len(out) > n {
+				out = out[len(out)-n:]
+			}
+		}
+	})
+	return out, cursor, cmd.Wait()
+}
+
+// shown: a line the log views show. The warnings sources ask journalctl for priority 4 and
+// worse; stderrLevel may have lowered a line since.
+func shown(src LogSource) func(LogLine) bool {
+	warnings := slices.Contains(src.Args, "--priority=warning")
+	return func(l LogLine) bool { return (!warnings || l.Priority <= 4) && !isPoll(l) }
+}
+
 // followJournal sends the last lines of a source, then new ones, until ctx ends. A line longer
-// than 1 MiB is skipped, and the lines after it still come.
+// than 1 MiB is skipped, and the lines after it still come. The last lines come from
+// journalTail; the new ones from the entry after its cursor (journalctl -f --no-tail
+// --after-cursor), so none is lost or sent twice in between.
 func followJournal(ctx context.Context, c Config, src LogSource, n int, out chan<- LogLine) error {
-	args := append([]string{"--no-pager", "-o", "json", "-n", strconv.Itoa(n), "-f"}, src.Args...)
-	cmd := command(ctx, c.Journal, args...)
+	keep := shown(src)
+	send := func(l LogLine) {
+		select {
+		case out <- l:
+		case <-ctx.Done():
+		}
+	}
+	args := []string{"--no-pager", "-o", "json", "-n", strconv.Itoa(n), "-f"}
+	if last, cursor, err := journalTail(ctx, c, src, n, keep); err == nil && cursor != "" {
+		for _, l := range last {
+			send(l)
+		}
+		args = []string{"--no-pager", "-o", "json", "-f", "--no-tail", "--after-cursor=" + cursor}
+	}
+	cmd := command(ctx, c.Journal, append(args, src.Args...)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -874,13 +939,9 @@ func followJournal(ctx context.Context, c Config, src LogSource, n int, out chan
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	warnings := slices.Contains(src.Args, "--priority=warning")
 	eachLine(stdout, 1<<20, func(b []byte) {
-		if l, ok := parseJournal(b); ok && (!warnings || l.Priority <= 4) { // stderrLevel may have lowered it
-			select {
-			case out <- l:
-			case <-ctx.Done():
-			}
+		if l, ok := parseJournal(b); ok && keep(l) {
+			send(l)
 		}
 	})
 	return cmd.Wait()
