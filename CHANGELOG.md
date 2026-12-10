@@ -11,7 +11,7 @@ it promotes.
 ## Unreleased
 
 - The console's Settings screen can change the model again, as the old settings screen did
-  (#PR): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
+  (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
   checklist and saved settings, with `?` for help and examples on every line. Changes to the
   model and to Halogen's options now wait until `S` shows them all and saves them together, with
