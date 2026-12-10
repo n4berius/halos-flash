@@ -247,6 +247,13 @@ func (m *model) editKey(k string) tea.Cmd {
 			e.typing, e.err = false, ""
 			return nil
 		}
+		if e.second { // back to the first value (the account)
+			s := m.settings[e.idx]
+			first := e.first
+			e.second, e.first, e.held, e.holding = false, "", "", false
+			e.setKind(s.Kind, first, false)
+			return nil
+		}
 		m.edit = nil
 		return nil
 	}

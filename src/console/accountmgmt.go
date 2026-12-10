@@ -32,7 +32,10 @@ import (
 	"time"
 )
 
-const readGroup = "halos-read"
+const (
+	readGroup = "halos-read"
+	expired   = "1970-01-02" // an account expiry date long past: no login of any kind
+)
 
 // Account is one account as the console and `accounts` show it.
 type Account struct {
@@ -204,7 +207,7 @@ func addAccount(ctx context.Context, c Config, a []string) (string, error) {
 		}
 		// No home, no shell, no password: it never signs in; only its devices read.
 		if err := runAccountTool(tctx, "", c.Useradd, "--no-create-home", "--home-dir", "/", "--shell", "/usr/sbin/nologin",
-			"--gid", readGroup, "--comment", "halOS read-only", "--", name); err != nil {
+			"--expiredate", expired, "--gid", readGroup, "--comment", "halOS read-only", "--", name); err != nil {
 			return "", err
 		}
 		return "Added the read-only account " + name + ". It has no password and never signs in: invite a device for it " +
@@ -245,10 +248,11 @@ func removeAccount(ctx context.Context, c Config, a []string) (string, error) {
 	}
 	argv := []string{c.Userdel}
 	// The home folder goes only where halOS put it: a read account's home is /.
-	if role == "admin" && pw[name].home == filepath.Join(c.Homes, name) {
+	if pw[name].home == filepath.Join(c.Homes, name) { // also an admin made read-only since
 		argv = append(argv, "--remove")
 	}
 	argv = append(argv, "--", name)
+	endSessions(tctx, c, name) // userdel refuses an account with processes
 	if err := runAccountTool(tctx, "", argv...); err != nil {
 		return "", fmt.Errorf("%v (its devices were removed)", err)
 	}
@@ -280,7 +284,11 @@ func setAccountRole(ctx context.Context, c Config, a []string) (string, error) {
 	case !otherAdmin(tctx, c, roles, name):
 		return "", errors.New("no other admin has a password: add one (and set its password) first, so someone can still sign in")
 	}
-	if wgid, _, err := groupOf(tctx, c, "wheel"); err != nil || strconv.Itoa(pw[name].gid) == wgid {
+	wgid, _, err := groupOf(tctx, c, "wheel")
+	if err != nil {
+		return "", err
+	}
+	if strconv.Itoa(pw[name].gid) == wgid {
 		return "", errors.New(name + "'s own group is wheel, which can't be taken off here: use the recovery shell")
 	}
 	if gid, _, err := groupOf(tctx, c, readGroup); err != nil || gid == "" {
@@ -293,11 +301,18 @@ func setAccountRole(ctx context.Context, c Config, a []string) (string, error) {
 	if err := runAccountTool(tctx, "", c.Gpasswd, "-d", name, "wheel"); err != nil {
 		return "", err
 	}
-	// Lock its password and take its shell, so it no longer signs in anywhere.
-	if err := runAccountTool(tctx, "", c.Usermod, "--lock", "--shell", "/usr/sbin/nologin", "--", name); err != nil {
-		return "", fmt.Errorf("%v: %s is read-only now, but its password still works for SSH while SSH is on", err, name)
+	// Lock its password, take its shell and expire it, so it no longer signs in anywhere: sshd
+	// with PAM lets a key in past a locked password, but never past an expired account.
+	if err := runAccountTool(tctx, "", c.Usermod, "--lock", "--expiredate", expired, "--shell", "/usr/sbin/nologin", "--", name); err != nil {
+		return "", fmt.Errorf("%v: %s is read-only now, but may still sign in over SSH while SSH is on", err, name)
 	}
-	return name + " is read-only now: it no longer signs in, and its devices only read. Its home folder stays.", nil
+	// Its open sessions still hold wheel (sudo reads the groups a session started with).
+	ended := endSessions(tctx, c, name)
+	msg := name + " is read-only now: it no longer signs in, and its devices only read. Its home folder stays."
+	if ended {
+		msg += " Its open sessions were ended."
+	}
+	return msg, nil
 }
 
 // setAccountPassword is account-password <name> <password> (secret): admins only, the password
@@ -343,4 +358,13 @@ func accountUID(name string) string {
 		return u.Uid
 	}
 	return ""
+}
+
+// endSessions ends the account's logins (SSH, a console) and their processes, so groups a
+// session started with stop counting. It says whether it ended any.
+func endSessions(ctx context.Context, c Config, name string) bool {
+	if c.Loginctl == "" {
+		return false
+	}
+	return runAccountTool(ctx, "", c.Loginctl, "terminate-user", "--", name) == nil
 }

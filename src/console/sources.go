@@ -58,6 +58,7 @@ type Config struct {
 	Userdel     string
 	Usermod     string // usermod, gpasswd: an account's role (accountmgmt.go)
 	Gpasswd     string
+	Loginctl    string // ends a demoted or removed account's sessions; "" in tests
 	Homes       string // where the first admin's home folder goes (/var/home)
 }
 
@@ -83,6 +84,7 @@ func defaultConfig() Config {
 		Userdel:     "/usr/sbin/userdel",
 		Usermod:     "/usr/sbin/usermod",
 		Gpasswd:     "/usr/bin/gpasswd",
+		Loginctl:    "/usr/bin/loginctl",
 		Homes:       "/var/home",
 	}
 }

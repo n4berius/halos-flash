@@ -650,6 +650,13 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	}
 	if req.For != "" && userRe.MatchString(req.For) && !who.remote && who.user == "" &&
 		(!d.needLogin || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
+		// Still an admin: one removed or made read-only meanwhile loses the display's sign-in
+		// at once, as its devices do (the kiosk otherwise signs out only after 5 or 15 minutes).
+		if accountRole(ctx, d.c, req.For) != "admin" {
+			d.logf("%s asked for %s: refused, not an admin now", who.text, req.For)
+			r.Error = req.For + " isn't an admin now: sign in again (L) as an admin"
+			return r
+		}
 		who.text += ", signed in on the display as " + req.For
 		who.user = req.For
 		if u, err := user.Lookup(req.For); err == nil {

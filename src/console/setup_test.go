@@ -27,7 +27,7 @@ func fakeAccounts(t *testing.T, c *Config, wheel string) string {
 		return p
 	}
 	c.Getent = script("getent", `case $1 in
-group) grep "^$2:" $D/group ;;
+group) grep "^$2:" $D/group || exit 2 ;;
 passwd) if [ -n "$2" ]; then grep "^$2:" $D/passwd; else cat $D/passwd; fi ;;
 esac
 `)

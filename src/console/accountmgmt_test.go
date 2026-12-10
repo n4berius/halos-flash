@@ -49,6 +49,7 @@ sed -i "s/^$n:\([^!]\)/$n:!\1/" $D/shadow
 -d) sed -i "/^$3:/{s/\([:,]\)$2\(,\|$\)/\1/; s/,$//}" $D/group ;;
 esac
 `)
+	c.Loginctl = script("loginctl", "")
 	c.Chpasswd = script("chpasswd", `IFS=: read -r n p
 sed -i "s/^$n:[^:]*:/$n:\$6\$hash:/" $D/shadow
 `)
@@ -106,7 +107,7 @@ func TestAccounts(t *testing.T) {
 	if _, err := addAccount(ctx, c, []string{"grafana", "read"}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --no-create-home --home-dir / --shell /usr/sbin/nologin --gid halos-read") {
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --no-create-home --home-dir / --shell /usr/sbin/nologin --expiredate 1970-01-02 --gid halos-read") {
 		t.Errorf("read account made as: %s", b)
 	}
 	if accountRole(ctx, c, "grafana") != "read" {
@@ -143,6 +144,10 @@ func TestAccounts(t *testing.T) {
 		g, _ := os.ReadFile(d + "/group")
 		t.Fatalf("ann after read-only: %s", g)
 	}
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "usermod --lock --expiredate 1970-01-02 --shell /usr/sbin/nologin -- ann") ||
+		!strings.Contains(string(b), "loginctl terminate-user -- ann") {
+		t.Errorf("demotion: %s", b)
+	}
 	// Removing grafana removes its device; an admin's home goes, a read account's never.
 	if out, err := removeAccount(ctx, c, []string{"grafana"}); err != nil || !strings.Contains(out, "(dash)") {
 		t.Fatalf("remove: %q %v", out, err)
@@ -161,8 +166,16 @@ func TestAccounts(t *testing.T) {
 	if _, err := removeAccount(ctx, c, []string{"bob"}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "userdel --remove -- bob") {
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "userdel --remove -- bob") || !strings.Contains(string(b), "loginctl terminate-user -- bob") {
 		t.Errorf("bob's home kept: %s", b)
+	}
+	// ann, an admin made read-only, keeps her home until removed; then it goes too.
+	write(t, d+"/passwd", strings.Replace(readFile(t, d+"/passwd"), "/var/home/ann", c.Homes+"/ann", 1))
+	if _, err := removeAccount(ctx, c, []string{"ann"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "userdel --remove -- ann") {
+		t.Errorf("ann's home kept: %s", b)
 	}
 }
 
@@ -277,5 +290,49 @@ func TestPasswordRow(t *testing.T) {
 	}
 	if len(m.preview) != 0 {
 		t.Errorf("preview: %v", m.preview)
+	}
+}
+
+// A password or an account change chosen before the display's sign-in is never one key away
+// after it: a passer-by may have typed it.
+func TestNoQueuedAccountChange(t *testing.T) {
+	c := fakeConfig(t)
+	for _, req := range []Request{{Action: "account-password", Args: []string{"ann", "a passer-by pw"}},
+		{Action: "account-add", Args: []string{"eve", "admin"}}, {Action: "device-invite", Args: []string{"ann", "x"}}} {
+		m := newModel(context.Background(), c)
+		r := req
+		m.openLogin(&r, "Set a password")
+		m.loggedIn(loginMsg{code: 0, user: "ann"})
+		if m.pending != nil || m.signedIn != "ann" || !strings.Contains(m.notice, "wasn't applied") {
+			t.Errorf("%s: %+v %q", req.Action, m.pending, m.notice)
+		}
+	}
+	m := newModel(context.Background(), c)
+	m.openLogin(&Request{Action: "power", Args: []string{"balanced"}}, "Power profile")
+	m.loggedIn(loginMsg{code: 0, user: "ann"})
+	if m.pending == nil {
+		t.Error("a plain change wasn't offered after the sign-in")
+	}
+}
+
+// Read devices get the settings, but not the account and device lists in them.
+func TestSettingsHideAccounts(t *testing.T) {
+	c := fakeConfig(t)
+	fakeUsers(t, &c, usersGroup, usersPasswd, usersShadow)
+	list, err := apiSettings(context.Background(), c, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, s := range list {
+		if s.Name == "Remove an account" || s.Name == "Remove a device" {
+			seen++
+			if s.Value != "" {
+				t.Errorf("%s: %q", s.Name, s.Value)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("rows: %d", seen)
 	}
 }

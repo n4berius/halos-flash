@@ -457,13 +457,23 @@ func TestDaemonNeedsLogin(t *testing.T) {
 		t.Errorf("for: from outside the kiosk: %+v", r)
 	}
 	kiosk = 7
-	if r = d.handle(ctx, peer{pid: 7}, req); !r.OK || !strings.Contains(r.Output, "login uid 0") {
+	// Only a name that is an admin now: root isn't an account, and one removed or made
+	// read-only since its sign-in is refused at once.
+	if r = d.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "isn't an admin now") {
+		t.Errorf("for: root: %+v", r)
+	}
+	fakeUsers(t, &d.c, usersGroup, usersPasswd, usersShadow)
+	req.For = "ann"
+	if r = d.handle(ctx, peer{pid: 7}, req); !r.OK || !strings.Contains(r.Output, "halos power balanced") {
 		t.Errorf("for: from the kiosk: %+v", r)
 	}
 	req.For = ""
 	r = d.handle(ctx, peer{pid: 8, user: "admin", loginUID: "1000"}, req)
 	if !r.OK || !strings.Contains(r.Output, "login uid 1000\nhalos power balanced") {
 		t.Errorf("a login: %+v", r)
+	}
+	if !strings.Contains(records[0], "acct="+hex.EncodeToString([]byte("ann"))) {
+		t.Errorf("display record: %q", records[0])
 	}
 	want := "op=halosd-action acct=" + hex.EncodeToString([]byte("admin")) + " via=local cmd=" +
 		hex.EncodeToString([]byte("power balanced")) + " res=requested"

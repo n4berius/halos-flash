@@ -846,7 +846,17 @@ name, but allows saying halOS runs Halogen.
   an admin read-only, Remove an account) and "Remote access (devices)" (Invite a device, Remove a
   device; the old "Invite a laptop" rows are gone). Rows with two values use `Kind.Then` (the
   editor's second step; the value is `first\x00second`); `Kind.Secret` types without echo, twice,
-  checked with `adminPasswordOK`, and never goes into the preview or onto the screen. Tests:
+  checked with `adminPasswordOK`, and never goes into the preview or onto the screen. Review and
+  audit fixes: demotion is `usermod --lock --expiredate 1970-01-02 --shell nologin` (sshd with PAM
+  lets a key past a locked password, never past an expired account; read accounts are made
+  expired too), then `loginctl terminate-user` (sessions keep wheel; also before `userdel`, which
+  refuses an account with processes; `Config.Loginctl`, "" in tests); the home goes by path alone
+  (an admin made read-only keeps `/var/home/<name>` until removed); halosd takes the kiosk's
+  `for:<name>` only while `accountRole` says admin; the kiosk never offers an `account-*` or
+  `device-invite` change chosen before a sign-in; `apiSettings` blanks "Remove an account" and
+  "Remove a device" (read devices). Left for the owner (audit): `AllowGroups wheel` in sshd,
+  the account's uid stored with each device, `By` recorded, `client-invite` retired or tied to the
+  caller, refusing names that are already groups, a 1-2 s getent cache in `remoteRole`. Tests:
   `accountmgmt_test.go` (`fakeUsers`), `TestInviteScreen`. Not run on freyja or in the VM test.
 - One-question installer (owner's choice, December 2026: the installer asks only which disk to
   erase; encryption: "TPM key now, passphrase at setup", and optional (owner, 2026-12-09)):

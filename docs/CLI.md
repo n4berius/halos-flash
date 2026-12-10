@@ -321,8 +321,12 @@ A new admin cannot sign in until you set its password. halOS changes only the ac
 can manage: users with an id from 1000 to 59999 in the `wheel` group (admins) or in the
 `halos-read` group (read accounts). It does not touch `root`, `halogen` or other system users.
 When you remove an admin or make it read-only, another admin with a password must remain. When
-you remove an account, its devices stop at once, and the home folder of an admin goes too. A
-read-only account cannot become an admin: add a new admin account.
+you remove an account, its devices stop at once, and its home folder goes too. When you make an
+admin read-only, halOS locks its password, expires the account (so SSH keys also stop), removes
+its shell and ends its open sessions. An admin who is signed in on the display and is removed or
+made read-only cannot make more changes. A read-only account cannot become an admin: add a new
+admin account. If you choose an account change on the display before you sign in, the console
+does not offer it after the sign-in: open it again and type it yourself.
 
 ### halosd: how the console makes changes
 
