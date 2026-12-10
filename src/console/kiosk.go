@@ -192,7 +192,7 @@ func (m *model) viewLogin(h int) string {
 		}
 		line := sDim.Render(label) + s
 		if on {
-			line = sAccent.Render("▸ ") + line + sAccent.Render("█")
+			line = sAccent.Render(glyph("▸ ", "> ")) + line + sAccent.Render("█")
 		} else {
 			line = "  " + line
 		}

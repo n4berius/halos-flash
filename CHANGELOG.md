@@ -10,6 +10,27 @@ it promotes.
 
 ## Unreleased
 
+- First-boot setup on the display is readable on real hardware (#256): kernel notices and
+  systemd's "Starting …" lines no longer print over it (only critical kernel messages and failed
+  units reach the display; everything is still in the journal), and the display redraws itself
+  when a step changes and every 30 seconds. AMD USB controllers stay powered, which stops a
+  "Refused to change power state from D0 to D3hot" message about once a second on Strix Halo.
+  The host name and time zone steps work again where hostnamed or timedated refuse the change
+  ("Not allowed to update /etc/hostname", "Access denied"): halos then writes `/etc/hostname` or
+  the `/etc/localtime` link itself and says so. The selected tab and the gauges are readable on
+  the machine's own display (reverse video, plain lines instead of a dot pattern). irqbalance stays,
+  but no longer fills the warnings log with "Cannot change IRQ N affinity: Permission denied" at
+  every boot: those are interrupts the kernel places itself (their setting is read-only), and
+  irqbalance now skips them. A new selftest line `irqbalance` says how many it balances.
+- Live-test fixes for the console and the laptop client (#256): `halos remote <host> api-key`
+  with no `on`/`off` no longer crashes, and a word an action doesn't take (`api-key status`) is
+  refused before anything is asked. The Logs screen no longer shows Halogen's `INFO:` lines and
+  notes in red (its whole log reaches the journal as errors), and they leave the Warnings view.
+  "Halogen is ready" is no longer broadcast with wall over every terminal: the console shows a box
+  for 20 seconds. The Update channel list offers alpha, stable, edge, kernel-next and linux-next
+  (no rc any more). The engine collector's own polls of Halogen (`GET /cache`, `/metrics`,
+  `/health` with a 2xx answer, every few seconds) no longer fill the console's Halogen log or
+  `halos api logs`; the journal still keeps them, and a failed poll still shows.
 - The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
   shows they were built by the release workflow from the commit the release's tag names.

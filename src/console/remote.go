@@ -564,6 +564,19 @@ func runRequest(args []string, in io.Reader, out, errw io.Writer, where string, 
 	if req.Args == nil {
 		req.Args = []string{}
 	}
+	// Check the words here first, before asking anything: halosd checks them again, but a
+	// question about a change that can't happen (api-key with no on or off, api-key status)
+	// read as if it would restart Halogen (a real laptop, December 2026). An action this build
+	// doesn't know (a newer machine) goes to halosd as it is.
+	if a, ok := actions()[req.Action]; ok {
+		if err := checkArgs(req.Action, a, req.Args); err != nil {
+			fmt.Fprintln(errw, "halos:", err)
+			if len(a.args) > 0 && a.data == nil {
+				fmt.Fprintf(errw, "Its value now: halos %s settings (or status).\n", map[bool]string{true: "do", false: "remote " + where}[where == "this machine"])
+			}
+			return 2
+		}
+	}
 	if !readAction(req.Action) && req.Action != "list" && !yes {
 		fmt.Fprintf(out, "On %s: %s\n", where, describe(req))
 		if e := effect(req); e != "" {

@@ -94,7 +94,7 @@ name, but allows saying halOS runs Halogen.
   one line in `/run/issue.d/50-halos.issue` for the console login screen (agetty's `\4` fills
   in the IPv4 address; `agetty --reload` redraws on a change), the same with the hostname plus
   `halos version`'s channel/staged/rollback lines (cached 10 min) in `/run/motd.d/50-halos`
-  for SSH, and one `wall` per boot when `/health` first answers. It reads as halogen with
+  for SSH (no `wall` since #256: it printed over the console; the console shows a 20 s "Halogen is ready" box, `readyBox`). It reads as halogen with
   `setpriv` and `systemctl --user` on `/run/user/970`, not `runuser` or `--machine=halogen@.host`:
   both of those open a full PAM login (logind session, lastlog write, journal lines), far too much
   every 30 s. When `/health` answers it asks the service manager nothing else. Every run it also runs
@@ -488,6 +488,33 @@ name, but allows saying halOS runs Halogen.
   built with gcc and pam-devel in the console stage, 0700): stdin `<user>\0<password>\0`, PAM
   service `halos-console` (`/etc/pam.d`, system-auth), then wheel membership; exit 0 ok, 1 wrong,
   2 not wheel, 3 error. Selftest `kiosk`.
+  The real display (#256, freyja's first boot with setup): kernel notices and systemd's status
+  lines were drawn over setup and the boxes stacked. `sysctl.d/60-halos.conf` has `kernel.printk
+  = 3 4 1 3` (only critical and worse on the console), `system.conf.d/60-halos.conf`
+  `ShowStatus=error` (status lines only for failed units; the serial logs of the VM test lost
+  them too), `udev/rules.d/70-halos-usb-power.rules` keeps AMD xHCI controllers (class 0c0330) at
+  `power/control=on` at add and bind (freyja's c4:00.3 logged "Refused to change power state from
+  D0 to D3hot" every second; that it is xHCI and the rule stops it: freyja), and the kiosk sends
+  `tea.ClearScreen` when the setup step changes and on the first system tick 30 s after the last
+  redraw (`Update` wraps `update`, `repaint`). On `TERM=linux` (`vt` in view.go, the kiosk's unit
+  sets it) the selected tab is reverse video (bold black on the accent was dark grey on blue),
+  a bar's empty part `─` in the dim colour (`░` is a dot pattern in the console font, the border
+  grey is black in 16 colours), corners square and the pointer `>`; tests force `vt = false`.
+  irqbalance stays (owner): on freyja it failed on 32 IRQs at start ("Permission denied", then
+  "now unmanaged"): kernel-managed interrupts (one per CPU thread), whose `smp_affinity` the
+  kernel creates 0444 (`irq_can_set_affinity_usr`), and Fedora's unit (`CapabilityBoundingSet=
+  CAP_SETPCAP`, `PrivateUsers`) has no DAC override; not halOS's hardening, stock Fedora 1.9.5 does
+  the same (upstream 2804ba1, unreleased, made it a debug line). `irqbalance.service.d/10-halos.conf`:
+  `ExecStartPre=-+/usr/libexec/halos/irqbalance-bans` (root) writes `/run/irqbalance/halos-bans.env`,
+  `HALOS_IRQ_BANS="--banirq=<n> ..."` for every IRQ whose file has no owner-write bit (the mode, not
+  `access()`), read by `EnvironmentFile=-` and put on ExecStart (Fedora's `irqbalance.env` empties
+  `IRQBALANCE_ARGS`); not `--policyscript`: Fedora's policy lets `irqbalance_t` run no shell and only
+  scripts under `/usr/libexec/irqbalance` (`irqbalance_unconfined_script_exec_t`). A managed IRQ that
+  appears after irqbalance started isn't banned (the selftest WARNs then). `tests/irqbalance-bans.sh`; the VM test's `IRQB` needs irqbalance active and no `Cannot change IRQ` since boot. Selftest `irqbalance` (counts both kinds, WARNs on a
+  `Cannot change IRQ` since it started). Logs: a container's stderr (`CONTAINER_NAME`, or a `970/` unit) reaches the
+  journal at priority 3 whatever it says, so `stderrLevel` takes the line's own level word
+  (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered. `isPoll` (sources.go) leaves the collector's own polls out of the console's log views and `halos api logs` (a `970/` unit, `GET|HEAD /cache|/metrics|/health` answered 2xx: every client comes from the same bridge address, so only the path tells them apart; `/v1/models` stays, real clients ask it; a second `/metrics` reader answered 2xx is hidden too). Since the collector polls about twice a second, `journalTail` asks journalctl for 20 times the lines wanted (at most 10,000), keeps the last N shown, and `followJournal` follows from its last `__CURSOR` (`-f --no-tail --after-cursor`; without a cursor, the old `-n N -f`); `halos api logs` uses it too.
+  `halos remote`/`halos do` run `checkArgs` before asking (a bare `api-key` crashed `effect`).
   Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
   [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`
   (stdio JSON-RPC 2.0, protocol versions 2025-11-25 back to 2024-11-05, the client's if known;
@@ -709,7 +736,15 @@ name, but allows saying halOS runs Halogen.
 - Host settings (owner's end state: everything from the console; linux-next): `halos hostname
   [<name>]` (`hostnamectl hostname`, lower-cased; labels of a-z0-9 and dashes, 63 characters, not
   digits only, not localhost), `halos timezone [<Area/City>|list [<start>]]` (`timedatectl
-  set-timezone`, the name must be a file under `/usr/share/zoneinfo`) and `halos network
+  set-timezone`, the name must be a file under `/usr/share/zoneinfo` starting `TZif`; shown from
+  the `/etc/localtime` link first). Both run `restorecon` on `/etc/hostname`/`/etc/localtime`
+  first, and when the daemon is refused for rights (`refusedByRights`: access denied, not allowed,
+  permission denied, read-only; any other refusal stands) halos writes `/etc/hostname`
+  (`writeReplace`, which now fsyncs the file and folder) plus `hostnamectl --transient hostname`,
+  or links `/etc/localtime` (`../usr/share/zoneinfo/<zone>`, a temporary name of its own renamed
+  over it), relabels and says why (#256: on freyja after Anaconda's bootc install hostnamed said
+  "Not allowed to update /etc/hostname" and timedated "Access denied"; cause not established,
+  the AVC check is the owner's). Hooks `HALOS_LOCALTIME`, `HALOS_RESTORECON`. And `halos network
   [dhcp|static <addr>/<prefix> <gateway> [<dns>,...]] [--device <dev>] [--yes]`
   (`src/console/hostcmd.go`; hooks `HALOS_HOSTNAMECTL`, `_TIMEDATECTL`, `_NMCLI`, `_HOSTNAME_FILE`,
   `_ZONEINFO`, `_PROC_NET`, `_NET_WAIT_MS`). network changes the IPv4 settings of the active

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -28,8 +29,38 @@ var (
 	sTitle  = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
 )
 
+// vt: the Linux text console (TERM=linux: the machine's display, halos-kiosk.service). It has
+// 16 colours and a font of a few hundred characters: a light shade (░) shows as a dot pattern,
+// and bold black text on the accent colour (the selected tab) came out dark grey on blue, hard to
+// read (a real machine's display, December 2026). There the console uses reverse video for what
+// is selected, plain lines for a bar's empty part, square corners and ">" for the pointer.
+var vt = os.Getenv("TERM") == "linux"
+
+// glyph: fancy outside the text console, plain on it.
+func glyph(fancy, plain string) string {
+	if vt {
+		return plain
+	}
+	return fancy
+}
+
+// sSelected: a selected tab or range.
+func sSelected() lipgloss.Style {
+	if vt {
+		return lipgloss.NewStyle().Reverse(true).Bold(true)
+	}
+	return lipgloss.NewStyle().Background(cAccent).Foreground(lipgloss.Color("#0B1220")).Bold(true)
+}
+
+func boxBorder() lipgloss.Border {
+	if vt {
+		return lipgloss.NormalBorder()
+	}
+	return lipgloss.RoundedBorder()
+}
+
 func (m *model) titleBar() string {
-	left := sTitle.Render(" halOS ") + sDim.Render("▸ ") + sBold.Render(m.host)
+	left := sTitle.Render(" halOS ") + sDim.Render(glyph("▸ ", "> ")) + sBold.Render(m.host)
 	if m.endpoint != "" {
 		left += sDim.Render("  " + m.endpoint)
 	}
@@ -37,15 +68,14 @@ func (m *model) titleBar() string {
 	for i, n := range screenNames {
 		label := fmt.Sprintf(" %d %s ", i+1, n)
 		if i == m.screen {
-			tabs = append(tabs, lipgloss.NewStyle().Background(cAccent).Foreground(lipgloss.Color("#0B1220")).Bold(true).Render(label))
+			tabs = append(tabs, sSelected().Render(label))
 		} else {
 			tabs = append(tabs, sDim.Render(label))
 		}
 	}
 	right := strings.Join(tabs, "") + " " + sDim.Render(m.now().Format("15:04:05")) + " "
 	if lipgloss.Width(right) > m.w-12 { // narrow: only the screen shown, with its number
-		right = lipgloss.NewStyle().Background(cAccent).Foreground(lipgloss.Color("#0B1220")).Bold(true).
-			Render(fmt.Sprintf(" %d/%d %s ", m.screen+1, screens, screenNames[m.screen])) + " "
+		right = sSelected().Render(fmt.Sprintf(" %d/%d %s ", m.screen+1, screens, screenNames[m.screen])) + " "
 	}
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
@@ -99,7 +129,7 @@ func (m *model) footer() string {
 
 // panel draws a titled box exactly w cells wide (borders included) with body inside.
 func panel(title, body string, w, h int) string {
-	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(cBorder).
+	st := lipgloss.NewStyle().Border(boxBorder()).BorderForeground(cBorder).
 		Padding(0, 1).Width(w)
 	if h > 0 {
 		st = st.Height(h).MaxHeight(h)
@@ -114,8 +144,8 @@ func panel(title, body string, w, h int) string {
 	parts := strings.SplitN(box, "\n", 2)
 	if len(parts) == 2 && inner > 4 {
 		t := " " + cut(title, inner-2) + " "
-		top := lipgloss.NewStyle().Foreground(cBorder).Render("╭─") + sTitle.Render(t) +
-			lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("─", max(0, w-3-lipgloss.Width(t)))+"╮")
+		top := lipgloss.NewStyle().Foreground(cBorder).Render(glyph("╭─", "┌─")) + sTitle.Render(t) +
+			lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("─", max(0, w-3-lipgloss.Width(t)))+glyph("╮", "┐"))
 		box = top + "\n" + parts[1]
 	}
 	return box
@@ -137,8 +167,12 @@ func bar(pct float64, w int) string {
 	} else if pct > 75 {
 		col = cWarn
 	}
+	empty := cBorder
+	if vt {
+		empty = cDim // the border's grey is black among the text console's 16 colours
+	}
 	return lipgloss.NewStyle().Foreground(col).Render(strings.Repeat("█", n)) +
-		lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("░", w-n))
+		lipgloss.NewStyle().Foreground(empty).Render(strings.Repeat(glyph("░", "─"), w-n))
 }
 
 var sparks = []rune("▁▂▃▄▅▆▇█")

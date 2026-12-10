@@ -1,0 +1,7 @@
+# halOS: the machine's AMD USB (xHCI) controllers stay powered (runtime power management off).
+# On a Strix Halo machine one of them refused every try to sleep, and the kernel logged
+# "Refused to change power state from D0 to D3hot" about once a second, into the journal and over
+# the display. A server's idle USB controller saves well under a watt asleep. The xhci driver turns
+# runtime power management on for AMD controllers when it binds, so the rule runs at bind as well
+# as at add.
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x1022", ATTR{class}=="0x0c0330", ATTR{power/control}="on"

@@ -112,6 +112,7 @@ type osEnv struct {
 	acmeWait, httpsNap                                                     time.Duration // https: Let's Encrypt's wait; one pause between tries
 	u                                                                      unlockEnv
 	hostnamectl, timedatectl, nmcli, ipCmd, hostFile, zoneinfo, procNet    string        // host settings (hostcmd.go)
+	localtime, restorecon                                                  string        // the time zone's link; SELinux relabel (hostcmd.go)
 	netWait, netNap                                                        time.Duration // network: how long the gateway may take; one pause
 	eng                                                                    engineEnv     // the engine commands (enginecmd.go)
 	feat                                                                   featureEnv    // records, cache, web-search (featurecmd.go)
@@ -182,6 +183,8 @@ func osHooks() osEnv {
 	e.ipCmd = hook("HALOS_IP", "ip")
 	e.hostFile = hook("HALOS_HOSTNAME_FILE", "/etc/hostname")
 	e.zoneinfo = hook("HALOS_ZONEINFO", "/usr/share/zoneinfo")
+	e.localtime = hook("HALOS_LOCALTIME", "/etc/localtime")
+	e.restorecon = hook("HALOS_RESTORECON", "restorecon")
 	e.procNet = hook("HALOS_PROC_NET", "/proc/net")
 	e.netWait, e.netNap = 30*time.Second, 500*time.Millisecond
 	if n, err := strconv.Atoi(hook("HALOS_NET_WAIT_MS", "")); err == nil && n >= 0 { // the tests don't wait
@@ -1331,6 +1334,9 @@ func writeReplace(path string, b []byte) error {
 	if err == nil {
 		err = f.Chmod(0o644)
 	}
+	if err == nil {
+		err = f.Sync() // a power cut right after must not leave an empty file
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -1339,8 +1345,13 @@ func writeReplace(path string, b []byte) error {
 	}
 	if err != nil {
 		os.Remove(f.Name())
+		return err
 	}
-	return err
+	if d, derr := os.Open(filepath.Dir(path)); derr == nil { // the rename itself, on disk
+		d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 func (r *osRun) historyCmd() {
