@@ -97,7 +97,8 @@ func (m *model) footer() string {
 	}
 	if m.screen == screenSettings && m.hsView != nil && m.edit == nil {
 		k := map[int]string{
-			hsFlash:    " ↑↓ select  Enter choose  ? help  Esc back",
+			hsFlash:    " ↑↓ select  Enter choose or download  x stop download  ? help  Esc back",
+			hsPulls:    " ↑↓ select  x stop  r reread  ? help  Enter/Esc back",
 			hsDrafter:  " ↑↓ select  Enter/←→ change  ? help  Esc back",
 			hsNPU:      " ↑↓ select  Space tick  d default list  Enter done  ? help  Esc back",
 			hsProfiles: " ↑↓ select  Enter load/save as  D delete  ? help  Esc back",
@@ -106,6 +107,12 @@ func (m *model) footer() string {
 		}[m.hsView.kind]
 		if m.hsView.typing {
 			k = " Typing a name: Enter keeps it, Esc cancels."
+			if m.hsView.kind == hsNPU {
+				k = " Typing a repository: Enter asks before it downloads, Esc cancels."
+			}
+		}
+		if m.hsView.ask != nil {
+			k = " Enter or y: yes   any other key: no"
 		}
 		return sDim.Render(cut(k, m.w))
 	}

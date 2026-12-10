@@ -15,6 +15,15 @@ it promotes.
   installer asks "Encrypt the disk?" also without a TPM (then the disk asks for its passphrase
   at each boot). The boot menu password is now a recommended step that you can skip, and setup
   does not ask for it on a disk that isn't encrypted.
+- One settings screen, and downloads that never hold it (#266): `sudo halos settings` now opens
+  the console's Settings screen instead of the old screen of its own (`--editor` stays). There,
+  Enter on a checkpoint that isn't downloaded yet downloads it, and NPU models can download your
+  own NPU checkpoint by its Hugging Face repository. Every download (also `halos flash pull` and
+  `halos model pull`) runs in the background as a service of the `halogen` user: Halogen keeps
+  serving, Ctrl-C only stops watching, `--detach` returns at once, and the console and the
+  command can be closed. `sudo halos pulls` lists the downloads, `pulls follow` watches one again
+  and `pulls stop` stops one (what it downloaded is kept for the next try); the Settings screen
+  shows them under Downloads, with the size so far, and `x` stops one.
 - Console fixes from the linux-next review (#261): a long word of wide characters (such as
   Chinese) in a setting no longer crashes the console; values of `halogen.env` lines that halOS
   ignores are hidden, since they may hold a key; `r` on Overview no longer adds a background
