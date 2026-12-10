@@ -431,7 +431,17 @@ name, but allows saying halOS runs Halogen.
   (the same checks as settings-tui's `value_ok` and `Kind.check`, lengths in characters; RE2 has
   no look-ahead, so `(?!.*(X)).{a,b}` is checked as "no X, a to b characters", and the Go test
   fails on any other form it can't compile), `locked.env`, and halogen.env names that are ignored. Enter opens a pick list or a
-  typed value; an accepted value goes into `m.preview` only. History (`history.go`,
+  typed value; an accepted value goes into `m.preview` only. The model group (`halsetup.go`,
+  `halsetupview.go`; owner asked it to act like settings-tui): Flash checkpoint by family and
+  author, draft heads, NPU checklist, saved settings, `?` help, from `halos settings --state`
+  (`setupstate.go`: JSON of settings-tui's state plus halogen.env, its sha256 and up to 50
+  profiles, read as halogen; the flash catalogue and npu-models.list from /usr). Option edits and
+  model changes wait (`m.preview`, `m.hs`); `S` reviews them and sends halosd's `settings-save`
+  (the change set as one JSON argument, `changesOK` checks it, stdin to `halos settings
+  --apply`, which refuses a stale env sha and a checkpoint not on disk and then runs
+  `applyChoices`: one restart; the journal/audit line names settings, never values). The
+  30 s refresh rereads only the list; Settings entry, `r` and a save reread the state too.
+  History (`history.go`,
   `healthview.go`): `halos collect` is `halos-history.service` (DynamicUser, its StateDirectory
   `/var/lib/private/halos-history` only, no network, `ProtectProc=invisible` but not
   `ProcSubset=pid`, which hides /proc/stat, nor `PrivateNetwork`, which would hide the host's
