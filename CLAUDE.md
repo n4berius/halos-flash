@@ -504,7 +504,7 @@ name, but allows saying halOS runs Halogen.
   denied", ~30 IRQs then "unmanaged"), cause not established; unmeasured, put back if a bench
   shows a difference. Logs: a container's stderr (`CONTAINER_NAME`, or a `970/` unit) reaches the
   journal at priority 3 whatever it says, so `stderrLevel` takes the line's own level word
-  (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered.
+  (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered. `isPoll` (sources.go) leaves the collector's own polls out of the console's log views and `halos api logs` (a `970/` unit, `GET|HEAD /cache|/metrics|/health` answered 2xx: every client comes from the same bridge address, so only the path tells them apart; `/v1/models` stays, real clients ask it).
   `halos remote`/`halos do` run `checkArgs` before asking (a bare `api-key` crashed `effect`).
   Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
   [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`

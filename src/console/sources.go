@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -841,6 +842,16 @@ func parseJournal(line []byte) (LogLine, bool) {
 	return l, true
 }
 
+// pollLine: one of the engine collector's own polls in Halogen's access log (`"GET /cache
+// HTTP/1.1" 200`, every few seconds; also /metrics and /health). Every client reaches Halogen
+// through the same bridge address, so only the path and a 2xx answer tell them apart; the
+// console's log views leave these out (the journal keeps them). A failed poll still shows.
+var pollLine = regexp.MustCompile(`"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`)
+
+func isPoll(l LogLine) bool {
+	return strings.HasPrefix(l.Unit, "970/") && pollLine.MatchString(l.Text)
+}
+
 // stderrLevel: a container's (Halogen's) standard error reaches the journal as errors
 // (priority 3) whatever it says, and Halogen writes its whole log there, so the Logs screen
 // showed uvicorn's "INFO:" lines and plain notes in red (a real machine, December 2026). The
@@ -876,7 +887,7 @@ func followJournal(ctx context.Context, c Config, src LogSource, n int, out chan
 	}
 	warnings := slices.Contains(src.Args, "--priority=warning")
 	eachLine(stdout, 1<<20, func(b []byte) {
-		if l, ok := parseJournal(b); ok && (!warnings || l.Priority <= 4) { // stderrLevel may have lowered it
+		if l, ok := parseJournal(b); ok && (!warnings || l.Priority <= 4) && !isPoll(l) { // stderrLevel may have lowered it
 			select {
 			case out <- l:
 			case <-ctx.Done():

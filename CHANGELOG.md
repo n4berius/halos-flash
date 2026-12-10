@@ -27,7 +27,9 @@ it promotes.
   notes in red (its whole log reaches the journal as errors), and they leave the Warnings view.
   "Halogen is ready" is no longer broadcast with wall over every terminal: the console shows a box
   for 20 seconds. The Update channel list offers alpha, stable, edge, kernel-next and linux-next
-  (no rc any more).
+  (no rc any more). The engine collector's own polls of Halogen (`GET /cache`, `/metrics`,
+  `/health` with a 2xx answer, every few seconds) no longer fill the console's Halogen log or
+  `halos api logs`; the journal still keeps them, and a failed poll still shows.
 - The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
   shows they were built by the release workflow from the commit the release's tag names.

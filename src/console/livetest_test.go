@@ -85,3 +85,21 @@ func TestReadyBox(t *testing.T) {
 		t.Fatal("still there after 20 s")
 	}
 }
+
+func TestCollectorPollsHidden(t *testing.T) {
+	poll := LogLine{Unit: "970/halogen.service", Text: `INFO:     10.89.0.1:41234 - "GET /cache HTTP/1.1" 200 OK`}
+	if !isPoll(poll) {
+		t.Fatal("the collector's /cache poll shows")
+	}
+	for _, l := range []LogLine{
+		{Unit: "970/halogen.service", Text: `INFO:     10.89.0.1:41234 - "POST /v1/chat/completions HTTP/1.1" 200 OK`},
+		{Unit: "970/halogen.service", Text: `INFO:     10.89.0.1:41234 - "GET /v1/models HTTP/1.1" 200 OK`},
+		{Unit: "970/halogen.service", Text: `INFO:     10.89.0.1:41234 - "GET /cache HTTP/1.1" 500 Internal Server Error`},
+		{Unit: "970/halogen.service", Text: `INFO:     10.89.0.1:41234 - "GET /cachex HTTP/1.1" 200 OK`},
+		{Unit: "sshd.service", Text: `"GET /cache HTTP/1.1" 200`},
+	} {
+		if isPoll(l) {
+			t.Fatalf("hidden: %+v", l)
+		}
+	}
+}
