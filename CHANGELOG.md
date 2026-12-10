@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- First-boot setup on the display is readable on real hardware (#PR): kernel notices and
+- First-boot setup on the display is readable on real hardware (#256): kernel notices and
   systemd's "Starting …" lines no longer print over it (only critical kernel messages and failed
   units reach the display; everything is still in the journal), and the display redraws itself
   when a step changes and every 30 seconds. AMD USB controllers stay powered, which stops a
