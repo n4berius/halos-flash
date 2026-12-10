@@ -70,7 +70,7 @@ func TestOSHooksUnderSudo(t *testing.T) {
 		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS",
 		"HALOS_SSH_UNLOCK", "HALOS_TANG_UNLOCK", "HALOGEN_DEV", "HALOS_SSHD_DROPIN", "HALOGEN_STATE_DIR", "HALOGEN_CONFIGS_DIR",
 		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS", "HALOS_LOCK_DIR",
-		"HALOS_HOSTNAMECTL", "HALOS_TIMEDATECTL", "HALOS_NMCLI", "HALOS_HOSTNAME_FILE", "HALOS_ZONEINFO", "HALOS_PROC_NET", "HALOS_NET_WAIT_MS"} {
+		"HALOS_HOSTNAMECTL", "HALOS_TIMEDATECTL", "HALOS_NMCLI", "HALOS_HOSTNAME_FILE", "HALOS_ZONEINFO", "HALOS_PROC_NET", "HALOS_NET_WAIT_MS", "HALOS_LOCALTIME", "HALOS_RESTORECON"} {
 		t.Setenv(k, "/tmp/hook")
 	}
 	t.Setenv("HALOS_FAKE_UID", "4242")
@@ -96,7 +96,8 @@ func TestOSHooksUnderSudo(t *testing.T) {
 		t.Fatalf("an https hook was taken under sudo: %+v", e)
 	}
 	if e.hostnamectl != "hostnamectl" || e.timedatectl != "timedatectl" || e.nmcli != "nmcli" || e.hostFile != "/etc/hostname" ||
-		e.zoneinfo != "/usr/share/zoneinfo" || e.procNet != "/proc/net" || e.netWait != 30*time.Second {
+		e.zoneinfo != "/usr/share/zoneinfo" || e.procNet != "/proc/net" || e.netWait != 30*time.Second ||
+		e.localtime != "/etc/localtime" || e.restorecon != "restorecon" {
 		t.Fatalf("a host-settings hook was taken under sudo: %+v", e)
 	}
 }

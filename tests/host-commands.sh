@@ -11,7 +11,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 . "$repo/tests/halos-bin.sh"
 halos_bin || exit 0
 ctl="$HALOS_BIN"
-mkdir -p "$work/bin" "$work/net" "$work/zoneinfo/Europe"
+mkdir -p "$work/bin" "$work/net" "$work/zoneinfo/Europe" "$work/etc"
 export FAKE="$work"
 f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
 fail() { echo "FAIL: $*"; [ ! -f "$work/out" ] || cat "$work/out"; exit 1; }
@@ -21,11 +21,13 @@ f hostnamectl 'echo "hostnamectl $*" >> "$FAKE/log"
 [ -z "${FAKE_HOSTNAMECTL_FAILS:-}" ] || { echo "Failed to set static hostname: Access denied" >&2; exit 1; }
 [ "$1" = hostname ] && echo "$2" > "$FAKE/hostname"'
 f timedatectl 'echo "timedatectl $*" >> "$FAKE/log"
+[ -z "${FAKE_TIMEDATECTL_FAILS:-}" ] || [ "$1" != set-timezone ] || { echo "Failed to set time zone: Access denied" >&2; exit 1; }
 case "$1" in
   show) case "$3" in Timezone) cat "$FAKE/tz" ;; NTPSynchronized) echo yes ;; esac ;;
   list-timezones) printf "Europe/Berlin\nEurope/London\nUTC\n" ;;
   set-timezone) echo "$2" > "$FAKE/tz" ;;
 esac'
+f restorecon 'echo "restorecon $*" >> "$FAKE/log"'
 # NetworkManager: one connection on enp1s0, its settings in $FAKE/nm (key=value). connection up
 # makes the gateway answer (a complete ARP entry) unless FAKE_NO_GW is set, and writes the route.
 f nmcli 'echo "nmcli $*" >> "$FAKE/log"
@@ -73,7 +75,7 @@ reset_nm() {
 }
 echo old-name > "$work/hostname"; echo UTC > "$work/tz"; : > "$work/zoneinfo/Europe/Berlin"; : > "$work/zoneinfo/UTC"
 export PATH="$work/bin:$PATH" HALOS_HISTORY="$work/history" SUDO_USER=owner \
-  HALOS_HOSTNAME_FILE="$work/hostname" HALOS_ZONEINFO="$work/zoneinfo" HALOS_PROC_NET="$work/net" HALOS_NET_WAIT_MS=300
+  HALOS_HOSTNAME_FILE="$work/hostname" HALOS_ZONEINFO="$work/zoneinfo" HALOS_LOCALTIME="$work/etc/localtime" HALOS_PROC_NET="$work/net" HALOS_NET_WAIT_MS=300
 reset_nm
 
 # --- hostname ---
@@ -100,8 +102,23 @@ done
 "$ctl" hostname ai-box > "$work/out" 2>&1 || fail "back to ai-box"
 unset HALOS_UPS_CONF HALOS_TANG_RECORD HALOS_SEARCH_CONF
 ok "hostname"
-FAKE_HOSTNAMECTL_FAILS=1 "$ctl" hostname other > "$work/out" 2>&1 && fail "a hostnamectl failure fails"
+# hostnamed refuses (a real machine: "Not allowed to update /etc/hostname"): halos writes the file
+# itself, labels it again and still says why.
+: > "$work/log"
+FAKE_HOSTNAMECTL_FAILS=1 "$ctl" hostname other > "$work/out" 2>&1 || fail "a hostnamectl refusal falls back to writing the file"
+[ "$(cat "$work/hostname")" = other ] || fail "the file has the new name"
 grep -q 'Access denied' "$work/out" || fail "hostnamectl's reason is shown"
+grep -q "^restorecon $work/hostname\$" "$work/log" || fail "the file is labelled again"
+grep -q 'hostnamectl --transient hostname other' "$work/log" || fail "the running name is set too"
+grep -q 'hostname  ai-box -> other' "$work/history" || fail "the fallback is in the history"
+# Neither works: nothing changes, and both reasons are said.
+mkdir "$work/ro"; echo other > "$work/ro/hostname"; chmod 555 "$work/ro"
+if [ "$(id -u)" != 0 ]; then
+  FAKE_HOSTNAMECTL_FAILS=1 HALOS_HOSTNAME_FILE="$work/ro/hostname" "$ctl" hostname third > "$work/out" 2>&1 && fail "both failing fails"
+  grep -q 'nothing changed' "$work/out" && grep -q 'Access denied' "$work/out" || fail "both reasons are said"
+fi
+chmod 755 "$work/ro"
+"$ctl" hostname ai-box > "$work/out" 2>&1 || fail "back to ai-box"
 
 # --- timezone ---
 "$ctl" timezone > "$work/out" && grep -q '^Time zone: UTC' "$work/out" && grep -q 'synchronised' "$work/out" || fail "timezone shows the zone"
@@ -110,6 +127,13 @@ grep -q 'Access denied' "$work/out" || fail "hostnamectl's reason is shown"
 for bad in Europe/Nowhere ../etc/passwd 'Europe/../../x' 'Europe Berlin' -UTC; do
   if "$ctl" timezone "$bad" > "$work/out" 2>&1; then fail "timezone took $bad"; fi
 done
+# timedated refuses (a real machine: "Access denied"): halos points the link at the zone itself.
+: > "$work/log"
+FAKE_TIMEDATECTL_FAILS=1 "$ctl" timezone UTC > "$work/out" 2>&1 || fail "a timedatectl refusal falls back to the link"
+[ "$(readlink "$work/etc/localtime")" = ../zoneinfo/UTC ] || fail "the link points at the zone: $(readlink "$work/etc/localtime")"
+grep -q 'Access denied' "$work/out" || fail "timedatectl's reason is shown"
+grep -q "^restorecon $work/etc/localtime\$" "$work/log" || fail "the link is labelled again"
+[ -z "$(find "$work/etc" -name '.#*')" ] || fail "no temporary link is left"
 ok "timezone"
 
 # --- network ---

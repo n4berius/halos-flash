@@ -10,6 +10,14 @@ it promotes.
 
 ## Unreleased
 
+- First-boot setup on the display is readable on real hardware (#PR): kernel notices and
+  systemd's "Starting …" lines no longer print over it (only critical kernel messages and failed
+  units reach the display; everything is still in the journal), and the display redraws itself
+  when a step changes and every 30 seconds. AMD USB controllers stay powered, which stops a
+  "Refused to change power state from D0 to D3hot" message about once a second on Strix Halo.
+  The host name and time zone steps work again where hostnamed or timedated refuse the change
+  ("Not allowed to update /etc/hostname", "Access denied"): halos then writes `/etc/hostname` or
+  the `/etc/localtime` link itself and says so.
 - The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
   shows they were built by the release workflow from the commit the release's tag names.

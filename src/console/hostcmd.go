@@ -73,8 +73,9 @@ func (r *osRun) hostnameCmd(words []string) {
 		r.say("Already %s.", want)
 		return
 	}
-	if err := quietOut(r, r.hostnamectl, "hostname", want); err != nil {
-		r.die("hostnamectl refused it, so nothing changed: %v", err)
+	r.relabel(r.hostFile) // a wrong SELinux label here makes hostnamed refuse (see setHostName)
+	if err := r.setHostName(want); err != nil {
+		r.die("%v", err)
 	}
 	r.record("hostname", or(now, "-"), want)
 	r.say("Host name: %s.", want)
@@ -163,6 +164,75 @@ func quietOut(r *osRun, name string, args ...string) error {
 	return err
 }
 
+// setHostName asks hostnamed first, as every other tool does. On the first real machine with
+// first-boot setup (December 2026, Fedora 45, installed by Anaconda's bootc install) hostnamed
+// refused with "Not allowed to update /etc/hostname" (Red Hat knows of such an install leaving
+// files there that SELinux keeps hostnamed from replacing). halos runs as root, so it then writes
+// /etc/hostname itself, as hostnamed would (a new file renamed over the old, labelled again), and
+// sets the running name through hostnamed's transient name, which needs no file.
+func (r *osRun) setHostName(want string) error {
+	err := quietOut(r, r.hostnamectl, "hostname", want)
+	if err == nil {
+		return nil
+	}
+	if werr := writeReplace(r.hostFile, []byte(want+"\n")); werr != nil {
+		return fmt.Errorf("hostnamectl refused it (%v), and writing %s failed too (%v), so nothing changed", err, r.hostFile, werr)
+	}
+	r.relabel(r.hostFile)
+	r.say("Note: hostnamectl refused it (%v), so halos wrote %s itself.", err, r.hostFile)
+	if terr := quietOut(r, r.hostnamectl, "--transient", "hostname", want); terr != nil {
+		r.say("The running name changes at the next restart (hostnamectl refused that too: %v).", terr)
+	}
+	return nil
+}
+
+// setTimeZone asks timedated first; when it refuses (the same machine said "Access denied"),
+// halos points /etc/localtime at the zone itself, as timedated does: a new link renamed over the
+// old one, labelled again. Programs see the new zone at their next time lookup; the clock doesn't
+// move.
+func (r *osRun) setTimeZone(want string) error {
+	err := quietOut(r, r.timedatectl, "set-timezone", want)
+	if err == nil {
+		return nil
+	}
+	if lerr := r.linkZone(want); lerr != nil {
+		return fmt.Errorf("timedatectl refused it (%v), and pointing %s at the zone failed too (%v), so nothing changed", err, r.localtime, lerr)
+	}
+	r.relabel(r.localtime)
+	r.say("Note: timedatectl refused it (%v), so halos pointed %s at the zone itself.", err, r.localtime)
+	return nil
+}
+
+func (r *osRun) linkZone(want string) error {
+	dir := filepath.Dir(r.localtime)
+	target, err := filepath.Rel(dir, filepath.Join(r.zoneinfo, want)) // ../usr/share/zoneinfo/<zone>
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, ".#"+filepath.Base(r.localtime)+".halos")
+	os.Remove(tmp)
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, r.localtime); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// relabel gives a file in /etc its SELinux label back (restorecon; it doesn't follow a link).
+// Quietly nothing when restorecon or the file isn't there: the step that follows says what failed.
+func (r *osRun) relabel(path string) {
+	if _, err := os.Lstat(path); err != nil {
+		return
+	}
+	if _, err := exec.LookPath(r.restorecon); err != nil {
+		return
+	}
+	_ = exec.Command(r.restorecon, path).Run()
+}
+
 // --- time zone --------------------------------------------------------------------------------
 
 func (r *osRun) timezoneCmd(words []string) {
@@ -212,8 +282,9 @@ func (r *osRun) timezoneCmd(words []string) {
 		r.say("Already %s.", want)
 		return
 	}
-	if err := quietOut(r, r.timedatectl, "set-timezone", want); err != nil {
-		r.die("timedatectl refused it, so nothing changed: %v", err)
+	r.relabel(r.localtime)
+	if err := r.setTimeZone(want); err != nil {
+		r.die("%v", err)
 	}
 	r.record("timezone", or(now, "-"), want)
 	r.say("Time zone: %s. The clock itself doesn't move; times on the screen and in logs now show in it.", want)

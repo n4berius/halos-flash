@@ -24,7 +24,8 @@ const (
 var screenNames = []string{"Overview", "Engine", "Logs", "Health", "Settings"}
 
 const (
-	sysEvery = 2 * time.Second
+	sysEvery     = 2 * time.Second
+	kioskRepaint = 30 * time.Second // the display's full redraw (Update)
 	// Halogen's units and settings are read directly (no audited halos run), every 30 s.
 	// bootc status runs under the os-update audit key, so only at start and on r.
 	statusEvery = 30 * time.Second
@@ -104,6 +105,7 @@ type model struct {
 	applying   string // the request halosd is carrying out, if any
 	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
 
+	repainted time.Time // the display's last full redraw (Update)
 	kiosk     bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
 	signedIn  string    // the admin signed in on the display
 	lastKey   time.Time // the last key while signed in
@@ -275,7 +277,43 @@ func push(h []float64, v float64) []float64 {
 	return h
 }
 
+// Update is update plus the display's full repaints. On the machine's display (tty1) the console
+// shares the screen with whatever the kernel and systemd still write there (a message that gets
+// past the console's log level, systemd's status lines while the machine is still starting). The
+// renderer redraws only the lines it thinks changed, so such a line left boxes drawn half over
+// each other (seen on a real machine at first-boot setup). The kiosk clears and redraws the whole
+// screen when a setup step changes and every 30 seconds; Ctrl-L does it at once.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	before := m.shownStep()
+	next, cmd := m.update(msg)
+	if m.repaint(before, msg) {
+		return next, tea.Batch(cmd, tea.ClearScreen)
+	}
+	return next, cmd
+}
+
+// repaint: whether the kiosk redraws the whole screen after msg (before: the setup step showing
+// before it). It notes the time of the redraw.
+func (m *model) repaint(before int, msg tea.Msg) bool {
+	if !m.kiosk {
+		return false
+	}
+	if _, tick := msg.(sysTick); m.shownStep() != before || tick && m.now().Sub(m.repainted) >= kioskRepaint {
+		m.repainted = m.now()
+		return true
+	}
+	return false
+}
+
+// shownStep: the setup step showing, or -1 when setup isn't on the screen.
+func (m *model) shownStep() int {
+	if m.setup == nil {
+		return -1
+	}
+	return m.setup.step
+}
+
+func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
