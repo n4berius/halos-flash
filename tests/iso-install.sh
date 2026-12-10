@@ -4,8 +4,9 @@
 # It takes the guided installer's unattended boot entry, with its answers on a volume labelled
 # HALOS_ANSWERS instead of typed. The NPU edition installs on LUKS to a 512 GB disk, no-NPU without
 # LUKS to a 2 TB one, so both encrypted and plain installs and both ends of the sizing are tested.
-# The VM has an emulated TPM: the LUKS install is bound to it with halogen-enroll-tpm, then
-# rebooted to prove the disk unlocks with no passphrase. Before that, the stale binding's boot
+# The VM has an emulated TPM: the one-question install gives the disk to it (save-tpm), so the
+# first boot must unlock with no passphrase and open first-boot setup on the display. Later the
+# disk is bound again with halogen-enroll-tpm, then rebooted to prove the TPM unlocks it; before that, the stale binding's boot
 # asks for the passphrase, which this test answers over SSH (unlock over SSH, #13). Then it binds
 # the disk to the TPM and a tang server (#44), proves the next boot unlocks with the server there
 # and no passphrase typed, and that the one after asks for the passphrase with the server gone; that
@@ -20,28 +21,18 @@ ovmf_setup "$out/vars.fd"
 if [ "$variant" = npu ]; then disk_bytes=512110190592; else disk_bytes=2000398934016; fi
 qemu-img create -f qcow2 "$out/disk.qcow2" "$disk_bytes" >/dev/null
 
-# Test-only passwords, in a throwaway VM. Each is different, so a leak can be told apart.
+# The one-question install, as a person gets it: disk, encryption (NPU run only), nothing else.
+# First-boot setup on the display (vm-login.py) then makes the admin, the disk's recovery
+# passphrase and the boot menu password, and sets the host name and time zone. Test-only secrets,
+# each different, so a leak can be told apart.
 luks=""
 [ "$variant" != npu ] || luks=halogentest
-# Unlock over SSH (#13): the installer takes this key (TPM and SSH), and the admin user gets it too.
-unlock=none; key=""
-if [ -n "$luks" ]; then
-  ssh-keygen -q -t ed25519 -N '' -C halostest -f "$out/unlock-key"
-  unlock=both; key="$(cat "$out/unlock-key.pub")"
-fi
+# Unlock over SSH (#13): turned on after setup with this key (halos ssh-unlock on --key).
+if [ -n "$luks" ]; then ssh-keygen -q -t ed25519 -N '' -C halostest -f "$out/unlock-key"; fi
 cat > "$out/answers/answers" <<S
 disk=vda
-hostname=halostest
-luks_passphrase=$luks
-root_password=rootsecret
-admin_user=admin
-admin_password=adminsecret
-boot_password=bootsecret1
 finish=poweroff
-allow_root_ssh=yes
-unlock=$unlock
-ssh_key=$key
-admin_ssh=yes
+encrypt=$([ -n "$luks" ] && echo yes || echo no)
 S
 genisoimage -quiet -V HALOS_ANSWERS -o "$out/answers.iso" "$out/answers/answers"
 # The tang server for the LUKS install (#44): Debian's tangd, run by QEMU for each connection the
@@ -71,6 +62,7 @@ fi
 # The test's long command lines, as scripts on a read-only disk for every boot from the installed
 # disk: vm-login.py types only "bash <script>" instead of each line key by key.
 python3 "$here/vm-login.py" --scripts "$out/probe"
+[ -z "$luks" ] || cp "$out/unlock-key.pub" "$out/probe/unlock-key.pub"
 # SearXNG's pinned image for the web search check: the first boot has no network, so the VM copies
 # it from this disk into halogen's storage (as `web-search bundled` would download it). Its image
 # index is kept, so the image is found by the same digest; only the amd64 image's files are kept.
@@ -150,7 +142,21 @@ echo "=== first boot from disk ==="
 vm "${probe[@]}" -nic none -serial "file:$out/firstboot.log" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-python3 "$here/vm-login.py" "$out/monitor.sock" "$out/firstboot.log" "$out" "$([ -n "$luks" ] && echo luks-stale)"
+python3 "$here/vm-login.py" "$out/monitor.sock" "$out/firstboot.log" "$out" "$([ -n "$luks" ] && echo setup-luks || echo setup)"
+# First-boot setup on the display: the admin, the boot menu password, host name and time zone
+# took effect (also through halos hostname/timezone afterwards), with no SELinux refusal.
+cat "$out/setup-check.txt"
+setup_has() { grep -qxE "$1" "$out/setup-check.txt" || { echo "first-boot setup: expected '$1'" >&2; exit 1; }; }
+setup_has 'SETUPHOST halostest halostest halostest'
+setup_has 'SETUPZONE Europe/Berlin .*zoneinfo/Europe/Berlin'
+setup_has 'SETUPMARK 1 .*wheel.*'
+setup_has 'CLIZONE-RC=0 America/New_York'
+setup_has 'CLIHOST-RC=0 halostest-cli'
+setup_has 'CLIBACK-RC=0 halostest halostest'
+setup_has 'SETUPAVC 0'
+# The disk only the TPM unlocked now has the recovery passphrase, and the TPM's one key is bound to PCR 7.
+[ -z "$luks" ] || setup_has 'SETUPDISK set 0 \[\[7\]\]'
+grep -q '^SETUPNOTE 0 0$' "$out/setup-check.txt" || echo "note: halos wrote the host name or time zone itself (the daemon refused; see above)"
 cat "$out/report.txt"
 grep -q 'amdgpu.gttsize=126976' "$out/report.txt"
 if [ "$variant" = npu ]; then grep -q 'iommu=pt' "$out/report.txt"; else grep -q 'amd_iommu=off' "$out/report.txt"; fi
@@ -228,9 +234,7 @@ grep -q 'halogen-fetch:' "$out/report.txt"
 # halos version reads bootc's status and the image's release file on a real install.
 grep -qE "^halOS [0-9]+\.[0-9]+\.[0-9]+.*, $variant edition" "$out/report.txt" || { echo "halos version failed" >&2; exit 1; }
 grep -qE '^Image: +[a-z]' "$out/report.txt" || { echo "halos version did not read bootc status" >&2; exit 1; }
-# Root never logs in over SSH (files/etc/ssh/sshd_config.d/00-halos.conf), as sshd itself reports,
-# even with the installer's "allow root SSH" (rootpw --allow-ssh above) also written.
-grep -q '01-permitrootlogin.conf' "$out/report.txt" || { echo "the installer did not write its allow-root file" >&2; exit 1; }
+# Root never logs in over SSH (files/etc/ssh/sshd_config.d/00-halos.conf), as sshd itself reports.
 grep -qix 'permitrootlogin no' "$out/report.txt" || { echo "sshd allows root logins" >&2; exit 1; }
 # Security audit P1: root's prepare must not chown or chmod a root folder through a planted link.
 grep -qE '^drwxr-xr-x\.? +[0-9]+ root +root .*/var/tmp/victim' "$out/report.txt" \
@@ -355,13 +359,13 @@ if [ -n "$luks" ]; then
   # First boot left a TPM binding for a Secure Boot state this machine no longer has.
   cat "$out/ssh-unlock.txt"
   grep -q '^SSHU-RC=0' "$out/ssh-unlock.txt" || { echo "halos ssh-unlock failed" >&2; exit 1; }
-  grep -q '^on, 1 key' "$out/ssh-unlock.txt" || { echo "the installer didn't set up unlocking over SSH" >&2; exit 1; }
-  grep -q '^CHOICE both$' "$out/ssh-unlock.txt" || { echo "the installer's unlock choice wasn't kept" >&2; exit 1; }
-  grep -q '^ADMINKEYS 1$' "$out/ssh-unlock.txt" || { echo "the admin user didn't get the key" >&2; exit 1; }
-  # A new install has no record of the keys on the encrypted disk yet, so the selftest says so
-  # rather than PASS (sudo halos ssh-unlock record makes one).
-  grep -q '^INFO ssh-unlock: unlocks over SSH at boot (1 key' "$out/ssh-unlock.txt" || { echo "the selftest doesn't see unlocking over SSH" >&2; exit 1; }
-  grep -q '^Record: none on the encrypted disk yet' "$out/ssh-unlock.txt" || { echo "status doesn't say there is no record yet" >&2; exit 1; }
+  grep -q '^on, 1 key' "$out/ssh-unlock.txt" || { echo "halos ssh-unlock on didn't set up unlocking over SSH" >&2; exit 1; }
+  # The one-question install asks nothing about SSH, and save-tpm gave the disk to the TPM.
+  grep -q '^CHOICE$' "$out/ssh-unlock.txt" || { echo "the installer left an unlock choice" >&2; exit 1; }
+  grep -q 'halOS: the TPM unlocks the disk' "$out/ssh-unlock.txt" || { echo "save-tpm's log line is missing" >&2; exit 1; }
+  # on keeps the keys' fingerprints on the encrypted disk, so the selftest passes it.
+  grep -q '^PASS ssh-unlock: the disk can also be unlocked over SSH at boot (1 key' "$out/ssh-unlock.txt" || { echo "the selftest doesn't see unlocking over SSH" >&2; exit 1; }
+  grep -q '^Record: the keys and host key match' "$out/ssh-unlock.txt" || { echo "status doesn't show the record" >&2; exit 1; }
   # The known_hosts line halos ssh-unlock prints, as people add it: under the unlock name (HostKeyAlias).
   sed -n 's/^ *known_hosts line: //p' "$out/ssh-unlock.txt" | tr -d '\r' | head -n 1 > "$out/known_hosts"
   grep -q '^halostest-unlock ssh-ed25519 ' "$out/known_hosts" || { echo "no known_hosts line for halostest-unlock" >&2; exit 1; }

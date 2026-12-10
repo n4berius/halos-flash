@@ -1,7 +1,11 @@
 """Log in at a VM console through the QEMU monitor and capture a report on serial.
 
-Usage: vm-login.py monitor.sock serial.log out-dir [plain|luks|luks-stale|luks-enroll|ssh-enroll|tpm|tpm-tang|tang|tang-down|recovery|recovery-luks]
-With HALOS_TEST_SSH_UNLOCK=1, luks-stale also reports unlocking over SSH, which the installer set up.
+Usage: vm-login.py monitor.sock serial.log out-dir [setup|setup-luks|plain|luks|luks-stale|luks-enroll|ssh-enroll|tpm|tpm-tang|tang|tang-down|recovery|recovery-luks]
+With HALOS_TEST_SSH_UNLOCK=1, luks-stale (and setup-luks) also turn on and report unlocking over SSH.
+  setup        the first boot of a one-question install: first-boot setup on the display (the admin,
+               boot menu password, host name, time zone), then as plain
+  setup-luks   as setup on a disk only the TPM unlocks (fail if the passphrase is asked for), with
+               setup's recovery passphrase step, then as luks-stale without typing a passphrase
   luks         type the disk passphrase, which must be asked for
   luks-stale   as luks, then enroll the TPM against a changed PCR 7 (as if the Secure Boot
                state later changed) and power off, leaving a binding that won't unlock
@@ -176,10 +180,10 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "echo F2BRE $(fail2ban-regex -m _SYSTEMD_UNIT=halos-proxy.service systemd-journal "
     "\"$(sed -n 's/failregex = //p' /etc/fail2ban/filter.d/halos-api.conf | sed -e 's/info/error/' -e 's/401/503/')\" | grep -c -e ' [1-9][0-9]* matched'); "
     "echo F2BMEM $(systemctl show -p MemoryCurrent --value fail2ban); "
-    # The guided install (#42): volume sizes, hostname, admin user, and no password left behind.
+    # The guided install (#42): volume sizes; setup's hostname and admin; no password left behind.
     "lvs --noheadings --units g --nosuffix -o lv_name,lv_size halos; cat /etc/hostname; id admin; "
-    "grep -rIlsE 'halogentest|rootsecret|adminsecret' /etc /var/roothome /var/log /boot | sed 's/.*/PWLEAK &/'; "
-    "echo PWJOURNAL $(journalctl -o cat | grep -cE 'halogentest|rootsecret|adminsecret'); "
+    "grep -rIlsE 'halogentest|adminsecret|bootsecret1' /etc /var/roothome /var/log /boot | sed 's/.*/PWLEAK &/'; "
+    "echo PWJOURNAL $(journalctl -o cat | grep -cE 'halogentest|adminsecret|bootsecret1'); "
     # The serial getty has halOS's port check and still runs on a port that answers (QEMU's
     # ttyS0). QEMU's other ports don't fail like freyja's dead ttyS0, so the skip is checked there.
     "echo SERIALGETTY $(systemctl is-active serial-getty@ttyS0.service) "
@@ -224,6 +228,28 @@ RECOVERY = ("{ echo RECOVERY-START; cat /proc/cmdline; "
     "echo UNLOCK $(systemctl is-active sshd.service) $(test -e /etc/halos/lockdown && echo flag || echo noflag); "
     "echo RECOVERY-END; } > /tmp/rec.out 2>&1; cat /tmp/rec.out > /dev/ttyS0\n")
 
+# First-boot setup's results (src/console/setup.go), then the same changes from the command line.
+# SETUPAVC counts SELinux refusals about the host name or time zone; SETUPNOTE counts halos's
+# fallback (hostcmd.go: it writes the file itself when the daemon is refused).
+NAMES = "hostname|localtime|hostnamed|timedated|systemd-hostnam|systemd-timedat"
+SETUPCHK = ("{ echo SETUPCHK-START; "
+    "echo SETUPHOST $(hostnamectl --static hostname) $(cat /etc/hostname) $(uname -n); "
+    "echo SETUPZONE $(timedatectl show -p Timezone --value) $(readlink /etc/localtime); "
+    "echo SETUPMARK $(test -e /var/lib/halos/first-admin; echo $?) $(id -nG admin | tr ' ' ,); "
+    "if [ -s /etc/crypttab ]; then d=$(/usr/libexec/halogen/tang-unlock device); "
+    "echo SETUPDISK $(halos disk-passphrase status) "
+    "$(printf %s halogentest | cryptsetup open --test-passphrase --key-file=- $d > /dev/null 2>&1; echo $?) "
+    # The TPM's keys and their PCRs: one, bound to PCR 7 (save-tpm's had none).
+    "$(cryptsetup luksDump --dump-json-metadata $d | jq -c '[.tokens[] | select(.type == \"systemd-tpm2\") | .[\"tpm2-pcrs\"]]'); fi; "
+    "halos timezone America/New_York > /tmp/tz 2>&1; echo CLIZONE-RC=$? $(timedatectl show -p Timezone --value); "
+    "halos hostname halostest-cli > /tmp/hn 2>&1; echo CLIHOST-RC=$? $(hostnamectl --static hostname); "
+    "halos hostname halostest >> /tmp/hn 2>&1; echo CLIBACK-RC=$? $(hostnamectl --static hostname) $(uname -n); cat /tmp/tz /tmp/hn; "
+    "echo SETUPNOTE $(grep -c 'refused it' /tmp/tz /tmp/hn | awk -F: '{n += $2} END {print n}') "
+    "$(journalctl -b --no-pager -o cat | grep -c -e 'hostnamectl refused it' -e 'timedatectl refused it'); "
+    f"echo SETUPAVC $(ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -c -E '{NAMES}'); "
+    f"ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -E '{NAMES}' | tail -n 5 | cut -c 1-400 | sed -e 's/^/SETUPAVCL /'; "
+    "echo SETUPCHK-END; } > /tmp/setupchk 2>&1; cat /tmp/setupchk > /dev/ttyS0\n")
+
 # Each step says when it starts on the serial console, so a slow step shows; what Caddy was
 # given, what listens, its status and log come at the end.
 step = lambda n: "echo HTTPS-STEP-" + n + " $(date +%s) > /dev/ttyS0; "
@@ -256,9 +282,10 @@ HTTPS = (step("on") + "halos https self-signed --yes > /tmp/https 2>&1; echo HTT
     # can swallow what is written meanwhile (login-status runs every 30 s): wait it out.
     + step("print") + "sleep 35; cat /tmp/https /tmp/https-diag > /dev/ttyS0; echo HTTPS-END > /dev/ttyS0\n")
 
-SSHU = ("halos ssh-unlock > /tmp/sshu 2>&1; echo SSHU-RC=$? >> /tmp/sshu; "
+# The one-question install sets up no SSH unlock: turned on as people do, with the test's key.
+SSHU = ("halos ssh-unlock on --key \"$(cat /run/halos-probe/unlock-key.pub)\" --yes > /tmp/sshu 2>&1; echo SSHUON-RC=$? >> /tmp/sshu; "
+    "halos ssh-unlock >> /tmp/sshu 2>&1; echo SSHU-RC=$? >> /tmp/sshu; "
     "echo CHOICE $(/usr/libexec/halogen/ssh-unlock choice) >> /tmp/sshu; "
-    "echo ADMINKEYS $(grep -c halostest /var/home/admin/.ssh/authorized_keys) >> /tmp/sshu; "
     "halos selftest 2>&1 | grep ssh-unlock >> /tmp/sshu; "
     # What the installer's save-unlock said (/var/log/anaconda keeps the %post output).
     "grep -h halOS /var/log/anaconda/ks-script-*.log >> /tmp/sshu; "
@@ -368,7 +395,7 @@ UPSFSD_TANG = ("setsid python3 -I /run/halos-probe/upsd.py > /tmp/upsd.err 2>&1 
     "[ $rc = 0 ] || sed 's/^/UPSON: /' /tmp/ups > /dev/ttyS0; sleep 15; "
     + UPSFSD)
 
-SCRIPTS = {"report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG,
+SCRIPTS = {"setupcheck": SETUPCHK, "report": REPORT, "selftest": SELFTEST, "https": HTTPS, "sshu": SSHU, "tangbind": TANGBIND, "tang": TANG,
            "ups": UPS, "upsoff": UPSOFF, "upsfsd": UPSFSD, "upsfsdtang": UPSFSD_TANG, "recovery": RECOVERY}
 PROBE = "/run/halos-probe"
 
@@ -382,7 +409,12 @@ if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
 
 sock_path, serial, out = sys.argv[1:4]
 mode = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "plain"
-luks = mode in ("luks", "luks-stale", "luks-enroll", "tang-down", "recovery-luks")
+# First-boot setup comes first; after it the boot goes on as the older plain or luks-stale one.
+setup = {"setup": "plain", "setup-luks": "luks-stale"}.get(mode)
+encrypted = mode == "setup-luks"
+if setup:
+    mode = setup
+luks = mode in ("luks", "luks-stale", "luks-enroll", "tang-down", "recovery-luks") and not setup
 asked = False
 serial, out = pathlib.Path(serial), pathlib.Path(out)
 KEYS = {" ": "spc", "-": "minus", "=": "equal", ".": "dot", "/": "slash", ";": "semicolon",
@@ -412,13 +444,62 @@ def typed(text):
         else: key = ch
         cmd("sendkey " + key)
 
-deadline = time.time() + 600
-while time.time() < deadline:
-    time.sleep(15)
+def screen():
     shot = out / "console.png"
     cmd(f"screendump {shot} -f png")
     time.sleep(2)
-    text = subprocess.run(["tesseract", shot, "-"], capture_output=True, text=True).stdout
+    return subprocess.run(["tesseract", shot, "-"], capture_output=True, text=True).stdout
+
+def squash(t):
+    """Letters and digits only: OCR reads the kernel's console font in pieces."""
+    return re.sub(r"[^a-z0-9]", "", t.lower())
+
+# First-boot setup on the display (src/console/setup.go): each step's words on screen (any one
+# will do), then what is typed. Entries only go on: a step waits for the one before to finish.
+CLEAR = "\x15"   # Ctrl-U empties a field (host name and time zone start filled in)
+SETUP = [("admin account", ["welcome", "adminaccount", "makeonenow"], "admin\nadminsecret\nadminsecret\n"),
+         ("recovery passphrase", ["recoverypass", "awayfrom", "tpmunlocks"], "halogentest\nhalogentest\n"),
+         ("boot menu password", ["bootmenu", "guardsthe", "usernameisroot"], "bootsecret1\nbootsecret1\n"),
+         ("host name", ["hostname", "othermachinessee"], CLEAR + "halostest\n"),
+         ("time zone", ["timezone", "forthelogs"], CLEAR + "Europe/Berlin\n"),
+         ("network", ["network", "typedhcp", "staysasitis"], "\n"),   # Enter keeps it (no NIC here)
+         ("done", ["setupisdone", "opensthe", "stilltodo"], "\n")]
+
+def setup_step(i, name, words, seconds):
+    deadline, text = time.time() + seconds, ""
+    while time.time() < deadline:
+        text = screen()
+        flat = squash(text)
+        if any(w in flat for w in words):
+            (out / "console.png").replace(out / f"setup-{i}.png")
+            return
+        # The TPM-only disk must unlock by itself; a refused step says "Not done".
+        if i == 0 and "passphrase" in text.lower():
+            print(text)
+            sys.exit("the disk asked for its passphrase: the TPM did not unlock the new install")
+        if "notdone" in flat or "differ" in flat:
+            print(text)
+            sys.exit(f"first-boot setup refused a step before {name}")
+        time.sleep(5)
+    print(text)
+    sys.exit(f"first-boot setup: the {name} step never showed")
+
+if setup:
+    for i, (name, words, keys) in enumerate(SETUP):
+        if name == "recovery passphrase" and not encrypted:
+            continue
+        setup_step(i, name, words, 900 if i == 0 else 180)
+        time.sleep(1)
+        if keys.startswith(CLEAR):
+            cmd("sendkey ctrl-u")
+        typed(keys.removeprefix(CLEAR))
+    time.sleep(3)
+    cmd("sendkey ctrl-alt-f2")
+
+deadline = time.time() + 600
+while time.time() < deadline:
+    time.sleep(15)
+    text = screen()
     # In tang mode the prompt is up until clevis answers it (no TPM-only unlock): never typed.
     if mode in ("tpm", "tpm-tang") and "passphrase" in text.lower():
         print(text)
@@ -450,15 +531,17 @@ while time.time() < deadline:
 else:
     print(text)
     sys.exit("no login prompt appeared")
-if mode in ("luks", "luks-stale", "luks-enroll", "tang-down", "recovery-luks") and not asked:
+if mode in ("luks", "luks-stale", "luks-enroll", "tang-down", "recovery-luks") and not asked and not setup:
     sys.exit("the disk was expected to ask for its passphrase, but it did not")
 if mode == "tang-down":
     sys.exit(0)
 
-# The guided install's test answers (tests/iso-install.sh): the root password is not the disk's.
+# Root is locked: the admin made in first-boot setup signs in and becomes root, as people do.
 if mode not in ("recovery", "recovery-luks"):
-    typed("root\n"); time.sleep(3)
-    typed("rootsecret\n"); time.sleep(5)
+    typed("admin\n"); time.sleep(3)
+    typed("adminsecret\n"); time.sleep(5)
+    typed("sudo -i\n"); time.sleep(5)
+    typed("adminsecret\n"); time.sleep(5)
 # The user services start after the fabric clock, which waits about a minute for a GPU
 # that a VM does not have. Give them time before reporting.
 typed("timeout 180 sh -c 'until journalctl -o cat _SYSTEMD_USER_UNIT=halogen-fetch.service | grep -q halogen-fetch; do sleep 5; done'\n")
@@ -477,6 +560,11 @@ def wait_serial(marker, seconds):
         if marker in log:
             return log
     sys.exit(f"{marker} never reached the serial log")
+
+if setup:
+    run("setupcheck")
+    log = wait_serial("SETUPCHK-END", 300)
+    (out / "setup-check.txt").write_text(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.split("SETUPCHK-START")[-1].split("SETUPCHK-END")[0]))
 
 if mode in ("recovery", "recovery-luks"):
     # Sourced, not run with bash: TMOUT is the shell's own variable (not exported), and the

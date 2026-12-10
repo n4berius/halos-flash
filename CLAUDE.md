@@ -819,8 +819,8 @@ name, but allows saying halOS runs Halogen.
   do`, `halos remote`) refuses them. A step's answer counts only for its own step (`stepSends`);
   after a sign-in mid-setup the panel asks the pending question.
   `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
-  Not yet in setup: SSH/tang unlock, HF token, HTTPS. Not run on freyja or in the VM test (the
-  VM test's unattended answers still make the admin).
+  Not yet in setup: SSH/tang unlock, HF token, HTTPS. Not run on freyja. The VM test (H5) drives it
+  on the display (below).
 - One-question installer (owner's choice, December 2026: the installer asks only which disk to
   erase; encryption: "TPM key now, passphrase at setup", and optional (owner, 2026-12-09)):
   `plan-install` without unattended answers (or unattended without `admin_user`) asks the disk,
@@ -846,8 +846,19 @@ name, but allows saying halOS runs Halogen.
   off: the no-PCR key stays and it says so. `sameAsOther` refuses SUDO_USER's password.
   `Config.Cryptenroll` hook. Selftest `luks-tpm-pcrs` (a systemd-tpm2 token with no PCRs) and
   `luks-passphrase` (no keyslot outside a token) WARN. The installer image adds `tpm2-tss`;
-  `save-first-admin` labels what it makes `var_lib_t`. The unattended path with `admin_user` (the VM test) is unchanged.
-  Untested in the VM and on freyja: the TPM path, the marker, the setup step.
+  `save-first-admin` labels what it makes `var_lib_t`. The unattended path with `admin_user` is
+  unchanged (`tests/guided.sh` only). Untested on freyja: the TPM path, the marker, the setup step.
+  VM test (review finding H5): `iso-install.sh`'s answers are `disk`, `finish`, `encrypt` only, so it
+  takes this path; the first boot must unlock with no passphrase (save-tpm), then `vm-login.py`
+  (`setup`/`setup-luks`) drives setup on tty1 by sendkey, waiting for each step's words by OCR
+  (letters and digits only, `SETUP`; screenshots `setup-<n>.png`): admin `admin`, recovery
+  passphrase `halogentest`, boot password, host name `halostest`, time zone `Europe/Berlin`,
+  network kept. Every boot then signs in on tty2 as `admin` and runs `sudo -i` (root is locked).
+  `SETUPCHK` checks the results (host name, zone, marker gone, `disk-passphrase status` = set, the
+  passphrase opens the disk, one TPM token with PCRs `[7]`), then `halos timezone`/`hostname`
+  from the shell, and no SELinux refusal naming them (`SETUPAVC 0`; `SETUPNOTE` says if halos's
+  own fallback ran). SSH unlock comes from `halos ssh-unlock on --key` (probe disk's key) before
+  `SSHU`.
 - Updates are manual, since a reboot stops inference. `halos` (`src/console/oscmd.go`)
   handles the OS: `version`, `switch <channel>`, `upgrade`, `rollback [--to]`, `history`
   (`/var/lib/halos/history`), `npu on|off` (the other edition's tag on the same channel, or the
@@ -947,8 +958,8 @@ name, but allows saying halOS runs Halogen.
   the EFI partition on the disk installed to (lsblk PARTTYPE, else `blkid -p`, since udev's database
   may lag) and mounts it itself. The helper installs the keys and writes `/halos/unlock-choice`; its output is in
   the installed system's `/var/log/anaconda/ks-script-*.log`, which the VM test prints. `halos setup` reads it (`ssh-unlock choice`) for its defaults.
-  Unattended answers: `unlock`, `ssh_key`, `admin_ssh`; the VM test installs with `unlock=both`
-  and its key, so the first boot only reads the state.
+  Unattended answers: `unlock`, `ssh_key`, `admin_ssh` (only with `admin_user`; `tests/guided.sh`).
+  The VM test installs the one-question way and turns SSH unlock on after setup instead.
 
 - Hardening (#96): `need_policy` also requires the rule's `keyPath`; `halos version` prints
   `Signatures:` (login-status shows only the "not checked" line in the motd); `need_policy` also
