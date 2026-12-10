@@ -230,14 +230,16 @@ func TestRemote(t *testing.T) {
 		t.Errorf("machines: %q", out)
 	}
 
-	// The read role: the read actions only.
+	// The read role: the read actions only, and not the admin-only ones (who has an account,
+	// which devices exist).
 	out, errs, rc = run("127.0.0.1", "list")
-	if rc != 0 || !strings.Contains(out, "clients") || strings.Contains(out, "power") || strings.Contains(out, "client-invite") {
+	if rc != 0 || !strings.Contains(out, "status") || strings.Contains(out, "clients") || strings.Contains(out, "accounts") ||
+		strings.Contains(out, "power") || strings.Contains(out, "client-invite") {
 		t.Errorf("list (read): %q %q", out, errs)
 	}
-	out, errs, rc = run("127.0.0.1", "clients")
-	if rc != 0 || !strings.Contains(out, `"name": "laptop"`) {
-		t.Errorf("clients: %q %q", out, errs)
+	_, errs, rc = run("127.0.0.1", "clients")
+	if rc == 0 || !strings.Contains(errs, "read role") {
+		t.Errorf("clients with the read role: %q", errs)
 	}
 	_, errs, rc = run("127.0.0.1", "power", "balanced")
 	if rc == 0 || !strings.Contains(errs, "read role") {
@@ -337,6 +339,7 @@ func TestInviteScreen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fakeUsers(t, &c, usersGroup, usersPasswd, usersShadow)
 	dc := c
 	dc.Systemctl = filepath.Join(t.TempDir(), "systemctl")
 	write(t, dc.Systemctl, "#!/bin/sh\n[ \"$*\" = 'is-active halosd-remote.socket' ] || exit 2\necho active\n")
@@ -361,26 +364,34 @@ func TestInviteScreen(t *testing.T) {
 		t.Fatalf("no %s", name)
 		return 0
 	}
-	m.setSel = find("Remove a laptop")
+	m.setSel = find("Remove a device")
 	m.key("enter")
 	if !strings.Contains(m.notice, "nothing to choose from") {
-		t.Errorf("no laptops: %q", m.notice)
+		t.Errorf("no devices: %q", m.notice)
 	}
-	m.setSel = find("Invite a laptop (read only)")
+	// Invite a device: the account first (a pick list), then the device's name.
+	m.setSel = find("Invite a device")
 	m.key("enter")
+	if m.edit == nil || m.edit.typing || len(m.edit.pick) != 1 || m.edit.pick[0].Value != "ann" {
+		t.Fatalf("accounts offered: %+v", m.edit)
+	}
+	m.key("enter")
+	if !m.edit.second || !m.edit.typing || m.edit.first != "ann" {
+		t.Fatalf("second step: %+v", m.edit)
+	}
 	for _, k := range []string{"m", "a", "c"} {
 		m.key(k)
 	}
 	m.key("enter")
-	if m.edit == nil || m.edit.ask == nil || m.edit.ask.Action != "client-invite" {
+	if m.edit == nil || m.edit.ask == nil || m.edit.ask.Action != "device-invite" || strings.Join(m.edit.ask.Args, " ") != "ann mac" {
 		t.Fatalf("no question: %+v", m.edit)
 	}
 	run(m, m.key("y"))
-	if !strings.Contains(m.notice, "Code for mac (read): ") || !strings.Contains(m.notice, "halos remote enroll freyja.lan\nand type the code") ||
+	if !strings.Contains(m.notice, "Code for mac (ann's device, admin): ") || !strings.Contains(m.notice, "halos remote enroll freyja.lan\nand type the code") ||
 		!strings.Contains(m.notice, "Remote access is now on") {
 		t.Fatalf("invite: %q", m.notice)
 	}
-	codeSeen := strings.Fields(m.notice[strings.Index(m.notice, "Code for mac (read): "):])[4]
+	codeSeen := strings.Fields(m.notice[strings.Index(m.notice, "Code for mac (ann's device, admin): "):])[6]
 	if !remoteOn(c) {
 		t.Error("inviting didn't turn remote access on")
 	}
@@ -402,8 +413,8 @@ func TestInviteScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(m, m.readSettings())
-	m.setSel = find("Remove a laptop")
-	if s := m.settings[m.shownSettings()[m.setSel]]; s.Value != "mac (read)" {
+	m.setSel = find("Remove a device")
+	if s := m.settings[m.shownSettings()[m.setSel]]; s.Value != "mac (ann)" {
 		t.Errorf("listed: %q", s.Value)
 	}
 	m.key("enter")

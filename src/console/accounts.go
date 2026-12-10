@@ -116,6 +116,25 @@ func needsSetup(ctx context.Context, c Config) bool {
 	return err == nil && len(a) == 0
 }
 
+// runAccountTool runs useradd, chpasswd and the like with a plain environment, from /, with
+// stdin given (a password goes there, never on a command line) and a short reason on failure.
+func runAccountTool(ctx context.Context, stdin string, argv ...string) error {
+	cmd := command(ctx, argv[0], argv[1:]...)
+	cmd.Dir = "/"
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}
+	cmd.Stdin = strings.NewReader(stdin)
+	var errb strings.Builder
+	cmd.Stdout, cmd.Stderr = &limited{w: &errb, n: 4096}, &limited{w: &errb, n: 4096}
+	if err := cmd.Run(); err != nil {
+		why := strings.TrimSpace(clean(strings.ReplaceAll(errb.String(), "\n", " ")))
+		if why == "" {
+			why = err.Error()
+		}
+		return fmt.Errorf("%s: %s", filepath.Base(argv[0]), cut(why, 200))
+	}
+	return nil
+}
+
 // firstAdmin is the first-admin action: only while no admin exists (checked again here, under
 // halosd's lock), a new account in wheel with its own group and home, and its password set
 // through chpasswd's standard input (never on a command line). If the password can't be set,
@@ -136,7 +155,7 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 		return "", err
 	}
 	if len(list) > 0 {
-		return "", errors.New("an admin exists already (" + strings.Join(list, ", ") + "): sign in as one; more accounts come later")
+		return "", errors.New("an admin exists already (" + strings.Join(list, ", ") + "): sign in as one; it adds more accounts in Settings")
 	}
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -149,22 +168,7 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 	if _, err := os.Lstat(home); err == nil {
 		return "", fmt.Errorf("%s exists already; pick another name, or remove it from the recovery shell", home)
 	}
-	run := func(ctx context.Context, stdin string, argv ...string) error {
-		cmd := command(ctx, argv[0], argv[1:]...)
-		cmd.Dir = "/"
-		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}
-		cmd.Stdin = strings.NewReader(stdin)
-		var errb strings.Builder
-		cmd.Stdout, cmd.Stderr = &limited{w: &errb, n: 4096}, &limited{w: &errb, n: 4096}
-		if err := cmd.Run(); err != nil {
-			why := strings.TrimSpace(clean(strings.ReplaceAll(errb.String(), "\n", " ")))
-			if why == "" {
-				why = err.Error()
-			}
-			return fmt.Errorf("%s: %s", argv[0], cut(why, 200))
-		}
-		return nil
-	}
+	run := runAccountTool
 	// undo removes a half-made account, on a context of its own (tctx may be what ran out), so
 	// a password-less account in wheel never closes setup.
 	undo := func(err error) error {

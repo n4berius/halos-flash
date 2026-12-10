@@ -23,6 +23,7 @@ IFS= read -r -d '' u; IFS= read -r -d '' p
 exit 2
 `)
 	os.Chmod(c.Auth, 0o755)
+	fakeUsers(t, &c, "root:x:0:\nwheel:x:10:adm1\nhalos-read:x:980:\n", "root:x:0:0::/root:/bin/bash\nadm1:x:1000:1000::/var/home/adm1:/bin/bash\n", "adm1:$6$x::::::\n")
 	c.Socket = filepath.Join(t.TempDir(), "api.sock")
 	l, err := net.Listen("unix", c.Socket)
 	if err != nil {
