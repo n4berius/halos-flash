@@ -44,7 +44,7 @@ f getenforce 'echo "${FAKE_SELINUX:-Enforcing}"'
 # fail2ban: both jails loaded and two addresses shut out, unless FAKE_F2B says otherwise.
 f fail2ban-client 'case "$1" in status) printf "Status\n|- Number of jail:\t2\n\`- Jail list:\t%s\n" "${FAKE_F2B:-halos-api, sshd}" ;;
   banned) echo "[{\"sshd\": [\"203.0.113.9\", \"2001:db8::7\"]}, {\"halos-api\": []}]" ;; esac'
-f journalctl 'case "$*" in *irqbalance*) [ -z "${FAKE_IRQ_J:-}" ] || echo "$FAKE_IRQ_J" ;; *nut-monitor*) echo "journalctl $*" >> "$FAKE/journalctl.log"; [ -z "${FAKE_UPS_J:-}" ] || echo "$FAKE_UPS_J" ;; *--grep*) echo "journalctl $*" >> "$FAKE/journalctl.log"; printf "%s\n" "${FAKE_DRAFT-halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn (HALOGEN_CK_OVERLAY=none keeps the built-in head)}" ;; *--disk-usage*) echo "Archived and active journals take up 1.2G in the file system." ;; *) cat "$FAKE/kernel.log" 2>/dev/null ;; esac; true'
+f journalctl 'case "$*" in *irqbalance*) echo "journalctl $*" >> "$FAKE/journalctl.log"; [ -z "${FAKE_IRQ_J:-}" ] || echo "$FAKE_IRQ_J" ;; *nut-monitor*) echo "journalctl $*" >> "$FAKE/journalctl.log"; [ -z "${FAKE_UPS_J:-}" ] || echo "$FAKE_UPS_J" ;; *--grep*) echo "journalctl $*" >> "$FAKE/journalctl.log"; printf "%s\n" "${FAKE_DRAFT-halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn (HALOGEN_CK_OVERLAY=none keeps the built-in head)}" ;; *--disk-usage*) echo "Archived and active journals take up 1.2G in the file system." ;; *) cat "$FAKE/kernel.log" 2>/dev/null ;; esac; true'
 # firewalld's running rules: strict about DNAT'd ports unless FAKE_FW_LAX is set.
 f nft '[ -n "${FAKE_FW_LAX:-}" ] || { [ "$*" = "list chain inet firewalld filter_INPUT_dnat" ] && echo "    reject with icmpx admin-prohibited"; }; true'
 # auditd's loaded rules: halOS's watches unless FAKE_AUDIT says otherwise.
@@ -171,6 +171,8 @@ expect 'serving: halogen-qwen3.8-flash-next qwen3.5-2b'
 expect '^INFO records: off'
 # irqbalance: interrupts it may move (owner-writable smp_affinity) and the kernel's own (read-only).
 expect '^PASS irqbalance: balances 2 interrupt\(s\); 1 the kernel places itself'
+grep -q 'journalctl -u irqbalance.service --since @1700000600 --no-pager -o cat --grep Cannot change IRQ' "$work/journalctl.log" \
+  || { echo "irqbalance's log wasn't read from its start only" >&2; exit 1; }
 FAKE_IRQ_J='Cannot change IRQ 24 affinity: Permission denied' "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN irqbalance: running, but it failed to move an interrupt \(Cannot change IRQ 24'
 FAKE_IRQ_ST=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN irqbalance: failed: interrupts stay'

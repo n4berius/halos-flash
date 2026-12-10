@@ -510,10 +510,10 @@ name, but allows saying halOS runs Halogen.
   `access()`), read by `EnvironmentFile=-` and put on ExecStart (Fedora's `irqbalance.env` empties
   `IRQBALANCE_ARGS`); not `--policyscript`: Fedora's policy lets `irqbalance_t` run no shell and only
   scripts under `/usr/libexec/irqbalance` (`irqbalance_unconfined_script_exec_t`). A managed IRQ that
-  appears after irqbalance started isn't banned (the selftest WARNs then). `tests/irqbalance-bans.sh`. Selftest `irqbalance` (counts both kinds, WARNs on a
+  appears after irqbalance started isn't banned (the selftest WARNs then). `tests/irqbalance-bans.sh`; the VM test's `IRQB` needs irqbalance active and no `Cannot change IRQ` since boot. Selftest `irqbalance` (counts both kinds, WARNs on a
   `Cannot change IRQ` since it started). Logs: a container's stderr (`CONTAINER_NAME`, or a `970/` unit) reaches the
   journal at priority 3 whatever it says, so `stderrLevel` takes the line's own level word
-  (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered. `isPoll` (sources.go) leaves the collector's own polls out of the console's log views and `halos api logs` (a `970/` unit, `GET|HEAD /cache|/metrics|/health` answered 2xx: every client comes from the same bridge address, so only the path tells them apart; `/v1/models` stays, real clients ask it).
+  (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered. `isPoll` (sources.go) leaves the collector's own polls out of the console's log views and `halos api logs` (a `970/` unit, `GET|HEAD /cache|/metrics|/health` answered 2xx: every client comes from the same bridge address, so only the path tells them apart; `/v1/models` stays, real clients ask it; a second `/metrics` reader answered 2xx is hidden too). Since the collector polls about twice a second, `journalTail` asks journalctl for 20 times the lines wanted (at most 10,000), keeps the last N shown, and `followJournal` follows from its last `__CURSOR` (`-f --no-tail --after-cursor`; without a cursor, the old `-n N -f`); `halos api logs` uses it too.
   `halos remote`/`halos do` run `checkArgs` before asking (a bare `api-key` crashed `effect`).
   Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
   [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`

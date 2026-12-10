@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +104,46 @@ func TestCollectorPollsHidden(t *testing.T) {
 		if isPoll(l) {
 			t.Fatalf("hidden: %+v", l)
 		}
+	}
+}
+
+// The log views look past the collector's polls for their last lines, and follow from the
+// entry after the last one read.
+func TestLogsSkipPollsInBacklog(t *testing.T) {
+	d := t.TempDir()
+	line := func(cur, msg string) string {
+		return `{"__CURSOR":"` + cur + `","__REALTIME_TIMESTAMP":"1700000000000000","PRIORITY":"6","_UID":"970","_SYSTEMD_USER_UNIT":"halogen.service","MESSAGE":"` + msg + `"}`
+	}
+	var old strings.Builder
+	old.WriteString(line("c0", "listening on :8731") + "\n")
+	for i := range 20 {
+		old.WriteString(line(fmt.Sprintf("c%d", i+1), `INFO:     10.89.0.1:4000 - \"GET /cache HTTP/1.1\" 200 OK`) + "\n")
+	}
+	write(t, d+"/old", old.String())
+	write(t, d+"/new", line("c99", "a new line")+"\n")
+	p := filepath.Join(d, "journalctl")
+	write(t, p, "#!/bin/sh\necho \"$*\" >> "+d+"/args\ncase \"$*\" in *--after-cursor*) cat "+d+"/new ;; *) cat "+d+"/old ;; esac\n")
+	os.Chmod(p, 0o755)
+	c := defaultConfig()
+	c.Journal = p
+	got, err := apiLogs(context.Background(), c, "halogen", 1)
+	if err != nil || len(got) != 1 || got[0].Text != "listening on :8731" {
+		t.Fatalf("api logs: %v %+v", err, got)
+	}
+	ch := make(chan LogLine, 10)
+	if err := followJournal(context.Background(), c, logSources[0], 1, ch); err != nil {
+		t.Fatal(err)
+	}
+	close(ch)
+	var texts []string
+	for l := range ch {
+		texts = append(texts, l.Text)
+	}
+	if strings.Join(texts, "|") != "listening on :8731|a new line" {
+		t.Fatalf("followed: %q", texts)
+	}
+	args, _ := os.ReadFile(d + "/args")
+	if !strings.Contains(string(args), "-n 20 ") || !strings.Contains(string(args), "-f --no-tail --after-cursor=c20 ") {
+		t.Fatalf("journalctl was asked:\n%s", args)
 	}
 }

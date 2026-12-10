@@ -17,7 +17,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -165,21 +164,11 @@ func apiLogs(ctx context.Context, c Config, source string, n int) ([]LogView, er
 	n = max(1, min(n, 500))
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := command(ctx, c.Journal, append([]string{"--no-pager", "-o", "json", "-n", strconv.Itoa(n)}, src.Args...)...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
+	last, _, _ := journalTail(ctx, c, *src, n, shown(*src))
 	out := []LogView{}
-	eachLine(stdout, 1<<20, func(b []byte) {
-		if l, ok := parseJournal(b); ok && len(out) < n && (!slices.Contains(src.Args, "--priority=warning") || l.Priority <= 4) && !isPoll(l) {
-			out = append(out, LogView{l.Time.UTC(), l.Unit, l.Priority, l.Text})
-		}
-	})
-	cmd.Wait()
+	for _, l := range last {
+		out = append(out, LogView{l.Time.UTC(), l.Unit, l.Priority, l.Text})
+	}
 	return out, nil
 }
 
