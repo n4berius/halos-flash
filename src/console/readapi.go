@@ -1,8 +1,9 @@
 package main
 
 // The read-only API (`sudo halos api <what>`) and MCP server (`sudo halos mcp`): the console's
-// facts as JSON, with no halosd action reachable. Secrets are never read. The MCP server speaks
-// JSON-RPC 2.0 over stdio, so an agent can use it over SSH (ssh <admin>@<machine> sudo halos mcp).
+// facts as JSON, with no halosd action reachable. The API key and HF token are never read; from
+// files that hold a secret (upsmon.conf) only the target is given. The MCP server speaks JSON-RPC
+// 2.0 over stdio, so an agent can use it over SSH (ssh <admin>@<machine> sudo halos mcp).
 
 import (
 	"bufio"

@@ -113,7 +113,7 @@ mode_of() {
   else echo off; fi
 }
 
-# Batch mode needs no passphrase.
+# Removes systemd's TPM-only unlock (its tokens and key slots); batch mode needs no passphrase.
 remove_tpm() {
   local dev="$1" tok slots s
   while read -r tok slots; do
