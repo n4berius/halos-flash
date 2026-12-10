@@ -81,6 +81,7 @@ RUN dnf -y --setopt=install_weak_deps=False install \
     [ -x /sbin/shutdown ] && \
     rpm -q irqbalance && systemctl enable irqbalance.service && \
     grep -qx 'ExecStart=/usr/sbin/irqbalance $IRQBALANCE_ARGS' /usr/lib/systemd/system/irqbalance.service && \
+    grep -qx 'RuntimeDirectory=irqbalance/' /usr/lib/systemd/system/irqbalance.service && \
     [ "$(systemctl is-enabled nut-monitor.service 2> /dev/null)" = disabled ] && \
     if grep -q '^ExecCondition' /usr/lib/systemd/system/nut-monitor.service; then echo "nut-monitor.service now checks nut.conf's MODE, which halOS keeps at none" >&2; exit 1; fi && \
     [ "$(systemctl is-enabled nut.target 2> /dev/null)" = disabled ] && \

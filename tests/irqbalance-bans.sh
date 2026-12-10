@@ -19,7 +19,7 @@ HALOS_PROC_IRQ="$work/none" sh "$script" "$work/env"
 # Fedora's irqbalance.env empties IRQBALANCE_ARGS, so the list has its own name on ExecStart.
 d=files/usr/lib/systemd/system/irqbalance.service.d/10-halos.conf
 # shellcheck disable=SC2016 # literal variables of the unit
-for l in 'EnvironmentFile=-/run/halos-irqbalance.env' 'ExecStartPre=-+/usr/libexec/halos/irqbalance-bans' \
+for l in 'EnvironmentFile=-/run/irqbalance/halos-bans.env' 'ExecStartPre=-+/usr/libexec/halos/irqbalance-bans' \
   'ExecStart=' 'ExecStart=/usr/sbin/irqbalance $HALOS_IRQ_BANS $IRQBALANCE_ARGS'; do
   grep -qxF -- "$l" "$d" || { echo "irqbalance's drop-in lost: $l" >&2; exit 1; }
 done

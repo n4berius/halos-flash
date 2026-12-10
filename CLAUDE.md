@@ -505,7 +505,7 @@ name, but allows saying halOS runs Halogen.
   kernel creates 0444 (`irq_can_set_affinity_usr`), and Fedora's unit (`CapabilityBoundingSet=
   CAP_SETPCAP`, `PrivateUsers`) has no DAC override; not halOS's hardening, stock Fedora 1.9.5 does
   the same (upstream 2804ba1, unreleased, made it a debug line). `irqbalance.service.d/10-halos.conf`:
-  `ExecStartPre=-+/usr/libexec/halos/irqbalance-bans` (root) writes `/run/halos-irqbalance.env`,
+  `ExecStartPre=-+/usr/libexec/halos/irqbalance-bans` (root) writes `/run/irqbalance/halos-bans.env`,
   `HALOS_IRQ_BANS="--banirq=<n> ..."` for every IRQ whose file has no owner-write bit (the mode, not
   `access()`), read by `EnvironmentFile=-` and put on ExecStart (Fedora's `irqbalance.env` empties
   `IRQBALANCE_ARGS`); not `--policyscript`: Fedora's policy lets `irqbalance_t` run no shell and only
