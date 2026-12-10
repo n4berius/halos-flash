@@ -625,13 +625,35 @@ func halogenSettings(ctx context.Context, c Config) ([]Setting, error) {
 		if allowed[k] {
 			why = "allowed, but not in this edition's template."
 		}
-		out = append(out, Setting{Group: "In halogen.env, ignored", Name: k, Value: set[k], Source: "halogen.env",
+		out = append(out, Setting{Group: "In halogen.env, ignored", Name: k, Value: ignoredValue(k, set[k], allowed[k]), Source: "halogen.env",
 			About: "Set in halogen.env, but " + why, Command: "sudoedit /srv/configs/halogen.env"})
 	}
 	if envErr != nil && len(set) == 0 {
 		return out, fmt.Errorf("couldn't read halogen.env as halogen")
 	}
 	return out, nil
+}
+
+// ignoredValue hides an ignored line's value unless the name is allowed and not secret-like:
+// settings reach read-only laptops, MCP and the kiosk with no sign-in.
+func ignoredValue(name, value string, allowed bool) string {
+	if value == "" {
+		return ""
+	}
+	if !allowed || secretName(name) {
+		return "(hidden: may be a secret)"
+	}
+	return value
+}
+
+func secretName(name string) bool {
+	u := strings.ToUpper(name)
+	for _, w := range []string{"KEY", "TOKEN", "SECRET", "PASS", "AUTH", "CRED", "COOKIE", "PRIVATE"} {
+		if strings.Contains(u, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func sortedKeys(m map[string]string) []string {

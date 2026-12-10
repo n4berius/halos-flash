@@ -295,8 +295,8 @@ func wrapText(s string, w int) []string {
 				if line != "" {
 					out, line = append(out, line), ""
 				}
-				r := []rune(word)
-				out, word = append(out, string(r[:w])), string(r[w:])
+				head, rest := cutWidth(word, w)
+				out, word = append(out, head), rest
 			}
 			switch {
 			case line == "":
@@ -310,6 +310,21 @@ func wrapText(s string, w int) []string {
 		out = append(out, line)
 	}
 	return out
+}
+
+// cutWidth splits s at display width w (at least one rune), so wide characters can't overrun.
+func cutWidth(s string, w int) (string, string) {
+	r := []rune(s)
+	n, width := 0, 0
+	for n < len(r) {
+		cw := lipgloss.Width(string(r[n]))
+		if n > 0 && width+cw > w {
+			break
+		}
+		width += cw
+		n++
+	}
+	return string(r[:n]), string(r[n:])
 }
 
 func (m *model) settingValue(s Setting) string {

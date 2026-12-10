@@ -599,7 +599,7 @@ func TestSettings(t *testing.T) {
 	for name, want := range map[string]string{"Update channel": "alpha", "Edition": "npu", "Power profile": "balanced (the firmware says performance)",
 		"HTTPS": "self-signed (freyja.lan)", "UPS": "ups@nas.lan:3493 (not started at boot)", "Tang unlock": "on (http://tang.lan)",
 		"API key": "on", "Prompt cache on disk": "on", "Web search": "off",
-		"HALOGEN_ACCESS_LOG": "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "2"} {
+		"HALOGEN_ACCESS_LOG": "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "(hidden: may be a secret)"} {
 		if got[name].Value != want {
 			t.Fatalf("%s = %q, want %q", name, got[name].Value, want)
 		}
@@ -1051,5 +1051,38 @@ func TestModelSettings(t *testing.T) {
 		m.hsView = nil
 		m.key("S")
 		os.WriteFile(filepath.Join(dir, "settings-review.ans"), []byte(m.render()), 0o644)
+	}
+}
+
+// Review H4: r on Overview starts one read at a time, and its answer schedules no new loop.
+func TestRefreshStartsNoLoop(t *testing.T) {
+	cfg := fakeConfig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := newModel(ctx, cfg)
+	m.screen = screenOverview
+	first := m.key("r")
+	if first == nil {
+		t.Fatal("r read nothing")
+	}
+	for i := 0; i < 50; i++ {
+		if m.key("r") != nil {
+			t.Fatal("r started a second read while one runs")
+		}
+	}
+	b, ok := first().(tea.BatchMsg)
+	if !ok || len(b) != 2 {
+		t.Fatalf("r: %T", first())
+	}
+	for _, c := range b {
+		msg := c()
+		if _, cmd := m.update(msg); cmd != nil {
+			if _, isHal := msg.(halMsg); isHal {
+				t.Fatal("a refresh's answer scheduled another read")
+			}
+		}
+	}
+	if m.refreshing != 0 || m.key("r") == nil {
+		t.Fatalf("after both answers r should read again (refreshing %d)", m.refreshing)
 	}
 }

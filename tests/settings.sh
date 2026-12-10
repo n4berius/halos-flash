@@ -154,6 +154,23 @@ rm -f "$work/hstate/setup-pending"
 if [ "$rc" != 0 ] || grep -q 'restart halogen.service' "$work/log" || ! grep -q 'when setup ends' "$work/out"; then
   cat "$work/out" "$work/log" >&2; fail "--apply restarted Halogen during first-boot setup"
 fi
+# Codex review: a save that can't be made whole is refused before anything changes, and one
+# that fails part way (here the checkpoint switch, refused by flash-checkpoint under its lock)
+# keeps what was saved, says so, and doesn't restart Halogen.
+rm -rf "$work/configs/profiles"; : > "$work/configs/profiles"; cp "$work/configs/halogen.env" "$work/keep-partial"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"16384"},"profile_save":["p1"],"restart":true}'
+if [ "$rc" != 1 ] || ! grep -q 'Nothing was saved' "$work/out" || grep -q 'mktemp\|restart halogen.service' "$work/log" \
+  || ! cmp -s "$work/keep-partial" "$work/configs/halogen.env"; then
+  cat "$work/out" "$work/log" >&2; fail "--apply saved halogen.env or restarted though saved settings couldn't be written"
+fi
+rm -f "$work/configs/profiles"
+mkdir -p "$work/models/flash/bad"; printf 'verified=pass\nrepo=x\n' > "$work/models/flash/bad/halos.info"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"16384"},"flash":"bad","restart":true}'
+if [ "$rc" != 1 ] || ! grep -q 'Partly saved' "$work/out" || grep -q 'restart halogen.service' "$work/log" \
+  || ! grep -qx 'HALOGEN_CTX=16384' "$work/configs/halogen.env"; then
+  cat "$work/out" "$work/log" >&2; fail "a save that failed part way restarted Halogen or didn't say what was saved"
+fi
+rm -rf "$work/models/flash/bad"
 rm -rf "$work/configs/profiles" "$work/configs/flash-checkpoint"; cp "$work/before-apply" "$work/configs/halogen.env"
 ok "--apply refuses a halogen.env changed meanwhile, a checkpoint not on disk and bad changes, writing nothing; it restarts only when asked"
 
