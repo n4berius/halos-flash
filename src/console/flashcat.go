@@ -1,9 +1,7 @@
 package main
 
-// halOS's list of the Flash checkpoints it knows (files/usr/share/halogen/flash-catalog) and the
-// checkpoint families, as the old bash script read them, for the settings screen (settingscmd.go) and
-// halos flash (flashcmd.go). A line-by-line port of the old script's listed, listed_repo, listed_names,
-// listed_there, first_fetch_done, pull_blocked, pull_listed, flash_family and is_peonist.
+// halOS's list of known Flash checkpoints (files/usr/share/halogen/flash-catalog) and their
+// families, for the settings screen and halos flash. Ported from the old bash tool.
 
 import (
 	"fmt"
@@ -67,8 +65,7 @@ func (r *osRun) listedField(name string, col int) string {
 
 var repoChars = regexp.MustCompile(`[^A-Za-z0-9._/-]`)
 
-// listedRepo is the repository a listed checkpoint comes from (release.env's for Peonist's pinned
-// ones and the official files).
+// listedRepo is the repository a listed checkpoint comes from (release.env's for pinned ones).
 func (r *osRun) listedRepo(name string) string {
 	repo := r.listedField(name, catRepo)
 	switch repo {
@@ -99,8 +96,7 @@ func (r *osRun) ownerTest(args ...string) bool {
 	return err == nil
 }
 
-// flashFamily is a checkpoint's family by what its verify recorded (model=); a pull from before
-// that is Flash-Next.
+// flashFamily is a checkpoint's family as its verify recorded it; Flash-Next when unrecorded.
 func (r *osRun) flashFamily(name string) string {
 	switch r.flashInfo(name, "model") {
 	case "qwen3.8-27b":
@@ -121,15 +117,13 @@ func familyLabel(fam string) string {
 	return "Qwen3.8-Flash-Next"
 }
 
-// isPeonist: one of your checkpoints is Peonist's own files (pulled from its repositories, not
-// converted here), as render-config tells them apart for the model id.
+// isPeonist: one of your checkpoints is Peonist's own files, pulled, not converted.
 func (r *osRun) isPeonist(name string) bool {
 	return strings.HasPrefix(r.flashInfo(name, "repo"), "peonist-ai/") && r.flashInfo(name, "gguf") == "" &&
 		r.flashInfo(name, "converted_with") == ""
 }
 
-// listedThere: a listed checkpoint is on disk, the official files or its folder pulled from the
-// listed repository (Peonist's for flash pull 27b and 35b-a3b).
+// listedThere: a listed checkpoint is on disk, pulled from its listed repository.
 func (r *osRun) listedThere(name string) bool {
 	switch repo := r.listedField(name, catRepo); repo {
 	case "":
@@ -143,8 +137,7 @@ func (r *osRun) listedThere(name string) bool {
 	}
 }
 
-// firstFetchDone: Halogen's first download has finished (a pull needs the pinned image, there
-// after it, and it waits for first-boot setup).
+// firstFetchDone: Halogen's first download has finished, so the pinned image is there for a pull.
 func (r *osRun) firstFetchDone() bool {
 	return !r.ownerTest("-e", r.eng.state+"/setup-pending") && r.ownerTest("-f", r.eng.state+"/fetch-stamp")
 }
@@ -160,9 +153,8 @@ func (r *osRun) pullBlocked(name string) string {
 	return ""
 }
 
-// pullListed downloads a checkpoint from halOS's list as listed, after saying what it is and
-// asking (unless --yes); then is what follows, in the question. Halogen keeps serving meanwhile;
-// the pull checks every file and runs Halogen's verify. False when nothing was downloaded.
+// pullListed downloads a listed checkpoint after asking (unless --yes); then is what follows,
+// for the question. Halogen keeps serving. False when nothing was downloaded.
 func (r *osRun) pullListed(name, then string) bool {
 	f := r.listed(name)
 	if f == nil {
@@ -213,8 +205,7 @@ func (r *osRun) pullListed(name, then string) bool {
 	return true
 }
 
-// namesNow starts halos-status now, so tab completion's list of model names (/run/halos/
-// model-names) has a new or removed name at once. Never waited for, and never an error.
+// namesNow starts halos-status so tab completion sees a new or removed name at once.
 func (r *osRun) namesNow() {
 	exec.Command("systemctl", "start", "--no-block", "halos-status.service").Run()
 }

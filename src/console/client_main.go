@@ -1,11 +1,9 @@
 //go:build halosclient
 
-// halos, the laptop build (scripts/build-client.sh, -tags halosclient): only `halos remote ...`
-// (remote.go), run as yourself. The machine's commands (the console, upgrade, status, settings,
-// do, api, mcp, recovery), halosd and the helpers' entry points (_read, _write, _as-login,
-// _boot) have no way in here, and Go's linker leaves out their entry points (build-client.sh
-// checks the symbols). halosd's action table (actions(), which `remote <machine> list` reads for
-// its descriptions) still links its closures in, unreachable from here.
+// halos, the laptop build (scripts/build-client.sh, -tags halosclient): only `halos remote ...`.
+// The machine's commands, halosd and the helpers' entry points can't be reached, and the linker
+// leaves them out (build-client.sh checks the symbols). halosd's action table still links in for
+// `remote <machine> list`'s descriptions, unreachable from here.
 package main
 
 import (

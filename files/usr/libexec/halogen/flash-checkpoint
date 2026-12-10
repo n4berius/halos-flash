@@ -1,6 +1,6 @@
 #!/bin/bash
 # Your own Flash checkpoints in /srv/models/flash/<name>, beside the official one. Runs as
-# the halogen user; halos flash pull and flash verify start it.
+# halogen; halos flash pull and flash verify start it.
 #   flash-checkpoint pull <hf-repo>|<listed name>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]
 #   flash-checkpoint verify <name>
 #   flash-checkpoint use <name>|official    (halos flash use, after it asked; writes the choice)
@@ -8,8 +8,7 @@
 #   flash-checkpoint check-prepare <name>   (checks the name, downloads the test text)
 #   flash-checkpoint check <name>           (halos stops Halogen first: ppl needs the GPU)
 #   flash-checkpoint convert-clear <name>   (halos flash convert-stop: a GGUF pull's leftovers)
-# Everything runs in the pinned Halogen image: hf and Python list and download, and Halogen's
-# own tools read the checkpoint back. Only the files Halogen loads are downloaded.
+# Everything runs in the pinned Halogen image. Only the files Halogen loads are downloaded.
 set -uo pipefail
 release="${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
@@ -19,36 +18,31 @@ state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 # shellcheck disable=SC1090
 . "$release"
 
-# The official Flash-Next files (the checkpoint, its lookup table, draft head, vision tower and
-# tokenizer) live in a folder of their own beside yours; the fetch keeps it, and no pull, removal
-# or choice here touches it.
+# The official Flash-Next files live in a folder of their own; no pull, removal or choice here
+# touches it.
 official_name=qwen3.8-flash-next
 official_dir="$models/flash/$official_name"
 table=qwen38-flash-next-ngram.hgn
 vision=qwen38-flash-next-vision.hgn
 vision27=qwen38-27b-vision.hgn
-# Qwen4-35B-A3B (Halogen 0.22.0): its lookup table and draft head lie beside the checkpoint under
-# these names, which the entrypoint looks for (NGRAM_TABLE_NAME, Q4_DRAFTER_NAME), and since 0.22.2
-# its vision tower (vision_name), read only with HALOGEN_VISION_TOWER=1. Since 0.22.4 the draft
-# head is -v2; the entrypoint drafts with 0.22.0's -v1 (Q4_DRAFTER_PREV) when -v2 isn't there.
+# Qwen4-35B-A3B: the names the entrypoint looks for beside the checkpoint. The draft head is -v2
+# since 0.22.4; the entrypoint falls back to -v1 when -v2 isn't there.
 table35=qwen4-35b-a3b-ht4-ngram.hgn
 drafter35=qwen4-35b-a3b-drafter-v2.hgn
 drafter35_prev=qwen4-35b-a3b-drafter-v1.hgn
 vision35=qwen4-35b-a3b-vision.hgn
-# halOS's list of known checkpoints (name, family, by, repository, revision, file, licence, access,
-# GiB, about), shipped in the image.
+# halOS's list of known checkpoints, shipped in the image.
 catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
 catalog_sums="${catalog}.sums"
 # The list's line for a name (exact match on the first field), or nothing.
 catalog_line() { awk -F'\t' -v n="$1" '!/^#/ && NF == 10 && $1 == n { print; exit }' "$catalog" 2> /dev/null || true; }
 die() { echo "$*" >&2; exit 1; }
-# podman and its conmon would inherit the pull lock (fd 9) and hold it after a hard kill, for as
-# long as a leftover container runs: every podman call closes it.
+# conmon would inherit the pull lock (fd 9) and hold it after a hard kill while a leftover
+# container runs, so every podman call closes it.
 podman() { command podman "$@" 9>&- 6>&-; }
-# GPU work run as halogen: a GGUF conversion and a flash check's measurement must not overlap
-# (both use the GPU; halos's GPU lock is root's and covers only its own commands). Held
-# on fd 6 until this ends (7 is the drafter list's lock). A conversion waits for a check; a check refuses (75) while a
-# conversion runs, since halos has stopped Halogen for it.
+# A GGUF conversion and a flash check's measurement both use the GPU and must not overlap (halos's
+# GPU lock is root's and covers only its own commands). Held on fd 6 until this ends. A conversion
+# waits for a check; a check refuses (75) while a conversion runs, since Halogen is stopped for it.
 gpu_work() {
   exec 6>> "$state/gpu-work.lock" || die "Can't open the GPU lock in $state."
   if [ "$1" = wait ]; then
@@ -59,8 +53,8 @@ gpu_work() {
     flock -n 6 || { echo "A GGUF conversion is using the GPU (halos flash pull). Wait for it to end, then try again." >&2; exit 75; }
   fi
 }
-# Says who holds a pull lock: the process group written in it, with a way to stop it, when that
-# is still one of this user's (a pull stopped with Ctrl-C goes on in the background).
+# Says who holds a pull lock, with a way to stop it, when it is still one of this user's (a pull
+# stopped with Ctrl-C goes on in the background).
 lock_busy() {
   local g
   g="$(head -c 16 -- "$1" 2>/dev/null | tr -cd 0-9)"
@@ -74,19 +68,18 @@ lock_busy() {
   exit 75
 }
 flash_choice="${HALOGEN_FLASH_FILE:-${HALOGEN_CONFIGS_DIR:-/srv/configs}/flash-checkpoint}"
-# Your own checkpoints that use the official draft head (flash drafter <name> on), one name a line.
+# Each own checkpoint's draft head choice, one name a line.
 drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-${HALOGEN_CONFIGS_DIR:-/srv/configs}/flash-drafter}"
-# The own checkpoint Halogen is to serve, as render-config decides it (a choice, or memory's
-# under auto); empty for the official one or when render-config can't tell.
+# The own checkpoint render-config serves (a choice, or memory's under auto); empty for the
+# official one or when render-config can't tell.
 served_name() {
   "${HALOGEN_RENDER:-/usr/libexec/halogen/render-config}" --show 2> /dev/null \
     | sed -n 's|^HALOGEN_CHECKPOINT=/models/flash/\([A-Za-z0-9._-]*\)/.*|\1|p' | tail -n 1 | grep -vxF "$official_name" || true
 }
 valid_name() {
   case "$1" in [A-Za-z0-9]*) ;; *) return 1 ;; esac
-  # off and official-r2 are flash drafter choices, auto and the family names (flash-next, 27b,
-  # 35b-a3b) flash use ones: a checkpoint of that name would be read as one.
-  # qwen3.8-flash-next is the official files' folder.
+  # Names that are drafter or flash use choices, or the official folder, would be misread as
+  # checkpoints.
   case "$1" in *[!A-Za-z0-9._-]*|official|off|official-r2|auto|flash-next|27b|35b-a3b|qwen3.8-flash-next) return 1 ;; esac
 }
 case "${1:-}" in
@@ -96,14 +89,11 @@ esac
 
 token_args=()
 [ ! -s "$hf_token" ] || token_args=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token)
-# Online, for listing and downloading: no capabilities, a read-only image, and only the mounts
-# in $mounts (none for the listing, the checkpoint's own folder for the download).
+# Online, for listing and downloading: no capabilities, a read-only image, and only $mounts.
 mounts=()
-# Each online container of a pull is named after the checkpoint: a leftover one (an interrupted
-# pull: outside this command's process tree, with the network and the checkpoint's folder
-# writable) is replaced, and the last one is removed when this ends. (Containers run in pipelines
-# and $(...), so the name is worked out again at exit, from the checkpoint's name; only a pull
-# removes one at all, never verify or check.)
+# Each online container of a pull is named after the checkpoint: a leftover one (with network and
+# the folder writable) is replaced, and the last one is removed at exit. Containers run in
+# pipelines and $(...), so the name is worked out again at exit. Only a pull removes one.
 ctr_kind=pull-flash
 ctr_owned=""
 ctr_for() { [[ "${name:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && echo "halogen-$ctr_kind-$name"; }
@@ -114,25 +104,20 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM HUP
-# One command on a checkpoint at a time (#119): pull, verify, check, use and remove
-# all take the name's lock, so none sees the folder or its halos.info half-written by another, a
-# removal can't take away the checkpoint a switch just chose, and a pull can't start replacing the
-# one being switched to. A second pull would also replace the first's container, and the first's
-# end would remove the second's. Taken before anything is removed or started, and held until this
-# ends; one that is taken already is a busy message (exit 75), never a wait.
+# One command on a checkpoint at a time (#119): no command sees a half-written folder, a removal
+# can't take a checkpoint a switch just chose, and two pulls can't replace each other's container.
+# Taken before anything is removed or started and held until exit; a taken lock is exit 75.
 name_lock() {
   local lock="$state/pull-flash-$1.lock"
   exec 9>> "$lock" || die "Can't open the checkpoint lock in $state."
   flock -n 9 || lock_busy "$lock" "pull, check or other command on $1"
-  # The process group only for a pull ($2 = owned), the ones that go on in the
-  # background after Ctrl-C; any other command leaves the lock empty, so one it blocks says
-  # "wait", never names a group to stop.
+  # The process group goes in only for a pull, which goes on after Ctrl-C; for other commands the
+  # lock stays empty, so a blocked one says "wait", never names a group to stop.
   if [ "${2:-}" = owned ]; then ps -o pgid= -p "$$" 2>/dev/null | tr -cd 0-9 > "$lock" || true
   else : > "$lock" || true; fi
 }
-# In a subshell of its own, with the client in the background: a stop (TERM, HUP or INT) is acted
-# on at once, not after the client returns (it waits on a container that may ignore the signal),
-# and a named container goes with it.
+# A subshell with the client in the background, so TERM, HUP or INT act at once (the client waits
+# on a container that may ignore the signal), and the named container goes with it.
 online() (
   local c="" ctr_args=()
   if [ -n "$ctr_owned" ] && c="$(ctr_for)"; then ctr_args=(--name "$c" --replace); fi
@@ -143,17 +128,12 @@ online() (
     "${token_args[@]}" "${mounts[@]}" --entrypoint "$1" "$HALOGEN_IMAGE" "${@:2}" <&0 &
   wait "$!"
 )
-# Halogen's own tools on a downloaded file: offline, no capabilities, read-only models, and
-# exactly the flags the fetch gives the official verify. --ipc=host stays: Halogen's docs run
-# its tools with it, because without it SELinux refuses the container the GPU on Fedora.
-# Halogen's prompt cache (conversation state) is hidden from these containers: none of them needs
-# it, and the download one has network. An empty read-only tmpfs takes its place; notmpcopyup,
-# or podman copies the folder's files into it. podman can't make the
-# mount point on a read-only /models, so a missing folder is made first (this runs as halogen, as
-# prepare does at boot). A link in its place is refused: the tmpfs would land on whatever it points
-# to, and Halogen's start refuses it anyway (preflight).
-# Not for use, remove, drafter and convert-clear, which start no container: going back to the official
-# checkpoint must work whatever stands there.
+# Halogen's own tools on a downloaded file: offline, no capabilities, read-only models, the
+# fetch's verify flags. --ipc=host stays: without it SELinux refuses the GPU on Fedora.
+# The prompt cache is hidden from these containers under an empty read-only tmpfs (notmpcopyup, or
+# podman copies the files in). A missing folder is made first, since podman can't make the mount
+# point on a read-only /models. A link there is refused: the tmpfs would land on its target.
+# Not for commands that start no container: going back to the official checkpoint must always work.
 case "${1:-}" in
   use|remove|drafter|convert-clear) ;;
   *)
@@ -163,21 +143,15 @@ case "${1:-}" in
     [ -d "$models/.prompt-cache" ] || mkdir -m 0700 "$models/.prompt-cache" || exit 1 ;;
 esac
 hide_cache=(--tmpfs "/models/.prompt-cache:ro,size=4k,notmpcopyup")
-# A folder is mounted into a container only when no link stands in its path: podman follows a
-# link at a mount source, and a container that can write a folder here (Halogen's own, or an
-# earlier download) could plant one that points at /srv/configs. The folder must be exactly where
-# its name says, under the real /srv/models.
-# Writes a new file from stdin, never through a link a download container left under that name:
-# the name is removed, then created exclusively.
+# A folder is mounted only when no link stands in its path: podman follows a link at a mount
+# source, and a container that can write here could plant one pointing at /srv/configs.
+# write_new writes stdin to a new file, never through a link left at that name.
 write_new() { rm -f -- "$1" && ( set -C; cat > "$1" ); }
-# Sets a checkpoint's draft head choice in the list (name=official|off|<file>, one a line; a
-# checkpoint not listed uses the official one), or drops its line when the value is empty. Only
-# well-formed lines are kept, so a line someone added by hand can't pass anything odd along.
-# Written fresh and moved into place, as the checkpoint choice is.
+# Sets a checkpoint's draft head choice (name=official|off|<file>), or drops its line when the value
+# is empty. Only well-formed lines are kept, so a hand-added line can't pass anything odd along.
 drafter_set() {
   local list
-  # One list for every name, so two of these on different checkpoints take turns (each name's
-  # own lock doesn't cover the list). Held until this ends.
+  # One list for every name, so commands on different checkpoints take turns. Held until exit.
   exec 7>> "$state/flash-drafter.lock" || die "Can't open the draft head lock in $state."
   flock -w 30 7 || die "Another flash drafter or remove is saving the list. Try again."
   list="$( { { grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' -- "$drafter_choice" 2> /dev/null || true; } \
@@ -190,7 +164,7 @@ drafter_set() {
   fi
 }
 plain_dir() { [ -d "$1" ] && [ "$(realpath -e -- "$1" 2>/dev/null)" = "$(realpath -e -- "$models")/${1#"$models"/}" ]; }
-# mkdir -p under the models folder that never goes through a link: each step is looked at first.
+# mkdir -p under the models folder that never goes through a link.
 mk_plain() {
   local rel="${1#"$models"/}" p="$models" c parts
   [ "$rel" != "$1" ] || return 1
@@ -209,33 +183,27 @@ offline() {
 }
 info_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1; }
 info_get_all() { sed -n "s/^$2=//p" "$1" 2>/dev/null; }
-# The model a .hgn file declares (header bytes 40..103 of an HGN1 file, where Halogen's
-# entrypoint reads it: hgn_model_id).
-# Only NULs are dropped, as there: a byte it would keep must not make another answer here.
+# The model a .hgn file declares (header bytes 40..103 of an HGN1 file, as the entrypoint reads it).
+# Only NULs are dropped, as there, so a kept byte can't make another answer here.
 model_id_of() {
   [ "$(timeout 5 head -c 4 -- "$1" 2>/dev/null)" = HGN1 ] || return 0
   timeout 5 head -c 104 -- "$1" 2>/dev/null | tail -c 64 | tr -d '\0'
 }
-# The model families Halogen serves from one image, each from Peonist (official) or a third party:
-#   flash-next  Qwen3.8-Flash-Next (the official files in /srv/models/flash/qwen3.8-flash-next)
-#   27b         Qwen3.8-27B (0.21.0; Peonist's is flash pull 27b): no lookup table, no draft head
-#               file, its vision tower qwen38-27b-vision.hgn
-#   35b-a3b     Qwen4-35B-A3B (0.22.0; Peonist's is flash pull 35b-a3b): its lookup table and
-#               draft head beside the checkpoint, its own tokenizer, its vision tower
-#               qwen4-35b-a3b-vision.hgn (0.22.2)
-# Halogen's entrypoint (engine_for_checkpoint) picks the engine by the model the header names
-# (qwen3.8-27b-*, qwen4-35b-a3b*, else Flash-Next's); it refuses a file whose header names none
-# it knows. A file name (qwen38-27b-*.hgn, qwen4-35b-a3b-*.hgn) counts only for a file not there
-# yet, as the pull's first guess.
+# The model families Halogen serves from one image:
+#   flash-next  Qwen3.8-Flash-Next (the official files in flash/qwen3.8-flash-next)
+#   27b         Qwen3.8-27B: no lookup table or draft head, vision tower qwen38-27b-vision.hgn
+#   35b-a3b     Qwen4-35B-A3B: lookup table, draft head, own tokenizer, qwen4-35b-a3b-vision.hgn
+# The entrypoint picks the engine by the header's model id and refuses an unknown one. A file name
+# counts only for a file not there yet, as the pull's first guess.
 family_of_id() { case "$1" in qwen3.8-27b-*) echo 27b ;; qwen4-35b-a3b*) echo 35b-a3b ;; *) echo flash-next ;; esac; }
 family_of_file() { family_of_id "$(model_id_of "$1")"; }
 family_of_name() { case "$1" in qwen38-27b-*.hgn) echo 27b ;; qwen4-35b-a3b-*.hgn) echo 35b-a3b ;; *) echo flash-next ;; esac; }
-# What halos.info's model= says for a family, and its name in messages.
+# halos.info's model= for a family, and its name in messages.
 model_of_family() { case "$1" in 27b) echo qwen3.8-27b ;; 35b-a3b) echo qwen4-35b-a3b ;; *) echo qwen3.8-flash-next ;; esac; }
 label_of_family() { case "$1" in 27b) echo Qwen3.8-27B ;; 35b-a3b) echo Qwen4-35B-A3B ;; *) echo Qwen3.8-Flash-Next ;; esac; }
-# The model id Halogen gives each family when none is set (its entrypoint's own defaults).
+# Each family's default model id (the entrypoint's).
 id_of_family() { case "$1" in 27b) echo halogen-qwen3.8-27b ;; 35b-a3b) echo halogen-qwen4-35b-a3b ;; *) echo halogen-qwen3.8-flash-next ;; esac; }
-# The ids the entrypoint calls companions, not checkpoints: verify passes them, a start refuses them.
+# Ids the entrypoint calls companions: verify passes them, a start refuses them.
 is_companion_id() {
   case "$1" in
     qwen3.8-flash-next-mtp*|qwen3.8-flash-next-ngram*|qwen3.8-flash-next-vision*|qwen3.8-flash-next-drafter*|qwen3.8-27b-vision*) return 0 ;;
@@ -249,17 +217,15 @@ ck_file() {
   [[ "$ck" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] && [ -f "$models/flash/$1/$ck" ] && [ ! -L "$models/flash/$1/$ck" ] || return 1
   printf '%s\n' "$models/flash/$1/$ck"
 }
-# The names a draft head file a repository ships may have (as the pull picks them).
+# Names a draft head file in a repository may have.
 is_drafter_name() { [[ "$1" =~ ^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$ ]]; }
 
-# verify every .hgn of a checkpoint folder with Halogen's verify, and record the answer.
-# Halogen reads tokenizer/tokenizer.json beside the checkpoint and won't start without it. Some
-# repositories ship only a chat template and settings there (Signal-3.8-Flash-Next-HGN-v2 does):
-# the vocabulary files then come from the official tokenizer, the model's own, and the
-# repository's chat template and settings stay. A folder with none at all gets the official one.
-# After copying the official tokenizer: only plain files and folders may have come along (a
-# download writing the official folder at the same time could have swapped one for a link after
-# the check before the copy). Anything else is removed and the copy refused.
+# Verify every .hgn of a checkpoint folder with Halogen's verify and record the answer.
+# Halogen won't start without tokenizer/tokenizer.json. A repository that ships only a chat template
+# and settings there gets the official vocabulary files and keeps its own template and settings; a
+# folder with none gets the whole official tokenizer.
+# copied_plain: after a copy, anything but plain files and folders is removed and the copy refused
+# (a concurrent download could have swapped a file for a link).
 copied_plain() {
   local odd
   odd="$(find "$1" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print -quit 2>/dev/null)" || odd=x
@@ -271,16 +237,15 @@ fill_tokenizer() {
   local dir="$1" f added=""
   [ ! -L "$dir/tokenizer" ] || { echo "$dir/tokenizer is a link; pull it again." >&2; return 1; }
   [ ! -f "$dir/tokenizer/tokenizer.json" ] || return 0
-  # The official tokenizer's files are copied into the checkpoint, where the next download
-  # container can read them: a link among them could point at something private.
+  # The copy is readable by the next download container, so a link among the files could leak
+  # something private.
   if [ -L "$official_dir/tokenizer" ] || [ -n "$(find "$official_dir/tokenizer" -maxdepth 1 -type l 2>/dev/null | head -n 1)" ]; then
     echo "The official tokenizer folder holds a link; download it again (sudo rm -r $official_dir/tokenizer, then sudo halos restart)." >&2; return 1
   fi
   [ -f "$official_dir/tokenizer/tokenizer.json" ] || { echo "The official tokenizer is missing; let the download finish (sudo halos fetch-logs)." >&2; return 1; }
   if [ ! -d "$dir/tokenizer" ]; then cp -r -P "$official_dir/tokenizer" "$dir/tokenizer" || return 1; copied_plain "$dir/tokenizer"; return; fi
-  # A repository with a vocabulary of its own says it differs from the official one: halOS
-  # can't build its tokenizer.json, and mixing the two would tokenize wrongly without a word.
-  # Files identical to the official ones are the copies an earlier check added.
+  # A repository with its own vocabulary differs from the official one: mixing the two would
+  # tokenize wrongly. Files identical to the official ones are an earlier check's copies.
   for f in "$dir"/tokenizer/vocab.json "$dir"/tokenizer/merges.txt "$dir"/tokenizer/tokenizer.model "$dir"/tokenizer/*.tiktoken; do
     if [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$official_dir/tokenizer/$(basename "$f")" ] \
        && [ "$(sha256sum < "$f")" = "$(sha256sum < "$official_dir/tokenizer/$(basename "$f")")" ]; then continue; fi
@@ -302,7 +267,7 @@ fill_tokenizer() {
 verify_dir() {
   local name="$1" dir="$models/flash/$1" info="$models/flash/$1/halos.info" f result=pass checked=0 ck own=unknown facts model="" fam=""
   local served_env=()
-  # A link could point at a file that changes after it was checked, so links are never checked.
+  # A link's target could change after the check, so links are never checked.
   if [ -L "$dir" ] || [ -L "$info" ]; then echo "$dir holds links; pull it again." >&2; return 1; fi
   ck="$(info_get "$info" checkpoint)"
   if [[ "$ck" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] && [ -f "$dir/$ck" ] && [ ! -L "$dir/$ck" ]; then
@@ -321,27 +286,21 @@ verify_dir() {
   for f in "$dir"/*.hgn; do
     [ -e "$f" ] || [ -L "$f" ] || continue
     if [ -L "$f" ] || [ ! -f "$f" ]; then echo "$(basename "$f") is not a plain file." >&2; result=fail; continue; fi
-    # Halogen's verify takes the checkpoint and its sidecars, not the lookup table, which the
-    # pull checks against the repository's hash instead (as the fetch does for the official one).
+    # The lookup table is not for verify: the pull checks it against the repository's hash.
     case "$(basename "$f")" in "$table"|"$table35") continue ;; esac
-    # So are draft head files the repository ships (flash drafter <name> <file>): Halogen's verify
-    # isn't run on the official draft head either. Only names a draft head can have, never the
-    # checkpoint: a drafter= line can't take a file out of the check.
+    # Nor are the repository's draft head files. Only drafter names, never the checkpoint, so a
+    # drafter= line can't take the checkpoint out of the check.
     if is_drafter_name "$(basename "$f")" && [ "$(basename "$f")" != "$(info_get "$info" checkpoint)" ] \
        && info_get_all "$info" drafter | grep -qxF -- "$(basename "$f")"; then continue; fi
     checked=$((checked + 1))
     echo "Checking $(basename "$f") with Halogen's verify..."
-    # Since 0.22.0 verify also names the checkpoint it serves beside (--served $HALOGEN_CHECKPOINT):
-    # that is this folder's own.
+    # Since 0.22.0 verify also takes the checkpoint it serves beside: this folder's own.
     if ! offline "${served_env[@]}" "$HALOGEN_IMAGE" verify "/models/flash/$name/$(basename "$f")"; then result=fail; fi
   done
   [ "$checked" -gt 0 ] || { echo "$dir holds no checkpoint." >&2; result=fail; }
-  # Whether the checkpoint carries its own precision choices, as Halogen's server binary says (the
-  # third field of --resident-gib; its start script reads it the same way). Only then does
-  # HALOGEN_CK_OVERLAY name a draft head; otherwise it selects a precision sidecar, so render-config
-  # names the official draft head only with own_precision=1.
-  # The 27B takes no draft head file, so its own precision doesn't matter; --resident-gib is
-  # Flash-Next's binary, which doesn't read it.
+  # Whether the checkpoint carries its own precision choices (the third field of --resident-gib).
+  # Only then does HALOGEN_CK_OVERLAY name a draft head rather than a precision sidecar. The 27B takes
+  # no draft head, and --resident-gib is Flash-Next's binary.
   if [ "$model" = qwen3.8-flash-next ]; then
     facts="$(offline --entrypoint /usr/local/bin/flash_serve "$HALOGEN_IMAGE" --resident-gib "/models/flash/$name/$ck" 2>/dev/null \
       | grep -E '^[0-9]+\.[0-9] [01]( [01]){0,2}( [0-9]+\.[0-9])?$' | tail -n 1)"
@@ -356,14 +315,13 @@ verify_dir() {
   [ "$result" = pass ]
 }
 
-# Quality against the official checkpoint, with Halogen's ppl on the public wikitext-2 test split
-# (the corpus Halogen's own docs compare with): perplexity, and per-token KL and top-1 agreement
-# against a reference dump of the official checkpoint, made once per Halogen version.
+# Quality against the official checkpoint with Halogen's ppl on wikitext-2's test split: perplexity,
+# KL and top-1 agreement against a reference dump made once per Halogen version.
 corpus_sha="${HALOGEN_CORPUS_SHA:-bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a}"
 corpus_url="${HALOGEN_CORPUS_URL:-https://datasets-server.huggingface.co/rows?dataset=Salesforce/wikitext&config=wikitext-2-raw-v1&split=test}"
 check_dir="$models/flash/.check"
-# The text is not ours to ship. Hugging Face's dataset viewer serves its rows; joined, they are
-# byte for byte the text Halogen's docs build from the parquet file, checked by its hash.
+# The text is not ours to ship: the dataset viewer's rows, joined, are byte for byte the text
+# Halogen's docs use, checked by its hash.
 get_corpus() {
   local out="$check_dir/wikitext-2-raw-test.txt" tmp offset total
   [ "$(sha256sum 2>/dev/null < "$out" | cut -d' ' -f1)" != "$corpus_sha" ] || return 0
@@ -373,8 +331,7 @@ get_corpus() {
   while [ "$offset" -lt "$total" ]; do
     # The test split is 4,358 rows (44 pages); a far larger count is not this text.
     [ "$offset" -lt 10000 ] || { rm -f "$tmp"; echo "The test text is longer than it should be; not used." >&2; return 1; }
-    # curl's own messages stay quiet: --retry rides out a passing server error, and only a final
-    # failure is reported, below.
+    # --retry rides out a passing server error; only a final failure is reported.
     page="$(curl -fs -m 60 --retry 3 --max-filesize 2M "$corpus_url&offset=$offset&length=100")" || { rm -f "$tmp"; echo "Could not download the test text." >&2; return 1; }
     total="$(jq -r '.num_rows_total // 0' <<< "$page")"
     jq -j '.rows[].row.text' <<< "$page" >> "$tmp" || { rm -f "$tmp"; return 1; }
@@ -383,11 +340,9 @@ get_corpus() {
   [ "$(sha256sum < "$tmp" | cut -d' ' -f1)" = "$corpus_sha" ] || { rm -f "$tmp"; echo "The test text didn't match its known hash; not used." >&2; return 1; }
   mv -f "$tmp" "$out"
 }
-# Halogen's ppl: the GPU, no network or capabilities, the models read-only. The folder for the
-# text and the reference dump is writable only for the official run ($2 = rw), which writes the
-# dump; a custom checkpoint's run only reads it. Both runs read the official tokenizer, mounted
-# where Halogen's tools look, so they score the same tokens, whatever tokenizer a repository
-# ships. The prose goes to the terminal; the --json object to $1.
+# Halogen's ppl: the GPU, no network or capabilities, read-only models. The work folder is writable
+# only for the official run ($2 = rw), which writes the reference dump. Both runs use the official
+# tokenizer, so they score the same tokens. The --json object goes to $1.
 ppl() {
   local json="$1" mode="$2"; shift 2
   if ! plain_dir "$check_dir" || ! plain_dir "$official_dir/tokenizer"; then die "$check_dir or $official_dir/tokenizer isn't a plain folder under $models (a link stands in its path)."; fi
@@ -435,8 +390,7 @@ check_dir_run() {
     echo "checked_ppl=$p"; echo "checked_official_ppl=$op"
     echo "checked_kl_median=$kl"; echo "checked_top1=$top1"; } | write_new "$info.new" || die "cannot write $info"
   mv -f "$info.new" "$info" || die "cannot write $info"
-  # top1_agreement may be a fraction or a percentage; show a percentage. The rest is rounded for
-  # reading; halos.info and check.json keep every digit.
+  # Show top1_agreement as a percentage; halos.info and check.json keep every digit.
   top1="$(awk -v t="$top1" 'BEGIN { if (t <= 1) t *= 100; printf "%.1f", t }')"
   r() { awk -v v="$1" -v d="$2" 'BEGIN { if (v == "") print "?"; else printf "%." d "f", v }'; }
   p="$(r "$p" 2)"; op="$(r "$op" 2)"; kl="$(r "$kl" 3)"; kmean="$(r "$kmean" 3)"; p99="$(r "$p99" 2)"
@@ -454,8 +408,8 @@ check_dir_run() {
   echo "Details, with the 5 places they disagree most: $json"
 }
 
-# What a repository holds at a revision: the exact commit in $commit, then each file's size and
-# hash in $files (name, size, LFS sha256, git blob id; tab-separated).
+# A repository at a revision: the exact commit in $commit, and in $files each file's name, size,
+# LFS sha256 and git blob id (tab-separated).
 list_repo() {
   local repo="$1" revision="$2" listing err
   echo "Looking up $repo at $revision..."
@@ -491,7 +445,7 @@ sha_of() { awk -F'\t' -v f="$1" '$1 == f { print $3; exit }' <<< "$files"; }
 blob_of() { awk -F'\t' -v f="$1" '$1 == f { print $4; exit }' <<< "$files"; }
 has() { [ -n "$(size_of "$1")" ]; }
 gib() { awk -v b="$1" 'BEGIN { printf "%.1f GiB", b / 1073741824 }'; }
-# Each file must be exactly what the repository holds at that commit (Hugging Face's own hashes).
+# Each file must match Hugging Face's own hashes at that commit.
 check_hashes() { # dir file...
   local dir="$1" f s b got; shift
   for f in "$@"; do
@@ -512,28 +466,21 @@ check_hashes() { # dir file...
 convert_dir="$models/flash/.convert"
 
 # --- GGUF repositories (flash pull of a llama.cpp GGUF, #61) -------------------------------------
-# Halogen reads a GGUF of Qwen3.8 Flash Next itself, and its image's convert mode writes the same
-# lossless repack out once as a complete .hgn, with the lookup table and the draft head folded in
-# (Halogen's docs/gguf.md, "Convert a GGUF once"). So a GGUF repository is pulled as: its shards at
-# an exact commit into flash/.convert/<name>/gguf, checked against Hugging Face's hashes; the
-# engine's draft head from Halogen's weights repository at the pinned revision, checked the same
-# way (a GGUF carries none Halogen can run); then convert, offline, into a new folder that becomes
-# flash/<name>/model.hgn, and Halogen's verify, as for any .hgn. The shards go afterwards, unless
-# --keep-gguf. flash convert-stop <name> deletes what a failed pull left.
+# Halogen's convert mode writes a GGUF of Qwen3.8 Flash Next out once as a complete .hgn (gguf.md,
+# "Convert a GGUF once"). The pull: shards at an exact commit into flash/.convert/<name>/gguf and the
+# engine's draft head from the weights repository, both hash-checked; convert offline; then
+# Halogen's verify. The shards go afterwards unless --keep-gguf. convert-stop deletes leftovers.
 mtp_head=qwen38-flash-next-mtp.hgn
-# Quantizations Halogen refuses by name at start (gguf.md: Q4_1, Q2_K, Q3_K and the IQ2/IQ1
-# families), a plain Q5_0 (stops at its first gate/up expert) and a plain Q6_K (refused on
-# ssm_out), and full precision (BF16/F16/F32: not among the types gguf.md lists, and larger than
-# the machine's memory): refused before a download of 50 GB or more that would only fail later.
+# Quantizations Halogen refuses or fails on (gguf.md, and plain Q5_0 and Q6_K), and full precision
+# (larger than memory): refused before a download that would only fail later.
 gguf_refused_re='(^|[-_.])(Q4_1|Q5_0|Q6_K|Q2_K(_[A-Z]+)?|Q3_K(_[A-Z]+)?|IQ1_[A-Z]+|IQ2_[A-Z]+|TQ[12]_0|BF16|F16|F32)([-_.]|$)'
-# The output is the repack (about the size of the GGUF: nothing is requantized) plus the lookup
-# table at Halogen's own precision (27 GB): an IQ4_XS of 91 GB gives about 106 GB. GGUF size plus
-# this, to be safe.
+# The output is about the GGUF's size plus the lookup table (27 GB): GGUF size plus this, to be
+# safe.
 gguf_out_extra="${HALOS_GGUF_OUT_EXTRA:-34359738368}"
 
 # The repository's GGUF builds, one a line: the build's name, a tab, then its files in order. A
-# split build (<base>-00001-of-00003.gguf) is listed only when every shard is there. A projector
-# (mmproj), a llama.cpp draft head (…-MTP-draft.gguf) and an importance matrix are not models.
+# split build is listed only when every shard is there. Projectors (mmproj), llama.cpp draft heads
+# and importance matrices are not models.
 gguf_builds() {
   cut -f1 <<< "$files" | grep -E '^([A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$' | grep -viE 'mmproj|draft|imatrix' | sort | awk '
     { f = $0
@@ -545,10 +492,10 @@ gguf_builds() {
       c[key]++; fl[key] = fl[key] (fl[key] == "" ? "" : " ") f }
     END { for (i = 1; i <= n; i++) { k = order[i]; if (!(k in bad) && c[k] == t[k]) print k "\t" fl[k] } }'
 }
-# Removes anything in a folder a download container could write that isn't a plain file of its
-# own: a link, a FIFO (hashing it would hang), a hard link to a file elsewhere.
-# A container owns the folder it had as its mount root, and could have made it or a folder in it
-# unreadable or unwritable: opened up first (chmod doesn't follow links).
+# Removes anything a download container could write that isn't a plain file of its own: a link, a
+# FIFO (hashing it would hang), a hard link to a file elsewhere.
+# open_up: a container owns its mount root and could have made folders in it unreadable, so they
+# are opened up first (chmod doesn't follow links).
 open_up() { [ ! -e "$1" ] || [ -L "$1" ] || chmod -R u+rwX -- "$1"; }
 gguf_sweep() {
   [ -d "$1" ] || return 0
@@ -564,16 +511,13 @@ gguf_fetch() { # repo commit dir-in-container file...
   [ "${PIPESTATUS[0]}" = 0 ] || die "The download stopped. Run the same command again to resume it."
 }
 
-# Halogen's convert in a container named like the pull's others, run as online() runs them: a
-# stopped pull removes it at once (bash holds its traps while a foreground command runs), and the
-# next pull of the name removes a leftover one. It sees only this pull's work folder (the hashed
-# shards and draft head, read-only) at /models, which Halogen's image has, and writes only the new
-# checkpoint's folder (whose mount point already stands in the work folder, so nothing is made
-# under the read-only root); not the other models, the official files or the prompt cache. Its
-# scratch places are as in halogen.container: /tmp, /var/tmp and /root on disk (anonymous volumes,
-# removed with the container; podman's read-only tmpfs off, or it may mount one beside them),
-# /run a tmpfs, the host's /dev/shm writable again. The GPU devices and --ipc=host stay as
-# Halogen's docs run convert (whether repack needs them is for a run on the machine).
+# Halogen's convert in a named container, run like online(): a stopped pull removes it at once,
+# and the next pull removes a leftover. It sees only this pull's hashed shards and draft head,
+# read-only at /models, and writes only the new checkpoint's folder (its mount point already in the
+# work folder, so nothing is made under the read-only root). Scratch is as in halogen.container:
+# /tmp, /var/tmp and /root as anonymous volumes on disk (podman's read-only tmpfs off, or it may
+# mount one beside them), /run a tmpfs, /dev/shm writable. GPU devices and --ipc=host stay, as
+# Halogen's docs run convert.
 gguf_convert() (
   local c=""
   c="$(ctr_for)" || exit 1
@@ -612,7 +556,7 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   fi
   [ ! -e "$dir" ] || die "$dir already exists. Pick another name with --as, or remove it first: sudo halos flash remove $name"
 
-  # The engine's draft head, from Halogen's weights repository at the revision this release pins.
+  # The engine's draft head, from Halogen's weights repository at the pinned revision.
   ufiles="$files"; ucommit="$commit"
   list_repo "$HALOGEN_WEIGHTS_REPO" "$HALOGEN_WEIGHTS_REVISION"
   hsha="$(sha_of "$mtp_head")"; hsize="$(size_of "$mtp_head")"; wcommit="$commit"
@@ -626,8 +570,8 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   if [ -e "$work/convert.info" ]; then
     die "Full-precision weights an older halOS downloaded to convert are stored under the name $name. Pick another name with --as, or delete them: sudo halos flash convert-stop $name"
   fi
-  # Shards an earlier pull of another repository, commit or build left under this name go first;
-  # those of the same build are kept, so a pull that failed resumes without a new download.
+  # Shards left by a pull of another repository, commit or build go first; the same build's are kept,
+  # so a failed pull resumes.
   if [ -e "$work" ] && { [ "$(info_get "$work/gguf.info" repo)" != "$repo" ] || [ "$(info_get "$work/gguf.info" commit)" != "$commit" ] \
       || [ "$(info_get "$work/gguf.info" build)" != "$key" ]; }; then
     plain_dir "$work" || die "$work isn't a plain folder under $models (a link stands in its path)."
@@ -642,8 +586,8 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
     s="$(size_of "$f")"; [[ "$s" =~ ^[0-9]+$ ]] || die "$repo lists no size for $f."
     [[ "$(sha_of "$f")" =~ ^[0-9a-f]{64}$ ]] || die "$repo lists no sha256 for $f, so it can't be checked."
     total=$((total + s)); keep["$f"]=1
-    # A shard already there at its size (a pull that failed later) isn't downloaded again; every
-    # one is hashed below, and one that doesn't match is removed, so the next pull fetches it.
+    # A shard already there at its size isn't downloaded again; all are hashed below, and a mismatch
+    # is removed for the next pull.
     [ "$(stat -c %s "$src/$f" 2>/dev/null)" = "$s" ] || { dl=$((dl + s)); get+=("$f"); }
   done
   [ "$(stat -c %s "$hd/$mtp_head" 2>/dev/null)" = "$hsize" ] || dl=$((dl + hsize))
@@ -668,8 +612,8 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null
   mounts=()
 
-  # The download containers had these folders writable: only plain files of their own are hashed
-  # or given to the conversion, and nothing else is left beside the shards.
+  # The download containers could write these folders: only plain files of their own are hashed or
+  # converted, and nothing else is left beside the shards.
   rm -rf -- "$src/.cache" "$hd/.cache"
   if ! gguf_sweep "$src" || ! gguf_sweep "$hd"; then die "Couldn't clean $work."; fi
   while IFS= read -r -d '' f; do
@@ -684,9 +628,8 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   [ "$(sha256sum "$hd/$mtp_head" | cut -d' ' -f1)" = "$hsha" ] \
     || { rm -f -- "$hd/$mtp_head"; die "$mtp_head does not match the weights repository's hash. Run it again to download it afresh."; }
 
-  # The conversion: Halogen's own convert mode in the pinned image, offline and without
-  # capabilities, the models read-only, writable only the new checkpoint's folder. Halogen keeps
-  # serving meanwhile; should memory run short, the kernel ends the conversion, not Halogen.
+  # The conversion: offline, no capabilities, models read-only, only the new folder writable. Halogen
+  # keeps serving; if memory runs short, the kernel ends the conversion, not Halogen.
   open_up "$work/out"; rm -rf -- "$work/out" || die "Couldn't delete $work/out."
   mk_plain "$out" || die "$out isn't a plain folder under $models (a link stands in its path)."
   gpu_work wait
@@ -704,7 +647,7 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   if [ -L "$out/model.hgn" ] || [ ! -f "$out/model.hgn" ] || [ "$(head -c 4 "$out/model.hgn")" != HGN1 ]; then
     die "Halogen's convert wrote no checkpoint. The download stays in $src: pull again to retry, or delete it: sudo halos flash convert-stop $name"
   fi
-  # Whatever mode the container gave it (a setuid or executable bit), it is plain data.
+  # Whatever mode the container gave it (setuid, executable), it is plain data.
   chmod 0640 -- "$out/model.hgn" || die "Couldn't set $out/model.hgn's mode."
   { echo "repo=$repo"
     echo "revision=$revision"
@@ -716,8 +659,8 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
     echo "verified=no"; } | write_new "$out/halos.info.new" && mv -f "$out/halos.info.new" "$out/halos.info" || exit 1
   # Into place only now, and never over anything.
   if ! mv -T -n "$out" "$dir" || [ -e "$out" ]; then die "Could not move the result to $dir."; fi
-  # The download goes only once the result passed: a verify that fails for another reason (the
-  # official tokenizer missing, say) must not cost the next pull a new download.
+  # The download goes only once the result passed: a verify that fails for another reason must not
+  # cost the next pull a new download.
   if ! verify_dir "$name"; then
     die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halos flash remove $name
 The download stays in $src; delete it with: sudo halos flash convert-stop $name"
@@ -741,8 +684,7 @@ case "${1:-}" in
     [ -f "$models/flash/$name/halos.info" ] || die "No checkpoint called $name. See: sudo halos flash list"
     if [ -L "$models/flash/$name" ] || [ -L "$models/flash/$name/halos.info" ]; then die "$models/flash/$name holds links; pull it again."; fi
     name_lock "$name"
-    # The check measures against the official Qwen3.8-Flash-Next checkpoint: another model's
-    # numbers against it say nothing.
+    # The check compares with the official Flash-Next checkpoint: another model's numbers say nothing.
     if f="$(ck_file "$name")" && [ "$(family_of_file "$f")" != flash-next ]; then
       die "$name is a $(label_of_family "$(family_of_file "$f")") checkpoint. flash check compares a checkpoint with the official Qwen3.8-Flash-Next one, so it can't check this model."
     fi
@@ -758,8 +700,8 @@ case "${1:-}" in
     else die "$name failed Halogen's verify (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"; fi
     exit 0 ;;
   use)
-    # Under the name's lock, after halos asked: the checks it made before asking are made
-    # again, since a pull, a removal or a failed verify may have come in between (#119).
+    # Under the name's lock, after halos asked: its checks are made again, since a pull, removal or
+    # failed verify may have come in between (#119).
     name="${2:-}"
     if [ "$name" != official ] && [ "$name" != auto ]; then
       valid_name "$name" || die "usage: halos flash use <name>|official|auto"
@@ -772,19 +714,17 @@ case "${1:-}" in
         die "$name has not passed Halogen's verify (any more), so it can't be used. Check it: sudo halos flash verify $name"
       fi
     fi
-    # Written fresh, never through whatever stands at the name; -T, or a folder there would
-    # take the file inside it and the switch would seem to work.
+    # Written fresh, never through what stands at the name; -T, or a folder there would take the file
+    # inside it and the switch would seem to work.
     if ! printf '%s\n' "$name" | ( umask 027; write_new "$flash_choice.new" ) || ! mv -T -f -- "$flash_choice.new" "$flash_choice"; then
       rm -f -- "$flash_choice.new"
       die "Couldn't save the choice in $flash_choice (is something other than a file there?)."
     fi
     exit 0 ;;
   drafter)
-    # flash drafter <name> official|official-r2|off|<file>: which draft head your own checkpoint drafts with
-    # (render-config passes it to Halogen): the official one (the default), the checkpoint's
-    # built-in head, or a draft head file its repository ships (listed as drafter= in halos.info
-    # by the pull, which checked it against the repository's hash). Under the name's lock, so a
-    # removal or a new pull can't come between the check and the write.
+    # flash drafter <name> official|official-r2|off|<file>: the draft head your own checkpoint drafts
+    # with: the official one (default), its built-in head, or a hash-checked file its repository ships
+    # (drafter= in halos.info). Under the name's lock, so a removal or pull can't come in between.
     name="${2:-}"; want="${3:-}"
     if ! valid_name "$name" || ! [[ "$want" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then die "usage: halos flash drafter <name> official|official-r2|off|<file>"; fi
     name_lock "$name"
@@ -792,9 +732,8 @@ case "${1:-}" in
     if ! plain_dir "$d" || [ ! -f "$d/halos.info" ] || [ -L "$d/halos.info" ]; then
       die "No checkpoint called $name (any more). See: sudo halos flash list"
     fi
-    # The 27B's engine takes no draft head file (its entrypoint's drafter_head skips it), and the
-    # 35B-A3B's entrypoint finds its own beside it (qwen4-35b-a3b-drafter-v2.hgn, else -v1): render-config
-    # names none for either; official only drops a line left from before.
+    # The 27B takes no draft head file and the 35B-A3B's entrypoint finds its own, so render-config
+    # names none for either; official only drops an old line.
     if [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 27b ]; then
       die "$name is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships."
     elif [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 35b-a3b ]; then
@@ -802,8 +741,7 @@ case "${1:-}" in
     fi
     case "$want" in
       official|off) ;;
-      # Halogen 0.20.6's official draft head, kept in /srv/models after the upgrade (the fetch
-      # still checks its hash).
+      # Halogen 0.20.6's draft head, kept in /srv/models after the upgrade (still hash-checked).
       official-r2)
         if [ -L "$official_dir/qwen38-flash-next-drafter-r2.hgn" ] || [ ! -f "$official_dir/qwen38-flash-next-drafter-r2.hgn" ]; then
           die "$official_dir/qwen38-flash-next-drafter-r2.hgn isn't there, so official-r2 can't be chosen."
@@ -817,10 +755,10 @@ case "${1:-}" in
     if [ "$want" = official ]; then drafter_set "$name" ""; else drafter_set "$name" "$want"; fi
     exit 0 ;;
   remove)
-    # Under the name's lock, after halos asked: still there, still a plain folder, and not
-    # the one chosen meanwhile (#119). As halogen, so a link can't steer the removal.
+    # Under the name's lock, after halos asked: still a plain folder and not chosen meanwhile (#119).
+    # As halogen, so a link can't steer the removal.
     name="${2:-}"
-    # auto and the family names: a folder pulled under that name before it became flash use's word.
+    # auto and the family names: a folder pulled under that name before it became a flash use word.
     valid_name "$name" || case "$name" in auto|flash-next|27b|35b-a3b) true ;; *) false ;; esac || die "usage: halos flash remove <name> (the official checkpoint is always kept)"
     name_lock "$name"
     d="$models/flash/$name"
@@ -834,9 +772,8 @@ case "${1:-}" in
     echo "Deleted $name."
     exit 0 ;;
   convert-clear)
-    # halos flash convert-stop <name>, after it asked: what a GGUF pull (or an older halOS's
-    # flash convert) left
-    # in flash/.convert/<name>, deleted under the name's lock, so never under a running one.
+    # halos flash convert-stop <name>, after it asked: deletes what a GGUF pull or an older flash
+    # convert left in flash/.convert/<name>, under the name's lock, so never under a running one.
     name="${2:-}"
     valid_name "$name" || die "usage: halos flash convert-stop [<name>]"
     name_lock "$name"
@@ -863,9 +800,8 @@ while [ $# -gt 0 ]; do
     *) repo="$1"; shift ;;
   esac
 done
-# A name from halOS's list (flash-catalog): its repository, exact commit and checkpoint file, into
-# the folder of that name. The commit is what halOS reviewed; another one, file or name is a pull
-# by repository (sudo halos flash pull <repo> --revision <rev> --file <f> --as <name>).
+# A name from halOS's list: its repository, exact commit and checkpoint file, into the folder of
+# that name. Another commit, file or name is a pull by repository.
 cat_rev=""; cat_line=""; cat_pins=""
 [[ "$repo" == */* ]] || cat_line="$(catalog_line "$repo")"
 if [ -n "$cat_line" ]; then
@@ -881,7 +817,7 @@ if [ -n "$cat_line" ]; then
       if [ "$c_rev" = weights ]; then revision="${HALOGEN_WEIGHTS_REVISION:-}"; else revision="$c_rev"; fi
       [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die "halOS's list gives no exact commit for $c_name."
       cat_rev="$revision"
-      # The hash of every file this pull may take, as halOS reviewed them (flash-catalog.sums).
+      # The hash of every file this pull may take (flash-catalog.sums).
       cat_pins="$(awk -F '\t' -v n="$c_name" '!/^#/ && NF == 4 && $1 == n && $2 != "@commit" { print $2 "\t" $3 "\t" $4 }' "$catalog_sums" 2>/dev/null || true)"
       [ -n "$cat_pins" ] || die "halOS's list has no file hashes for $c_name, so it can't be pulled by its name."
       if [ "$c_access" = gated ] && [ ! -s "$hf_token" ]; then
@@ -890,11 +826,10 @@ if [ -n "$cat_line" ]; then
     *) die "halOS's list has an odd repository for $c_name." ;;
   esac
 fi
-# Peonist's own other models, each pinned by this release (release.env, from versions.env): one
-# commit, and the sha256 of every file the pull may take.
+# Peonist's other models, pinned by this release: one commit and the sha256 of every file.
 #   flash pull 27b       Qwen3.8-27B (Halogen 0.21.0; for a machine short of memory), as qwen3.8-27b
 #   flash pull 35b-a3b   Qwen4-35B-A3B (Halogen 0.22.0), as qwen4-35b-a3b
-# --as names another folder. (Peonist's Qwen3.8-Flash-Next is the official checkpoint the fetch keeps.)
+# --as names another folder.
 pin=""; pin_fam=""
 case "$repo" in
   27b|35b-a3b)
@@ -927,9 +862,8 @@ fi
 
 list_repo "$repo" "$revision"
 [ -z "$cat_rev" ] || [ "$commit" = "$cat_rev" ] || die "Hugging Face answered with commit $commit for $repo, not $cat_rev, which halOS's list names."
-# A listed checkpoint: the pull sees only the files halOS's list has hashes for, each with that
-# hash in place of Hugging Face's answer of the day. A hash that differs stops it before the
-# download.
+# A listed checkpoint: the pull sees only the files the list has hashes for, with those hashes in
+# place of Hugging Face's. A differing hash stops it before the download.
 if [ -n "$cat_pins" ]; then
   pinned=""
   while IFS=$'\t' read -r pf ph pb; do
@@ -947,10 +881,9 @@ if [ -n "$cat_pins" ]; then
   done <<< "$cat_pins"
   files="${pinned%$'\n'}"; pin=list
 fi
-# A pinned model: Hugging Face must answer with the pinned commit, and the pull sees only the files
-# the pin lists, each with the pinned sha256 in place of Hugging Face's (so check_hashes checks
-# every file, small ones too, against versions.env). An LFS hash that differs stops it before the
-# download.
+# A pinned model: HF must answer with the pinned commit, the pull sees only the pinned files, and
+# each pinned sha256 replaces HF's (so small files are checked too). A differing LFS hash stops it
+# before the download.
 if [ -n "$pin_fam" ]; then
   [ "$commit" = "$pin_rev" ] || die "Hugging Face answered with commit $commit for $repo, not the pinned $pin_rev."
   pinned=""; read -ra pins <<< "$pin_sums"
@@ -987,14 +920,12 @@ else
     *) die "$repo holds several checkpoints. Pick one with --file: $(tr '\n' ' ' <<< "$candidates")" ;;
   esac
 fi
-# Which family (Flash-Next, 27B, 35B-A3B): by the name until the header is here (as Halogen picks
-# when the header names no model), then by the header. The companions differ (see family_of_id).
+# The family: by the name until the header is here, then by the header.
 fam="$(family_of_name "$checkpoint")"
 # flash pull 27b or 35b-a3b is that model whatever its file is called.
 [ -z "$pin_fam" ] || fam="$pin_fam"
-# A Flash-Next checkpoint without its own tokenizer gets the official one. The others bring their
-# own (refused below without), so they pull also where the Flash model was never downloaded (a
-# machine that serves the 27B by memory). Checked again once the header decides.
+# A Flash-Next checkpoint without a tokenizer gets the official one. The others must bring their
+# own, so they pull also where the Flash model was never downloaded. Checked again by header.
 no_official_tokenizer() {
   [ "$fam" = flash-next ] && [ ! -f "$official_dir/tokenizer/tokenizer.json" ] &&
     die "The official model isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs"
@@ -1005,11 +936,8 @@ companions() {
   if [ "$fam" = 27b ]; then
     ck_vision="$vision27"; drafters=()
   elif [ "$fam" = 35b-a3b ]; then
-    # Its vision tower (Halogen 0.22.2; 0.22.0 and 0.22.1 served it text only), and the draft head
-    # the entrypoint looks for beside it, when the repository ships them: -v2 (Halogen 0.22.4),
-    # else -v1, which the entrypoint drafts with only when -v2 isn't there. A -v1 an older pull
-    # left stays (checked again) beside -v2, so a rollback to Halogen 0.22.3, which knows only
-    # -v1, still drafts.
+    # Its vision tower and draft head, when the repository ships them: -v2, else -v1. A -v1 an older
+    # pull left stays (checked again) beside -v2, so a rollback to Halogen 0.22.3 still drafts.
     ck_vision="$vision35"; drafters=()
     if has "$drafter35"; then
       drafters=("$drafter35")
@@ -1018,9 +946,8 @@ companions() {
     fi
   else
     ck_vision="$vision"
-    # Draft head files the repository ships beside the checkpoint (a third party's drafter). They
-    # are downloaded and checked like the rest, but used only after sudo halos flash drafter
-    # <name> <file>: by default the official draft head drafts.
+    # Draft head files the repository ships are downloaded and checked, but used only after flash
+    # drafter <name> <file>; by default the official one drafts.
     mapfile -t drafters < <(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$' || true)
   fi
 }
@@ -1032,8 +959,8 @@ overlay="${checkpoint%.hgn}.overlay.hgn"
 mapfile -t tokenizer < <(cut -f1 <<< "$files" | grep -E '^tokenizer/[A-Za-z0-9._-]+\.(json|jinja|txt|model|tiktoken)$' || true)
 wanted+=("${tokenizer[@]}")
 
-# Enough room for everything still missing, the lookup tables, draft heads and every model's vision
-# tower included until the header says which model this is.
+# Room for everything missing, counting every model's tower and draft heads until the header says
+# which model this is.
 need=0; sized=("${wanted[@]}")
 mapfile -t -O "${#sized[@]}" sized < <(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$' || true)
 for f in "$table" "$table35" "$vision" "$vision27" "$vision35"; do ! has "$f" || [ "$f" = "$ck_vision" ] || sized+=("$f"); done
@@ -1050,20 +977,19 @@ if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')" = "$name" ] 
   die "$name is the checkpoint Halogen serves. Switch first (sudo halos flash use official), then pull it again."
 fi
 mk_plain "$dir" || die "$dir isn't a plain folder under $models (a link stands in its path). Remove the link, then pull again."
-# A table an earlier pull hard-linked to the official one goes before the download container
-# gets this folder: through it, the container could write the official file. A copy follows below.
+# A table hard-linked to the official one goes before the download container gets this folder:
+# through it, the container could write the official file.
 for f in "$table" "$table35"; do
   if [ -L "$dir/$f" ] || [ "$(stat -c %h "$dir/$f" 2>/dev/null || echo 1)" != 1 ]; then rm -f -- "$dir/$f"; fi
 done
-# The same for draft head files (a copy of the official one is never a link, but one made by hand
-# could be), and anything at such a name that isn't a plain file (a FIFO would hang the hashing).
+# The same for draft head files, and anything at such a name that isn't a plain file (a FIFO would
+# hang the hashing).
 for f in "$dir"/*drafter*.hgn; do
   [ -e "$f" ] || [ -L "$f" ] || continue
   if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(stat -c %h "$f" 2>/dev/null || echo 2)" != 1 ]; then rm -rf -- "$f" || exit 1; fi
 done
 mounts=(-v "$dir:/models/flash/$name")
-# From the first byte until the checks pass, the folder counts as unchecked.
-# A new download also makes an earlier flash check's numbers stale.
+# The folder counts as unchecked until the checks pass, and an earlier flash check's numbers go.
 if [ -f "$info" ]; then
   { grep -v -e '^verified' -e '^checked' "$info"; echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
 fi
@@ -1081,9 +1007,8 @@ fetch() {
 }
 fetch "${wanted[@]}"
 
-# The header decides, as it does for Halogen. A checkpoint whose name said otherwise gets the
-# other model's vision tower (and draft heads) instead; the first one is removed below with the
-# other files this pull doesn't want.
+# The header decides, as for Halogen. A wrong guess by name gets the other model's companions; the
+# first ones are removed below with the other unwanted files.
 was="$fam"; fam="$(family_of_file "$dir/$checkpoint")"
 no_official_tokenizer
 if [ "$fam" != "$was" ]; then
@@ -1096,11 +1021,10 @@ if [ "$fam" != "$was" ]; then
 fi
 [ "$fam" = flash-next ] || echo "$checkpoint is a $(label_of_family "$fam") checkpoint: Halogen serves it with that model's engine."
 
-# Draft head files. A copy of an official one (Peonist's layout ships the draft head beside the
-# checkpoint) is copied, not downloaded, as the lookup table below is: a reflink where the
-# filesystem can, never a link (the next pull's container gets this folder writable).
+# A draft head identical to an official one is copied, not downloaded: a reflink where possible,
+# never a link (the next pull's container gets this folder writable).
 for f in "${drafters[@]}"; do
-  # The download container had this folder: only a plain file of its own is hashed or kept.
+  # Only a plain file of its own is hashed or kept.
   if [ -L "$dir/$f" ] || { [ -e "$dir/$f" ] && { [ ! -f "$dir/$f" ] || [ "$(stat -c %h "$dir/$f")" != 1 ]; }; }; then rm -rf -- "${dir:?}/$f" || exit 1; fi
   if [ -e "$dir/$f" ] && [ "$(sha256sum "$dir/$f" | cut -d' ' -f1)" != "$(sha_of "$f")" ]; then rm -f -- "$dir/$f"; fi
   if [ ! -e "$dir/$f" ]; then
@@ -1119,16 +1043,15 @@ for f in "${drafters[@]}"; do
   wanted+=("$f")
 done
 
-# Does the checkpoint carry the model's lookup table, or need it beside it? Halogen's server
-# binary says, the same way its start script asks. The 27B takes none. The 35B-A3B reads its own
-# (qwen4-35b-a3b-ht4-ngram.hgn) beside it: a third party's build of it may share Peonist's, which
-# is then copied from flash/qwen4-35b-a3b (re-hashed first) rather than downloaded.
+# Does the checkpoint carry its lookup table or need it beside it? Halogen's server binary says. The
+# 27B takes none. A third party's 35B-A3B may share Peonist's table, which is then copied from
+# flash/qwen4-35b-a3b (re-hashed first) rather than downloaded.
 if [ "$fam" = 27b ]; then
   [ ! -L "$dir/$table" ] || rm -f -- "$dir/$table"
 elif [ "$fam" = 35b-a3b ]; then
   has "$table35" || die "$checkpoint needs its lookup table ($table35) beside it, and $repo has none. It can't run."
-  # The download container had this folder: only a plain file of its own is hashed or kept (a FIFO
-  # would hang the hashing, a link would be followed).
+  # Only a plain file of its own is hashed or kept (a FIFO would hang the hashing, a link would be
+  # followed).
   if [ -L "$dir/$table35" ] || { [ -e "$dir/$table35" ] && { [ ! -f "$dir/$table35" ] || [ "$(stat -c %h "$dir/$table35")" != 1 ]; }; }; then
     rm -rf -- "${dir:?}/$table35" || exit 1
   fi
@@ -1153,15 +1076,12 @@ own_table="$(awk '{ print $2 }' <<< "$facts")"
 if [ "$own_table" = 1 ]; then
   echo "The checkpoint carries its own lookup table."
 elif has "$table"; then
-  # A table from an earlier pull that this commit doesn't have goes first (a link is removed,
-  # never written through, so the official table is never touched).
+  # A table this commit doesn't have goes first (a link is removed, never written through).
   if [ -e "$dir/$table" ] && [ "$(sha256sum "$dir/$table" | cut -d' ' -f1)" != "$(sha_of "$table")" ]; then
     rm -f -- "$dir/$table"
   fi
-  # Many builds of the same model share the official table. Then it is copied, not downloaded
-  # again: a reflink copy where the filesystem can (XFS, as the installers make: no extra disk),
-  # else a plain copy. Either way it is a file of its own, never a hard link: the next pull's
-  # container gets this folder writable, and would reach the official table through one.
+  # A table identical to the official one is copied, not downloaded: a reflink where possible, else
+  # a plain copy. Never a hard link: the next pull's container could reach the official table.
   [ ! -L "$dir/$table" ] || rm -f -- "$dir/$table"
   if [ "$(stat -c %s "$official_dir/$table" 2>/dev/null)" = "$(size_of "$table")" ] && [ ! -e "$dir/$table" ] &&
      [ "$(sha256sum "$official_dir/$table" | cut -d' ' -f1)" = "$(sha_of "$table")" ]; then
@@ -1187,8 +1107,7 @@ if [ "$pin" = list ]; then echo "Checking the files against the hashes in halOS'
 elif [ -n "$pin" ]; then echo "Checking the files against the hashes this release pins..."; else echo "Checking the files against $repo's hashes..."; fi
 check_hashes "$dir" "${wanted[@]}"
 
-# Files from an earlier pull that this commit doesn't have would still be loaded (an old
-# quality sidecar beside a new checkpoint), so they go.
+# Files from an earlier pull that this commit doesn't have would still be loaded, so they go.
 for f in "$dir"/*.hgn; do
   [ -e "$f" ] || [ -L "$f" ] || continue
   keep=0; for w in "${wanted[@]}"; do [ "$w" != "$(basename "$f")" ] || keep=1; done
@@ -1204,8 +1123,7 @@ if [ "${#tokenizer[@]}" -gt 0 ]; then
   done
 fi
 
-# Halogen finds tokenizer/ beside the checkpoint. A repository without one gets the official
-# tokenizer, copied rather than linked; Halogen checks its chat template at start.
+# A repository without tokenizer/ gets the official one, copied rather than linked.
 if [ "${#tokenizer[@]}" = 0 ] && [ "$fam" != flash-next ]; then
   die "$repo has no tokenizer/, and the official one is Qwen3.8-Flash-Next's, not $(label_of_family "$fam")'s. It can't run."
 elif [ "${#tokenizer[@]}" = 0 ]; then
@@ -1219,11 +1137,10 @@ elif [ "${#tokenizer[@]}" = 0 ]; then
   copied_plain "$dir/tokenizer" || exit 1
 fi
 
-# Qwen4-35B-A3B: Halogen reads tokenizer/generation_config.json for the model's second end-of-turn
-# id (<|endoftext|>), and starts with a note and only <|im_end|> as the end without it. A third
-# party's build that ships Peonist's tokenizer.json but no generation_config.json gets Peonist's
-# (owner's choice): copied from qwen4-35b-a3b when that one is there and matches, else downloaded
-# from Peonist's repository at the commit this release pins, and checked against the pinned hash.
+# Qwen4-35B-A3B: Halogen reads tokenizer/generation_config.json for the second end-of-turn id. A
+# third party's build with Peonist's tokenizer.json but no generation_config.json gets Peonist's:
+# copied from qwen4-35b-a3b when it matches, else downloaded at the pinned commit, and checked
+# against the pinned hash.
 gen35=""
 fill_gen35() {
   local p e tok_pin="" gen_pin="" src stage dest="$dir/tokenizer/generation_config.json"
@@ -1244,8 +1161,7 @@ fill_gen35() {
     echo "Its tokenizer/ has no generation_config.json, and its tokenizer isn't Peonist's, so none is added. Halogen starts with a note, and only <|im_end|> ends a reply."
     return 0
   fi
-  # Copied first and checked after, so what is checked is what stays: the source can change
-  # meanwhile (only this pull's name is locked). 64 KiB at most; the real file is a few hundred bytes.
+  # Copied first and checked after, so what is checked is what stays (only this name is locked).
   take_gen() {
     [ ! -L "$dir/tokenizer" ] && [ -d "$dir/tokenizer" ] || return 1
     timeout 10 head -c 65537 -- "$1" | write_new "$dest" || { rm -f -- "$dest"; return 1; }
@@ -1258,8 +1174,7 @@ fill_gen35() {
      && [ -f "$src" ] && [ ! -L "$src" ] && take_gen "$src"; then
     echo "Its tokenizer/ has no generation_config.json, so Peonist's for Qwen4-35B-A3B was copied in (it names <|endoftext|> as a second end)."
   else
-    # Downloaded by a container that gets only its own empty folder, never the checkpoint's
-    # (whose files are already checked), and no token: Peonist's repository is public.
+    # Downloaded by a container with only its own empty folder and no token (the repository is public).
     stage="$dir/.gen35"
     open_up "$stage"; rm -rf -- "$stage" || return 1
     mkdir -m 0700 "$stage" || return 1
@@ -1284,7 +1199,7 @@ fill_gen35() {
   fi
   gen35=peonist
 }
-# A staging folder an earlier pull left (stopped during that download) goes, whatever runs now.
+# A staging folder an earlier, stopped pull left goes first.
 open_up "$dir/.gen35"; rm -rf -- "$dir/.gen35" || exit 1
 if [ "$fam" = 35b-a3b ] && [ ! -e "$dir/tokenizer/generation_config.json" ] && [ ! -L "$dir/tokenizer/generation_config.json" ]; then
   fill_gen35 || die "Adding Peonist's generation_config.json failed (above), so $name can't be used yet."

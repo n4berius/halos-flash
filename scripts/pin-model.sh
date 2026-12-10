@@ -1,15 +1,11 @@
 #!/bin/bash
-# Pins one of Peonist's other models to one commit of its repository, with the sha256 of every
-# file the pull can take: the .hgn files in the top folder and the tokenizer/ files.
-#   27B: Qwen3.8-27B (halos flash pull 27b, and the fetch on a machine short of memory),
-#        HALOGEN_27B_REPO, _REVISION, _SHA256 in versions.env
-#   35B: Qwen4-35B-A3B (halos flash pull 35b-a3b), HALOGEN_35B_REPO, _REVISION, _SHA256
-# Writes <model>_REVISION and <model>_SHA256 in versions.env. Needs the network.
+# Pins one of Peonist's other models to one commit, with the sha256 of every file the pull can take
+# (top-level .hgn files and tokenizer/):
+#  27B: Qwen3.8-27B, HALOGEN_27B_REPO, _REVISION, _SHA256 in versions.env
+#  35B: Qwen4-35B-A3B, HALOGEN_35B_REPO, _REVISION, _SHA256
+# Needs the network. halogen-update.sh runs it for both.
 # Usage: scripts/pin-model.sh 27B|35B [<branch, tag or commit>]   (default main)
-# scripts/halogen-update.sh runs it for both, so every Halogen update moves the pins to the
-# newest commits.
-# Large files: Hugging Face's LFS sha256. Small ones: downloaded at that commit, checked against
-# their git blob id from the same listing, then hashed here.
+# Large files: HF's LFS sha256. Small ones: downloaded, checked against their git blob id, hashed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
@@ -24,7 +20,7 @@ hub=https://huggingface.co
 [[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "odd ${key}_REPO: $repo" >&2; exit 1; }
 [[ "$rev" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "odd revision: $rev" >&2; exit 1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-# One request: the commit the revision names and every file at it, with LFS hashes and blob ids.
+# One request: the commit and every file at it, with LFS hashes and blob ids.
 curl -sSf -m 60 --retry 3 --retry-all-errors --proto =https --proto-redir =https "$hub/api/models/$repo/revision/$rev?blobs=true" > "$tmp/info.json"
 python3 -I - "$tmp/info.json" > "$tmp/list" <<'PY'
 import json, re, sys

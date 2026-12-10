@@ -1,10 +1,8 @@
 package main
 
 // sudo halos flash: your own Flash checkpoints under /srv/models/flash, beside the official one,
-// which is always kept so going back needs no download (group 8 of the Go rewrite). A
-// line-by-line port of the old bash script's flash command. As there, Halogen's files are read as halogen,
-// and every change runs as halogen through flash-checkpoint, which checks again under the
-// checkpoint's lock.
+// which is always kept. Ported from the old bash tool. Files are read as halogen, and every
+// change runs as halogen through flash-checkpoint, which checks again under the checkpoint's lock.
 
 import (
 	"fmt"
@@ -39,9 +37,7 @@ func peonistName(fam string) string {
 	return "official"
 }
 
-// defaultModelID is the model id apps name for a checkpoint when halogen.env sets none
-// (render-config's rule): Halogen's own name for Peonist's models, the checkpoint's own name for
-// a third party's.
+// defaultModelID is a checkpoint's model id when halogen.env sets none, as render-config gives it.
 func (r *osRun) defaultModelID(name string) string {
 	if name == "official" {
 		return defaultID
@@ -87,8 +83,7 @@ func (r *osRun) askDelete(q, noTerminal string) {
 	}
 }
 
-// ownFlash are the plain names of the folders under /srv/models/flash, listed as halogen, sorted,
-// without the official files' folder.
+// ownFlash are your checkpoints' folder names under /srv/models/flash, sorted.
 func (r *osRun) ownFlash() []string {
 	names := withoutOfficial(r.ownerNames(r.eng.models+"/flash", "d", plainName))
 	sort.Strings(names)
@@ -187,22 +182,19 @@ func (r *osRun) flashCheck(name string) {
 	r.say("with Halogen's ppl. It needs the GPU, so Halogen stops answering for about 15 minutes, or")
 	r.say("about 25 the first time on a Halogen version, when the official checkpoint is measured too.")
 	r.askYes(fmt.Sprintf("Stop Halogen and measure %s?", name))
-	// Taken after the answer, so a question left open never blocks another command; a second
-	// check never gets as far as the clean-up below, which would stop the first's measurement.
+	// After the answer, so an open question blocks nothing, and before the clean-up is armed,
+	// so a second check can't stop the first's measurement.
 	r.gpuLock("")
 	// Before Halogen stops: the name, the verify result and the test text (downloaded once).
 	r.exitWith(r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "check-prepare", name))
-	// From here on Halogen comes back whatever happens: Ctrl-C, a dropped SSH session, a closed
-	// pipe. INT/TERM/HUP are noted and end halos between steps (wait handles them while a step
-	// runs), and the clean-up is deferred, so it runs then too. The measurement is stopped first,
-	// so it never holds the GPU beside Halogen; Halogen is started before anything is printed,
-	// since printing to a closed pipe fails. A Halogen you stopped yourself stays stopped.
+	// From here on Halogen comes back whatever happens (Ctrl-C, a dropped session, a closed
+	// pipe). The clean-up stops the measurement first, so it never shares the GPU with Halogen,
+	// and starts Halogen before printing, since printing may fail. A Halogen you stopped stays so.
 	wasRunning := r.unit("is-active", "--quiet", "halogen.service")
 	wasRunning.Stdout, wasRunning.Stderr = nil, nil
 	running := wasRunning.Run() == nil
-	// INT/TERM/HUP end it with 130 once the running step is over, as bash's trap 'exit 130' did:
-	// noted on a channel of its own, and wait leaves them to it (trapping) instead of deciding
-	// by how the child ended (systemd-run may handle a Ctrl-C and exit 0).
+	// INT/TERM/HUP end it with 130 once the running step is over, whatever the child's exit
+	// status (systemd-run may handle a Ctrl-C and exit 0).
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigs)
@@ -215,8 +207,7 @@ func (r *osRun) flashCheck(name string) {
 		default:
 		}
 	}
-	// From here a write to a closed pipe fails instead of ending halos (Go dies of SIGPIPE on
-	// stdout and stderr otherwise, and runs no deferred clean-up then).
+	// A closed pipe must fail a write, not kill halos with SIGPIPE before the clean-up runs.
 	pipe := make(chan os.Signal, 1)
 	signal.Notify(pipe, syscall.SIGPIPE)
 	defer signal.Stop(pipe)
@@ -240,9 +231,8 @@ func (r *osRun) flashCheck(name string) {
 	err := r.wait(r.unit("stop", "halogen.service"))
 	interrupted()
 	r.exitWith(err)
-	// A named unit the clean-up can stop, ended after 3 hours if ppl hangs. Its output comes back
-	// through a pipe with control characters taken out, so the script (run as halogen) never
-	// holds root's terminal and the decoded tokens it prints can't drive it.
+	// A named unit the clean-up can stop, ended after 3 hours. Its output is cleaned, so the
+	// tokens it prints can't drive root's terminal.
 	err = r.halogenRun(r.out, "--unit=halogen-flash-check", "--collect", "-p", "RuntimeMaxSec=3h",
 		"/usr/libexec/halogen/flash-checkpoint", "check", name)
 	interrupted()
@@ -264,9 +254,8 @@ func rounded(v string, d int) string {
 	return strconv.FormatFloat(f, 'f', d, 64)
 }
 
-// flashList shows the checkpoints grouped by model family: Halogen serves Qwen3.8-Flash-Next,
-// Qwen3.8-27B and Qwen4-35B-A3B from one image, each from Peonist (official) or a third party's
-// build. --all also lists every checkpoint halOS knows that isn't on disk.
+// flashList shows the checkpoints grouped by model family. --all also lists known checkpoints
+// that aren't on disk.
 func (r *osRun) flashList(all bool) {
 	c := r.chosenFlash()
 	served, why := r.servedFlash()
@@ -430,14 +419,13 @@ func (r *osRun) duTotal(files ...string) string {
 	return strings.Map(keepSize, f)
 }
 
-// flashUse switches Halogen to a checkpoint: one of yours, a family's name (Peonist's own
-// checkpoint of it), official, or auto (by memory).
+// flashUse switches Halogen to one of your checkpoints, a family's name (Peonist's checkpoint),
+// official, or auto (by memory).
 func (r *osRun) flashUse(name string) {
 	if !plainName.MatchString(name) {
 		r.usage(2, "usage: halos flash use <name>|flash-next|27b|35b-a3b|official|auto [--yes]")
 	}
-	// A family's name picks Peonist's own checkpoint of it: flash-next the official files, 27b and
-	// 35b-a3b the folders flash pull 27b and flash pull 35b-a3b make.
+	// A family's name picks Peonist's own checkpoint of it.
 	switch name {
 	case "flash-next", officialName: // the family, or the official files' folder by its name
 		name = "official"
@@ -448,8 +436,7 @@ func (r *osRun) flashUse(name string) {
 			r.fail("%s holds %s, not Peonist's %s. Choose it by name (sudo halos flash use %s), or remove it and pull Peonist's: sudo halos flash pull %s", name, repo, familyLabel(fam), name, fam)
 		}
 	}
-	// One halOS knows but that isn't downloaded yet: download it first, while Halogen keeps
-	// serving, then switch (one question for both).
+	// A listed one not downloaded yet: download it first, then switch (one question for both).
 	pulled := false
 	if name != "official" && name != "auto" && r.flashInfo(name, "repo") == "" && r.listed(name) != nil {
 		if !r.pullListed(name, "then switch Halogen to it") {
@@ -459,9 +446,8 @@ func (r *osRun) flashUse(name string) {
 	} else if r.listed(name) != nil && r.flashInfo(name, "repo") != "" && !r.listedThere(name) {
 		r.say("Note: %s holds %s, not the %s that halOS lists under this name.", name, r.flashInfo(name, "repo"), r.listedRepo(name))
 	}
-	// Compared with what was saved, not what auto picks: flash use official on a machine that
-	// serves the official one by memory still saves the choice, so memory no longer decides. Just
-	// downloaded for a choice already saved (its folder was gone): restart to serve it.
+	// Compare with what was saved, not what auto picks, so "official" still saves the choice and
+	// memory no longer decides.
 	if name == r.flashRaw() && !pulled {
 		r.say("%s is already the active choice.", name)
 		return
@@ -523,8 +509,8 @@ func (r *osRun) flashUse(name string) {
 	r.restartNow(fmt.Sprintf("Switch Halogen to %s?", name))
 	// After the answer: the restart below must not come during a flash check's measurement.
 	r.gpuLock("")
-	// As halogen, under the checkpoint's lock: the checks above are made again, since a pull, a
-	// removal or a failed verify may have come while you were asked (#119).
+	// As halogen, under the checkpoint's lock, which checks again: things may have changed while
+	// you were asked (#119).
 	if r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "use", name) != nil {
 		r.fail("Nothing changed.")
 	}
@@ -537,11 +523,9 @@ func (r *osRun) flashUse(name string) {
 
 var drafterFileChars = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
-// flashDrafter: which draft head your own checkpoint drafts with: Halogen's official one (0.20.7's
-// ht4, the default), official-r2 (0.20.6's, when it is still in /srv/models), off (the
-// checkpoint's built-in head), or a draft head file its repository ships. Answers stay the same;
-// only the speed changes. The name may be left out: then it is the checkpoint Halogen serves. The
-// choice may be a file name from /srv/models or the checkpoint's folder, or its full path.
+// flashDrafter sets the draft head your checkpoint drafts with: official (the default),
+// official-r2, off (its built-in head) or a file its repository ships. Only speed changes.
+// Without a name it is the served checkpoint.
 func (r *osRun) flashDrafter(name, want string) {
 	m := r.eng.models
 	// One argument that isn't one of your checkpoints is the choice, for the one Halogen serves.
@@ -618,9 +602,8 @@ func (r *osRun) flashDrafter(name, want string) {
 		r.say("Change it: sudo halos flash drafter %s <choice>", name)
 		return
 	}
-	// A file name or a path, as ls shows them, becomes the choice it stands for. Halogen's
-	// container sees only /srv/models, and halOS passes on only draft heads whose hash it checked:
-	// the official ones in /srv/models and those the checkpoint's pull listed.
+	// A file name or path becomes the choice it stands for. Only hash-checked draft heads are
+	// allowed: the official ones and those the checkpoint's pull listed.
 	given := want
 	if strings.HasPrefix(want, "/") {
 		p := strings.TrimPrefix(strings.TrimPrefix(want, "/var"), "/srv")
@@ -635,9 +618,8 @@ func (r *osRun) flashDrafter(name, want string) {
 			want = ""
 		}
 	} else if !isOwn(want) {
-		// For either official name, the checkpoint's own listed file of that name (a pull
-		// reflink-copies an identical one) comes first; the full path under /srv/models picks the
-		// official one.
+		// An official name prefers the checkpoint's own listed copy; the full path under
+		// /srv/models picks the official one.
 		switch want {
 		case draftHT4:
 			want = "official"
@@ -661,8 +643,8 @@ func (r *osRun) flashDrafter(name, want string) {
 		fmt.Fprintf(r.err, "Choices: %s.\n", choices)
 		r.fail("Nothing changed.")
 	}
-	// render-config names a draft head only for a checkpoint whose own precision Halogen's verify
-	// recorded; say so now, not after a restart that changes nothing.
+	// render-config names a draft head only when verify recorded the checkpoint's own precision;
+	// say so now, not after a restart that changes nothing.
 	if want != "off" {
 		switch r.flashInfo(name, "own_precision") {
 		case "1":
@@ -739,9 +721,8 @@ func (r *osRun) flashRemove(name string) {
 		r.fail("%s is in use. Switch first: sudo halos flash use official", name)
 	}
 	r.askDelete(fmt.Sprintf("Delete %s (%s)?", dir, r.duOf(dir, keepSize)), "Nothing changed: add --yes to confirm without a terminal.")
-	// As halogen, under the checkpoint's lock: still there, still a plain folder (a link planted by
-	// a container must not let root delete through it), and not chosen while you were asked
-	// (#119).
+	// As halogen, under the checkpoint's lock, which checks again (#119); never root, so a
+	// planted link can't make root delete through it.
 	if r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "remove", name) != nil {
 		panic(osExit{1})
 	}

@@ -1,9 +1,8 @@
 package main
 
-// Host settings (the owner's end state: everything from the console, no shell): the machine's
-// name, its time zone and its wired network (IPv4: DHCP or a fixed address). systemd's hostnamed
-// and timedated and NetworkManager do the work; this checks what is asked, says what changes,
-// and for the network puts the old settings back when the gateway stops answering.
+// Host settings: the machine's name, time zone and wired IPv4 network (DHCP or fixed). hostnamed,
+// timedated and NetworkManager do the work; this checks the request, says what changes, and puts
+// the old network back when the gateway stops answering.
 
 import (
 	"bufio"
@@ -24,8 +23,7 @@ import (
 )
 
 var (
-	// A host name: labels of a-z, 0-9 and dashes, not starting or ending with a dash, joined by
-	// dots; at most 63 characters (systemd allows 64; DHCP and mDNS cut at 63).
+	// A host name label; the whole name is at most 63 characters (DHCP and mDNS cut at 63).
 	hostLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// A time zone: Area/City, Area/Region/City, or a plain name such as UTC.
 	tzRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$`)
@@ -83,12 +81,9 @@ func (r *osRun) hostnameCmd(words []string) {
 	r.say("Apps that reach this machine by its old name need the new one (or its address).")
 }
 
-// hostNameTaken says why a name must not be this machine's, or "". This machine answers its own
-// name itself (systemd's nss-myhostname and resolved), before DNS is asked: named after a server
-// halOS talks to (the UPS's NUT server, a tang server, your SearXNG), it would talk to itself
-// instead, and the unlock, the UPS's shutdown or web search would stop working. wpad and isatap
-// are names other machines look up by themselves (a browser's proxy settings, an IPv6 tunnel),
-// so a machine with that name would be asked by every one of them on the network.
+// hostNameTaken says why a name must not be this machine's, or "". The machine resolves its own
+// name before DNS, so named after a server halOS talks to (UPS, tang, SearXNG) it would talk to
+// itself. wpad and isatap are looked up by other machines unasked (proxy settings, IPv6 tunnels).
 func (r *osRun) hostNameTaken(want string) string {
 	first := func(n string) string { f, _, _ := strings.Cut(n, "."); return f }
 	switch first(want) {
@@ -105,8 +100,7 @@ func (r *osRun) hostNameTaken(want string) string {
 
 type namedServer struct{ what, name string }
 
-// serverNames: the host names (not addresses) of the servers halOS's settings name: the UPS's
-// NUT server, the tang servers, and your own SearXNG.
+// serverNames: the host names (not addresses) of the servers halOS's settings name.
 func (r *osRun) serverNames() []namedServer {
 	var out []namedServer
 	add := func(what, h string) {
@@ -164,12 +158,9 @@ func quietOut(r *osRun, name string, args ...string) error {
 	return err
 }
 
-// setHostName asks hostnamed first, as every other tool does. On the first real machine with
-// first-boot setup (December 2026, Fedora 45, installed by Anaconda's bootc install) hostnamed
-// refused with "Not allowed to update /etc/hostname" (Red Hat knows of such an install leaving
-// files there that SELinux keeps hostnamed from replacing). halos runs as root, so it then writes
-// /etc/hostname itself, as hostnamed would (a new file renamed over the old, labelled again), and
-// sets the running name through hostnamed's transient name, which needs no file.
+// setHostName asks hostnamed first. On Anaconda bootc installs hostnamed may refuse with "Not
+// allowed to update /etc/hostname" (a file SELinux keeps it from replacing), so halos then writes
+// the file itself, relabelled, and sets the running name through hostnamed's transient name.
 func (r *osRun) setHostName(want string) error {
 	err := quietOut(r, r.hostnamectl, "hostname", want)
 	if err == nil {
@@ -189,10 +180,8 @@ func (r *osRun) setHostName(want string) error {
 	return nil
 }
 
-// setTimeZone asks timedated first; when it refuses (the same machine said "Access denied"),
-// halos points /etc/localtime at the zone itself, as timedated does: a new link renamed over the
-// old one, labelled again. Programs see the new zone at their next time lookup; the clock doesn't
-// move.
+// setTimeZone asks timedated first; when it refuses ("Access denied" on the same installs), halos
+// points /etc/localtime at the zone itself, as timedated does, and relabels it.
 func (r *osRun) setTimeZone(want string) error {
 	err := quietOut(r, r.timedatectl, "set-timezone", want)
 	if err == nil {
@@ -209,8 +198,8 @@ func (r *osRun) setTimeZone(want string) error {
 	return nil
 }
 
-// refusedByRights: the daemon was refused (D-Bus, polkit, SELinux or the file system), not the
-// value. Only then does halos do the change itself, so the daemons' own checks still stand.
+// refusedByRights: the daemon lacked rights, rather than refusing the value. Only then does halos
+// do the change itself, so the daemons' own checks still stand.
 func refusedByRights(err error) bool {
 	m := strings.ToLower(err.Error())
 	for _, s := range []string{"access denied", "not allowed", "permission denied", "read-only file system"} {
@@ -245,8 +234,7 @@ func (r *osRun) linkZone(want string) error {
 	return nil
 }
 
-// relabel gives a file in /etc its SELinux label back (restorecon; it doesn't follow a link).
-// Quietly nothing when restorecon or the file isn't there: the step that follows says what failed.
+// relabel gives a file in /etc its SELinux label back; quietly nothing when it can't.
 func (r *osRun) relabel(path string) {
 	if _, err := os.Lstat(path); err != nil {
 		return
@@ -257,8 +245,7 @@ func (r *osRun) relabel(path string) {
 	_ = exec.Command(r.restorecon, path).Run()
 }
 
-// isZoneFile: a compiled time zone (it starts with TZif). zoneinfo also holds text files
-// (leapseconds, zone.tab) that a name check alone would take.
+// isZoneFile: a compiled time zone (TZif), not one of zoneinfo's text files such as zone.tab.
 func isZoneFile(p string) bool {
 	f, err := os.Open(p)
 	if err != nil {
@@ -270,8 +257,8 @@ func isZoneFile(p string) bool {
 	return n == 4 && string(b) == "TZif"
 }
 
-// zoneNow: the zone /etc/localtime points at (what timedated reads too; timedated itself may
-// still hold the old one for a while after halos changed the link), else timedated's answer.
+// zoneNow: the zone /etc/localtime points at (timedated may lag after halos set it), else
+// timedated's answer.
 func (r *osRun) zoneNow(show func(string) string) string {
 	if t, err := os.Readlink(r.localtime); err == nil {
 		if _, z, ok := strings.Cut(t, "zoneinfo/"); ok && validTimeZone(z) {
@@ -350,10 +337,9 @@ func (n netConf) args() []string {
 		"ipv4.dns", n.dns, "ipv4.ignore-auto-dns", n.ignoreAutoDNS, "ipv4.dad-timeout", n.dadTimeout}
 }
 
-// dadTimeout: how long NetworkManager listens for another device answering for a fixed address
-// before it uses it (ms). Its default (-1, which means 0 unless NetworkManager.conf sets one) asks
-// nobody, so a fixed address another machine already has would come up and both would lose
-// traffic; with a timeout the connection fails to come up and the old settings come back.
+// dadTimeout: how long NetworkManager checks a fixed address isn't taken (ms). Its default checks
+// nothing, so a taken address would come up and both machines lose traffic; with it the change
+// fails and the old settings come back.
 const dadTimeout = "3000"
 
 // staticPlan is a checked fixed address: the address with its prefix, the gateway and the
@@ -371,9 +357,8 @@ type netip struct {
 
 func (a netip) String() string { ones, _ := a.net.Mask.Size(); return fmt.Sprintf("%s/%d", a.ip, ones) }
 
-// parseStatic checks <address>/<prefix> <gateway> [<dns>[,<dns>]...] (all IPv4: NetworkManager's
-// ipv4.dns takes no IPv6 address). The gateway must lie in the address's network, and neither may be its network or
-// broadcast address.
+// parseStatic checks <address>/<prefix> <gateway> [<dns>[,<dns>]...], all IPv4. The gateway must
+// lie in the address's network, and neither may be its network or broadcast address.
 func parseStatic(words []string) (staticPlan, error) {
 	var p staticPlan
 	if len(words) < 2 || len(words) > 3 {
@@ -420,8 +405,7 @@ func parseStatic(words []string) (staticPlan, error) {
 	return p, nil
 }
 
-// nm runs nmcli in terse mode with a time limit and gives its output; a failure carries
-// nmcli's own reason, cleaned.
+// nm runs nmcli in terse mode with a time limit; a failure carries nmcli's reason, cleaned.
 func (r *osRun) nm(args ...string) (string, error) {
 	cmd := exec.Command(r.nmcli, append([]string{"--terse", "--wait", "30"}, args...)...)
 	var errb strings.Builder
@@ -435,8 +419,7 @@ func (r *osRun) nm(args ...string) (string, error) {
 	return string(out), err
 }
 
-// unescapeNM undoes nmcli's terse escapes and joins several values with a comma (NetworkManager's
-// own list form for ipv4.addresses and ipv4.dns).
+// unescapeNM undoes nmcli's terse escapes and joins several values with a comma.
 func unescapeNM(v string) string {
 	v = strings.ReplaceAll(v, `\:`, ":")
 	v = strings.ReplaceAll(v, " | ", ",")
@@ -444,8 +427,7 @@ func unescapeNM(v string) string {
 	return strings.ReplaceAll(v, ", ", ",")
 }
 
-// nmField: one field of nmcli -g, with nmcli's \: escapes undone; several values are joined by
-// a comma (NetworkManager's own list form for ipv4.addresses and ipv4.dns).
+// nmField is one field of nmcli -g, unescaped.
 func (r *osRun) nmField(field string, args ...string) string {
 	out, err := r.nm(append([]string{"-g", field}, args...)...)
 	if err != nil {
@@ -483,8 +465,7 @@ func (r *osRun) netDevice() string {
 	return ""
 }
 
-// defaultRoute reads /proc/net/route: the device and gateway of the IPv4 default route with the
-// lowest metric, on device only when it is given.
+// defaultRoute reads the IPv4 default route with the lowest metric from /proc/net/route.
 func defaultRoute(path, only string) (dev string, gw net.IP) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -516,8 +497,8 @@ func defaultRoute(path, only string) (dev string, gw net.IP) {
 	return dev, gw
 }
 
-// gatewayAnswers: the gateway's link address is known (ARP complete) within the wait. A packet
-// to the discard port makes the kernel ask; no program (ping) is needed.
+// gatewayAnswers: the gateway's ARP entry completes within the wait. A packet to the discard port
+// makes the kernel ask, with no ping needed.
 func (r *osRun) gatewayAnswers(dev string, gw net.IP, wait time.Duration) bool {
 	end := time.Now().Add(wait)
 	for {
@@ -562,8 +543,7 @@ func (r *osRun) netStopped() {
 	}
 }
 
-// networkLock: one network change at a time (the display, SSH and halosd's don't share
-// halosd's own lock), held until halos ends.
+// networkLock: one network change at a time, also outside halosd, held until halos ends.
 func (r *osRun) networkLock() {
 	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/network.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
@@ -578,8 +558,8 @@ func (r *osRun) networkLock() {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// readConn reads the connection's type and its six IPv4 settings in one call; ok is false when
-// nmcli fails or gives fewer lines (then nothing may change: the revert needs all six).
+// readConn reads the connection's type and six IPv4 settings; ok is false unless all six came,
+// since the revert needs them.
 func (r *osRun) readConn(uuid string) (typ string, n netConf, ok bool) {
 	out, err := r.nm("-g", "connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,ipv4.dad-timeout", "connection", "show", uuid)
 	if err != nil {
@@ -716,14 +696,9 @@ func (r *osRun) netWhat(n netConf) string {
 	return n.addresses + " via " + n.gateway
 }
 
-// netSwitch applies want and checks the gateway answers; on a failure, or INT/TERM/HUP (a
-// dropped SSH session, halosd's time limit), the old settings come back. Signals are only noted
-
-// netSwitch applies want in memory only (nmcli --temporary), checks the gateway answers, and
-// only then saves it; on a failure, or INT/TERM/HUP (a dropped SSH session, halosd's time
-// limit), the old settings come back. If halos is killed outright, the saved settings are still
-// the old ones, so the next restart of the connection or the machine brings them back. Signals
-// are only noted while a step runs and acted on between steps, on this goroutine.
+// netSwitch applies want in memory only (nmcli --temporary), checks the gateway answers, and only
+// then saves it. On a failure or a signal the old settings come back; if halos is killed, the
+// saved settings are still the old ones. Signals are acted on between steps.
 func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
@@ -792,8 +767,7 @@ func (r *osRun) netSwitch(dev, uuid string, old, want netConf, gw net.IP) {
 			r.netStopped()
 		}
 	}
-	// The gateway's neighbour entry may be left from before the change (STALE still reads as
-	// complete in /proc/net/arp): drop it, so only an answer to the new settings counts.
+	// Drop the old neighbour entry (STALE reads as complete), so only a new answer counts.
 	if err := quietOut(r, r.ipCmd, "-4", "neigh", "flush", "to", gw.String(), "dev", dev); err != nil {
 		fail("couldn't clear the gateway's old neighbour entry (%v), so the settings from before are back", err)
 	}

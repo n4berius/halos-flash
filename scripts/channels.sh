@@ -1,20 +1,18 @@
 #!/bin/bash
 # Print the release channels a release tag should move, most stable first.
 # Usage: scripts/channels.sh v0.20.7-2-alpha [file with one tag per line; default: git tags]
-#        scripts/channels.sh --sort [alpha|beta|rc|stable] [file]
-#   --sort prints the release tags in the file oldest first, only those at least that stable
-#   (default: all). next-tag.sh and refresh.yml use it, so every script orders tags one way.
+#       scripts/channels.sh --sort [alpha|beta|rc|stable] [file]
+#  --sort prints the file's release tags oldest first, only those at least that stable (default:
+#  all). next-tag.sh and refresh.yml use it, so every script orders tags one way.
 #
-# Tags are v<Halogen version>-<halOS number (1 to 9999)>-<stage> since November 2026 (v0.20.7-1-stable,
-# v0.20.7-2-alpha). The halOS number counts up per Halogen version across every stage, so a new
-# halOS feature can ship as an alpha after a stable release of the same Halogen version.
-# Order: Halogen version, then halOS number, then stage (alpha < beta < rc < stable). Old-style
-# tags (v0.20.7-alpha.3, v0.20.7-rc.1, v0.20.7, v0.20.7-r2) count as halOS number 0, ordered as
-# before among themselves, so every new-style tag of a Halogen version is newer than all of them.
+# Tags are v<Halogen version>-<halOS number (1 to 9999)>-<stage> (v0.20.7-1-stable). The number
+# counts up per Halogen version across every stage. Order: Halogen version, number, stage (alpha <
+# beta < rc < stable). Old-style tags (v0.20.7-alpha.3, -rc.1, bare, -r2) count as number 0, in
+# their old order among themselves.
 #
-# Each channel points to the newest release that is at least that stable. So a stable release also
-# moves rc, beta and alpha, unless one of them already has something newer. A tag that is not the
-# newest for any channel (an old release run again) moves none, so a channel never goes backwards.
+# Each channel points to the newest release at least that stable, so a stable also moves rc, beta
+# and alpha unless they have something newer. A tag that is newest for no channel moves none, so a
+# channel never goes backwards.
 # This file must stay self-contained: the workflows run main's copy from a temporary folder.
 set -euo pipefail
 sort_mode=0; min=alpha

@@ -1,11 +1,8 @@
 package main
 
-// ssh-unlock, tang-unlock, ssh-passwords and setup, ported from the old bash script
-// (group 3 of the Go rewrite; oscmd.go has the frame).
-//
-// The helpers do the work, as before: /usr/libexec/halogen/ssh-unlock keeps the unlock keys on
-// the EFI partition (#13), /usr/libexec/halogen/tang-unlock the clevis bindings in the LUKS header
-// (#44). This decides what to ask them for, asks the person, and records each change.
+// ssh-unlock, tang-unlock, ssh-passwords and setup, ported from the old bash tool (oscmd.go has
+// the frame). The helpers do the work: ssh-unlock keeps the unlock keys on the EFI partition
+// (#13), tang-unlock the clevis bindings (#44). This asks the person and records each change.
 
 import (
 	"bytes"
@@ -46,8 +43,7 @@ func exitCode(err error) int {
 	return 1
 }
 
-// output runs a command with stdin (nil: none), its error output on ours (or thrown away), and
-// gives its output as $(...) does: without the line ends at its end.
+// output runs a command with stdin (nil: none) and gives its output as $(...) does.
 func (r *osRun) output(stdin *string, quietErr bool, env []string, name string, args ...string) (string, int) {
 	cmd := exec.Command(name, args...)
 	if stdin != nil {
@@ -96,8 +92,7 @@ func (r *osRun) prompt(p string) (string, bool) {
 	return strings.TrimSpace(a), ok
 }
 
-// ask takes y or n in any case; Enter takes the default; anything else asks again. False at the
-// end of input.
+// ask takes y or n; Enter takes the default; anything else asks again. False at end of input.
 func (r *osRun) ask(q, def string) bool {
 	for {
 		a, ok := r.prompt(q + " ")
@@ -316,8 +311,8 @@ func (r *osRun) sshUnlockCmd(words []string) {
 
 // --- unlock from a tang server ------------------------------------------------------------------
 
-// tangTrust pairs each server with its key's thumbprint: the --thp given for it (in the same
-// order), else shown to the person to compare with tang-show-keys on the server.
+// tangTrust pairs each server with its key's thumbprint: the --thp given, else one the person
+// compares with tang-show-keys on the server.
 func (r *osRun) tangTrust(urls, thps []string, mode string) ([]string, bool) {
 	var pairs []string
 	for i, url := range urls {
@@ -362,8 +357,8 @@ func (r *osRun) tangTrust(urls, thps []string, mode string) ([]string, bool) {
 			pairs = append(pairs, url, tp[0])
 			continue
 		}
-		// Several signing keys: pin exactly the one the person reads from the server, never one
-		// picked here (another on the network could have added its own to the list).
+		// Several signing keys: pin only the one the person reads from the server, since someone
+		// on the network could have added their own.
 		r.say("   %s signs with more than one key:", url)
 		for _, a := range tp {
 			r.say("     %s", a)
@@ -403,8 +398,7 @@ func firstFields(s string) string {
 	return strings.Join(f, " ")
 }
 
-// tangOn binds to the servers with the mode; false without stopping setup (where a no skips
-// the step instead of ending the command).
+// tangOn binds to the servers with the mode; false, without stopping setup, on failure.
 func (r *osRun) tangOn(mode string, urls, thps []string, setup bool) bool {
 	before, _ := r.output(nil, true, nil, r.u.tang, "status", "--short")
 	before = firstFields(before)
@@ -474,8 +468,7 @@ func (r *osRun) tangUnlockCmd(words []string) {
 			if len(thps) > len(urls) {
 				r.die("more --thp than servers")
 			}
-			// The keys bound before, as recorded: renew trusts the same keys again without asking
-			// (a server whose key changed is refused). A binding from before the record asks.
+			// renew trusts the recorded keys without asking; a changed key is refused.
 			if len(thps) == 0 {
 				thps = make([]string, len(urls))
 				bound, _ := r.output(nil, false, nil, r.u.tang, "bound")
@@ -560,8 +553,8 @@ func (r *osRun) tangUnlockCmd(words []string) {
 
 // --- SSH logins with keys only ------------------------------------------------------------------
 
-// SSH logins with keys only (security audit, #94): a drop-in ahead of Fedora's own (sshd takes the
-// first value it reads), checked with sshd -t before sshd reloads.
+// SSH logins with keys only (#94): a drop-in ahead of Fedora's own (sshd takes the first value),
+// checked with sshd -t before sshd reloads.
 func (r *osRun) passwordsOff() bool { _, err := os.Stat(r.u.keysOnly); return err == nil }
 
 var sshKeyRe = regexp.MustCompile(`(ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp[0-9]+|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]+={0,3}`)
@@ -693,9 +686,8 @@ func (r *osRun) asHalogen(args ...string) bool {
 	return exec.Command("runuser", append([]string{"-u", "halogen", "--"}, args...)...).Run() == nil
 }
 
-// setupCmd: first-boot setup: how the disk unlocks, a Hugging Face token, settings, HTTPS. Each
-// step can be skipped, and it can run again at any time. On a new install the first download
-// waits for it (up to 30 minutes); finishing or --skip lets the download start.
+// setupCmd: first-boot setup (disk unlock, Hugging Face token, settings, HTTPS). On a new install
+// the first download waits for it (up to 30 minutes); finishing or --skip lets it start.
 func (r *osRun) setupCmd() {
 	marker := r.u.state + "/setup-pending"
 	pending := r.asHalogen("test", "-e", marker)
@@ -883,12 +875,9 @@ func (r *osRun) setupCmd() {
 
 	r.say("")
 	r.say("4. HTTPS for the API")
-	// A new install is offered halOS's own authority (#102) with Enter for yes, until this step has
-	// been answered once; an upgrade stays on plain HTTP until its owner says yes here or runs sudo
-	// halos https. "New" is root's own marker, which prepare leaves beside the first-boot one
-	// (halogen's setup-pending goes after 30 minutes or with --skip, and halogen could make or
-	// remove it). Done by halos's https self-signed (it restarts only the front door and puts
-	// the old setting back if Caddy doesn't come up).
+	// A new install defaults to yes for HTTPS (#102) until this step is answered once; upgrades
+	// default to no. "New" is root's own marker, since halogen could make or remove its
+	// setup-pending one.
 	newinst := filepath.Dir(r.history) + "/new-install"
 	httpsDef, httpsYN := "n", "[y/N]"
 	if fi, err := os.Lstat(newinst); err == nil && fi.Mode().IsRegular() && ownedByMe(fi) {

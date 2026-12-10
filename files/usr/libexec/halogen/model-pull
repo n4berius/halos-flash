@@ -1,9 +1,8 @@
 #!/bin/bash
-# Download your own NPU checkpoint from Hugging Face into /srv/models, with hf inside the
-# pinned Halogen image. Runs as the halogen user; halos model pull starts it.
+# Download your own NPU checkpoint from Hugging Face into /srv/models, with hf in the pinned Halogen
+# image. Runs as halogen; halos model pull starts it.
 # Usage: model-pull <hf-repo> [--revision <rev>] [--as <name>] [--qad]
-# Prints "path=/models/<folder>/<name>", "fast=1" (when a :fast format exists) and "qad=1" (when
-# --qad fetched Liquid's 4-bit file and Halogen accepts it) last.
+# Prints "path=/models/<folder>/<name>", "fast=1" and "qad=1" (when they apply) last.
 set -uo pipefail
 release="${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
@@ -13,16 +12,15 @@ state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 # shellcheck disable=SC1090
 . "$release"
 
-# One command on a name at a time (#119): a pull, or a removal (halos model remove, after it
-# asked). A second pull would replace the first's container, and the first's end would remove the
-# second's; a removal must not delete what a pull is writing. Taken before anything is removed,
-# and held until this ends; a busy one is a message (exit 75), never a wait.
+# One command on a name at a time (#119): two pulls would remove each other's containers, and a
+# removal must not delete what a pull writes. Taken before anything is removed and held until exit;
+# a busy lock is exit 75, never a wait.
 take_lock() {
   lock="$state/pull-npu-$name.lock"
   exec 9>> "$lock" || { echo "Can't open the model lock in $state." >&2; exit 1; }
   if ! flock -n 9; then
-    # The process group written in the lock, with a way to stop it, when it is still this user's
-    # (a pull stopped with Ctrl-C goes on in the background).
+    # Name the holder's process group, with a way to stop it, when it is still this user's (a pull
+    # stopped with Ctrl-C goes on in the background).
     g="$(head -c 16 -- "$lock" 2>/dev/null | tr -cd 0-9)"
     # Only a real process group of this user's, and never 1 (kill -- -1 signals everything).
     if [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$(ps -o pgid= -p "$g" 2>/dev/null | tr -cd 0-9)" = "$g" ] \
@@ -31,18 +29,16 @@ take_lock() {
     else echo "Another pull of $name is running. Wait for it to end, then try again." >&2; fi
     exit 75
   fi
-  # The process group only for a pull, the one that can go on in the background; a removal
-  # leaves the lock empty, so a command it blocks says "wait", never names a group to stop.
+  # The process group only for a pull; a removal leaves the lock empty, so a blocked command says
+  # "wait", never names a group to stop.
   if [ "${1:-}" = pull ]; then ps -o pgid= -p "$$" 2>/dev/null | tr -cd 0-9 > "$lock" || true
   else : > "$lock" || true; fi
 }
 plain_dir() { [ -d "$1" ] && [ "$(realpath -e -- "$1" 2>/dev/null)" = "$(realpath -e -- "$models")/${1#"$models"/}" ]; }
 
-# model-pull --remove <kind> <name>: halos model remove, after it asked about
-# /srv/models/<kind>/<name>. Under the name's lock, the checks it made before asking are made
-# again on that folder only: still there and plain, and not in HALOGEN_NPU_MODELS (it may have
-# been added meanwhile). Never another folder of the same name. As halogen, so a link can't
-# steer the removal.
+# model-pull --remove <kind> <name>, after halos asked: under the lock, check that folder again
+# (still plain, not in HALOGEN_NPU_MODELS), never another of the same name. As halogen, so a link
+# can't steer the removal.
 if [ "${1:-}" = --remove ]; then
   kind="${2:-}"; name="${3:-}"
   case "$kind" in decider|LFM|custom) ;; *) echo "usage: model-pull --remove decider|LFM|custom <name>" >&2; exit 2 ;; esac
@@ -55,8 +51,7 @@ if [ "${1:-}" = --remove ]; then
   if ! settings="$("${HALOGEN_RENDER:-/usr/libexec/halogen/render-config}" --show 2> /dev/null)"; then
     echo "Couldn't read the settings, so $name is kept (it may be in use)." >&2; exit 1
   fi
-  # Into a variable, then grep without -q: grep -q stops reading early, and under pipefail the
-  # writer's SIGPIPE would fail the pipe at random.
+  # No grep -q: under pipefail the writer's SIGPIPE would fail the pipe at random.
   served="$(grep '^HALOGEN_NPU_MODELS=' <<< "$settings" | tr '=,' '\n' | sed -E 's/:(fast|qad)$//' || true)"
   if grep -xF -- "/models/$kind/$name" <<< "$served" > /dev/null; then
     echo "$name is in HALOGEN_NPU_MODELS (added meanwhile). Take it out of /srv/configs/halogen.env first." >&2; exit 1
@@ -90,14 +85,12 @@ name="${name:-${repo##*/}}"
 case "$name" in
   *[!A-Za-z0-9._-]*|.*|'') echo "'$name' can't be a model name: use letters, digits, '.', '_' or '-' (pick one with --as)" >&2; exit 2 ;;
 esac
-# Every container of this pull has one name: a leftover one (an interrupted pull: it sits outside
-# this command's process tree, with the network and this checkpoint's folder writable) is
-# replaced at the next pull of this name, and the last one is removed when this ends (a SIGKILL,
-# or a stop that outlasts systemd's timeout, skips that: the next pull of the name removes it).
+# Every container of this pull has one name: a leftover one (outside this process tree, with network
+# and the folder writable) is replaced at the next pull, and the last one is removed at exit.
 ctr="halogen-pull-npu-$name"
 take_lock pull
-# podman and its conmon would inherit the lock (fd 9) and hold it after a hard kill, for as long
-# as a leftover container runs: every podman call closes it.
+# conmon would inherit the lock (fd 9) and hold it after a hard kill while a leftover container
+# runs, so every podman call closes it.
 podman() { command podman "$@" 9>&-; }
 # shellcheck disable=SC2317,SC2329 # run by the EXIT trap below (older shellcheck says SC2317)
 cleanup() { [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null; podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1 || true; }
@@ -109,11 +102,9 @@ if ! podman image exists "$HALOGEN_IMAGE"; then
   exit 1
 fi
 
-# A folder is mounted into a container only when no link stands in its path: podman follows a
-# link at a mount source, and a container that can write a folder here (Halogen's own, or an
-# earlier download) could plant one that points at /srv/configs. The folder must be exactly where
-# its name says, under the real /srv/models.
-# mkdir -p under the models folder that never goes through a link: each step is looked at first.
+# A folder is mounted only when no link stands in its path: podman follows a link at a mount
+# source, and a container that can write here could plant one pointing at /srv/configs.
+# mk_plain: mkdir -p that never goes through a link.
 mk_plain() {
   local rel="${1#"$models"/}" p="$models" c parts
   [ "$rel" != "$1" ] || return 1
@@ -134,19 +125,17 @@ done
 mk_plain "$dir" || { echo "$dir isn't a plain folder under $models (a link stands in its path). Remove the link, then pull again." >&2; exit 1; }
 rel="${dir#"$models"/}"
 
-# Each step sees only this checkpoint's own folder, never the rest of /srv/models: the download
-# writes there (with the token, when there is one), and the probe reads it read-only and offline.
+# Each step sees only this checkpoint's folder: the download writes there, the probe reads it
+# read-only and offline.
 download_args=(-v "$dir:/models/$rel")
 if [ -s "$hf_token" ]; then
   download_args+=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token)
 fi
 args=()
-# No NPU device: Halogen's probe reads only the checkpoint's config and tokenizer, and the
-# download needs none either. XRT comes with Halogen's image.
-# NET=none for steps that only read local files (the probe reads an untrusted checkpoint).
-# In a subshell of its own, with the client in the background: a stop (TERM, HUP or INT) is acted
-# on at once, not after the client returns (it waits on a container that may ignore the signal),
-# and the container goes with it.
+# No NPU device: the probe and the download need none. NET=none for steps that read only local
+# files (the probe reads an untrusted checkpoint).
+# A subshell with the client in the background, so TERM, HUP or INT act at once (the client waits
+# on a container that may ignore the signal), and the container goes with it.
 in_image() (
   trap 'podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1; exit 143' TERM HUP
   trap 'podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1; exit 130' INT
@@ -164,8 +153,7 @@ if [ "$progress_s" -gt 0 ]; then
   done 9>&- &
   reporter=$!
 fi
-# Halogen reads a checkpoint's config, safetensors and tokenizer files, so other formats a
-# repository may also carry are skipped.
+# Halogen reads only config, safetensors and tokenizer files, so other formats are skipped.
 skip=()
 for pattern in '*.gguf' '*.onnx' '*.bin' '*.pt' '*.pth' '*.h5' '*.msgpack' '*.ckpt' 'onnx/*' 'gguf/*' 'original/*'; do
   skip+=(--exclude "$pattern")
@@ -182,7 +170,7 @@ if [ "$rc" != 0 ]; then
 fi
 
 args=(-v "$dir:/models/$rel:ro")
-# The probe reads an untrusted config.json, so its words reach your screen without control codes.
+# The probe reads an untrusted config.json, so control codes are taken out of its words.
 info="$(NET=none in_image /usr/local/bin/halogen-npu probe "/models/$rel" 2>&1)" || {
   printf '%s\n' "$info" | tr -cd '[:print:]\n' >&2
   echo "Halogen can't run this checkpoint on the NPU (above). Remove it with: sudo halos model remove $name" >&2
@@ -196,11 +184,9 @@ case "$base" in
   d1*|decider*) kind=decider ;;
   *) kind=custom ;;
 esac
-# Liquid's own 4-bit file (Halogen 0.20.6's :qad form): the image names the repository and commit it
-# was made for (models.txt, the <model>-qad line's source=), so exactly that file is fetched into
-# this checkpoint's folder, then Halogen's probe must accept the folder in that form. On a first
-# pull this happens while the folder is still under .pull, which Halogen's own container can't
-# reach (the LFM folder is writable to it). The repository is public, so the token isn't passed.
+# Liquid's own 4-bit file (:qad): models.txt names the repository and commit, so exactly that file
+# is fetched, and the probe must accept the folder in that form. On a first pull the folder is
+# still under .pull, out of Halogen's container's reach. The repository is public: no token.
 args=()
 # shellcheck disable=SC2016 # awk program, not shell
 qsrc="$(NET=none in_image awk -v id="$base-qad" '$1 == "model" && $2 == id { for (i = 3; i <= NF; i++) if ($i ~ /^source=/) print substr($i, 8) }' /opt/halogen/npu/models.txt 2>/dev/null | head -n 1)"
@@ -249,7 +235,7 @@ if NET=none in_image awk -v id="$base-fast" '$1 == "model" && $2 == id { found =
   echo "fast=1"
 fi
 if [ "$qad" = 0 ]; then
-  # The repository and revision are what you typed: quoted, so the line is safe to paste.
+  # Quoted, so the line is safe to paste.
   [ -z "$qsrc" ] || echo "Halogen also runs Liquid's own 4-bit file for a $base, its fastest form. To fetch it: sudo halos model pull $(printf '%q' "$repo")${revision:+ --revision $(printf '%q' "$revision")} --as $name --qad"
   exit 0
 fi

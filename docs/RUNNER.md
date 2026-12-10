@@ -73,10 +73,11 @@ that never runs pull request jobs.
 
    ```
    curl -fsSLO https://raw.githubusercontent.com/n4berius/halos-flash/main/scripts/runner-setup.sh
-   sudo bash runner-setup.sh "$(stat -c %U /srv/runner/run.sh)" /srv/runner
+   sudo bash runner-setup.sh "$(stat -c %U /srv/runners/github/actions-runner/run.sh)" /srv/runners/github/actions-runner
    ```
 
-   Change `/srv/runner` if the runner is installed somewhere else. The script also keeps the
+   Change `/srv/runners/github/actions-runner` if the runner is installed somewhere else. On odin
+   the runner user's home is `/srv/runners/github`, beside the runner folder. The script also keeps the
    user's runtime folder up (`loginctl enable-linger`), which rootless Podman and skopeo need,
    and names it in the runner's `.env` file. Each job sets it again in its first step
    (`scripts/ci-runner.sh start`), with a registry login file of its own, because the runner
@@ -89,6 +90,98 @@ that never runs pull request jobs.
 
 If a tool is missing, the install test stops in its first steps and names it.
 
+## Move the runner to another folder
+
+Rootless Podman records the folder of its storage (in the runner user's home). If the home
+moves, every Podman command of the runner user fails with `database configuration mismatch`, and
+the job stops in its first step with that error (`scripts/ci-runner.sh start`). Do these steps on
+the runner machine once, after the move. The example uses odin: user `gh-runner` (uid 984), home
+`/srv/runners/github`, runner folder `/srv/runners/github/actions-runner`. Run them from `/`.
+
+1. Stop the runner and the user's own services (this also stops Podman's pause process):
+
+   ```
+   cd /
+   sudo systemctl stop 'actions.runner.*'
+   sudo systemctl stop user@984.service
+   ```
+
+2. Make sure that the user's home is the new folder. If not, set it:
+
+   ```
+   getent passwd gh-runner
+   sudo usermod -d /srv/runners/github gh-runner
+   ```
+
+3. Make sure that the runner service starts the runner from the new folder:
+
+   ```
+   systemctl cat 'actions.runner.*' | grep -E 'ExecStart|WorkingDirectory'
+   ```
+
+   If it shows the old folder, install the service again from the new folder:
+
+   ```
+   cd /srv/runners/github/actions-runner
+   sudo ./svc.sh uninstall
+   sudo ./svc.sh install gh-runner
+   cd /
+   ```
+
+4. Find the old folder in the runner's own files, and correct each line that names it:
+
+   ```
+   sudo grep -n /srv/runner/ /srv/runners/github/actions-runner/{.env,.path,.runner}
+   ```
+
+5. Delete the user's old Podman storage. CI keeps nothing there between jobs, so nothing is lost.
+   Root must delete it, because some files belong to the user's sub-IDs:
+
+   ```
+   sudo rm -rf /srv/runners/github/.local/share/containers
+   ```
+
+6. SELinux: look for local file labels of the old folder. If the first command shows a rule for
+   `/srv/runner`, give the new folder the same rule. For an equivalence such as
+   `/srv/runner = /home`, name its target (`/home`), not the old folder. Then label the new folder
+   again:
+
+   ```
+   sudo semanage fcontext -l -C | grep /srv/runner
+   sudo semanage fcontext -a -e /home /srv/runners/github   # only for a rule like /srv/runner = /home
+   sudo restorecon -Rv /srv/runners/github
+   ls -Z /srv/runners/github/actions-runner/runsvc.sh
+   ```
+
+   systemd must be able to start `runsvc.sh`. If its label is `user_home_t` (for example because
+   a rule makes `/srv/runners/github` equal to `/home`), the service does not start, and the jobs
+   stay in the queue with no runner. Give the file the label `bin_t`. Write the path as SELinux
+   sees it: on odin, `/srv/runners/github` is equal to `/home`, so the rule names
+   `/home/actions-runner/runsvc.sh`:
+
+   ```
+   sudo semanage fcontext -a -t bin_t '/home/actions-runner/runsvc\.sh'
+   sudo restorecon -v /srv/runners/github/actions-runner/runsvc.sh
+   ```
+
+7. Start the user's services, run the setup script again with the new folder, and start the runner:
+
+   ```
+   sudo systemctl start user@984.service
+   curl -fsSL -o /tmp/runner-setup.sh https://raw.githubusercontent.com/n4berius/halos-flash/main/scripts/runner-setup.sh
+   sudo bash /tmp/runner-setup.sh gh-runner /srv/runners/github/actions-runner
+   sudo systemctl start 'actions.runner.*'
+   ```
+
+8. Check that rootless Podman works. It must print a folder under the new home:
+
+   ```
+   sudo -u gh-runner env -C / XDG_RUNTIME_DIR=/run/user/984 podman info --format '{{.Store.GraphRoot}}'
+   sudo ausearch -m avc -ts recent
+   ```
+
+   Then start the failed job again (**Re-run failed jobs**).
+
 ## What each job does on the runner
 
 - A job on a self-hosted runner installs nothing and deletes nothing on the machine
@@ -98,6 +191,11 @@ If a tool is missing, the install test stops in its first steps and names it.
   stops background steps that are still running, logs out of the registry, deletes the images,
   containers and build caches, and gives files that root made back to the runner's user. The Go
   tests keep their caches in the job's temporary folder.
+- Large temporary files of the runner user's builds (Podman's and skopeo's image copies, build
+  caches) go to a folder in the job's own temporary folder, on the runner's disk, not to
+  `/var/tmp`. The first step sets `TMPDIR` for the job, and the runner deletes the folder after
+  the job. The steps that run as root still use `/var/tmp` (`sudo` can't pass `TMPDIR` on), so
+  give `/var/tmp` at least 30 GB of free space (odin: 40 GB).
 - The cleanup keeps the machine tidy. It is not a security wall: code with root can change
   anything on the machine.
 - `build and test` is one job, so one runner is enough. Two runs (for example two pull requests)

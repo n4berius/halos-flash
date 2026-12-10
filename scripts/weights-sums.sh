@@ -1,11 +1,9 @@
 #!/bin/bash
-# Writes files/usr/share/halogen/weights.sha256: the sha256 of each official file the fetch
-# downloads (the Flash checkpoint, its lookup table and vision tower, and tokenizer/), at the
-# weights revision versions.env pins. fetch-models checks the files against it after a download.
-# Needs the network. Run it whenever HALOGEN_WEIGHTS_REVISION changes (tests/static.sh fails
-# until then), and scripts/flash-catalog-sums.sh qwen3.8-flash-next-ht43 too (the list's ht43
-# line follows the same revision; tests/static.sh fails until then as well). Large files: Hugging Face's LFS sha256. Small ones: downloaded at that commit,
-# checked against their git blob id from the same listing, then hashed here.
+# Writes files/usr/share/halogen/weights.sha256: the sha256 of each official file the fetch downloads,
+# at the weights revision versions.env pins; fetch-models checks downloads against it. Needs the
+# network. Run it whenever HALOGEN_WEIGHTS_REVISION changes, with flash-catalog-sums.sh
+# qwen3.8-flash-next-ht43 (tests/static.sh fails until both are done). Large files: HF's LFS sha256.
+# Small ones: downloaded, checked against their git blob id, then hashed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
@@ -14,8 +12,7 @@ repo="$HALOGEN_WEIGHTS_REPO" rev="$HALOGEN_WEIGHTS_REVISION"
 out="${WEIGHTS_SUMS_OUT:-files/usr/share/halogen/weights.sha256}"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 curl -sSf -m 60 -D "$tmp/headers" "https://huggingface.co/api/models/$repo/tree/$rev?recursive=1" > "$tmp/tree.json"
-# A long listing comes in pages (a Link header names the next one): this reads one page only, so
-# it stops rather than write a file that misses some.
+# This reads one page only, so a paged listing stops it rather than write a file missing some.
 if grep -qi '^link:.*rel="next"' "$tmp/headers"; then
   echo "Hugging Face's listing of $repo at $rev comes in pages; this script reads only one. Teach it to follow the Link header." >&2
   exit 1

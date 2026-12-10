@@ -1,9 +1,8 @@
 package main
 
-// Applying a setting through halosd (phase 3). The Settings screen still tries a value as a
-// preview first; for the settings halosd can change it then asks once, says what will happen
-// (a Halogen restart, a reboot to take effect), and only on Enter sends the one request. The
-// rest (SSH, unlock, UPS, HTTPS with a certificate) still show their halos command.
+// Applying a setting through halosd. The Settings screen previews a value, then, for settings
+// halosd can change, asks once, says what follows (a restart, a reboot) and sends one request
+// on Enter. The rest (SSH, unlock, UPS, HTTPS with a certificate) show their halos command.
 
 import (
 	"context"
@@ -168,8 +167,7 @@ func effect(req Request) string {
 	return ""
 }
 
-// describe is how a request is shown (footer, sign-in box, notices, halos do's question); a
-// password (a secret action's last argument) never is.
+// describe is how a request is shown; a secret action's last argument (a password) never is.
 func describe(req Request) string {
 	if req.Action == "settings-save" { // its argument is the whole change set: only names shown
 		var ch setupChanges
@@ -218,8 +216,7 @@ func (m *model) apply(name string, req Request) tea.Cmd {
 	}
 }
 
-// applied: the notice says how it went with the last lines of the output, and the settings
-// are read again.
+// applied shows how it went, with the output's last lines, and reads the settings again.
 func (m *model) applied(msg applyMsg) tea.Cmd {
 	m.applying = ""
 	what := describe(msg.req)

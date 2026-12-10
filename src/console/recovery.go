@@ -1,24 +1,15 @@
 package main
 
-// Phase 5: the way back in when nothing else works, and lockdown.
+// The way back in when nothing else works, and lockdown.
 //
-// Recovery boot (owner's choice): a boot menu password (GRUB's user.cfg, user "root") and a
-// menu entry that only that password opens. The entry saves halos_recovery in GRUB's
-// environment block and restarts; the next boot's menu entries then carry
-// "halos.recovery ..." on their kernel line, because the image's kargs.d gives every boot entry
-// the GRUB variable $halos_recovery (Fedora's blscfg expands variables in a BLS options line
-// when it builds the menu; unset, it adds nothing). That boot starts halos-recovery.service
-// instead of the console on the display: a root shell. The service clears the variable first,
-// so the boot after it is a normal one. It works for every release still on the disk (the
-// older ones stay in the menu), since nothing in the entry names a kernel.
+// Recovery boot: a GRUB menu entry that only the boot menu password opens. It sets
+// halos_recovery in GRUB's environment block and restarts; kargs.d puts $halos_recovery on every
+// entry's kernel line (blscfg expands it), so the next boot starts halos-recovery.service, a root
+// shell on the display, which clears the variable first. Normal entries stay unrestricted, so a
+// normal boot never asks; editing an entry does.
 //
-// GRUB reads user.cfg through bootupd's 01_users.cfg and custom.cfg through its 41_custom.cfg;
-// the boot entries themselves stay unrestricted (blscfg adds them without --users), so a
-// normal boot never asks for the password. Editing an entry or GRUB's command line asks.
-//
-// Lockdown: /etc/halos/lockdown makes sshd and every login prompt (getty, autovt, serial
-// getty) skip their start (ConditionPathExists in drop-ins), so the display's console, enrolled
-// laptops and the recovery boot are the ways in. It needs the recovery boot first.
+// Lockdown: /etc/halos/lockdown makes sshd and every login prompt skip their start, leaving the
+// display's console, enrolled laptops and the recovery boot. It needs the recovery boot first.
 
 import (
 	"bufio"
@@ -49,9 +40,8 @@ const (
 	recoveryMarker = "# halOS recovery boot"
 	envblkHeader   = "# GRUB Environment Block\n"
 	envblkSize     = 1024
-	// GRUB's grub2-mkpasswd-pbkdf2 uses 10,000 rounds; /boot isn't encrypted, so the hash can
-	// be read off a disk taken out, and more rounds make guessing it slower. GRUB checks it
-	// once, when someone opens a protected entry.
+	// More than grub2-mkpasswd-pbkdf2's 10,000: /boot isn't encrypted, so the hash can be read
+	// off a removed disk.
 	pbkdf2Rounds = 100000
 )
 
@@ -74,8 +64,8 @@ func grubHash(password string, rounds int) (string, error) {
 		strings.ToUpper(hex.EncodeToString(key))), nil
 }
 
-// validBootPassword: what GRUB's keyboard can type the same way everywhere (US layout,
-// printable ASCII, no space), 8 to 64 characters.
+// validBootPassword: printable ASCII with no space, 8 to 64 characters, since GRUB has only the
+// US layout.
 func validBootPassword(p string) error {
 	if len(p) < 8 || len(p) > 64 {
 		return errors.New("use 8 to 64 characters")
@@ -228,9 +218,8 @@ func hasField(s, f string) bool {
 
 // --- Changing /boot --------------------------------------------------------------------------
 
-// bootChange runs one change to /boot in a mount namespace of its own (`halos _boot <op>`
-// under unshare), where a read-only /boot can be made writable without changing what the
-// rest of the system sees. Tests (no Unshare) run it in this process.
+// bootChange runs one change to /boot in a private mount namespace (`halos _boot <op>`), where a
+// read-only /boot can be made writable unseen by the rest of the system.
 func bootChange(c Config, op string, in []byte) error {
 	if c.Unshare == "" {
 		return bootStep(c, op, bytes.NewReader(in), false)
@@ -330,8 +319,7 @@ func bootStep(c Config, op string, in io.Reader, remount bool) error {
 	return fmt.Errorf("unknown change %q", op)
 }
 
-// writableBoot: in the private mount namespace only (never the system's own), remount /boot
-// read-write when it is mounted read-only.
+// writableBoot remounts /boot read-write, in the private mount namespace only.
 func writableBoot(boot string) error {
 	self, err1 := os.Readlink("/proc/self/ns/mnt")
 	init, err2 := os.Readlink("/proc/1/ns/mnt")
@@ -403,8 +391,8 @@ func editEnvblk(dir, value string) error {
 	if err != nil {
 		return err
 	}
-	// In place, as GRUB's save_env and grub2-editenv's block do: GRUB reads /boot without
-	// replaying the XFS log, so a renamed file could look old to it after a power cut.
+	// In place, as GRUB does: GRUB doesn't replay the XFS log, so a renamed file could look
+	// old to it after a power cut.
 	f, err := os.OpenFile(p, os.O_WRONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
@@ -506,9 +494,8 @@ func recoveryMain(c Config, args []string, in io.Reader, out, errOut io.Writer) 
 	return 2
 }
 
-// sameAsOther says which other secret the boot menu password equals, or "": the disk's
-// passphrase (cryptsetup --test-passphrase on each volume in crypttab) or the password of the
-// admin running the command (halos-auth, PAM; a wrong try is logged like any wrong password).
+// sameAsOther says whether the boot menu password equals the disk's passphrase or the admin's
+// password, or "".
 func sameAsOther(ctx context.Context, c Config, pw, admin string) string {
 	if c.Cryptsetup != "" {
 		b, _ := readSmall(filepath.Join(c.Etc, "crypttab"), 64<<10)
@@ -525,8 +512,7 @@ func sameAsOther(ctx context.Context, c Config, pw, admin string) string {
 				continue
 			}
 			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-			// No token: cryptsetup tries a volume's tokens first (systemd's TPM one unlocks with no
-			// passphrase), and would then say yes to any password.
+			// No tokens: the TPM token would unlock with any password.
 			cmd := command(tctx, c.Cryptsetup, "open", "--test-passphrase", "--disable-external-tokens",
 				"--token-type=halos-none", "--key-file=-", dev)
 			cmd.Stdin = strings.NewReader(pw)
@@ -613,17 +599,15 @@ func recoveryShell(out io.Writer) int {
   The shell ends after 15 minutes without a command, and this screen comes back.
 
 `)
-	// An audit login id (root's), so the rules that need one record what is done here and
-	// halosd takes changes from it. This process has none yet, so the kernel allows it without
-	// PAM: the recovery boot must not depend on the PAM stack, a common thing to break.
+	// Set root's login uid, so the audit rules record this shell and halosd takes changes from
+	// it. Done without PAM, which the recovery boot must not depend on.
 	runtime.LockOSThread()
 	if err := os.WriteFile("/proc/self/loginuid", []byte("0"), 0); err != nil {
 		fmt.Fprintln(out, "halos recovery: no audit login id ("+err.Error()+"); halos do may refuse")
 	}
 	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", "HOME=/root", "TERM=linux", "LANG=C.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/bin/bash"}
-	// recovery.bashrc reads the system's settings and sets TMOUT for this shell only (not
-	// exported: in scripts it would end every read after 15 minutes). bash then ends an idle
-	// shell, and systemd shows the banner again.
+	// recovery.bashrc sets TMOUT unexported (in scripts it would end every read), so an idle
+	// shell ends and the banner comes back.
 	err := syscall.Exec("/usr/bin/bash", []string{"bash", "--rcfile", "/usr/share/halos/recovery.bashrc", "-i"}, env)
 	fmt.Fprintln(out, "halos recovery: no shell: "+err.Error())
 	return 1
@@ -691,8 +675,7 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 			}
 		}
 	}
-	// Only prompts nobody is logged in at: after a login the unit's main process is login (or
-	// the shell), and stopping it would end that console session mid-command.
+	// Only prompts nobody is logged in at: stopping one in use would end that session.
 	if idle := idleGettys(ctx, c); len(idle) > 0 {
 		if out, code := sys(append([]string{"stop"}, idle...)...); code != 0 {
 			failed = append(failed, "login prompts: "+cut(out, 200))
@@ -717,9 +700,8 @@ func lockdownOnOff(ctx context.Context, c Config, a []string) (string, error) {
 	return msg, nil
 }
 
-// idleGettys: the running login-prompt units nobody is logged in at: the main process is still
-// agetty, or it is kmscon (Fedora's ttys) and every process under it is a login prompt (login or
-// agetty) with nothing under that.
+// idleGettys: the running login-prompt units nobody is logged in at (agetty, or kmscon with only
+// a login prompt under it).
 func idleGettys(ctx context.Context, c Config) []string {
 	out, code := runAction(ctx, 30*time.Second, []string{c.Systemctl, "list-units", "--plain", "--no-legend", "--state=active",
 		"getty@*.service", "autovt@*.service", "kmsconvt@*.service", "serial-getty@*.service"}, "")
@@ -759,8 +741,7 @@ func procChildren(c Config, pid string) ([]string, bool) {
 	return strings.Fields(string(b)), true
 }
 
-// kmsconIdle: kmscon runs login (or agetty) on its own terminal; after a login, login's child is
-// the shell. Unreadable means not idle: a session is never cut by guesswork.
+// kmsconIdle: no shell under kmscon's login prompt. Unreadable means not idle.
 func kmsconIdle(c Config, pid string) bool {
 	kids, ok := procChildren(c, pid)
 	if !ok {
