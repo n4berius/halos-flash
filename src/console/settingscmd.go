@@ -233,7 +233,7 @@ func (r *osRun) writeState(tmp string) {
 	}
 	line("flash-chosen %s", r.chosenFlash())
 	flashDir := r.eng.models + "/flash"
-	for _, name := range r.ownerNames(flashDir, "d", plainName) {
+	for _, name := range withoutOfficial(r.ownerNames(flashDir, "d", plainName)) {
 		v := r.flashInfo(name, "verified")
 		if !plainName.MatchString(v) {
 			v = "none"
@@ -258,7 +258,7 @@ func (r *osRun) writeState(tmp string) {
 	if !r.firstFetchDone() {
 		line("flash-pull-ready no")
 	}
-	if !r.ownerTest("-f", r.eng.models+"/tokenizer/tokenizer.json") {
+	if !r.ownerTest("-f", r.eng.models+"/"+officialDir+"/tokenizer/tokenizer.json") {
 		line("flash-pull-tokenizer no")
 	}
 	for _, fam := range []string{"flash-next", "35b-a3b", "27b"} {

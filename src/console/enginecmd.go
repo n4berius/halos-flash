@@ -48,8 +48,13 @@ var engineCommands = map[string]bool{"status": true, "start": true, "restart": t
 
 const (
 	officialFlash = "qwen38-flash-next-v2.hgn"
-	flashMinGiB   = 100
-	defaultID     = "halogen-qwen3.8-flash-next"
+	// officialName is the official files' own folder under /srv/models/flash (the checkpoint, its
+	// lookup table, draft head, vision tower and tokenizer), which the fetch keeps; it is no
+	// checkpoint of yours, and flash use official names it.
+	officialName = "qwen3.8-flash-next"
+	officialDir  = "flash/" + officialName
+	flashMinGiB  = 100
+	defaultID    = "halogen-qwen3.8-flash-next"
 )
 
 // engineEnv is where the engine commands look; test hooks as halos's, ignored under sudo.
@@ -381,10 +386,10 @@ func (r *osRun) servedFlash() (name, why string) {
 	out, _ := r.halogenOut("/usr/libexec/halogen/render-config", "--show")
 	ck := lastIn(out, "HALOGEN_CHECKPOINT")
 	switch {
+	case ck == "/models/"+officialDir+"/"+officialFlash || ck == "":
+		name = "official"
 	case strings.HasPrefix(ck, "/models/flash/") && strings.Contains(strings.TrimPrefix(ck, "/models/flash/"), "/"):
 		name, _, _ = strings.Cut(strings.TrimPrefix(ck, "/models/flash/"), "/")
-	case ck == "/models/"+officialFlash || ck == "":
-		name = "official"
 	default:
 		name = "unknown"
 	}

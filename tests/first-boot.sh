@@ -37,7 +37,11 @@ while [ $# -gt 0 ]; do case "$1" in
   --local-dir) dest="$2"; shift 2 ;; --revision|--include) [ "$1" != --include ] || files+=("tokenizer/tokenizer.json"); shift 2 ;;
   *) files+=("$1"); shift ;; esac; done
 for f in "${files[@]}"; do
-  case "$dest/$f" in "$FAKE/mount/npu/"*) ;; *) [ -z "${FAKE_TOP_RO:-}" ] || { echo "hf wrote $dest/$f with the top of /models read-only" >> "$FAKE/ro-write"; exit 1; } ;; esac
+  case "$dest/$f" in
+    "$FAKE/mount/npu/"*) ;;
+    "$FAKE/mount/flash/qwen3.8-flash-next/"*) [ -z "${FAKE_OFF_RO:-}" ] || { echo "hf wrote $dest/$f with the official folder read-only" >> "$FAKE/ro-write"; exit 1; } ;;
+    *) [ -z "${FAKE_TOP_RO:-}" ] || { echo "hf wrote $dest/$f with the top of /models read-only" >> "$FAKE/ro-write"; exit 1; } ;;
+  esac
   mkdir -p "$(dirname "$dest/$f")"; printf "${FAKE_CONTENT:-hello}" > "$dest/$f"; done
 S
 cat > "$work/bin/podman" <<'S'
@@ -56,6 +60,8 @@ case "$1" in
          for a in "$@"; do case "$a" in NPU_MODELS=*) npu="${a#NPU_MODELS=}" ;; FETCH_MODE=*) mode="${a#FETCH_MODE=}" ;; OWN_BASES=*) bases="${a#OWN_BASES=}" ;; VISION=*) vision="${a#VISION=}" ;; SKIP_FLASH=*) skip="${a#SKIP_FLASH=}" ;; esac; done
          # The top of /models read-only: the fake helper may then write only under npu.
          case " $* " in *":/models:ro "*) export FAKE_TOP_RO=1 ;; *) unset FAKE_TOP_RO ;; esac
+         # The official folder, a mount of its own: read-only unless something in it is missing.
+         case " $* " in *":/models/flash/qwen3.8-flash-next:ro "*) export FAKE_OFF_RO=1 ;; *) unset FAKE_OFF_RO ;; esac
          # The probe runs offline: only that run may call Halogen's probe.
          [ "$mode" = probe ] || export NO_PROBE=1
          HALOGEN_PINS="$FAKE/opt/models.txt" HALOGEN_MODELS_ROOT="$FAKE/mount" WEIGHTS_REPO=r WEIGHTS_REVISION=main \
@@ -80,7 +86,7 @@ cat > "$work/bin/rm" <<'S'
 #!/bin/bash
 # FAKE_RM_FAIL=1: the tokenizer folder; a path: that path.
 if [ -n "${FAKE_RM_FAIL:-}" ]; then
-  t="$FAKE/models/tokenizer"; [ "$FAKE_RM_FAIL" = 1 ] || t="$FAKE_RM_FAIL"
+  t="$FAKE/models/flash/qwen3.8-flash-next/tokenizer"; [ "$FAKE_RM_FAIL" = 1 ] || t="$FAKE_RM_FAIL"
   for a in "$@"; do [ "$a" != "$t" ] || { echo "rm: Permission denied" >&2; exit 1; }; done
 fi
 exec /usr/bin/rm "$@"
@@ -114,7 +120,7 @@ ok() { echo "ok: $*"; }
 
 touch "$work/fail-pull" "$work/fail-hf"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ -f "$work/models/qwen38-flash-next-v2.hgn" ] && [ -f "$work/models/tokenizer/tokenizer.json" ]
+[ -f "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn" ] && [ -f "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json" ]
 [ -f "$work/state/fetch-stamp" ]
 ok "first boot retries, then fetches everything and writes the stamp"
 if grep -q 'Hint: \|unauthenticated requests' "$work/out"; then echo "hf noise reached the log" >&2; exit 1; fi
@@ -176,7 +182,8 @@ ok "planted links at the fetch's own files and old version folders are not follo
 echo 'HALOGEN_NPU_MODELS=embed,rerank,lfm3' > "$work/config.env"; : > "$work/podman.log"; rm -f "$work/ro-write"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 grep '/fetch.sh' "$work/podman.log" | grep -v -- '--network=none' > "$work/dl.log" || true
-grep -q -- "-v $work/models:/models:ro " "$work/dl.log" || { echo "the download had the top of /models writable with every official file there" >&2; exit 1; }
+grep -q -- "-v $work/models:/models:ro " "$work/dl.log" || { echo "the download had the top of /models writable" >&2; exit 1; }
+grep -q -- "-v $work/models/flash/qwen3.8-flash-next:/models/flash/qwen3.8-flash-next:ro " "$work/dl.log" || { echo "the download had the official folder writable with every official file there" >&2; exit 1; }
 if [ -e "$work/ro-write" ] || [ ! -f "$work/models/npu/lfm3/lfm3.hnpw" ]; then echo "the NPU download failed with the top read-only" >&2; exit 1; fi
 if grep -q "checking the official files" "$work/out"; then echo "the official files were hashed though nothing could change them" >&2; exit 1; fi
 ok "with the official files there, the top of /models is read-only to the download and nothing is hashed"
@@ -184,14 +191,16 @@ ok "with the official files there, the top of /models is read-only to the downlo
 # A missing official file: the top is writable for the download, and afterwards every official
 # file is checked. One that doesn't match is removed and the fetch fails (no stamp); the next
 # start downloads it again. A link in place of the tokenizer goes, and the tokenizer comes again.
-rm "$work/models/qwen38-flash-next-ngram.hgn"; rm -f "$work/state/fetch-stamp"; : > "$work/podman.log"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"; rm -f "$work/state/fetch-stamp"; : > "$work/podman.log"
 FAKE_CONTENT=tampered "$work/fetch" > "$work/out" 2>&1 && { echo "a file that doesn't match its hash was accepted" >&2; exit 1; }
 grep -q "didn't match this release's hashes and were removed: qwen38-flash-next-ngram.hgn" "$work/out" || { cat "$work/out" >&2; exit 1; }
-if [ -e "$work/models/qwen38-flash-next-ngram.hgn" ] || [ -e "$work/state/fetch-stamp" ]; then echo "a bad file was kept, or the stamp written" >&2; exit 1; fi
-grep '/fetch.sh' "$work/podman.log" | grep -v -- '--network=none' | grep -q -- "-v $work/models:/models " || { echo "the download had no writable top with a file missing" >&2; exit 1; }
-mv "$work/models/tokenizer" "$work/tok-aside"; ln -s "$work/tok-aside" "$work/models/tokenizer"
+if [ -e "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" ] || [ -e "$work/state/fetch-stamp" ]; then echo "a bad file was kept, or the stamp written" >&2; exit 1; fi
+grep '/fetch.sh' "$work/podman.log" | grep -v -- '--network=none' > "$work/dl.log" || true
+grep -q -- "-v $work/models/flash/qwen3.8-flash-next:/models/flash/qwen3.8-flash-next " "$work/dl.log" || { echo "the download had no writable official folder with a file missing" >&2; exit 1; }
+grep -q -- "-v $work/models:/models:ro " "$work/dl.log" || { echo "the top of /models was writable to the download" >&2; exit 1; }
+mv "$work/models/flash/qwen3.8-flash-next/tokenizer" "$work/tok-aside"; ln -s "$work/tok-aside" "$work/models/flash/qwen3.8-flash-next/tokenizer"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-if [ -L "$work/models/tokenizer" ] || [ ! -f "$work/models/tokenizer/tokenizer.json" ] || [ ! -s "$work/state/fetch-stamp" ]; then echo "the fetch didn't recover" >&2; exit 1; fi
+if [ -L "$work/models/flash/qwen3.8-flash-next/tokenizer" ] || [ ! -f "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json" ] || [ ! -s "$work/state/fetch-stamp" ]; then echo "the fetch didn't recover" >&2; exit 1; fi
 grep -q "checking the official files" "$work/out" || { echo "the official files weren't hashed after a download" >&2; exit 1; }
 rm -rf "$work/tok-aside"; echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"; "$work/fetch" > /dev/null
 ok "after a download every official file is checked against its hash; a bad one is removed and fetched again"
@@ -199,41 +208,41 @@ ok "after a download every official file is checked against its hash; a bad one 
 # A download cut short after the official files landed (here: an unknown NPU model, which the
 # download refuses only after the weights) still has them checked by the next fetch, though by
 # then they are all there.
-rm "$work/models/qwen38-flash-next-ngram.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"
 echo 'HALOGEN_NPU_MODELS=embed,nosuch' > "$work/config.env"
 FAKE_CONTENT=evil "$work/fetch" > "$work/out" 2>&1 && { echo "an unknown NPU model was accepted" >&2; exit 1; }
-[ -e "$work/models/qwen38-flash-next-ngram.hgn" ] || { cat "$work/out" >&2; echo "the test needs the file downloaded before the refusal" >&2; exit 1; }
+[ -e "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" ] || { cat "$work/out" >&2; echo "the test needs the file downloaded before the refusal" >&2; exit 1; }
 echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"
 "$work/fetch" > "$work/out" 2>&1 && { echo "a file from a download cut short was never checked" >&2; exit 1; }
 grep -q "removed: qwen38-flash-next-ngram.hgn" "$work/out" || { cat "$work/out" >&2; exit 1; }
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ "$(cat "$work/models/qwen38-flash-next-ngram.hgn")" = hello ] || { echo "the file wasn't fetched again" >&2; exit 1; }
+[ "$(cat "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn")" = hello ] || { echo "the file wasn't fetched again" >&2; exit 1; }
 ok "files from a download that was cut short are checked by the next fetch"
 
 # An upgrade to Halogen 0.20.7: everything is there but the new draft head (0.20.6's is kept), and
 # the stamp is current. The fetch downloads only the new draft head (the others are there), with
 # the top writable, and checks it.
-rm -f "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; printf hello > "$work/models/qwen38-flash-next-drafter-r2.hgn"; : > "$work/podman.log"
+rm -f "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; printf hello > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"; : > "$work/podman.log"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 grep -q 'fetch: downloading qwen38-flash-next-drafter-r2-ht4.hgn from' "$work/out" || { cat "$work/out" >&2; echo "the draft head wasn't downloaded alone" >&2; exit 1; }
-{ [ "$(cat "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn")" = hello ] && grep -q "checking the official files" "$work/out"; } \
+{ [ "$(cat "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn")" = hello ] && grep -q "checking the official files" "$work/out"; } \
   || { cat "$work/out" >&2; echo "the draft head wasn't fetched and checked" >&2; exit 1; }
-[ "$(cat "$work/models/qwen38-flash-next-drafter-r2.hgn")" = hello ] || { echo "0.20.6's draft head, kept for a rollback, was changed" >&2; exit 1; }
+[ "$(cat "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn")" = hello ] || { echo "0.20.6's draft head, kept for a rollback, was changed" >&2; exit 1; }
 ok "a machine without the -ht4 draft head (Halogen 0.20.7) fetches and checks it, keeping 0.20.6's"
 # 0.20.6's draft head, when kept, is checked too: a rollback to 0.20.6 would read it.
-rm "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"; printf evil > "$work/models/qwen38-flash-next-drafter-r2.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"; printf evil > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; echo "a kept 0.20.6 draft head that differs failed the start" >&2; exit 1; }
-{ grep -q "removed 0.20.6's draft head" "$work/out" && [ ! -e "$work/models/qwen38-flash-next-drafter-r2.hgn" ]; } || { cat "$work/out" >&2; echo "the kept 0.20.6 draft head wasn't checked" >&2; exit 1; }
+{ grep -q "removed 0.20.6's draft head" "$work/out" && [ ! -e "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn" ]; } || { cat "$work/out" >&2; echo "the kept 0.20.6 draft head wasn't checked" >&2; exit 1; }
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ ! -e "$work/models/qwen38-flash-next-drafter-r2.hgn" ] || { echo "0.20.6's draft head was downloaded again" >&2; exit 1; }
+[ ! -e "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn" ] || { echo "0.20.6's draft head was downloaded again" >&2; exit 1; }
 ok "a kept 0.20.6 draft head is checked, and removed without failing the start when it differs; it is never downloaded"
 for f in qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn; do
-  echo secret > "$work/private-d"; rm -f "$work/models/$f"; ln -s "$work/private-d" "$work/models/$f"
+  echo secret > "$work/private-d"; rm -f "$work/models/flash/qwen3.8-flash-next/$f"; ln -s "$work/private-d" "$work/models/flash/qwen3.8-flash-next/$f"
   "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; echo "a link at $f wasn't handled in one run" >&2; exit 1; }
-  { [ ! -L "$work/models/$f" ] && [ "$(cat "$work/private-d")" = secret ]; } || { echo "the link at $f stayed, or its target changed" >&2; exit 1; }
+  { [ ! -L "$work/models/flash/qwen3.8-flash-next/$f" ] && [ "$(cat "$work/private-d")" = secret ]; } || { echo "the link at $f stayed, or its target changed" >&2; exit 1; }
   rm -f "$work/private-d"
 done
-[ -f "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn" ] || { echo "the draft head wasn't fetched after its link went" >&2; exit 1; }
+[ -f "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn" ] || { echo "the draft head wasn't fetched after its link went" >&2; exit 1; }
 ok "a link at either draft head's name goes, and the current one is fetched in the same run"
 # LFM3's :qad form (Halogen 0.20.6): the probe is asked for that form, as Halogen's start does,
 # and the -qad model's NPU programs are fetched; the id is noted with its suffix.
@@ -252,28 +261,28 @@ ok "an LFM3 :qad entry is probed in that form and its NPU programs are fetched"
 
 # A vision tower kept while the tower is off is checked too, and a file in tokenizer/ that isn't
 # one of this release's goes.
-printf evil > "$work/models/qwen38-flash-next-vision.hgn"; printf x > "$work/models/tokenizer/added_tokens.json"
-rm "$work/models/qwen38-flash-next-ngram.hgn"; printf 'HALOGEN_NPU_MODELS=embed\nHALOGEN_VISION_TOWER=\n' > "$work/config.env"
+printf evil > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-vision.hgn"; printf x > "$work/models/flash/qwen3.8-flash-next/tokenizer/added_tokens.json"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"; printf 'HALOGEN_NPU_MODELS=embed\nHALOGEN_VISION_TOWER=\n' > "$work/config.env"
 "$work/fetch" > "$work/out" 2>&1 && { echo "a tampered vision tower was accepted while it was off" >&2; exit 1; }
-if [ -e "$work/models/qwen38-flash-next-vision.hgn" ] || [ -e "$work/models/tokenizer/added_tokens.json" ]; then cat "$work/out" >&2; echo "a bad tower or a stray tokenizer file was kept" >&2; exit 1; fi
+if [ -e "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-vision.hgn" ] || [ -e "$work/models/flash/qwen3.8-flash-next/tokenizer/added_tokens.json" ]; then cat "$work/out" >&2; echo "a bad tower or a stray tokenizer file was kept" >&2; exit 1; fi
 echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"; "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 ok "a kept vision tower is checked while off, and stray tokenizer files are removed"
 
 # A download that leaves a link in place of the tokenizer and a folder it can't be removed from
 # never makes the check delete through the link: the fetch stops instead.
 mkdir -p "$work/victim/sub"; echo key > "$work/victim/api-key"; echo x > "$work/victim/sub/more"
-rm "$work/models/qwen38-flash-next-ngram.hgn"
-printf '/usr/bin/rm -rf "%s/models/tokenizer"; ln -s "%s/victim" "%s/models/tokenizer"\n' "$work" "$work" "$work" > "$work/plant"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"
+printf '/usr/bin/rm -rf "%s/models/flash/qwen3.8-flash-next/tokenizer"; ln -s "%s/victim" "%s/models/flash/qwen3.8-flash-next/tokenizer"\n' "$work" "$work" "$work" > "$work/plant"
 FAKE_RM_FAIL=1 "$work/fetch" > "$work/out" 2>&1 && { cat "$work/out" >&2; ls -la "$work/models" >&2; echo "the fetch went on past a link it couldn't remove" >&2; exit 1; }
 if [ "$(cat "$work/victim/api-key" 2>/dev/null)" != key ] || [ ! -f "$work/victim/sub/more" ]; then echo "the check deleted files through a link" >&2; exit 1; fi
-/usr/bin/rm -f "$work/models/tokenizer"; "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ -f "$work/models/tokenizer/tokenizer.json" ] || { echo "the fetch didn't recover" >&2; exit 1; }
+/usr/bin/rm -f "$work/models/flash/qwen3.8-flash-next/tokenizer"; "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+[ -f "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json" ] || { echo "the fetch didn't recover" >&2; exit 1; }
 ok "a link in place of the tokenizer that can't be removed stops the fetch, and nothing is deleted through it"
 
 # The models live on a volume of their own: a stamp left after they went doesn't stop the fetch.
-rm "$work/models/qwen38-flash-next-v2.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-if grep -q "already match" "$work/out" || [ ! -f "$work/models/qwen38-flash-next-v2.hgn" ]; then echo "a stamp outlived the models it describes" >&2; exit 1; fi
+if grep -q "already match" "$work/out" || [ ! -f "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn" ]; then echo "a stamp outlived the models it describes" >&2; exit 1; fi
 ok "a missing official file is fetched again even with a matching stamp"
 
 # After the download, npu holds only what the image's record lists: a link anywhere goes (and a
@@ -337,16 +346,16 @@ ok "a folder name with a newline doesn't pass for a listed file either"
 ln -s "$work/victim" "$work/models/npu/embed/stray"; : > "$work/podman.log"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 grep '/fetch.sh' "$work/podman.log" | grep -v -- '--network=none' > "$work/dl.log" || true
-grep -q -- "-v $work/models:/models:ro " "$work/dl.log" || { cat "$work/out" >&2; echo "a link in npu made the top of /models writable to the download" >&2; exit 1; }
+grep -q -- "-v $work/models/flash/qwen3.8-flash-next:/models/flash/qwen3.8-flash-next:ro " "$work/dl.log" || { cat "$work/out" >&2; echo "a link in npu made the official folder writable to the download" >&2; exit 1; }
 if grep -q "checking the official files" "$work/out" || [ -e "$work/state/weights-unchecked" ]; then echo "a link in npu made the fetch hash the official files" >&2; exit 1; fi
 [ ! -L "$work/models/npu/embed/stray" ] || { echo "the link in npu was left" >&2; exit 1; }
 ok "a link in npu doesn't open the official files to the download, and is removed"
 
 # The tokenizer check matches names exactly too: tokenizer.json<newline>evil isn't tokenizer.json.
-printf x > "$work/models/tokenizer/tokenizer.json
+printf x > "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json
 evil"
 : > "$work/state/weights-unchecked"; "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ ! -e "$work/models/tokenizer/tokenizer.json
+[ ! -e "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json
 evil" ] || { echo "a tokenizer file named with a newline passed for a listed one" >&2; exit 1; }
 ok "a tokenizer file whose name holds a newline is removed"
 
@@ -355,9 +364,9 @@ ok "a tokenizer file whose name holds a newline is removed"
 "$work/fetch" > /dev/null 2>&1
 echo secret > "$work/private"
 for planted in tokenizer/merges.txt qwen38-flash-next-vision.hgn; do
-  /usr/bin/rm -f "$work/models/$planted"; ln -s "$work/private" "$work/models/$planted"
+  /usr/bin/rm -f "$work/models/flash/qwen3.8-flash-next/$planted"; ln -s "$work/private" "$work/models/flash/qwen3.8-flash-next/$planted"
   "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-  [ ! -L "$work/models/$planted" ] || { echo "a link at $planted was left in place" >&2; exit 1; }
+  [ ! -L "$work/models/flash/qwen3.8-flash-next/$planted" ] || { echo "a link at $planted was left in place" >&2; exit 1; }
   # A tokenizer file removed is fetched again in the same run (the tower is off: nothing to fetch).
   case "$planted" in tokenizer/*) if grep -q "already match" "$work/out"; then echo "a link at $planted took the fast path" >&2; exit 1; fi ;; esac
 done
@@ -536,7 +545,7 @@ grep -q "Qwen3.8-27B didn't download" "$work/out" || { cat "$work/out" >&2; echo
 # shellcheck disable=SC2016 # expanded when the fake runs
 printf '#!/bin/bash\necho "flash-tool $*" >> "$FAKE/flash.log"\n' > "$work/flash-tool"
 # Owner's choice: such a machine doesn't download the Flash model; flash use official does.
-mkdir -p "$work/aside" "$work/models/flash/qwen3.8-27b"; mv "$work/models"/qwen38-flash-next-*.hgn "$work/models/tokenizer" "$work/aside/"
+mkdir -p "$work/aside" "$work/models/flash/qwen3.8-27b"; mv "$work/models/flash/qwen3.8-flash-next"/qwen38-flash-next-*.hgn "$work/models/flash/qwen3.8-flash-next/tokenizer" "$work/aside/"
 printf 'repo=a/b\ncheckpoint=model.hgn\nverified=pass\nverified_with=9.9.9\n' > "$work/models/flash/qwen3.8-27b/halos.info"
 rm -f "$work/flash-choice" "$work/hf.log" "$work/podman.log"; printf 'MemTotal:       65536000 kB\n' > "$work/meminfo"
 # render-config would fall back (no checkpoint file) to official files nothing downloaded or checked.
@@ -552,7 +561,7 @@ cp "$work/config.env" "$work/config.bak"; echo 'HALOGEN_VISION_TOWER=1' >> "$wor
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 grep -q -- '-e VISION=1 ' "$work/last-run" || { cat "$work/last-run" >&2; echo "memory's 27B (no tower) changed what is fetched" >&2; exit 1; }
 cp "$work/config.bak" "$work/config.env"; "$work/fetch" > /dev/null 2>&1 || exit 1
-if grep -qs 'qwen38-flash-next\|tokenizer' "$work/hf.log" || [ -e "$work/models/qwen38-flash-next-v2.hgn" ]; then cat "$work/hf.log" >&2; echo "a small machine downloaded the Flash model" >&2; exit 1; fi
+if grep -qs 'qwen38-flash-next\|tokenizer' "$work/hf.log" || [ -e "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn" ]; then cat "$work/hf.log" >&2; echo "a small machine downloaded the Flash model" >&2; exit 1; fi
 { grep -q 'SKIP_FLASH=1' "$work/last-run" && grep -q ':/models:ro ' "$work/last-run"; } || { cat "$work/last-run" >&2; echo "the download wasn't told to skip the Flash model, or got the top writable" >&2; exit 1; }
 if grep -q ' verify ' "$work/podman.log"; then echo "the missing Flash model was verified" >&2; exit 1; fi
 grep -q "not downloading the Flash model" "$work/out" || { cat "$work/out" >&2; echo "skipping the Flash model wasn't said" >&2; exit 1; }
@@ -566,7 +575,7 @@ printf '#!/bin/bash\necho "flash-tool $*" >> "$FAKE/flash.log"\n' > "$work/flash
 echo official > "$work/flash-choice"; rm -f "$work/hf.log"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 { grep -q 'qwen38-flash-next-v2.hgn' "$work/hf.log" && ! grep -q 'SKIP_FLASH' "$work/last-run"; } || { cat "$work/out" >&2; echo "flash use official didn't download the Flash model" >&2; exit 1; }
-rm -rf "$work/models"/qwen38-flash-next-*.hgn "$work/models/tokenizer" "$work/models/flash/qwen3.8-27b"; mv "$work/aside"/* "$work/models/"; rm -f "$work/state/fetch-stamp"
+rm -rf "$work/models/flash/qwen3.8-flash-next"/qwen38-flash-next-*.hgn "$work/models/flash/qwen3.8-flash-next/tokenizer" "$work/models/flash/qwen3.8-27b"; mv "$work/aside"/* "$work/models/flash/qwen3.8-flash-next/"; rm -f "$work/state/fetch-stamp"
 echo mine > "$work/flash-choice"; printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"
 ok "with no choice, a machine under 100 GiB pulls Qwen3.8-27B and skips the Flash model; flash use official downloads it"
 
@@ -595,3 +604,46 @@ grep -q 'models ready' "$work/out" || { cat "$work/out" >&2; exit 1; }
 # shellcheck disable=SC2317,SC2329 # called by the fetch script, through export -f
 sleep() { :; }; export -f sleep
 ok "the first download waits for setup, and starts when it is done or after the time limit"
+
+# An install from before the move: the official files lie at the top of /srv/models, with hf's
+# download records, and the stamp matches. They are moved into flash/qwen3.8-flash-next once, by
+# a rename: nothing is downloaded, hashed or verified again, and the records go with them.
+od="$work/models/flash/qwen3.8-flash-next"
+"$work/fetch" > /dev/null 2>&1 || exit 1
+mv "$od"/qwen38-flash-next-*.hgn "$od/tokenizer" "$work/models/"; rm -rf "$od"
+mkdir -p "$work/models/.cache/huggingface/download"; echo abc123 > "$work/models/.cache/huggingface/download/qwen38-flash-next-v2.hgn.metadata"
+ino="$(stat -c %i "$work/models/qwen38-flash-next-ngram.hgn")"; : > "$work/podman.log"; rm -f "$work/hf.log"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+grep -q "models already match" "$work/out" || { cat "$work/out" >&2; echo "the move cost a new fetch" >&2; exit 1; }
+if [ -s "$work/hf.log" ] || grep -q ' run ' "$work/podman.log"; then cat "$work/out" >&2; echo "the move downloaded or verified something" >&2; exit 1; fi
+[ "$(stat -c %i "$od/qwen38-flash-next-ngram.hgn")" = "$ino" ] || { echo "the table was copied, not moved" >&2; exit 1; }
+for f in qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn tokenizer; do
+  { [ -e "$od/$f" ] && [ ! -e "$work/models/$f" ]; } || { echo "$f wasn't moved" >&2; exit 1; }
+done
+{ [ "$(cat "$od/.cache/huggingface/download/qwen38-flash-next-v2.hgn.metadata")" = abc123 ] && [ ! -e "$work/models/.cache" ]; } \
+  || { echo "hf's download records didn't move with the files" >&2; exit 1; }
+ok "an install from before the move gets its official files moved into the flash folder, with nothing downloaded or checked again"
+# A check still owed (the marker) is made at the new place.
+mv "$od/qwen38-flash-next-v2.hgn" "$work/models/"; : > "$work/state/weights-unchecked"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ grep -q "checking the official files" "$work/out" && [ ! -e "$work/state/weights-unchecked" ] && [ -f "$od/qwen38-flash-next-v2.hgn" ]; } \
+  || { cat "$work/out" >&2; echo "a check still owed wasn't made after the move" >&2; exit 1; }
+# A link at an old name goes; a copy left beside the one in use is only named.
+echo secret > "$work/private"; ln -s "$work/private" "$work/models/qwen38-flash-next-v2.hgn"; printf hello > "$work/models/qwen38-flash-next-ngram.hgn"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ [ ! -L "$work/models/qwen38-flash-next-v2.hgn" ] && [ "$(cat "$work/private")" = secret ] && [ -f "$od/qwen38-flash-next-v2.hgn" ]; } || { echo "a link at an old name was moved or followed" >&2; exit 1; }
+grep -q "qwen38-flash-next-ngram.hgn is still there" "$work/out" || { cat "$work/out" >&2; echo "a copy left at the top wasn't named" >&2; exit 1; }
+rm "$work/models/qwen38-flash-next-ngram.hgn"
+# A link in place of the official folder goes, and nothing is written through it.
+mkdir -p "$work/elsewhere2"; mv "$od" "$work/od-aside"; ln -s "$work/elsewhere2" "$od"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ [ ! -L "$od" ] && [ -z "$(ls -A "$work/elsewhere2")" ]; } || { echo "the fetch wrote through a link at the official folder" >&2; exit 1; }
+rm -rf "$od"; mv "$work/od-aside" "$od"
+ok "links at the old names or at the official folder are removed, never followed; a leftover copy is named"
+# After a download that could write the official folder, anything in it that isn't official goes
+# (a quality sidecar there would change what Halogen serves).
+rm "$od/qwen38-flash-next-ngram.hgn"
+printf 'printf x > "%s/qwen38-flash-next-v2.overlay.hgn"; mkdir -p "%s/adapters"\n' "$od" "$od" > "$work/plant"
+"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ [ ! -e "$od/qwen38-flash-next-v2.overlay.hgn" ] && [ ! -e "$od/adapters" ] && [ -d "$od/.cache" ]; } || { cat "$work/out" >&2; echo "a file that isn't official stayed in the official folder" >&2; exit 1; }
+ok "after a download the official folder keeps only the official files and hf's records"

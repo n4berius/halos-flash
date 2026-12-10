@@ -47,9 +47,13 @@ elif [ "$fetch" = activating ]; then
   # (The stamp in /srv/models is a machine from before #135, checking once after the upgrade.)
   if as_halogen test -f "$halogen_state/fetch-stamp" || as_halogen test -f "$models/.fetch-stamp"; then state="checking models"
   else
+    # Your own Flash checkpoints don't count; the official files' folder under flash does.
     have="$(as_halogen du -s --block-size=1G --exclude="$models/flash" --exclude="$models/.prompt-cache" "$models" 2>/dev/null | cut -f1)"
+    have_off="$(as_halogen du -s --block-size=1G "$models/flash/qwen3.8-flash-next" 2>/dev/null | cut -f1)"
     # A number only: this text came from another user's process.
     [[ "$have" =~ ^[0-9]+$ ]] || have=0
+    [[ "$have_off" =~ ^[0-9]+$ ]] || have_off=0
+    have=$((have + have_off))
     pct=$(( have * 100 / needed_gib )); [ "$pct" -le 99 ] || pct=99
     state="downloading models ${pct}%"
   fi

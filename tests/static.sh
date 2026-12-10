@@ -329,7 +329,7 @@ assert "container-check" in open("files/usr/libexec/halogen/selftest").read() an
 fc = open("files/usr/libexec/halogen/flash-checkpoint").read()
 # Download path: the shared lookup table is a reflink copy first (a hard link lets the next pull's
 # container write the official file), and no folder is mounted through a link.
-assert 'cp --reflink=auto -- "$models/$table" "$dir/$table"' in fc and 'ln "$models/$table"' not in fc, "the shared lookup table is hard-linked, not copied"
+assert 'cp --reflink=auto -- "$official_dir/$table" "$dir/$table"' in fc and 'ln "$official_dir/$table"' not in fc and 'ln "$models/$table"' not in fc, "the shared lookup table is hard-linked, not copied"
 for script in ("flash-checkpoint", "model-pull"):
     assert "plain_dir() {" in open(f"files/usr/libexec/halogen/{script}").read(), f"{script} mounts folders without checking for links in their path"
 fm = open("files/usr/libexec/halogen/fetch-models").read()

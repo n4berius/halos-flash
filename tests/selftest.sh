@@ -63,7 +63,7 @@ export FAKE_LUKS_DEFAULT='{"keyslots":{"0":{},"1":{}},"tokens":{"0":{"type":"sys
 f cryptsetup 'case "$*" in *--dump-json-metadata*) printf "%s\n" "${FAKE_LUKS_JSON:-$FAKE_LUKS_DEFAULT}"; exit ;; esac; [ -n "${FAKE_NO_TPM:-}" ] || printf "Tokens:\n  0: systemd-tpm2\n"'
 # Unlock from a tang server (#44): FAKE_TANG is its short state; a server named down... doesn't answer.
 f tang-unlock 'case "$1" in status) echo "${FAKE_TANG:-off}" ;; thumbprints) case "$2" in *down*) echo "tang-unlock: no answer" >&2; exit 1 ;; esac; echo abc ;; bound) [ -z "${FAKE_TANG_BOUND:-}" ] || echo "$FAKE_TANG_BOUND" ;; *) exit 1 ;; esac'
-f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
+f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
 f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOLLOWS:-ghcr.io/n4berius/halos-flash:stable}\",\"signature\":\"${FAKE_SIG:-containerPolicy}\"}}}" ;; *) echo "Booted image: ghcr.io/n4berius/halos-flash:9.9.9" ;; esac'
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
   *"is-active firewalld"*) echo active ;; *"is-active fail2ban"*) echo "${FAKE_F2B_STATE:-active}" ;; *"is-enabled fail2ban"*) echo "${FAKE_F2B_ENABLED:-enabled}" ;;
@@ -94,8 +94,8 @@ f curl 'echo "curl $*" >> "$FAKE/curl.log"; case "$*" in *18730/*healthz*) [ -n 
 echo "halogen" > "$work/services"
 # Files halogen owns are read through runuser (security audit P2/P7); log it, then run the command.
 f runuser 'echo "runuser $*" >> "$FAKE/runuser.log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
-mkdir -p "$work/models/.cache/huggingface/download"
-printf '8ef7ad828f7fa715cba0721a8ef9f9ab20d44e50\n' > "$work/models/.cache/huggingface/download/qwen38-flash-next-v2.hgn.metadata"
+mkdir -p "$work/models/flash/qwen3.8-flash-next/.cache/huggingface/download"
+printf '8ef7ad828f7fa715cba0721a8ef9f9ab20d44e50\n' > "$work/models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-v2.hgn.metadata"
 
 mkdir -p "$work/models/.prompt-cache"; /usr/bin/chmod 700 "$work/models/.prompt-cache"
 mkdir -p "$work/audit"
@@ -491,15 +491,15 @@ ok "the selftest names the HTTPS mode, checks Caddy answers in it, and warns of 
 expect '^INFO weights: last downloaded from weights commit 8ef7ad828f7f'
 # An upgraded machine (Halogen 0.20.6) has the draft head from the new pin beside v2 from the old:
 # the newest record is the one shown; after 0.20.7 the -ht4 draft head's.
-printf 'bd9765dfc69d2ae86eea8f00a5bd93a405c2ad7a\n' > "$work/models/.cache/huggingface/download/qwen38-flash-next-drafter-r2.hgn.metadata"
+printf 'bd9765dfc69d2ae86eea8f00a5bd93a405c2ad7a\n' > "$work/models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-drafter-r2.hgn.metadata"
 "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO weights: last downloaded from weights commit bd9765dfc69d'
-printf '05ec74b75cd68c4d6486d15825f2fc73b2ffe304\n' > "$work/models/.cache/huggingface/download/qwen38-flash-next-drafter-r2-ht4.hgn.metadata"
+printf '05ec74b75cd68c4d6486d15825f2fc73b2ffe304\n' > "$work/models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-drafter-r2-ht4.hgn.metadata"
 "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO weights: last downloaded from weights commit 05ec74b75cd6'
-rm "$work/models/.cache/huggingface/download/qwen38-flash-next-drafter-r2.hgn.metadata" "$work/models/.cache/huggingface/download/qwen38-flash-next-drafter-r2-ht4.hgn.metadata"
+rm "$work/models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-drafter-r2.hgn.metadata" "$work/models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-drafter-r2-ht4.hgn.metadata"
 if ! { grep -q "runuser -u halogen -- cat $work/configs/api-key" "$work/runuser.log" &&
-       grep -q "runuser -u halogen -- head -n 1 $work/models/.cache" "$work/runuser.log"; }; then
+       grep -q "runuser -u halogen -- head -n 1 $work/models/flash/qwen3.8-flash-next/.cache" "$work/runuser.log"; }; then
   echo "the API key or weights record was read as root" >&2; exit 1
 fi
 ok "a healthy NPU machine passes every check, reading the halogen user's files as halogen"
@@ -684,14 +684,14 @@ expect '^INFO flash: serving the official Flash checkpoint'
 # No choice on a small machine: memory chose the 27B, or wanted it and it isn't there yet.
 FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, so Halogen serves qwen3.8-27b (x)\nHALOGEN_CHECKPOINT=/models/flash/qwen3.8-27b/model.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO flash: chosen by memory: serving qwen3.8-27b \(the OS sees 62 GiB'
-FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, but qwen3.8-27b isn\'t downloaded yet (sudo halos flash pull 27b); using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
+FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, but qwen3.8-27b isn\'t downloaded yet (sudo halos flash pull 27b); using the official one\nHALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN flash: chosen by memory, but Halogen serves the official one: the OS sees 62 GiB.*isn't downloaded yet"
-FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, so Halogen serves qwen3.8-27b (x)\nhalogen-config: qwen3.8-27b has not passed Halogen\'s verify; using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
+FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, so Halogen serves qwen3.8-27b (x)\nhalogen-config: qwen3.8-27b has not passed Halogen\'s verify; using the official one\nHALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN flash: chosen by memory, but Halogen serves the official one: qwen3.8-27b has not passed"
 # The draft head, as Halogen's start since the container's own start names it.
 expect '^PASS draft-head: Halogen drafts with the official draft head'
 grep -q -- '--since @1700000000 ' "$work/journalctl.log" || { echo "the draft head line wasn't read from this start only" >&2; exit 1; }
-FAKE_DRAFT='halogen: overlay /models/qwen38-flash-next-drafter-r2-ht4.hgn' "$selftest" > "$work/out" 2>&1 || true
+FAKE_DRAFT='halogen: overlay /models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect '^PASS draft-head: '
 FAKE_DRAFT='halogen: overlay /models/flash/mine/thirdparty-drafter.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect '^INFO draft-head: Halogen drafts with mine/thirdparty-drafter.hgn, a draft head shipped with your checkpoint'
@@ -713,7 +713,7 @@ export FAKE_RENDER=HALOGEN_CHECKPOINT=/models/flash/mine/model.hgn
 expect '^INFO flash: serving your own Flash checkpoint mine \(someone/Mine-HGN\)'
 FAKE_STATE=failed "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN flash: .*mine.*sudo halos flash use official'
-FAKE_RENDER=$'halogen-config: mine has not passed the check; using the official one\nHALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
+FAKE_RENDER=$'halogen-config: mine has not passed the check; using the official one\nHALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN flash: you chose your own Flash checkpoint mine, but Halogen serves the official one: mine has not passed'
 grep -q "runuser -u halogen -- head -n 1 $work/configs/flash-checkpoint" "$work/runuser.log" || { echo "the choice was read as root" >&2; exit 1; }
 rm -r "$work/models/flash" "$work/configs/flash-checkpoint"

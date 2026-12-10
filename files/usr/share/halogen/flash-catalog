@@ -5,7 +5,7 @@
 # family: flash-next (Qwen3.8-Flash-Next), 35b-a3b (Qwen4-35B-A3B) or 27b (Qwen3.8-27B).
 # repository: a Hugging Face repository; or 27b / 35b-a3b, Peonist's downloads that versions.env
 #   pins with every file's sha256 (HALOGEN_27B_*, HALOGEN_35B_*); or - for the official
-#   checkpoint, which the fetch keeps at the top of /srv/models.
+#   checkpoint, which the fetch keeps in /srv/models/flash/qwen3.8-flash-next.
 # revision: the exact commit pulled (40 hex), or "weights" for HALOGEN_WEIGHTS_REVISION. Each pull
 #   lists the repository at that commit and checks every file against the hashes in
 #   flash-catalog.sums (taken at that commit), then runs Halogen's verify.

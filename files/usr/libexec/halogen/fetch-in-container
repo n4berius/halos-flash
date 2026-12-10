@@ -54,18 +54,22 @@ fi
 # downloads it here, so the fetch does.
 # SKIP_FLASH=1: a machine with too little memory for the Flash model, which serves Qwen3.8-27B
 # by memory (fetch-models): its files aren't downloaded, only the NPU models.
+# The official files live in their own folder under flash, like your own checkpoints: the only
+# folder of the Flash model this container can write (a mount of its own, made by fetch-models).
+official_dir="$root/flash/qwen3.8-flash-next"
 if [ -z "${SKIP_FLASH:-}" ]; then
+  [ -d "$official_dir" ] || { echo "fetch: $official_dir is missing" >&2; exit 1; }
   flash_files="qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn"
   [ -z "$VISION" ] || flash_files="$flash_files qwen38-flash-next-vision.hgn"
   missing=""
-  for f in $flash_files; do [ -f "$root/$f" ] || missing="$missing $f"; done
+  for f in $flash_files; do [ -f "$official_dir/$f" ] || missing="$missing $f"; done
   if [ -n "$missing" ]; then
     echo "fetch: downloading$missing from $WEIGHTS_REPO"
     # shellcheck disable=SC2086
-    hf_quiet download "$WEIGHTS_REPO" $missing --revision "$WEIGHTS_REVISION" --local-dir "$root" || exit 1
+    hf_quiet download "$WEIGHTS_REPO" $missing --revision "$WEIGHTS_REVISION" --local-dir "$official_dir" || exit 1
   fi
-  if [ ! -f "$root/tokenizer/tokenizer.json" ]; then
-    hf_quiet download "$WEIGHTS_REPO" --include 'tokenizer/*' --revision "$WEIGHTS_REVISION" --local-dir "$root" || exit 1
+  if [ ! -f "$official_dir/tokenizer/tokenizer.json" ]; then
+    hf_quiet download "$WEIGHTS_REPO" --include 'tokenizer/*' --revision "$WEIGHTS_REVISION" --local-dir "$official_dir" || exit 1
   fi
 fi
 

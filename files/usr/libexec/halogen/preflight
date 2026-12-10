@@ -64,17 +64,22 @@ for d in "${HALOGEN_MODELS_DIR:-/srv/models}/adapters" "${HALOGEN_MODELS_DIR:-/s
   fi
 done
 
-# The files Halogen loads from the top of /srv/models, and everything under npu: the download
-# container could write there, and Halogen's container would follow a link it left into whatever
-# it points to. halOS never makes a link there (hf writes plain files, also in its .cache), so any
-# link, or anything but files and folders, stops the start. One find each, stopping at the first.
+# The official Flash files Halogen loads (in their own folder, flash/qwen3.8-flash-next), and
+# everything under npu: the download container could write there, and Halogen's container would
+# follow a link it left into whatever it points to. halOS never makes a link there (hf writes
+# plain files, also in its .cache), so any link, or anything but files and folders, stops the
+# start. One find each, stopping at the first.
 m="${HALOGEN_MODELS_DIR:-/srv/models}"
+od="$m/flash/qwen3.8-flash-next"
+if [ -L "$od" ]; then
+  fail "$od is a link. Restart Halogen (sudo halos restart): the fetch removes it and downloads the files again"
+fi
 for f in qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn qwen38-flash-next-vision.hgn tokenizer; do
-  if [ -L "$m/$f" ]; then
-    fail "$m/$f is a link. Restart Halogen (sudo halos restart): the fetch removes it and downloads the file again"
+  if [ -L "$od/$f" ]; then
+    fail "$od/$f is a link. Restart Halogen (sudo halos restart): the fetch removes it and downloads the file again"
   fi
 done
-for d in "$m/tokenizer" "$m/npu"; do
+for d in "$od/tokenizer" "$m/npu"; do
   if [ ! -d "$d" ] || [ -L "$d" ]; then continue; fi
   # A folder its owner can't list hides what is in it (find skips it with an error): that counts
   # too, as does find failing at all.
