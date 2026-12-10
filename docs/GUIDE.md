@@ -1174,15 +1174,18 @@ The settings screen shows the same list (see [The settings screen](#the-settings
   Qwen4-35B-A3B there are three:
   - Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and
     `qwen4-35b-a3b-ht4-abliterated-mtp1207`. The second is the same model with Qwen's newer
-    built-in draft layer: the author measured replies about 11% faster. Both have their own lookup
-    table, tokenizer and vision tower. Their `tokenizer/` has no `generation_config.json`, so halOS
-    copies Peonist's into it. The author's own draft head is retired, and halOS does not download
-    it.
+    built-in draft layer: the author measured replies about 11% faster. Both have their own
+    tokenizer and lookup table, and Peonist's vision tower. halOS takes the 19 GiB lookup table,
+    not the author's smaller IQ4_NL table. Their `tokenizer/` has no `generation_config.json`, so
+    halOS copies Peonist's into it. The author's own draft head is retired, and halOS does not
+    download it.
   - johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN` (bottlecapai's ThinkingCap, which thinks in
-    fewer words), with its own lookup table and vision tower, and Peonist's draft head. Neither author has a Qwen3.8-27B
-  checkpoint in `.hgn` format yet (their other repositories hold GGUF, loom, basalt, strata or
-  HipFire files, which Halogen does not load).
-- **Gated.** johnlockejrr's checkpoints are gated: the author lets each Hugging Face account in.
+    fewer words), with its own lookup table and vision tower, and Peonist's draft head.
+
+  Neither author has a Qwen3.8-27B checkpoint in `.hgn` format yet (their other repositories hold
+  GGUF, loom, basalt, strata or HipFire files, which Halogen does not load).
+- **Gated.** Most of johnlockejrr's checkpoints are gated (the list shows which): the author lets
+  each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
   your user name and email address). Then give halOS the token of that account:
   `sudo halos hf-token`. Use a fine-grained token that can only read the public gated

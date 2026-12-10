@@ -26,18 +26,20 @@ cat > "$work/alice.json" <<J
  {"id":"alice/Qwen4-35B-HGN","sha":"$b","gated":false,"siblings":[{"rfilename":"q35.hgn"},{"rfilename":"qwen4-35b-a3b-drafter-v1.hgn"}]},
  {"id":"alice/Two-HGN","sha":"$b","gated":false,"siblings":[{"rfilename":"two-a.hgn"},{"rfilename":"two-b.hgn"}]},
  {"id":"alice/Odd-HGN","sha":"$b","gated":false,"siblings":[{"rfilename":"odd.hgn"}]},
+ {"id":"alice/Mtp-HGN","sha":"$b","gated":false,"siblings":[{"rfilename":"q35-mtp1207.hgn"},{"rfilename":"qwen4-35b-a3b-vision.hgn"}]},
+ {"id":"alice/Head-HGN","sha":"$b","gated":false,"siblings":[{"rfilename":"q35-mtp-head.hgn"}]},
  {"id":"alice/Empty-HGN","sha":"$b","gated":false,"siblings":[{"rfilename":"README.md"}]}]
 J
 cat > "$work/bob.json" <<J
 [{"id":"bob/Gated-HGN","sha":"$b","gated":"auto","siblings":[{"rfilename":"model.hgn"}]}]
 J
 # Model details (licence, sizes) and the first 104 bytes of each checkpoint file.
-for r in Brand-New-HGN:apache-2.0 Qwen4-35B-HGN:apache-2.0 Two-HGN:qwen-community-1.0 Odd-HGN:apache-2.0; do
-  printf '{"cardData":{"license":"%s"},"siblings":[{"rfilename":"model.hgn","size":66571993088},{"rfilename":"q35.hgn","size":18360985190},{"rfilename":"two-a.hgn","size":1073741824},{"rfilename":"two-b.hgn","size":2147483648},{"rfilename":"odd.hgn","size":1}]}' "${r#*:}" > "$work/detail-${r%%:*}"
+for r in Brand-New-HGN:apache-2.0 Qwen4-35B-HGN:apache-2.0 Two-HGN:qwen-community-1.0 Odd-HGN:apache-2.0 Mtp-HGN:apache-2.0 Head-HGN:apache-2.0; do
+  printf '{"cardData":{"license":"%s"},"siblings":[{"rfilename":"model.hgn","size":66571993088},{"rfilename":"q35.hgn","size":18360985190},{"rfilename":"two-a.hgn","size":1073741824},{"rfilename":"two-b.hgn","size":2147483648},{"rfilename":"odd.hgn","size":1},{"rfilename":"q35-mtp1207.hgn","size":18360985190},{"rfilename":"q35-mtp-head.hgn","size":1073741824}]}' "${r#*:}" > "$work/detail-${r%%:*}"
 done
 echo '{"cardData":{},"siblings":[]}' > "$work/detail-Brand-New-HGN"
 hdr() { { printf 'HGN1'; head -c 36 /dev/zero; printf '%s' "$1"; head -c $((64 - ${#1})) /dev/zero; } > "$work/hdr-$2"; }
-hdr qwen4-35b-a3b-ht4 q35.hgn; hdr qwen3.8-27b-ht4 two-a.hgn; hdr qwen3.8-flash-next-v2 two-b.hgn; hdr llama-9 odd.hgn
+hdr qwen4-35b-a3b-ht4 q35.hgn; hdr qwen3.8-27b-ht4 two-a.hgn; hdr qwen3.8-flash-next-v2 two-b.hgn; hdr llama-9 odd.hgn; hdr qwen4-35b-a3b-ht4-abl q35-mtp1207.hgn; hdr qwen4-35b-a3b-mtp1207 q35-mtp-head.hgn
 # Each repository's files at its new commit, with hashes, as .../api/models/<id>/revision/<rev>?blobs=true
 # answers: Moves-HGN's checkpoint changed, its tokenizer didn't.
 h() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
@@ -52,6 +54,7 @@ rev_json() { # repo, then file:lfs-or-blob pairs
 tb=cccccccccccccccccccccccccccccccccccccccc
 rev_json alice/Moves-HGN "model.hgn=$(h new)" "tokenizer/tokenizer.json=$tb" README.md=dddddddddddddddddddddddddddddddddddddddd
 rev_json alice/Qwen4-35B-HGN "q35.hgn=$(h q35)" "qwen4-35b-a3b-drafter-v1.hgn=$(h d)" "tokenizer/tokenizer.json=$tb"
+rev_json alice/Mtp-HGN "q35-mtp1207.hgn=$(h m)" "qwen4-35b-a3b-vision.hgn=$(h v)" "tokenizer/tokenizer.json=$tb"
 rev_json bob/Gated-HGN "model.hgn=$(h gated)"
 rev_json alice/Two-HGN "two-a.hgn=$(h a)" "two-b.hgn=$(h b)" "tokenizer/tokenizer.json=$tb"
 # The hashes as halOS reviewed them at the old commit.
@@ -80,10 +83,12 @@ field() { awk -F '\t' -v n="$1" -v i="$2" '$1 == n { print $i }' "$cat_file"; }
 { [ "$(field Gated-Now 8)" = gated ] && [ "$(field Gated-Now 5)" = "$b" ]; } || fail "a repository that became gated wasn't marked"
 grep -qx '# a comment stays' "$cat_file" || fail "a comment was lost"
 grep -qxF "$(sed -n 2p "$work/catalog")" "$cat_file" || fail "Peonist's line changed"
-[ "$(grep -vc '^#' "$cat_file")" = 9 ] || fail "lines were added or lost"
+[ "$(grep -vc '^#' "$cat_file")" = 10 ] || fail "lines were added or lost"
 [ "$(field Qwen4-35B-HGN 2)/$(field Qwen4-35B-HGN 6)/$(field Qwen4-35B-HGN 9)/$(field Qwen4-35B-HGN 7)" = 35b-a3b/q35.hgn/17.1/apache-2.0 ] || fail "a new 35B checkpoint wasn't added right"
 { [ "$(field two-a 2)" = 27b ] && [ "$(field two-b 2)" = flash-next ] && [ "$(field two-b 4)" = alice/Two-HGN ] && [ "$(field two-b 5)" = "$b" ]; } || fail "a repository with two checkpoints wasn't added under each file's name"
 if grep -qE 'Odd-HGN|Brand-New-HGN|Empty-HGN' "$cat_file"; then fail "a checkpoint with an unknown header, no licence or no file was added"; fi
+[ "$(field Mtp-HGN 6)/$(field Mtp-HGN 2)" = q35-mtp1207.hgn/35b-a3b ] || fail "a checkpoint with mtp in its name wasn't added"
+if grep -q 'Head-HGN' "$cat_file"; then fail "a file whose header names a companion was added as a checkpoint"; fi
 sf="$cat_file.sums"
 sum() { awk -F '\t' -v n="$1" -v p="$2" '$1 == n && $2 == p { print $3 "/" $4 }' "$sf"; }
 [ "$(sum Moves model.hgn)" = "$(h new)/-" ] || fail "a moved pin's checkpoint hash wasn't rewritten: $(cat "$sf")"
@@ -95,7 +100,7 @@ sum() { awk -F '\t' -v n="$1" -v p="$2" '$1 == n && $2 == p { print $3 "/" $4 }'
 grep -qE '^\| Moves \| model.hgn \| changed \|' "$work/body.md" || { cat "$work/body.md" >&2; fail "the description doesn't say which file changed"; }
 if grep -qE '^\| Moves \| tokenizer' "$work/body.md"; then fail "the description lists a file that didn't change"; fi
 grep -qE '^\| Qwen4-35B-HGN \| q35.hgn \| new \|' "$work/body.md" || fail "the description doesn't list an added checkpoint's files"
-for t in 'Moves.*aaaaaaaaaaaa → bbbbbbbbbbbb' 'Lost-File.*has no model.hgn' 'Gone.*no longer has it' 'Gated-Now.*open → gated' 'alice/Brand-New-HGN.*model.hgn.*gated.*no licence' 'alice/Odd-HGN.*halOS doesn.t know' 'Qwen4-35B-HGN.*q35.hgn.*qwen4-35b-a3b-ht4.*apache-2.0'; do
+for t in 'Moves.*aaaaaaaaaaaa → bbbbbbbbbbbb' 'Lost-File.*has no model.hgn' 'Gone.*no longer has it' 'Gated-Now.*open → gated' 'alice/Brand-New-HGN.*model.hgn.*gated.*no licence' 'alice/Odd-HGN.*halOS doesn.t know' 'alice/Head-HGN.*names a companion file' 'Qwen4-35B-HGN.*q35.hgn.*qwen4-35b-a3b-ht4.*apache-2.0'; do
   grep -qE -- "$t" "$work/body.md" || { cat "$work/body.md" >&2; fail "the description doesn't say: $t"; }
 done
 if grep -q 'Some-GGUF\|Same-HGN\|Empty-HGN' "$work/body.md"; then cat "$work/body.md" >&2; fail "the description lists a GGUF repository or an unchanged pin"; fi

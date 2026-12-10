@@ -102,6 +102,13 @@ while IFS=$'\t' read -r id sha gated files; do
       why="$f doesn't start like a Halogen checkpoint"; break
     fi
     fam="$(family_of_id "$mid")"
+    # A head, table or tower by its header (as flash-checkpoint's is_companion_id): a name with
+    # "mtp" in it may be a checkpoint (Quat3rnion's ...-mtp1207.hgn) or a head, so the header decides.
+    case "$mid" in
+      qwen3.8-flash-next-mtp*|qwen3.8-flash-next-ngram*|qwen3.8-flash-next-vision*|qwen3.8-flash-next-drafter*|qwen3.8-27b-vision*|\
+      qwen4-35b-a3b*ngram*|qwen4-35b-a3b*mtp*|qwen4-35b-a3b*vision*|qwen4-35b-a3b*drafter*)
+        why="$f's header names a companion file ($mid), not a checkpoint"; break ;;
+    esac
     if ! [[ "$mid" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || [ -z "$fam" ]; then
       why="$f's header names a model halOS doesn't know"; break
     fi
