@@ -265,7 +265,7 @@ f systemd-run 'case "$*" in
   *render-config*) c="$(cat "$FAKE/configs/flash-checkpoint" 2>/dev/null)"
     if [ -n "${FAKE_FALLBACK:-}" ] || [ -z "$c" ] || [ "$c" = official ]; then
       [ -z "${FAKE_FALLBACK:-}" ] || echo "halogen-config: $c has not passed Halogens verify; using the official one" >&2
-      echo HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn
+      echo HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn
     else echo "HALOGEN_CHECKPOINT=/models/flash/$c/model.hgn"; fi ;;
   *flash-checkpoint*pull*) echo "pull $*" >> "$FAKE/log"; [ -z "${FAKE_PULL_FAILS:-}" ] || exit 1
     case "$*" in *" pull qwen4-35b-a3b") mkdir -p "$HALOGEN_MODELS_DIR/flash/qwen4-35b-a3b"
@@ -276,13 +276,15 @@ f systemd-run 'case "$*" in
   *flash-checkpoint\ check*) echo "check $*" >> "$FAKE/log"; echo $'"'"'measured \e[2J'"'"'; [ -z "${FAKE_CHECK_FAILS:-}" ] || exit 1
     if [ -n "${FAKE_CHECK_SLOW:-}" ]; then trap "exit 0" INT; : > "$FAKE/measuring"; sleep 2; fi ;;
 esac'
-fm="$work/fmodels"; mkdir -p "$fm/flash/mine" "$fm/flash/broken" "$fm/flash/partial"
+fm="$work/fmodels"; mkdir -p "$fm/flash/mine" "$fm/flash/broken" "$fm/flash/partial" "$fm/flash/qwen3.8-flash-next"
 printf 'repo=someone/Mine-HGN\ncommit=0123456789abcdef\ncheckpoint=model.hgn\nverified=pass\nverified_with=0.19.1\n' > "$fm/flash/mine/halos.info"
 printf 'repo=someone/Broken\033]0;owned\007\ncheckpoint=model.hgn\nverified=fail\n' > "$fm/flash/broken/halos.info"
 export HALOGEN_MODELS_DIR="$fm"
 "$ctl" flash list > "$work/out"
 if ! grep -qE '^  official +\S+ +yes +Peonist ' "$work/out" || ! grep -qE '^  mine +\S+ +no +someone +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
    ! grep -qE '^  broken .* FAILED ' "$work/out" || ! grep -qE '^  partial .* incomplete pull' "$work/out" || ! grep -q '^ACTIVE' "$work/out"; then cat "$work/out" >&2; echo "flash list is wrong" >&2; exit 1; fi
+# The official files' own folder is the official row, never one of yours.
+if grep -qE '^  qwen3.8-flash-next ' "$work/out"; then cat "$work/out" >&2; echo "flash list showed the official folder as a checkpoint of yours" >&2; exit 1; fi
 if grep -q $'\033' "$work/out"; then echo "flash list printed a terminal escape from halos.info" >&2; exit 1; fi
 if "$ctl" flash use mine < /dev/null > "$work/out" 2>&1; then echo "use switched without asking" >&2; exit 1; fi
 [ ! -e "$work/configs/flash-checkpoint" ] || { echo "a declined switch changed the setting" >&2; exit 1; }
@@ -369,19 +371,19 @@ fi
 [ ! -s "$work/configs/flash-drafter" ] || { echo "official (the default) left a line" >&2; exit 1; }
 # File names as ls shows them, and full paths, stand for the choice; anything outside what halOS
 # checked is refused with the list; one argument is the choice for the checkpoint Halogen serves.
-printf 'HGN1' > "$fm/qwen38-flash-next-drafter-r2-ht4.hgn"
+printf 'HGN1' > "$fm/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 "$ctl" flash drafter spare off --yes > /dev/null 2>&1
 "$ctl" flash drafter spare qwen38-flash-next-drafter-r2-ht4.hgn --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 [ ! -s "$work/configs/flash-drafter" ] || { cat "$work/configs/flash-drafter" >&2; echo "the official file's name didn't mean official" >&2; exit 1; }
 grep -q "doesn't know yet whether spare carries its own precision" "$work/out" || { cat "$work/out" >&2; echo "no note about own_precision" >&2; exit 1; }
 if "$ctl" flash drafter spare official-r2 --yes > "$work/out" 2>&1; then echo "official-r2 taken without the file" >&2; exit 1; fi
 grep -q 'Choices: official (qwen38-flash-next-drafter-r2-ht4.hgn), off .*their-drafter.hgn' "$work/out" || { cat "$work/out" >&2; echo "a refusal doesn't list the choices" >&2; exit 1; }
-printf 'HGN1' > "$fm/qwen38-flash-next-drafter-r2.hgn"
-"$ctl" flash drafter spare /var/srv/models/qwen38-flash-next-drafter-r2.hgn --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+printf 'HGN1' > "$fm/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
+"$ctl" flash drafter spare /var/srv/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/configs/flash-drafter")" = spare=official-r2 ] || { echo "the older official draft head's path wasn't taken" >&2; exit 1; }
 "$ctl" flash drafter spare /srv/models/flash/spare/their-drafter.hgn --yes > /dev/null 2>&1
 [ "$(cat "$work/configs/flash-drafter")" = spare=their-drafter.hgn ] || { echo "the checkpoint's own file by path wasn't taken" >&2; exit 1; }
-for bad in /srv/configs/api-key /srv/models/flash/spare/stray.hgn /srv/models/flash/spare/../../configs/x /tmp/x-drafter.hgn /srv/models/qwen38-flash-next-ngram.hgn; do
+for bad in /srv/configs/api-key /srv/models/flash/spare/stray.hgn /srv/models/flash/spare/../../configs/x /tmp/x-drafter.hgn /srv/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn; do
   if "$ctl" flash drafter spare "$bad" --yes > "$work/out" 2>&1 || ! grep -q '^Choices: .*official-r2' "$work/out"; then
     cat "$work/out" >&2; echo "drafter took $bad, or didn't list the choices" >&2; exit 1
   fi
@@ -401,10 +403,10 @@ printf 'drafter=qwen38-flash-next-drafter-r2.hgn\nown_precision=0\n' >> "$fm/fla
 "$ctl" flash drafter spare qwen38-flash-next-drafter-r2.hgn --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/configs/flash-drafter")" = spare=qwen38-flash-next-drafter-r2.hgn ] || { echo "the bare name didn't pick the checkpoint's own file" >&2; exit 1; }
 grep -q "doesn't carry its own precision" "$work/out" || { cat "$work/out" >&2; echo "no note for own_precision=0" >&2; exit 1; }
-"$ctl" flash drafter spare /srv/models/qwen38-flash-next-drafter-r2.hgn --yes > /dev/null 2>&1
+"$ctl" flash drafter spare /srv/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn --yes > /dev/null 2>&1
 [ "$(cat "$work/configs/flash-drafter")" = spare=official-r2 ] || { echo "the path didn't pick the official file" >&2; exit 1; }
 # Under the lock, flash-checkpoint itself refuses official-r2 when a link stands at its name.
-rm "$fm/qwen38-flash-next-drafter-r2.hgn"; ln -s "$fm/flash/spare/their-drafter.hgn" "$fm/qwen38-flash-next-drafter-r2.hgn"
+rm "$fm/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"; ln -s "$fm/flash/spare/their-drafter.hgn" "$fm/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
 if HALOGEN_DRAFTER_CHOICE_FILE="$work/configs/flash-drafter" "$repo/files/usr/libexec/halogen/flash-checkpoint" drafter spare off > "$work/out" 2>&1 \
    && HALOGEN_DRAFTER_CHOICE_FILE="$work/configs/flash-drafter" "$repo/files/usr/libexec/halogen/flash-checkpoint" drafter spare official-r2 > "$work/out" 2>&1; then
   echo "flash-checkpoint took official-r2 through a link" >&2; exit 1
@@ -412,7 +414,7 @@ fi
 grep -q "official-r2 can't be chosen" "$work/out" || { cat "$work/out" >&2; echo "flash-checkpoint didn't say why" >&2; exit 1; }
 sed -i '/^drafter=qwen38-flash-next-drafter-r2.hgn$/d; /^own_precision=0$/d' "$fm/flash/spare/halos.info"; rm "$fm/flash/spare/qwen38-flash-next-drafter-r2.hgn"
 "$ctl" flash drafter spare their-drafter.hgn --yes > /dev/null 2>&1
-rm "$fm/qwen38-flash-next-drafter-r2-ht4.hgn" "$fm/qwen38-flash-next-drafter-r2.hgn"
+rm "$fm/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn" "$fm/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn"
 printf 'official\n' > "$work/configs/flash-checkpoint"
 "$ctl" flash drafter spare off > /dev/null 2>&1
 printf 'mine=off\nbad line\n' >> "$work/configs/flash-drafter"
@@ -453,7 +455,7 @@ if "$ctl" flash use 35b-a3b < /dev/null > "$work/out" 2>&1 || [ -d "$fm/flash/qw
 echo official > "$work/configs/flash-checkpoint"
 # A third party's listed checkpoint: --all shows it with its author; flash use pulls it by name
 # (a Flash-Next one once the official tokenizer is there).
-mkdir -p "$fm/tokenizer"; echo '{}' > "$fm/tokenizer/tokenizer.json"
+mkdir -p "$fm/flash/qwen3.8-flash-next/tokenizer"; echo '{}' > "$fm/flash/qwen3.8-flash-next/tokenizer/tokenizer.json"
 "$ctl" flash list > "$work/out"
 grep -qE '^  \([0-9]+ more that halOS knows: sudo halos flash list --all\)' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say how many more halOS knows" >&2; exit 1; }
 if grep -q 'CYBER-FROST-3.8-HGN' "$work/out"; then echo "flash list showed a third party's checkpoint that isn't on disk" >&2; exit 1; fi

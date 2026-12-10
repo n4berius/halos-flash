@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- The official Flash checkpoint moved into the flash folder beside your own (#259): its files
+  (checkpoint, lookup table, draft head, vision tower, tokenizer) are now in
+  `/srv/models/flash/qwen3.8-flash-next`, not loose at the top of `/srv/models`. The first start
+  after the update moves them there (a rename: nothing is downloaded, copied or checked again).
+  The download can now write only that folder, and anything in it that isn't official is removed
+  after a download. A rollback to an older image would download them again; docs/GUIDE.md shows
+  how to move them back first.
 - Two more Qwen4-35B-A3B checkpoints in the list (#257): Quat3rnion's
   `qwen4-35b-a3b-ht4-abliterated-mtp1207` (the abliterated model with Qwen's newer built-in draft
   layer, about 11% faster replies by the author's measurement) and johnlockejrr's

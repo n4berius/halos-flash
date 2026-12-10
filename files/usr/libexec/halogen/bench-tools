@@ -38,7 +38,7 @@ checkpoint="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' <<< "$settings" | tail -n 1)"
 # would take the first one listed (Halogen's api.md: the default name below).
 model="$(sed -n 's/^HALOGEN_MODEL_ID=//p' <<< "$settings" | tail -n 1)"
 model="${model:-halogen-qwen3.8-flash-next}"
-case "$checkpoint" in /models/flash/*/*) flash="${checkpoint#/models/flash/}"; flash="${flash%%/*} (your own)" ;; *) flash=official ;; esac
+case "$checkpoint" in /models/flash/qwen3.8-flash-next/*) flash=official ;; /models/flash/*/*) flash="${checkpoint#/models/flash/}"; flash="${flash%%/*} (your own)" ;; *) flash=official ;; esac
 
 stamp="$(date -u +%Y%m%d-%H%M%S)"
 dir="$configs/bench/tools"

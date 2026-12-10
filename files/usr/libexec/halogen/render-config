@@ -17,7 +17,7 @@
 # checkpoint on its own, and halOS names it for your own checkpoints too (HALOGEN_CK_OVERLAY, with
 # the two rules Halogen's entrypoint sets beside it), unless /srv/configs/flash-drafter (sudo
 # halos flash drafter <name> ...) says off (the checkpoint's built-in head), official-r2
-# (Halogen 0.20.6's qwen38-flash-next-drafter-r2.hgn, still in /srv/models) or names a draft head
+# (Halogen 0.20.6's qwen38-flash-next-drafter-r2.hgn, still beside the official one) or names a draft head
 # file the checkpoint's repository ships.
 # The model id (HALOGEN_MODEL_ID, what /v1/models lists and apps name) follows the checkpoint
 # served: Halogen's own name for Peonist's models (halogen-qwen3.8-flash-next,
@@ -28,7 +28,10 @@ set -uo pipefail
 config="${HALOGEN_CONFIG_FILE:-/srv/configs/halogen.env}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
-official=/models/qwen38-flash-next-v2.hgn
+# The official checkpoint, in its own folder under flash beside your own (the fetch keeps it
+# there with its lookup table, draft head, vision tower and tokenizer, which Halogen reads beside it).
+official_dir=flash/qwen3.8-flash-next
+official="/models/$official_dir/qwen38-flash-next-v2.hgn"
 # Below this much memory (what the OS sees), no choice means Qwen3.8-27B: the Flash model's
 # weights (about 68 GiB), its lookup table (47.7 GiB through the file cache) and its context
 # don't fit. The selftest's memory line uses the same line.
@@ -122,6 +125,7 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
 fi
 case "$choice" in
   official) ;;
+  qwen3.8-flash-next) echo "halogen-config: $flash_choice names the official checkpoint's folder; using the official one" >&2 ;;
   *[!A-Za-z0-9._-]*|.*) echo "halogen-config: $flash_choice names '$choice', which is not a checkpoint name; using the official one" >&2 ;;
   *)
     info="$models/flash/$choice/halos.info"
@@ -247,11 +251,11 @@ elif [ -n "${own_dir:-}" ]; then
     echo "halogen-config: $choice: halOS doesn't know yet whether it carries its own precision, so its built-in head drafts (sudo halos flash verify $choice finds out)" >&2
   else
     if [ "$want" = official-r2 ]; then
-      # Halogen 0.20.6's official draft head, if it is still in /srv/models (the fetch checks its
-      # hash like the other official files); else the current one.
-      if [ ! -L "$models/qwen38-flash-next-drafter-r2.hgn" ] && [ -f "$models/qwen38-flash-next-drafter-r2.hgn" ] \
-         && [ "$(timeout 5 head -c 4 -- "$models/qwen38-flash-next-drafter-r2.hgn" 2>/dev/null)" = HGN1 ]; then
-        head_path=/models/qwen38-flash-next-drafter-r2.hgn
+      # Halogen 0.20.6's official draft head, if it is still beside the official checkpoint (the
+      # fetch checks its hash like the other official files); else the current one.
+      if [ ! -L "$models/$official_dir/qwen38-flash-next-drafter-r2.hgn" ] && [ -f "$models/$official_dir/qwen38-flash-next-drafter-r2.hgn" ] \
+         && [ "$(timeout 5 head -c 4 -- "$models/$official_dir/qwen38-flash-next-drafter-r2.hgn" 2>/dev/null)" = HGN1 ]; then
+        head_path="/models/$official_dir/qwen38-flash-next-drafter-r2.hgn"
       else
         echo "halogen-config: $choice: Halogen 0.20.6's draft head (qwen38-flash-next-drafter-r2.hgn) isn't there, so the official one drafts" >&2
       fi
@@ -267,10 +271,10 @@ elif [ -n "${own_dir:-}" ]; then
       fi
     fi
     if [ -z "$head_path" ]; then
-      if [ -L "$models/$drafter" ] || [ ! -f "$models/$drafter" ] || [ "$(timeout 5 head -c 4 -- "$models/$drafter" 2>/dev/null)" != HGN1 ]; then
+      if [ -L "$models/$official_dir" ] || [ -L "$models/$official_dir/$drafter" ] || [ ! -f "$models/$official_dir/$drafter" ] || [ "$(timeout 5 head -c 4 -- "$models/$official_dir/$drafter" 2>/dev/null)" != HGN1 ]; then
         echo "halogen-config: $choice: the official draft head isn't downloaded yet, so its built-in head drafts" >&2
       else
-        head_path="/models/$drafter"
+        head_path="/models/$official_dir/$drafter"
       fi
     fi
     if [ -n "$head_path" ]; then

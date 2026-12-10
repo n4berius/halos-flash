@@ -4,10 +4,10 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bin" "$work/models/tokenizer" "$work/repo/tokenizer"
+mkdir -p "$work/bin" "$work/models/flash/qwen3.8-flash-next/tokenizer" "$work/repo/tokenizer"
 export FAKE="$work"
-echo '{"official": true}' > "$work/models/tokenizer/tokenizer.json"
-echo '{"official vocab": 1}' > "$work/models/tokenizer/vocab.json"; echo '#official merges' > "$work/models/tokenizer/merges.txt"
+echo '{"official": true}' > "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json"
+echo '{"official vocab": 1}' > "$work/models/flash/qwen3.8-flash-next/tokenizer/vocab.json"; echo '#official merges' > "$work/models/flash/qwen3.8-flash-next/tokenizer/merges.txt"
 
 # The fake repository: its files, and the listing Hugging Face would give for them.
 commit=0123456789abcdef0123456789abcdef01234567
@@ -134,21 +134,21 @@ if grep -q drafter "$work/verify.log"; then fail "verify was given a draft head 
 [ "$(info mine own_precision)" = 1 ] || fail "whether it carries its own precision wasn't recorded"
 # A draft head hard-linked to another file (the official one, say) goes before the container gets
 # the folder; a FIFO at its name is removed, never hashed (which would hang).
-printf 'official' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
-rm "$d/qwen38-flash-next-drafter-r2.hgn"; ln "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn" "$d/qwen38-flash-next-drafter-r2.hgn"
+printf 'official' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
+rm "$d/qwen38-flash-next-drafter-r2.hgn"; ln "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn" "$d/qwen38-flash-next-drafter-r2.hgn"
 mkfifo "$d/old-drafter.hgn"
 timeout 60 "$tool" pull someone/My-Flash-HGN --as mine > "$work/out" 2>&1 || fail "the pull with a hard-linked draft head failed"
-{ [ "$(stat -c %h "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn")" = 1 ] && [ "$(cat "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn")" = official ] &&
+{ [ "$(stat -c %h "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn")" = 1 ] && [ "$(cat "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn")" = official ] &&
   [ ! -e "$d/old-drafter.hgn" ] && [ "$(cat "$d/qwen38-flash-next-drafter-r2.hgn")" = drafter ]; } || fail "a hard link or FIFO at a draft head's name survived"
-rm "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+rm "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 grep -q 'sudo halos flash drafter mine qwen38-flash-next-drafter-r2.hgn' "$work/out" || fail "the pull doesn't say how to use its draft head"
 # A copy of the official draft head is copied (its own file, no link), not downloaded.
-printf 'drafter' > "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+printf 'drafter' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 pull someone/My-Flash-HGN --as mine2 || fail "a pull with the official draft head failed"
 if grep -q 'drafter' "$work/hf.log"; then fail "a copy of the official draft head was downloaded"; fi
 { [ "$(cat "$work/models/flash/mine2/qwen38-flash-next-drafter-r2.hgn")" = drafter ] && [ ! -L "$work/models/flash/mine2/qwen38-flash-next-drafter-r2.hgn" ] &&
   [ "$(stat -c %h "$work/models/flash/mine2/qwen38-flash-next-drafter-r2.hgn")" = 1 ]; } || fail "the official draft head wasn't copied as a file of its own"
-rm -rf "$work/models/flash/mine2" "$work/models/qwen38-flash-next-drafter-r2-ht4.hgn"
+rm -rf "$work/models/flash/mine2" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn"
 : > "$work/podman.log"; pull someone/My-Flash-HGN --as mine || fail "the pull again failed"   # the checks below read its logs
 { [ "$(info mine repo)" = someone/My-Flash-HGN ] && [ "$(info mine commit)" = "$commit" ] && [ "$(info mine checkpoint)" = model.hgn ]; } || fail "info wrong"
 { [ "$(info mine verified)" = pass ] && [ "$(info mine verified_with)" = 9.9.9 ]; } || fail "verify not recorded"
@@ -184,12 +184,12 @@ reset_repo; rm -r "$work/repo/tokenizer"
 pull someone/No-Tokenizer --as no-tok || fail "pull failed"
 { grep -q official "$work/models/flash/no-tok/tokenizer/tokenizer.json" && [ ! -L "$work/models/flash/no-tok/tokenizer" ]; } || fail "official tokenizer not copied"
 # The official tokenizer is copied only as plain files: a link in it (or in its place) stops the pull.
-ln -s /etc/hostname "$work/models/tokenizer/extra.json"
+ln -s /etc/hostname "$work/models/flash/qwen3.8-flash-next/tokenizer/extra.json"
 reset_repo; rm -r "$work/repo/tokenizer"
 if pull someone/No-Tokenizer --as no-tok2; then fail "a pull copied an official tokenizer holding a link"; fi
 grep -q "official tokenizer folder holds a link" "$work/out" || fail "the link in the official tokenizer wasn't named"
 [ ! -L "$work/models/flash/no-tok2/tokenizer/extra.json" ] || fail "a link was copied into the checkpoint"
-rm -f "$work/models/tokenizer/extra.json"; rm -rf "$work/models/flash/no-tok2"
+rm -f "$work/models/flash/qwen3.8-flash-next/tokenizer/extra.json"; rm -rf "$work/models/flash/no-tok2"
 ok "a repository without a tokenizer gets a copy of the official one"
 # A tokenizer/ with only a chat template and settings (Signal-3.8-Flash-Next-HGN-v2) gets the
 # official vocabulary; its own chat template stays. A checkpoint pulled before the fix is filled
@@ -205,10 +205,10 @@ grep -q official "$d/tokenizer.json" || fail "a pull again lost the added vocabu
 [ "$(info half verified)" = pass ] || fail "a filled-in tokenizer didn't pass"
 rm "$d/tokenizer.json"; "$tool" verify half > "$work/out" 2>&1 || { cat "$work/out" >&2; fail "verify didn't fill in the tokenizer"; }
 grep -q official "$d/tokenizer.json" || fail "verify didn't add the vocabulary"
-mv "$work/models/tokenizer/tokenizer.json" "$work/tok.bak"; rm "$d/tokenizer.json"
+mv "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json" "$work/tok.bak"; rm "$d/tokenizer.json"
 if "$tool" verify half > "$work/out" 2>&1; then fail "a checkpoint with no tokenizer.json passed"; fi
 [ "$(info half verified)" = fail ] || fail "it wasn't recorded as failed, so flash use would switch to it"
-mv "$work/tok.bak" "$work/models/tokenizer/tokenizer.json"
+mv "$work/tok.bak" "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json"
 # A repository with a vocabulary of its own but no tokenizer.json is not mixed with the official one.
 reset_repo; rm "$work/repo/tokenizer/tokenizer.json"; put tokenizer/vocab.json '{"own vocab": 1}'
 if pull someone/Own-Vocab --as ownvocab > "$work/out" 2>&1; then fail "a vocabulary of its own was mixed with the official tokenizer"; fi
@@ -337,7 +337,7 @@ if pull someone/Flash-GGUF --as g13 --file BF16/Flash-BF16; then fail "a full-pr
 ok "a failed verify keeps the download, and full precision is refused"
 
 reset_repo
-for bad in '--as ../x' '--as official' '--as .hidden' '--revision -x' "--as a;b"; do
+for bad in '--as ../x' '--as official' '--as qwen3.8-flash-next' '--as .hidden' '--revision -x' "--as a;b"; do
   # shellcheck disable=SC2086 # split on purpose: option and value
   if pull someone/Good $bad; then fail "accepted: $bad"; fi
 done
@@ -407,7 +407,7 @@ if pull someone/Companion --as comp; then fail "a companion file passed as a che
 # Where the Flash model was never downloaded (served by memory), a 27B still pulls: it brings its
 # own tokenizer. A Flash-Next one still needs the official.
 reset_repo; rm "$work/repo/model.hgn"; hdr qwen3.8-27b-ht4 > "$work/repo/qwen38-27b-ht4.hgn"
-mv "$work/models/tokenizer/tokenizer.json" "$work/tok.bak"
+mv "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json" "$work/tok.bak"
 pull someone/Small-27B --as s27 || { cat "$work/out" >&2; fail "a 27B didn't pull without the official tokenizer"; }
 # flash pull 27b by its alias, whatever Peonist calls the file.
 reset_repo; hdr qwen3.8-27b-ht4 > "$work/repo/model.hgn"
@@ -444,7 +444,7 @@ rm -rf "$work/models/flash/p27"
 reset_repo
 if pull someone/My-Flash-HGN --as nf; then fail "a Flash-Next checkpoint pulled without the official tokenizer"; fi
 grep -q "official model isn't downloaded yet" "$work/out" || fail "the missing official tokenizer wasn't explained"
-mv "$work/tok.bak" "$work/models/tokenizer/tokenizer.json"
+mv "$work/tok.bak" "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json"
 # The one memory chose (render-config serves it under auto) is never pulled over or removed.
 printf '#!/bin/bash\necho HALOGEN_CHECKPOINT=/models/flash/s27/qwen38-27b-ht4.hgn\n' > "$work/render-show"; chmod +x "$work/render-show"
 rm -f "$work/flash-checkpoint"; reset_repo; rm "$work/repo/model.hgn"; hdr qwen3.8-27b-ht4 > "$work/repo/qwen38-27b-ht4.hgn"
@@ -704,34 +704,34 @@ rm -rf "$work/models/flash/linked-tok" "$work/victim3"
 ok "a link in place of a pulled checkpoint's tokenizer/ stops the pull, and nothing is removed through it"
 
 # A lookup table identical to the official one is shared, not downloaded again.
-reset_repo; cp "$work/repo/qwen38-flash-next-ngram.hgn" "$work/models/qwen38-flash-next-ngram.hgn"
+reset_repo; cp "$work/repo/qwen38-flash-next-ngram.hgn" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"
 pull someone/Same-Table --as same || fail "pull failed"
-cmp -s "$work/models/flash/same/qwen38-flash-next-ngram.hgn" "$work/models/qwen38-flash-next-ngram.hgn" || fail "the table was not shared"
+cmp -s "$work/models/flash/same/qwen38-flash-next-ngram.hgn" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" || fail "the table was not shared"
 if grep -q ngram "$work/hf.log"; then fail "the shared table was downloaded"; fi
 # The checkpoint gets a file of its own, also when an earlier pull had hard-linked it: the
 # download container could otherwise write the official table through the link.
-if [ "$work/models/flash/same/qwen38-flash-next-ngram.hgn" -ef "$work/models/qwen38-flash-next-ngram.hgn" ]; then fail "the table is a hard link to the official one"; fi
-rm -f "$work/models/flash/same/qwen38-flash-next-ngram.hgn"; ln "$work/models/qwen38-flash-next-ngram.hgn" "$work/models/flash/same/qwen38-flash-next-ngram.hgn"
+if [ "$work/models/flash/same/qwen38-flash-next-ngram.hgn" -ef "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" ]; then fail "the table is a hard link to the official one"; fi
+rm -f "$work/models/flash/same/qwen38-flash-next-ngram.hgn"; ln "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" "$work/models/flash/same/qwen38-flash-next-ngram.hgn"
 pull someone/Same-Table --as same || fail "pull failed"
-if [ "$work/models/flash/same/qwen38-flash-next-ngram.hgn" -ef "$work/models/qwen38-flash-next-ngram.hgn" ]; then fail "an old hard link to the official table was kept"; fi
-cmp -s "$work/models/flash/same/qwen38-flash-next-ngram.hgn" "$work/models/qwen38-flash-next-ngram.hgn" || fail "the table's copy differs"
+if [ "$work/models/flash/same/qwen38-flash-next-ngram.hgn" -ef "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" ]; then fail "an old hard link to the official table was kept"; fi
+cmp -s "$work/models/flash/same/qwen38-flash-next-ngram.hgn" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn" || fail "the table's copy differs"
 # A link where the checkpoint's folder belongs is refused, and nothing is made through it.
 mkdir -p "$work/aside"; ln -s "$work/aside" "$work/models/flash/vialink"
 if pull someone/Same-Table --as vialink > "$work/out" 2>&1; then fail "a pull went through a link"; fi
 [ -z "$(ls -A "$work/aside")" ] || fail "a pull wrote through a link"
 rm "$work/models/flash/vialink"
-printf 'other' > "$work/models/qwen38-flash-next-ngram.hgn"
+printf 'other' > "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"
 pull someone/Same-Table --as differs || fail "pull failed"
 grep -q ngram "$work/hf.log" || fail "a different table was not downloaded"
 ok "a lookup table identical to the official one is shared rather than downloaded"
 
 # A new commit with a different lookup table replaces the old one, never writing through a link.
-reset_repo; cp "$work/repo/qwen38-flash-next-ngram.hgn" "$work/models/qwen38-flash-next-ngram.hgn"
+reset_repo; cp "$work/repo/qwen38-flash-next-ngram.hgn" "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn"
 pull someone/Moving-Table --as moving || fail "pull failed"
 put qwen38-flash-next-ngram.hgn newtab
 pull someone/Moving-Table --as moving || fail "a new table was not taken"
 [ "$(cat "$work/models/flash/moving/qwen38-flash-next-ngram.hgn")" = newtab ] || fail "the old table stayed"
-[ "$(cat "$work/models/qwen38-flash-next-ngram.hgn")" = table ] || fail "the official table was changed"
+[ "$(cat "$work/models/flash/qwen3.8-flash-next/qwen38-flash-next-ngram.hgn")" = table ] || fail "the official table was changed"
 ok "a new commit's lookup table replaces the old one, and the official table is never changed"
 
 
@@ -754,16 +754,16 @@ sed -i 's/^verified=.*/verified=pass/' "$work/models/flash/mine/halos.info"
 "$tool" check mine > "$work/out" 2>&1 || fail "a check failed"
 [ "$(cat "$work/models/flash/.check/wikitext-2-raw-test.txt")" = "$(printf '%s' "$corpus")" ] || fail "the text was not joined from its pages"
 [ -f "$work/models/flash/.check/official-9.9.9.ref" ] || fail "no reference dump"
-grep -q '^ppl /models/qwen38-flash-next-v2.hgn --corpus /models/flash/.check/wikitext-2-raw-test.txt --ref-out /models/flash/.check/official-9.9.9.ref.new --json$' "$work/ppl.log" || fail "the official run was wrong: $(cat "$work/ppl.log")"
+grep -q '^ppl /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn --corpus /models/flash/.check/wikitext-2-raw-test.txt --ref-out /models/flash/.check/official-9.9.9.ref.new --json$' "$work/ppl.log" || fail "the official run was wrong: $(cat "$work/ppl.log")"
 grep -q '^ppl /models/flash/mine/model.hgn --corpus .* --ref /models/flash/.check/official-9.9.9.ref --worst 5 --json$' "$work/ppl.log" || fail "the checkpoint run was wrong"
 { [ "$(info mine checked_ppl)" = 3.8109 ] && [ "$(info mine checked_official_ppl)" = 3.8522 ] && [ "$(info mine checked_kl_median)" = 0.045499 ] && [ "$(info mine checked_with)" = 9.9.9 ]; } || fail "the result was not recorded"
 grep -qE 'perplexity +3\.81 +official 3\.85 ' "$work/out" || fail "no perplexity line"
 grep -qE 'same next token +86\.5%' "$work/out" || fail "no agreement line"
 grep -q 'median 0.045, mean 0.136, p99 1.44' "$work/out" || fail "no KL line"
 grep 'podman run' "$work/podman.log" | grep ' ppl ' > "$work/runs"
-grep ' --ref-out ' "$work/runs" | grep -q -- "-v $work/models:/models:ro --tmpfs /models/.prompt-cache:ro,size=4k,notmpcopyup -v $work/models/flash/.check:/models/flash/.check:rw -v $work/models/tokenizer:/tokenizer:ro -e HALOGEN_TOKENIZER=/tokenizer --network=none --cap-drop=all" \
+grep ' --ref-out ' "$work/runs" | grep -q -- "-v $work/models:/models:ro --tmpfs /models/.prompt-cache:ro,size=4k,notmpcopyup -v $work/models/flash/.check:/models/flash/.check:rw -v $work/models/flash/qwen3.8-flash-next/tokenizer:/tokenizer:ro -e HALOGEN_TOKENIZER=/tokenizer --network=none --cap-drop=all" \
   || fail "the official run had more than the GPU, read-only models with the prompt cache hidden, its own folder and the official tokenizer: $(head -n 1 "$work/runs")"
-grep ' --ref ' "$work/runs" | grep -q -- "-v $work/models/flash/.check:/models/flash/.check:ro -v $work/models/tokenizer:/tokenizer:ro " \
+grep ' --ref ' "$work/runs" | grep -q -- "-v $work/models/flash/.check:/models/flash/.check:ro -v $work/models/flash/qwen3.8-flash-next/tokenizer:/tokenizer:ro " \
   || fail "the checkpoint's run could write the reference, or read another tokenizer"
 ok "flash check measures against the official checkpoint offline, with the official tokenizer, and records the result"
 
@@ -783,7 +783,7 @@ for bad in ../x official .hidden; do
   if "$tool" check "$bad" > "$work/out" 2>&1; then fail "took the name $bad"; fi
 done
 rm -f "$work/models/flash/.check/official-9.9.9.ref" "$work/models/flash/.check/official-9.9.9.json"
-if FAKE_PPL_FAIL=/models/qwen38-flash-next-v2.hgn "$tool" check mine > "$work/out" 2>&1; then fail "a failed reference run passed"; fi
+if FAKE_PPL_FAIL=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn "$tool" check mine > "$work/out" 2>&1; then fail "a failed reference run passed"; fi
 [ ! -e "$work/models/flash/.check/official-9.9.9.ref" ] || fail "a failed reference run left a dump"
 ok "flash check reuses the reference and text, refuses a wrong text, an unverified checkpoint and bad names, and keeps no half results"
 

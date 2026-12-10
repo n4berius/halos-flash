@@ -11,7 +11,8 @@ f systemctl 'echo "systemctl $* as=${FAKE_AS:-root} rt=${XDG_RUNTIME_DIR:-}" >> 
 f curl 'echo "curl $*" >> "$FAKE/log"; printf "%s" "${FAKE_HEALTH:-000}"'
 f setpriv 'echo "setpriv $*" >> "$FAKE/log"; [ "$1 $2 $3 $4" = "--reuid=970 --regid=970 --clear-groups --" ] || exit 9; shift 4; FAKE_AS=halogen exec "$@"'
 f runuser 'echo "runuser $*" >> "$FAKE/log"; exit 9'
-f du 'printf "%s\t%s\n" "${FAKE_HAVE:-0}" "$*"'
+# The official files' folder under flash is counted on its own (FAKE_HAVE_OFF).
+f du 'case "$*" in *flash/qwen3.8-flash-next*) printf "%s\t%s\n" "${FAKE_HAVE_OFF:-0}" "$*" ;; *) printf "%s\t%s\n" "${FAKE_HAVE:-0}" "$*" ;; esac'
 f df 'printf "Avail\n 900\n"'
 f halos 'echo "halos $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\n"'
 f agetty 'echo "agetty $*" >> "$FAKE/log"'
@@ -42,6 +43,11 @@ grep -q 'setpriv --reuid=970 --regid=970 --clear-groups -- du' "$work/log" || { 
 grep -q 'systemctl --user is-active halogen-fetch.service halogen.service as=halogen rt=/run/user/970' "$work/log" || { echo "the service manager was not asked as halogen" >&2; exit 1; }
 if grep -qE 'runuser|--machine' "$work/log"; then echo "a login session was opened" >&2; exit 1; fi
 grep -q 'agetty --reload' "$work/log" || { echo "the login prompt was not redrawn" >&2; exit 1; }
+# The official files' folder counts toward the download, and isn't one of your checkpoints.
+mkdir -p "$work/models/flash/qwen3.8-flash-next"
+FAKE_FETCH=activating FAKE_HAVE=20 FAKE_HAVE_OFF=30 run
+expect "$issue" 'downloading models 40%'
+if grep -q 'flash qwen3.8-flash-next' "$work/run/halos/model-names"; then echo "the official folder was offered as a checkpoint name" >&2; exit 1; fi
 FAKE_FETCH=activating FAKE_HAVE=50 run
 if grep -q agetty "$work/log"; then echo "redrawn though nothing changed" >&2; exit 1; fi
 touch "$work/hstate/fetch-stamp"; FAKE_FETCH=activating run

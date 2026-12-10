@@ -44,6 +44,8 @@ list="$(
     [[ "$rel" != *$'\n'* ]] || continue
     IFS=/ read -r a b c rest <<< "$rel"
     [ -z "${rest:-}" ] || continue
+    # The official files' folder is no checkpoint of yours (flash use official names it).
+    [ "$a/$b" != flash/qwen3.8-flash-next ] || continue
     case "$t/$a" in
       d/flash)
         if [ "$b" = .convert ]; then [[ "${c:-}" =~ $plain ]] && echo "convert $c"

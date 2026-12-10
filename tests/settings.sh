@@ -474,7 +474,7 @@ printf 'flash qwen3.8-flash-next-ht43\n' > "$work/cmds"; run
 { grep -qx 'listed qwen3.8-flash-next-ht43 no' "$work/state.seen" && grep -qx 'listed official no' "$work/state.seen" \
   && grep -qx 'flash-pull-ready no' "$work/state.seen" && grep -qx 'flash-pull-tokenizer no' "$work/state.seen"; } || { cat "$work/state.seen" >&2; fail "halos didn't tell the screen what is on disk and that nothing can be downloaded yet"; }
 if [ "$rc" = 0 ] || grep -q 'flash-checkpoint pull\|flash-checkpoint use' "$work/log"; then cat "$work/out" "$work/log" >&2; fail "a listed checkpoint was taken before the first download"; fi
-: > "$work/hstate/fetch-stamp"; mkdir -p "$work/models/tokenizer"; echo '{}' > "$work/models/tokenizer/tokenizer.json"
+: > "$work/hstate/fetch-stamp"; mkdir -p "$work/models/flash/qwen3.8-flash-next/tokenizer"; echo '{}' > "$work/models/flash/qwen3.8-flash-next/tokenizer/tokenizer.json"
 mkdir -p "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2"; printf 'repo=Quat3rnion/Signal-3.8-Flash-Next-HGN-v2\nverified=pass\n' > "$work/models/flash/Signal-3.8-Flash-Next-HGN-v2/halos.info"
 printf 'set HALOGEN_CTX 8192\nflash qwen3.8-flash-next-ht43\n' > "$work/cmds"; exec 8> "$work/locks/gpu.lock"; flock -n 8; run; exec 8>&-
 grep -qx 'listed Signal-3.8-Flash-Next-HGN-v2 yes' "$work/state.seen" || { cat "$work/state.seen" >&2; fail "a listed checkpoint on disk wasn't marked so"; }

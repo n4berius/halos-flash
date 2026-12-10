@@ -28,7 +28,7 @@ func init() { engineCommands["flash"] = true }
 
 const (
 	draftHT4 = "qwen38-flash-next-drafter-r2-ht4.hgn" // Halogen 0.20.7's official draft head
-	draftR2  = "qwen38-flash-next-drafter-r2.hgn"     // 0.20.6's, used when still in /srv/models
+	draftR2  = "qwen38-flash-next-drafter-r2.hgn"     // 0.20.6's, used when still beside the official checkpoint
 )
 
 func peonistName(fam string) string {
@@ -89,11 +89,23 @@ func (r *osRun) askDelete(q, noTerminal string) {
 	}
 }
 
-// ownFlash are the plain names of the folders under /srv/models/flash, listed as halogen, sorted.
+// ownFlash are the plain names of the folders under /srv/models/flash, listed as halogen, sorted,
+// without the official files' folder.
 func (r *osRun) ownFlash() []string {
-	names := r.ownerNames(r.eng.models+"/flash", "d", plainName)
+	names := withoutOfficial(r.ownerNames(r.eng.models+"/flash", "d", plainName))
 	sort.Strings(names)
 	return names
+}
+
+// withoutOfficial drops the official files' folder from a list of names under /srv/models/flash.
+func withoutOfficial(names []string) []string {
+	out := names[:0]
+	for _, n := range names {
+		if n != officialName {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func (r *osRun) flashCmd(words []string) {
@@ -278,12 +290,12 @@ func (r *osRun) flashList(all bool) {
 		}
 		row("NAME", "SIZE", "ACTIVE", "BY", "VERIFIED", "SOURCE")
 		if fam == "flash-next" {
-			size := r.duTotal(m+"/"+officialFlash, m+"/qwen38-flash-next-ngram.hgn", m+"/"+draftHT4, m+"/"+draftR2)
+			size := r.duTotal(m+"/"+officialDir+"/"+officialFlash, m+"/"+officialDir+"/qwen38-flash-next-ngram.hgn", m+"/"+officialDir+"/"+draftHT4, m+"/"+officialDir+"/"+draftR2)
 			if size == "" {
 				size = "?"
 			}
 			ov := "at every start"
-			if !r.ownerTest("-f", m+"/"+officialFlash) {
+			if !r.ownerTest("-f", m+"/"+officialDir+"/"+officialFlash) {
 				ov = "not downloaded"
 			}
 			row("official", size, mark("official"), "Peonist", ov, printable(r.releaseValue("HALOGEN_WEIGHTS_REPO")))
@@ -426,7 +438,7 @@ func (r *osRun) flashUse(name string) {
 	// A family's name picks Peonist's own checkpoint of it: flash-next the official files, 27b and
 	// 35b-a3b the folders flash pull 27b and flash pull 35b-a3b make.
 	switch name {
-	case "flash-next":
+	case "flash-next", officialName: // the family, or the official files' folder by its name
 		name = "official"
 	case "27b", "35b-a3b":
 		fam := name
@@ -473,7 +485,7 @@ func (r *osRun) flashUse(name string) {
 		}
 	case "official":
 		// A machine that served Qwen3.8-27B by memory never downloaded the Flash model.
-		if !r.ownerTest("-f", m+"/"+officialFlash) {
+		if !r.ownerTest("-f", m+"/"+officialDir+"/"+officialFlash) {
 			r.say("The Flash model isn't downloaded yet: Halogen's next start downloads it first (about 118 GB), which can take hours. Follow it with: sudo halos fetch-logs")
 		}
 	default:
@@ -495,7 +507,7 @@ func (r *osRun) flashUse(name string) {
 		}
 		r.say("It is %s %s checkpoint.", whose, familyLabel(r.flashFamily(name)))
 		// Only no choice (auto) skips the Flash model's download on a small machine.
-		if !r.ownerTest("-f", m+"/"+officialFlash) {
+		if !r.ownerTest("-f", m+"/"+officialDir+"/"+officialFlash) {
 			r.say("Note: the Flash model isn't downloaded, and Halogen's next start downloads it first (about 118 GB), which can take hours.")
 		}
 	}
@@ -583,7 +595,7 @@ func (r *osRun) flashDrafter(name, want string) {
 	// Plain files only, as render-config takes them.
 	there := func(f string) bool { return r.ownerTest("-f", f) && !r.ownerTest("-L", f) }
 	choices := "official (" + draftHT4 + ")"
-	if there(m + "/" + draftR2) {
+	if there(m + "/" + officialDir + "/" + draftR2) {
 		choices += ", official-r2 (" + draftR2 + ", Halogen 0.20.6's)"
 	}
 	choices += ", off (the checkpoint's built-in head)"
@@ -614,9 +626,9 @@ func (r *osRun) flashDrafter(name, want string) {
 		switch {
 		case strings.HasPrefix(p, "/models/flash/"+name+"/"):
 			want = strings.TrimPrefix(p, "/models/flash/"+name+"/")
-		case p == "/models/"+draftHT4:
+		case p == "/models/"+officialDir+"/"+draftHT4:
 			want = "official"
-		case p == "/models/"+draftR2:
+		case p == "/models/"+officialDir+"/"+draftR2:
 			want = "official-r2"
 		default:
 			want = ""
@@ -635,7 +647,7 @@ func (r *osRun) flashDrafter(name, want string) {
 	switch want {
 	case "official", "off":
 	case "official-r2":
-		if !there(m + "/" + draftR2) {
+		if !there(m + "/" + officialDir + "/" + draftR2) {
 			want = ""
 		}
 	default:
@@ -715,7 +727,7 @@ func (r *osRun) flashRemove(name string) {
 	if !plainName.MatchString(name) {
 		r.usage(2, "usage: halos flash remove <name>")
 	}
-	if name == "official" {
+	if name == "official" || name == officialName {
 		r.fail("The official checkpoint is always kept, so going back needs no download.")
 	}
 	dir := r.eng.models + "/flash/" + name

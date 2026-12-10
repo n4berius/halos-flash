@@ -135,7 +135,7 @@ func (r *osRun) listedThere(name string) bool {
 	case "":
 		return false
 	case "-":
-		return r.ownerTest("-f", r.eng.models+"/"+officialFlash)
+		return r.ownerTest("-f", r.eng.models+"/"+officialDir+"/"+officialFlash)
 	case "27b", "35b-a3b":
 		return r.flashInfo(name, "repo") != "" && r.isPeonist(name)
 	default:
@@ -154,7 +154,7 @@ func (r *osRun) pullBlocked(name string) string {
 	if !r.firstFetchDone() {
 		return "Halogen's first download hasn't finished yet (sudo halos fetch-logs)"
 	}
-	if r.listedField(name, catFamily) == "flash-next" && !r.ownerTest("-f", r.eng.models+"/tokenizer/tokenizer.json") {
+	if r.listedField(name, catFamily) == "flash-next" && !r.ownerTest("-f", r.eng.models+"/"+officialDir+"/tokenizer/tokenizer.json") {
 		return "it needs the official model's tokenizer, which Halogen's next start downloads"
 	}
 	return ""
