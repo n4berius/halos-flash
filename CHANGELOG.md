@@ -10,6 +10,11 @@ it promotes.
 
 ## Unreleased
 
+- Accounts (#265, linux-next): admins sign in with a password; read-only accounts have none and
+  never sign in, and their devices (a laptop, or a dashboard such as Grafana) only read. Each
+  device belongs to an account and follows it: remove the account, or make the admin read-only,
+  and its devices change at once. Console Settings "Accounts", `sudo halos accounts`. Read-only
+  devices no longer see the list of devices or accounts.
 - The console's Settings screen can change the model again, as the old settings screen did
   (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
