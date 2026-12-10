@@ -119,6 +119,8 @@ type model struct {
 	login      *login
 	pending    *pendingApply // a change chosen before a sign-in, asked about again after it
 	setup      *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
+	hs         hsState       // the Halogen model settings (Flash list, draft heads, NPU models, profiles; halsetup.go)
+	hsView     *hsPicker     // a picker or box over the Settings screen (halsetupview.go)
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -408,6 +410,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applied(msg)
 	case setupMsg:
 		m.setupBegin(msg)
+	case hsMsg:
+		m.gotSetup(msg)
 	case logMsg:
 		if msg.ch != m.logCh || !msg.ok {
 			return m, nil // a source left behind, or journalctl ended
@@ -493,15 +497,16 @@ func (m *model) key(k string) tea.Cmd {
 		}
 		switch k {
 		case "q", "ctrl+c":
-			if m.edit == nil || k == "ctrl+c" {
-				if k == "ctrl+c" && m.edit != nil {
-					m.edit = nil // Esc's job here: Ctrl-C never quits the display's console
+			if typing := m.edit != nil || (m.hsView != nil && m.hsView.typing); !typing || k == "ctrl+c" {
+				if k == "ctrl+c" && (m.edit != nil || m.hsView != nil) {
+					m.edit, m.hsView = nil, nil // Esc's job here: Ctrl-C never quits the display's console
+					return nil
 				}
 				m.notice = "This is the machine's own display: there is nothing to quit to."
 				return nil
 			}
 		case "L":
-			if m.edit == nil {
+			if m.edit == nil && (m.hsView == nil || !m.hsView.typing) {
 				if m.signedIn != "" {
 					m.signedIn, m.notice = "", "Signed out."
 				} else {
@@ -513,6 +518,9 @@ func (m *model) key(k string) tea.Cmd {
 	}
 	if m.screen == screenSettings && m.edit != nil {
 		return m.editKey(k) // typing: every key goes to the editor
+	}
+	if m.screen == screenSettings && m.hsView != nil {
+		return m.hsKey(k) // a picker or box: its keys first
 	}
 	switch k {
 	case "q", "ctrl+c":
@@ -643,7 +651,7 @@ func (m *model) goTo(s int) tea.Cmd {
 	was := m.screen
 	m.screen, m.askRestart = s, false
 	if s == screenSettings && was != s {
-		return m.readSettings()
+		return m.readAll()
 	}
 	return nil
 }

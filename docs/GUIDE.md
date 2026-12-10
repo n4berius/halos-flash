@@ -152,6 +152,21 @@ The screen changes only the lines that you change, and keeps your comments. If s
 changes `halogen.env` while the screen is open, your changes are not saved. Then run the command
 again. `sudo halos settings --editor` opens the file in an editor instead.
 
+The console (`sudo halos console`, and the machine's display) has the same items on its Settings
+screen, in the group "Halogen: model": **Flash checkpoint**, **Draft heads**, **NPU models** and
+**Saved settings**. Press Enter on an item to open its list, and `?` for help and examples. The
+console works in the same way as `sudo halos settings`, with these differences:
+
+- A change to the model or to a Halogen option waits. Press `S` to see all the changes that wait.
+  Press Enter to save them together and restart Halogen one time, or `n` to save them without a
+  restart. Press `x` to remove the changes that wait.
+- On the console, you can choose only a Flash checkpoint that is on the disk. For a checkpoint
+  that is not on the disk, the line tells the command that downloads it
+  (`sudo halos flash pull <name>`). After the download, choose it on the console.
+- In **Saved settings**, press Enter on the last line to save the settings under a name, and `D` to
+  delete a name. halOS writes and deletes them when you save with `S`.
+- On the display, saving needs an admin's sign-in (`L`).
+
 ## Where things are
 
 | Location | Contents | How to change it |

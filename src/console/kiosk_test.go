@@ -47,7 +47,7 @@ exit 2
 	m.now = func() time.Time { return now }
 	run(m, m.readOS())
 	run(m, m.readHal())
-	run(m, m.readSettings())
+	run(m, m.readAll())
 	m.logs = append(m.logs, LogLine{Time: now, Unit: "halogen", Text: "client 10.1.2.3 asked"})
 
 	// No quitting, and the journal is hidden.
@@ -79,11 +79,12 @@ exit 2
 	m.key("home")
 	m.key("down")
 	m.key("enter")
-	m.key("y")
+	m.key("S")
+	m.key("enter")
 	if m.login == nil || m.login.then == nil {
 		t.Fatal("no sign-in asked")
 	}
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "Sign in") || !strings.Contains(out, "Then: set HALOGEN_ACCESS_LOG") {
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Sign in") || !strings.Contains(out, "Then: settings-save (the changes reviewed)") {
 		t.Fatalf("sign-in not shown:\n%s", out)
 	}
 	typ := func(s string) {
@@ -103,14 +104,14 @@ exit 2
 	}
 	typ("pw")
 	run(m, m.key("enter"))
-	if m.signedIn != "adm1" || m.pending == nil || !strings.Contains(m.notice, "Apply set HALOGEN_ACCESS_LOG quiet?") {
+	if m.signedIn != "adm1" || m.pending == nil || !strings.Contains(m.notice, "Apply settings-save (the changes reviewed)?") {
 		t.Fatalf("no second question after sign-in: %q", m.notice)
 	}
 	if b, _ := os.ReadFile(c.Configs + "/halogen.env"); strings.Contains(string(b), "HALOGEN_ACCESS_LOG=quiet") {
 		t.Fatal("the change ran before the admin confirmed it")
 	}
 	run(m, m.key("y"))
-	if !strings.HasPrefix(m.notice, "Done: set HALOGEN_ACCESS_LOG") {
+	if !strings.HasPrefix(m.notice, "Saved.") {
 		t.Fatalf("after sign-in: %q %q", m.signedIn, m.notice)
 	}
 	if !strings.Contains(log.String(), "signed in on the display as adm1") {

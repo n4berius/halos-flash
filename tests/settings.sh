@@ -432,6 +432,65 @@ fi
 grep -q 'note from render' "$work/out" || fail "render-config's notes weren't shown"
 ok "settings saves halogen.env as halogen, sets the checkpoint and draft head through flash-checkpoint, and restarts once"
 
+# --- --state and --apply: the console's Settings screen (halsetup.go), through halosd's
+# settings-save. --state says what is on the machine as JSON; --apply carries out its changes
+# as the screen's answer: halogen.env only if it still holds what was read, then one restart.
+printf 'mine\n' > "$work/configs/flash-checkpoint"
+rc=0; : > "$work/log"; TMPDIR="$work/tmp" "$ctl" settings --state > "$work/state.json" 2> "$work/err" || rc=$?
+[ "$rc" = 0 ] || { cat "$work/err" >&2; fail "settings --state: exit $rc"; }
+python3 -I - "$work/state.json" "$work/configs/halogen.env" <<'PY' || fail "settings --state said the wrong things"
+import hashlib, json, sys
+st = json.load(open(sys.argv[1]))
+env = open(sys.argv[2], "rb").read()
+assert st["env"].encode() == env, "env"
+assert st["env_sha256"] == hashlib.sha256(env).hexdigest(), "sum"
+mine = [f for f in st["flash"] if f["name"] == "mine"]
+assert mine and mine[0]["verified"] == "pass" and mine[0]["drafters"] == ["mine-drafter.hgn"], st["flash"]
+assert st["running"] is True and st["saved"] == "mine", (st["running"], st["saved"])
+PY
+grep -q 'runuser -u halogen -- env -C / sh -c \[ -f' "$work/log" || fail "--state didn't read halogen.env as halogen"
+[ -z "$(ls -A "$work/tmp")" ] || fail "--state left files behind"
+apply() { # <changes as JSON>; rc in $rc
+  : > "$work/log"; rc=0; printf '%s' "$1" | TMPDIR="$work/tmp" "$ctl" settings --apply > "$work/out" 2>&1 || rc=$?
+  [ -z "$(ls -A "$work/tmp")" ] || { ls -lR "$work/tmp" >&2; fail "--apply left its private copies behind (exit $rc)"; }
+}
+envsum() { sha256sum "$work/configs/halogen.env" | cut -d' ' -f1; }
+cp "$work/configs/halogen.env" "$work/before-apply"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"32768","HALOGEN_TEMPERATURE":null},"flash":"official","drafter":{"mine":"official"},"profile_save":["cons"],"restart":true}'
+[ "$rc" = 0 ] || { cat "$work/out" "$work/log" >&2; fail "--apply: exit $rc"; }
+grep -qx 'HALOGEN_CTX=32768' "$work/configs/halogen.env" || fail "--apply didn't save halogen.env"
+grep -q 'runuser -u halogen -- env -C / sh -c umask 027; t="$(mktemp' "$work/log" || fail "--apply didn't write as halogen"
+if ! grep -q 'flash-checkpoint use official' "$work/log" || ! grep -q 'flash-checkpoint drafter mine official' "$work/log"; then
+  cat "$work/log" >&2; fail "--apply didn't set the checkpoint and draft head through flash-checkpoint"
+fi
+[ "$(grep -c 'restart halogen.service' "$work/log")" = 1 ] || { cat "$work/log" >&2; fail "--apply: not exactly one restart"; }
+{ grep -qx '#halos flash=official' "$work/configs/profiles/cons.env" && grep -qx 'HALOGEN_CTX=32768' "$work/configs/profiles/cons.env"; } \
+  || { cat "$work/configs/profiles/cons.env" >&2; fail "--apply's saved settings aren't the settings after saving"; }
+ok "--state says what is on the machine as halogen reads it; --apply saves, switches through flash-checkpoint, keeps saved settings and restarts once"
+cp "$work/configs/halogen.env" "$work/keep-apply"
+apply '{"env_sha256":"'"$(printf '%064d' 0)"'","set":{"HALOGEN_CTX":"1"},"flash":"mine","restart":true}'
+if [ "$rc" != 1 ] || ! grep -q 'changed since the screen read it' "$work/out" || grep -q 'flash-checkpoint use\|restart halogen.service\|mktemp' "$work/log"; then
+  cat "$work/out" "$work/log" >&2; fail "--apply wrote over a halogen.env changed meanwhile"
+fi
+apply '{"env_sha256":"'"$(envsum)"'","flash":"qwen3.8-flash-next-ht43","restart":true}'
+if [ "$rc" != 1 ] || ! grep -q 'Download it first: sudo halos flash pull qwen3.8-flash-next-ht43' "$work/out" || grep -q 'flash-checkpoint' "$work/log"; then
+  cat "$work/out" "$work/log" >&2; fail "--apply downloaded or chose a checkpoint that isn't on disk"
+fi
+for bad in 'nonsense' '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_NOT_AN_OPTION":"1"}}' \
+           '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"a\nHALOGEN_X=1"}}' '{"env_sha256":"'"$(envsum)"'","flash":"../../etc"}'; do
+  apply "$bad"
+  if [ "$rc" != 1 ] || grep -q 'mktemp\|flash-checkpoint\|restart' "$work/log"; then cat "$work/out" >&2; fail "--apply took '$bad'"; fi
+done
+cmp -s "$work/keep-apply" "$work/configs/halogen.env" || fail "a refused --apply changed halogen.env"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"4096"},"restart":false}'
+if [ "$rc" != 0 ] || grep -q 'restart halogen.service' "$work/log" || ! grep -qx 'HALOGEN_CTX=4096' "$work/configs/halogen.env"; then
+  cat "$work/out" >&2; fail "--apply without restart"
+fi
+apply '{"env_sha256":"'"$(envsum)"'"}'
+{ [ "$rc" = 0 ] && grep -q 'Nothing to change' "$work/out"; } || fail "--apply with no change"
+rm -rf "$work/configs/profiles" "$work/configs/flash-checkpoint"; cp "$work/before-apply" "$work/configs/halogen.env"
+ok "--apply refuses a halogen.env changed meanwhile, a checkpoint not on disk and bad changes, writing nothing; it restarts only when asked"
+
 # TERM or HUP while halogen's folders are read (outside the screen): halos ends there, 128+n, and
 # its private copies go (bash's EXIT trap did the same).
 f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3

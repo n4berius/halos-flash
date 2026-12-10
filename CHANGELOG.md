@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- The console's Settings screen can change the model again, as the old settings screen did
+  (#PR): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
+  Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
+  checklist and saved settings, with `?` for help and examples on every line. Changes to the
+  model and to Halogen's options now wait until `S` shows them all and saves them together, with
+  one Halogen restart (`n` saves without one). A checkpoint that isn't downloaded yet can't be
+  chosen there; its line says how to download it.
 - First-boot setup on the display is readable on real hardware (#256): kernel notices and
   systemd's "Starting …" lines no longer print over it (only critical kernel messages and failed
   units reach the display; everything is still in the journal), and the display redraws itself
