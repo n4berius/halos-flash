@@ -62,7 +62,7 @@ _halos() {
   else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
   local models=/srv/models names=/run/halos/model-names catalog=/usr/share/halogen/flash-catalog
   if [ "$cword" -eq 1 ]; then
-    _halos_offer "console api mcp do remote accounts recovery disk-passphrase version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash"
+    _halos_offer "console api mcp do remote accounts recovery disk-passphrase version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash pulls"
     return
   fi
   [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
@@ -124,7 +124,11 @@ _halos() {
       elif [ "${words[2]}" = on ]; then mapfile -t COMPREPLY < <(compgen -W "--github --gitlab --codeberg --key --yes" -- "$cur")
       else mapfile -t COMPREPLY < <(compgen -W "--yes" -- "$cur"); fi ;;
     options) [ "$cword" -eq 2 ] && _halos_offer "--new" ;;
-    settings) _halos_offer "--editor --no-restart" ;;
+    settings) [ "$cword" -eq 2 ] && _halos_offer "--editor" ;;
+    pulls)   # job ids are root's (/run/halos-locks/pulls): sudo halos pulls lists them
+      if [ "$cword" -eq 2 ]; then _halos_offer "--json follow stop"
+      elif [ "$cword" -eq 4 ] && [ "${words[2]}" = stop ]; then _halos_offer "--yes"
+      fi ;;
     bench)
       if [ "$cword" -eq 2 ]; then _halos_offer "--quick tools"
       elif [ "$cword" -eq 3 ] && [ "${words[2]}" = tools ]; then _halos_offer "--quick"
@@ -151,7 +155,7 @@ _halos() {
     model)
       if [ "$cword" -eq 2 ]; then _halos_offer "pull list remove"
       elif [ "${words[2]}" = remove ] && [ "$cword" -eq 3 ]; then _halos_names own
-      elif [ "${words[2]}" = pull ] && [ "$cword" -ge 4 ]; then _halos_offer "--revision --as --qad"
+      elif [ "${words[2]}" = pull ] && [ "$cword" -ge 4 ]; then _halos_offer "--revision --as --qad --detach"
       fi ;;
     flash)
       if [ "$cword" -eq 2 ]; then _halos_offer "pull convert-stop list use drafter verify check remove"
@@ -166,7 +170,7 @@ _halos() {
         esac
       else
         case "${words[2]}" in
-          pull) _halos_offer "--revision --as --file --keep-gguf" ;;
+          pull) _halos_offer "--revision --as --file --keep-gguf --detach" ;;
           drafter)
             if [ "$cword" -eq 4 ]; then _halos_offer "official official-r2 off"; _halos_names drafter "${words[3]}"
             else _halos_offer "--yes"; fi ;;

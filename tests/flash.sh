@@ -646,7 +646,7 @@ ok "a flash check and a GGUF conversion never use the GPU at once"
 exec 8>> "$work/state/pull-flash-busy.lock"; flock -n 8
 ps -o pgid= -p "$$" | tr -cd 0-9 > "$work/state/pull-flash-busy.lock"
 pull someone/My-Flash-HGN --as busy || true
-grep -q "to stop it: sudo kill -- -$(ps -o pgid= -p "$$" | tr -cd 0-9)" "$work/out" || fail "the busy message didn't say how to stop the pull"
+grep -q "(else: sudo kill -- -$(ps -o pgid= -p "$$" | tr -cd 0-9)" "$work/out" || fail "the busy message didn't say how to stop the pull"
 for g in 999999999 1; do
   echo "$g" > "$work/state/pull-flash-busy.lock"
   pull someone/My-Flash-HGN --as busy || true

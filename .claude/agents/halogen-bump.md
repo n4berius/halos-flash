@@ -32,7 +32,7 @@ worked example of this job.
 3. For each change, update halOS:
    - new or removed options: `scripts/gen-options.py` regenerates `options.allowed` and the
      templates; add a line to `files/usr/share/halogen/option-kinds` for every new option (its
-     kind, range, presets, from FLAGS.md); `tests/settings.sh` (it runs `settings-tui --check-kinds`) fails until you do.
+     kind, range, presets, from FLAGS.md); `tests/settings.sh` (it runs `halos settings --check-kinds`; `tests/halos-bin.sh` builds `halos` when Go is installed) fails until you do.
      Names the entrypoint passes but FLAGS.md doesn't list stay out (like `HALOGEN_CACHE_REPLY`).
    - new NPU models: `files/usr/share/halogen/npu-models.list`.
    - new official files or a new weights revision: `fetch-in-container`, `fetch-models`,

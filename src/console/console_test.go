@@ -910,9 +910,14 @@ func TestModelSettings(t *testing.T) {
 		return 0
 	}
 	m.hsView.sel = at("CYBER-FROST-3.8-HGN")
-	m.key("enter")
-	if m.hs.flash != "" || !strings.Contains(m.hsView.err, "sudo halos flash pull CYBER-FROST-3.8-HGN") {
-		t.Fatalf("a checkpoint not on disk was chosen: %q", m.hsView.err)
+	m.key("enter") // a listed checkpoint not on disk: asks to download it in the background
+	if a := m.hsView.ask; m.hs.flash != "" || a == nil || a.Action != "pull" || strings.Join(a.Args, " ") != "flash CYBER-FROST-3.8-HGN" ||
+		!strings.Contains(m.hsView.askText, "in the background") {
+		t.Fatalf("a checkpoint not on disk: chosen %q, ask %+v %q", m.hs.flash, m.hsView.ask, m.hsView.askText)
+	}
+	m.key("esc") // Esc answers no: nothing is sent, the list stays
+	if m.hsView == nil || m.hsView.ask != nil || m.hsView.kind != hsFlash || m.hs.flash != "" {
+		t.Fatalf("esc at the download question: %+v", m.hsView)
 	}
 	m.hsView.sel = at("half-done")
 	m.key("enter")

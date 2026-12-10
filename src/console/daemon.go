@@ -166,6 +166,19 @@ func actions() map[string]action {
 			args: [][]string{nil}, restart: true, local: true, check: changesOK,
 			argv:  func(c Config, a []string) []string { return []string{c.Halos, "settings", "--apply"} },
 			stdin: func(a []string) string { return a[0] }},
+		// Downloads (pulljob.go): a job in halogen's service manager, so this action only starts
+		// it and the 45-minute limit never meets a long download; Halogen keeps serving.
+		"pull": {about: "Download a Flash checkpoint (halOS's list, or a Hugging Face repository) or your own NPU checkpoint in the background (sudo halos flash pull / model pull --detach)",
+			args: [][]string{{"flash", "npu"}, nil}, limit: 2 * time.Minute,
+			argv: func(c Config, a []string) []string {
+				if a[0] == "npu" {
+					return []string{c.Halos, "model", "pull", a[1], "--detach"}
+				}
+				return []string{c.Halos, "flash", "pull", a[1], "--detach"}
+			}},
+		"pull-stop": {about: "Stop a download running in the background (sudo halos pulls stop); what it downloaded is kept for the next try",
+			args: [][]string{nil}, limit: 2 * time.Minute,
+			argv: func(c Config, a []string) []string { return []string{c.Halos, "pulls", "stop", a[0], "--yes"} }},
 		"halogen-restart": {about: "Restart Halogen, so saved settings take effect (sudo halos restart)", restart: true,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "restart") }},
 		"set": {about: "Set one Halogen option in halogen.env (as the settings screen does); takes effect at Halogen's next restart",
@@ -228,6 +241,17 @@ func actions() map[string]action {
 				defer selftestMu.Unlock()
 				return apiSelftest(ctx, c), nil
 			}},
+		"pulls": {about: "The downloads running in the background, and those of the last day (halos pulls)",
+			data: func(ctx context.Context, c Config, a []string) (any, error) {
+				var v []pullStatus
+				if err := runJSON(ctx, 20*time.Second, &v, c.Halos, "pulls", "--json"); err != nil {
+					return nil, err
+				}
+				if v == nil {
+					v = []pullStatus{}
+				}
+				return v, nil
+			}},
 		"clients": {about: "The devices enrolled for remote access",
 			data: clientList, admin: true},
 		"accounts": {about: "The accounts (admins and read-only accounts) and their devices",
@@ -277,6 +301,10 @@ func checkArgs(name string, a action, args []string) error {
 		switch {
 		case name == "flash-use" && !(validCheckpoint(v) || v == "official" || v == "auto"):
 			return fmt.Errorf("%q isn't a checkpoint name", cut(clean(v), 40))
+		case name == "pull" && (len(v) > 200 || !(hfRepoRe.MatchString(v) || args[0] == "flash" && plainName.MatchString(v) && len(v) <= 96)):
+			return fmt.Errorf("%q isn't a Hugging Face repository (owner/name) or a listed checkpoint", cut(clean(v), 60))
+		case name == "pull-stop" && !pullIDRe.MatchString(v):
+			return fmt.Errorf("%q isn't a download job", cut(clean(v), 20))
 		case (name == "set" || name == "unset") && i == 0 && !(validName(v) && strings.HasPrefix(v, "HALOGEN_")):
 			return fmt.Errorf("%q isn't a Halogen option", cut(clean(v), 40))
 		case name == "hostname" && !validHostName(strings.ToLower(v)):

@@ -138,6 +138,9 @@ is one binary, `halos`, that is to become the only interface:
   (`halos-kiosk.service`); changes need an admin's sign-in (PAM through `halos-auth`).
 - `halosd` (`halos daemon`): root service on `/run/halosd/api.sock`. It runs only a fixed list of
   checked actions, one at a time. The console's Settings screen sends changes through it.
+- `sudo halos settings` opens the console's Settings screen (the old curses screen is gone).
+  Downloads (`flash pull`, `model pull`, the Settings screen's download rows) run as background
+  jobs in halogen's service manager; `sudo halos pulls` lists, follows and stops them.
 - Laptop client: the same `halos`, run as yourself. `scripts/build-client.sh` builds it for
   Linux (x86-64, ARM64); every `build and test` run keeps it as the `halos-client` artifact and
   releases attach it. Install to `~/.local/bin` or `/usr/local/bin`.
