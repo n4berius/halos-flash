@@ -399,7 +399,10 @@ f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1";
 f id 'if [ "$1" = -u ] && [ $# = 1 ]; then echo 0; else exec /usr/bin/id "$@"; fi'
 f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;; esac'
-f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
+# A pull leaves a verified checkpoint, as a real one does (no repo= line: the screen's later
+# runs still find the listed checkpoint not downloaded).
+f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;;
+  *"flash-checkpoint pull "*) n="${!#}"; mkdir -p "$FAKE/models/flash/$n"; echo verified=pass > "$FAKE/models/flash/$n/halos.info" ;; esac'
 f nano 'echo "nano $*" >> "$FAKE/log"; echo "HALOGEN_KV_SLOTS=2" >> "$1"'
 # The screen, answered from a file of batch commands; FAKE_MEANWHILE stands for another admin.
 f tui 'echo "tui $*" >> "$FAKE/log"; cp "$2/state" "$FAKE/state.seen"; [ -z "${FAKE_MEANWHILE:-}" ] || echo "# changed" >> "$FAKE/configs/halogen.env"
@@ -488,6 +491,23 @@ if [ "$rc" != 0 ] || grep -q 'restart halogen.service' "$work/log" || ! grep -qx
 fi
 apply '{"env_sha256":"'"$(envsum)"'"}'
 { [ "$rc" = 0 ] && grep -q 'Nothing to change' "$work/out"; } || fail "--apply with no change"
+# Codex review: a save that can't be made whole is refused before anything changes, and one
+# that fails part way (here the checkpoint switch, refused by flash-checkpoint under its lock)
+# keeps what was saved, says so, and doesn't restart Halogen.
+rm -rf "$work/configs/profiles"; : > "$work/configs/profiles"; cp "$work/configs/halogen.env" "$work/keep-partial"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"16384"},"profile_save":["p1"],"restart":true}'
+if [ "$rc" != 1 ] || ! grep -q 'Nothing was saved' "$work/out" || grep -q 'mktemp\|restart halogen.service' "$work/log" \
+  || ! cmp -s "$work/keep-partial" "$work/configs/halogen.env"; then
+  cat "$work/out" "$work/log" >&2; fail "--apply saved halogen.env or restarted though saved settings couldn't be written"
+fi
+rm -f "$work/configs/profiles"
+mkdir -p "$work/models/flash/bad"; printf 'verified=pass\nrepo=x\n' > "$work/models/flash/bad/halos.info"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"16384"},"flash":"bad","restart":true}'
+if [ "$rc" != 1 ] || ! grep -q 'Partly saved' "$work/out" || grep -q 'restart halogen.service' "$work/log" \
+  || ! grep -qx 'HALOGEN_CTX=16384' "$work/configs/halogen.env"; then
+  cat "$work/out" "$work/log" >&2; fail "a save that failed part way restarted Halogen or didn't say what was saved"
+fi
+rm -rf "$work/models/flash/bad"
 rm -rf "$work/configs/profiles" "$work/configs/flash-checkpoint"; cp "$work/before-apply" "$work/configs/halogen.env"
 ok "--apply refuses a halogen.env changed meanwhile, a checkpoint not on disk and bad changes, writing nothing; it restarts only when asked"
 

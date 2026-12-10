@@ -308,6 +308,26 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, n
 	}
 	failed := false
 	envFile := r.eng.configs + "/halogen.env"
+	profiles := r.eng.configs + "/profiles"
+	// Refuse up front what would fail later, so nothing is half saved. The helpers check again.
+	for _, f := range choices {
+		what, name := f[0], field(f, 1)
+		switch {
+		case strings.HasPrefix(what, "profile-") && profileName.MatchString(name):
+			if r.ownerTest("-L", profiles) || (r.ownerTest("-e", profiles) && !r.ownerTest("-d", profiles)) {
+				r.fail("%s isn't a folder, so saved settings can't be changed. Nothing was saved.", profiles)
+			}
+			if what == "profile-save" {
+				if fi, err := os.Lstat(tmp + "/profiles-out/" + name + ".env"); err != nil || !fi.Mode().IsRegular() || fi.Size() > profileLimit {
+					r.fail("The settings %s can't be saved (no plain file of at most 64 KiB). Nothing was saved.", name)
+				}
+			}
+		case what == "flash" && plainName.MatchString(name) && name != "official" && name != "auto":
+			if r.flashInfo(name, "verified") != "pass" {
+				r.fail("%s isn't a checkpoint that passed Halogen's verify (sudo halos flash list). Nothing was saved.", name)
+			}
+		}
+	}
 	// The file first: if it can't be saved, nothing else changes either (no checkpoint switch, no
 	// restart), since the screen promised the changes together.
 	if regular(tmp + "/env.new") {
@@ -317,7 +337,6 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, n
 		r.say("Saved %s.", envFile)
 	}
 	// Saved settings: written and deleted as halogen, in their own folder (never through a link).
-	profiles := r.eng.configs + "/profiles"
 	for _, f := range choices {
 		what, name := f[0], field(f, 1)
 		if !strings.HasPrefix(what, "profile-") || !profileName.MatchString(name) {
@@ -386,7 +405,12 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, n
 	}
 	r.duplicateSettings()
 	if failed {
-		fmt.Fprintln(r.err, "Some changes weren't made (above).")
+		// No restart after a failure; what was saved applies at the next start.
+		fmt.Fprintln(r.err, "Partly saved: some changes weren't made (above), so Halogen was not restarted.")
+		if restart || !noRestart {
+			r.say("What was saved applies at Halogen's next start: sudo halos restart")
+		}
+		panic(osExit{1})
 	}
 	if restart {
 		r.startHalogen("restart")
@@ -394,9 +418,6 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, n
 		r.say("Models not on disk yet are downloaded first (sudo halos fetch-logs).")
 	} else if !noRestart {
 		r.say("They apply at Halogen's next start: sudo halos restart")
-	}
-	if failed {
-		panic(osExit{1})
 	}
 }
 
