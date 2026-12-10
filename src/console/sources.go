@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -834,7 +835,31 @@ func parseJournal(line []byte) (LogLine, bool) {
 	msg := str("MESSAGE")
 	msg, _, _ = strings.Cut(msg, "\n")
 	l.Text = cut(clean(msg), 2000)
+	if l.Priority == 3 && (str("CONTAINER_NAME") != "" || strings.HasPrefix(l.Unit, "970/")) {
+		l.Priority = stderrLevel(l.Text)
+	}
 	return l, true
+}
+
+// stderrLevel: a container's (Halogen's) standard error reaches the journal as errors
+// (priority 3) whatever it says, and Halogen writes its whole log there, so the Logs screen
+// showed uvicorn's "INFO:" lines and plain notes in red (a real machine, December 2026). The
+// line's own level word decides; a line without one is an error only when it says so.
+func stderrLevel(t string) int {
+	switch u := strings.ToUpper(strings.TrimSpace(t)); {
+	case strings.HasPrefix(u, "INFO") || strings.HasPrefix(u, "DEBUG"):
+		return 6
+	case strings.HasPrefix(u, "WARN"):
+		return 4
+	case strings.HasPrefix(u, "ERROR") || strings.HasPrefix(u, "CRITICAL") || strings.HasPrefix(u, "FATAL") ||
+		strings.HasPrefix(u, "TRACEBACK") || strings.HasPrefix(u, "PANIC"):
+		return 3
+	case strings.Contains(u, "ERROR") || strings.Contains(u, "FAILED") || strings.Contains(u, "EXCEPTION"):
+		return 3
+	case strings.Contains(u, "WARNING"):
+		return 4
+	}
+	return 6
 }
 
 // followJournal sends the last lines of a source, then new ones, until ctx ends. A line longer
@@ -849,8 +874,9 @@ func followJournal(ctx context.Context, c Config, src LogSource, n int, out chan
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	warnings := slices.Contains(src.Args, "--priority=warning")
 	eachLine(stdout, 1<<20, func(b []byte) {
-		if l, ok := parseJournal(b); ok {
+		if l, ok := parseJournal(b); ok && (!warnings || l.Priority <= 4) { // stderrLevel may have lowered it
 			select {
 			case out <- l:
 			case <-ctx.Done():

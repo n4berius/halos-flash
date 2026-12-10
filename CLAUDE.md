@@ -94,7 +94,7 @@ name, but allows saying halOS runs Halogen.
   one line in `/run/issue.d/50-halos.issue` for the console login screen (agetty's `\4` fills
   in the IPv4 address; `agetty --reload` redraws on a change), the same with the hostname plus
   `halos version`'s channel/staged/rollback lines (cached 10 min) in `/run/motd.d/50-halos`
-  for SSH, and one `wall` per boot when `/health` first answers. It reads as halogen with
+  for SSH (no `wall` since #256: it printed over the console; the console shows a 20 s "Halogen is ready" box, `readyBox`). It reads as halogen with
   `setpriv` and `systemctl --user` on `/run/user/970`, not `runuser` or `--machine=halogen@.host`:
   both of those open a full PAM login (logind session, lastlog write, journal lines), far too much
   every 30 s. When `/health` answers it asks the service manager nothing else. Every run it also runs
@@ -502,7 +502,10 @@ name, but allows saying halOS runs Halogen.
   grey is black in 16 colours), corners square and the pointer `>`; tests force `vt = false`.
   irqbalance is removed from the image: on freyja every affinity write failed ("Permission
   denied", ~30 IRQs then "unmanaged"), cause not established; unmeasured, put back if a bench
-  shows a difference.
+  shows a difference. Logs: a container's stderr (`CONTAINER_NAME`, or a `970/` unit) reaches the
+  journal at priority 3 whatever it says, so `stderrLevel` takes the line's own level word
+  (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered.
+  `halos remote`/`halos do` run `checkArgs` before asking (a bare `api-key` crashed `effect`).
   Read-only API and MCP (`readapi.go`, owner's end goal): `halos api status|engine|settings
   [filter]|history <span> [points]|logs <source> [lines]|selftest` (root, JSON) and `halos mcp`
   (stdio JSON-RPC 2.0, protocol versions 2025-11-25 back to 2024-11-05, the client's if known;

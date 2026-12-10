@@ -21,6 +21,13 @@ it promotes.
   the machine's own display (reverse video, plain lines instead of a dot pattern). irqbalance is
   no longer in the image: on Strix Halo it only filled the warnings log with "Cannot change IRQ
   affinity: Permission denied" at every boot.
+- Live-test fixes for the console and the laptop client (#256): `halos remote <host> api-key`
+  with no `on`/`off` no longer crashes, and a word an action doesn't take (`api-key status`) is
+  refused before anything is asked. The Logs screen no longer shows Halogen's `INFO:` lines and
+  notes in red (its whole log reaches the journal as errors), and they leave the Warnings view.
+  "Halogen is ready" is no longer broadcast with wall over every terminal: the console shows a box
+  for 20 seconds. The Update channel list offers alpha, stable, edge, kernel-next and linux-next
+  (no rc any more).
 - The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
   -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
   shows they were built by the release workflow from the commit the release's tag names.

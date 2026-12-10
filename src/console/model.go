@@ -26,6 +26,7 @@ var screenNames = []string{"Overview", "Engine", "Logs", "Health", "Settings"}
 const (
 	sysEvery     = 2 * time.Second
 	kioskRepaint = 30 * time.Second // the display's full redraw (Update)
+	readyShown   = 20 * time.Second // the "Halogen is ready" box (readyBox)
 	// Halogen's units and settings are read directly (no audited halos run), every 30 s.
 	// bootc status runs under the os-update audit key, so only at start and on r.
 	statusEvery = 30 * time.Second
@@ -105,17 +106,19 @@ type model struct {
 	applying   string // the request halosd is carrying out, if any
 	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
 
-	repainted time.Time // the display's last full redraw (Update)
-	kiosk     bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
-	signedIn  string    // the admin signed in on the display
-	lastKey   time.Time // the last key while signed in
-	signedAt  time.Time // when the sign-in began
-	codeUntil time.Time // an invitation code is in the notice until then
-	fails     int       // wrong sign-ins in a row on the display
-	waitUntil time.Time // no sign-in before this, after 3 wrong ones
-	login     *login
-	pending   *pendingApply // a change chosen before a sign-in, asked about again after it
-	setup     *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
+	repainted  time.Time // the display's last full redraw (Update)
+	sysSeen    bool      // a system reading came in (so a change of healthOK is news)
+	readyUntil time.Time // the "Halogen is ready" box shows until then (readyBox)
+	kiosk      bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	signedIn   string    // the admin signed in on the display
+	lastKey    time.Time // the last key while signed in
+	signedAt   time.Time // when the sign-in began
+	codeUntil  time.Time // an invitation code is in the notice until then
+	fails      int       // wrong sign-ins in a row on the display
+	waitUntil  time.Time // no sign-in before this, after 3 wrong ones
+	login      *login
+	pending    *pendingApply // a change chosen before a sign-in, asked about again after it
+	setup      *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -331,7 +334,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.gpu.Found {
 			m.gpuHist = push(m.gpuHist, float64(m.gpu.Busy))
 		}
-		m.healthOK = msg.healthOK
+		if msg.healthOK && !m.healthOK && m.sysSeen { // Halogen came up while the console ran
+			m.readyUntil = m.now().Add(readyShown)
+		}
+		m.healthOK, m.sysSeen = msg.healthOK, true
 		if msg.snapErr != nil {
 			m.snap, m.snapErr = Snapshot{}, cut(clean(msg.snapErr.Error()), 120)
 		} else {
@@ -445,6 +451,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) key(k string) tea.Cmd {
+	if m.readyBox() != "" { // the first key only closes the "Halogen is ready" box
+		m.readyUntil = time.Time{}
+		return nil
+	}
 	if m.kiosk {
 		if m.login != nil {
 			if m.now().Sub(m.login.at) > loginIdle {
@@ -709,7 +719,31 @@ func (m *model) render() string {
 		body = m.viewOverview(bodyH)
 	}
 	body = lipgloss.NewStyle().Width(m.w).Height(bodyH).MaxHeight(bodyH).Render(body)
+	if box := m.readyBox(); box != "" && m.login == nil && m.setup == nil {
+		x := max(0, (m.w-lipgloss.Width(box))/2)
+		y := max(0, (bodyH-lipgloss.Height(box))/2)
+		body = lipgloss.NewCompositor(lipgloss.NewLayer(body), lipgloss.NewLayer(box).X(x).Y(y).Z(1)).Render()
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, top, body, foot)
+}
+
+// readyBox: for 20 seconds after Halogen first answers while the console runs, a box over the
+// screen says so and where apps reach it. It replaced a wall(1) broadcast, which printed over
+// every terminal, this console's too (owner's choice, December 2026). Any key closes it.
+func (m *model) readyBox() string {
+	if m.readyUntil.IsZero() || !m.now().Before(m.readyUntil) {
+		return ""
+	}
+	lines := []string{sGood.Render("● ") + "Halogen answers requests now."}
+	if m.endpoint != "" {
+		lines = append(lines, "Apps reach it at "+m.endpoint+", port 8731.")
+	}
+	lines = append(lines, sDim.Render("Any key closes this."))
+	w := 44
+	for _, l := range lines {
+		w = max(w, lipgloss.Width(l)+4)
+	}
+	return panel("Halogen is ready", strings.Join(lines, "\n"), min(m.w-4, w), 0)
 }
 
 func fmtDur(d time.Duration) string {

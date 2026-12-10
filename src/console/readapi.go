@@ -17,6 +17,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -174,7 +175,7 @@ func apiLogs(ctx context.Context, c Config, source string, n int) ([]LogView, er
 	}
 	out := []LogView{}
 	eachLine(stdout, 1<<20, func(b []byte) {
-		if l, ok := parseJournal(b); ok && len(out) < n {
+		if l, ok := parseJournal(b); ok && len(out) < n && (!slices.Contains(src.Args, "--priority=warning") || l.Priority <= 4) {
 			out = append(out, LogView{l.Time.UTC(), l.Unit, l.Priority, l.Text})
 		}
 	})
