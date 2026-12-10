@@ -1501,7 +1501,7 @@ name, but allows saying halOS runs Halogen.
     in the trap (its containers run in pipelines and `$(...)`), and only a pull or a conversion
     (`ctr_owned`) names or removes one, so `verify`/`check` never touch a running pull's.
 
-- Official files' folder (#PRNUM, owner asked, December 2026, reversing #194's layout choice): the
+- Official files' folder (#259, owner asked, December 2026, reversing #194's layout choice): the
   official Flash-Next files (`qwen38-flash-next-v2.hgn`, `-ngram`, `-drafter-r2-ht4`, 0.20.6's
   `-drafter-r2` when kept, `-vision`, `tokenizer/`) live in `/srv/models/flash/qwen3.8-flash-next`,
   not at the top. Halogen's entrypoint reads every companion beside `dirname $HALOGEN_CHECKPOINT`
@@ -2160,7 +2160,7 @@ pipeline, console); the notes below are the history per Halogen version. When th
   the entrypoint's `drafter_head` picks the head itself after `halogen-tools head-file --base` says it
   fits; its own tokenizer, and the entrypoint refuses a Qwen 3 tokenizer with it and a Qwen4 one with
   the others). Owner's layout choice then: files stay where they are (official Flash-Next at the top,
-  everything else in `flash/<name>`), grouped by family only in the commands (since #PRNUM the
+  everything else in `flash/<name>`), grouped by family only in the commands (since #259 the
   official files are in `flash/qwen3.8-flash-next` too: see "Official files' folder"). `flash-checkpoint`'s
   `family_of_id/_file/_name` (`flash-next|27b|35b-a3b`), `model=` in halos.info gains
   `qwen4-35b-a3b`; `flash pull 35b-a3b` is pinned like the 27B (`HALOGEN_35B_REPO/_REVISION/_SHA256`,

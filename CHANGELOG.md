@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- The official Flash checkpoint moved into the flash folder beside your own (#PRNUM): its files
+- The official Flash checkpoint moved into the flash folder beside your own (#259): its files
   (checkpoint, lookup table, draft head, vision tower, tokenizer) are now in
   `/srv/models/flash/qwen3.8-flash-next`, not loose at the top of `/srv/models`. The first start
   after the update moves them there (a rename: nothing is downloaded, copied or checked again).
