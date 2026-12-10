@@ -34,7 +34,7 @@ REPORT = ("{ echo RESULT-START; cat /proc/cmdline; dmesg | grep -i secure; bootc
     "lsblk -f | grep -i crypto; sysctl kernel.dmesg_restrict kernel.kptr_restrict kernel.yama.ptrace_scope; sshd -T | grep -i x11forwarding; "
     "for d in $(lsblk -rno PATH,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1}'); do cryptsetup luksDump $d | grep -i systemd-tpm2; done; vgs --noheadings -o vg_name; findmnt -rn -o TARGET,SOURCE -t xfs; sestatus | head -3; id halogen; loginctl show-user halogen -p Linger; "
     "systemctl status user@970.service --no-pager | head -4; journalctl --no-pager -n 8 -o cat _SYSTEMD_USER_UNIT=halogen-fetch.service; systemctl --failed --no-legend --no-pager; "
-    "systemctl is-active firewalld halogen-prepare; halos version; ls /etc/ssh/sshd_config.d; sshd -T | grep -i permitrootlogin; journalctl -b -o cat -u bootc-fstab-edit; echo FSTABMARK $(grep -c Updated.by.bootc-fstab-edit /etc/fstab); echo BOOTSZ $(findmnt -bno SIZE,USED /boot) $(findmnt -bno SIZE /boot/efi); fwupdtool esp-list --json > /tmp/esp 2>&1; echo ESPRC $? $(grep -c /boot/efi /tmp/esp) $(systemctl is-enabled udisks2); echo UDLOOP $(runuser -u admin -- udisksctl loop-setup -r --no-user-interaction -f /etc/os-release 2>&1 | grep -c Error.NotAuthorized:); runuser -u halogen -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager > /tmp/udbus 2>&1; echo UDBUS $(grep -c -i access.denied /tmp/udbus); echo UDBUSOUT $(head -c 200 /tmp/udbus | tr -cd [:print:]); echo UDBUSLOG $(journalctl -b -u dbus-broker --no-pager -o cat | grep -i -e halogen -e udisks | tail -n 3 | tr -cd [:print:]); echo UDBUSADMIN $(runuser -u admin -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager 2>&1 | grep -c -F a{sv}); "
+    "systemctl is-active firewalld halogen-prepare; halos version; ls /etc/ssh/sshd_config.d; printf 'PermitRootLogin yes\\n' > /etc/ssh/sshd_config.d/01-permitrootlogin.conf; sshd -T | grep -i permitrootlogin; rm -f /etc/ssh/sshd_config.d/01-permitrootlogin.conf; journalctl -b -o cat -u bootc-fstab-edit; echo FSTABMARK $(grep -c Updated.by.bootc-fstab-edit /etc/fstab); echo BOOTSZ $(findmnt -bno SIZE,USED /boot) $(findmnt -bno SIZE /boot/efi); fwupdtool esp-list --json > /tmp/esp 2>&1; echo ESPRC $? $(grep -c /boot/efi /tmp/esp) $(systemctl is-enabled udisks2); echo UDLOOP $(runuser -u admin -- udisksctl loop-setup -r --no-user-interaction -f /etc/os-release 2>&1 | grep -c Error.NotAuthorized:); runuser -u halogen -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager > /tmp/udbus 2>&1; echo UDBUS $(grep -c -i access.denied /tmp/udbus); echo UDBUSOUT $(head -c 200 /tmp/udbus | tr -cd [:print:]); echo UDBUSLOG $(journalctl -b -u dbus-broker --no-pager -o cat | grep -i -e halogen -e udisks | tail -n 3 | tr -cd [:print:]); echo UDBUSADMIN $(runuser -u admin -- busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.DBus.Properties GetAll s org.freedesktop.UDisks2.Manager 2>&1 | grep -c -F a{sv}); "
     # Security audit P1: a link planted in /srv/models must not let root hand its target to halogen.
     # Only the NPU edition makes model folders, so on no-NPU this passes without testing much.
     "mkdir -p -m 755 /var/tmp/victim; mv /var/srv/models/custom /var/srv/models/custom.x; ln -s /var/tmp/victim /var/srv/models/custom; "
@@ -465,14 +465,17 @@ SETUP = [("admin account", ["welcome", "adminaccount", "makeonenow"], "admin\nad
          ("network", ["network", "typedhcp", "staysasitis"], "\n"),   # Enter keeps it (no NIC here)
          ("done", ["setupisdone", "opensthe", "stilltodo"], "\n")]
 
-def setup_step(i, name, words, seconds):
+def setup_step(i, name, words, seconds, or_next=()):
+    """Waits for a step's words; True, or False when the next step's words (or_next) came first."""
     deadline, text = time.time() + seconds, ""
     while time.time() < deadline:
         text = screen()
         flat = squash(text)
         if any(w in flat for w in words):
             (out / "console.png").replace(out / f"setup-{i}.png")
-            return
+            return True
+        if any(w in flat for w in or_next):
+            return False
         # The TPM-only disk must unlock by itself; a refused step says "Not done".
         if i == 0 and "passphrase" in text.lower():
             print(text)
@@ -488,7 +491,10 @@ if setup:
     for i, (name, words, keys) in enumerate(SETUP):
         if name == "recovery passphrase" and not encrypted:
             continue
-        setup_step(i, name, words, 900 if i == 0 else 180)
+        # A plain disk may have no boot menu password step (offered on encrypted disks only).
+        nxt = SETUP[i + 1][1] if name == "boot menu password" and not encrypted else ()
+        if not setup_step(i, name, words, 900 if i == 0 else 180, nxt):
+            continue
         time.sleep(1)
         if keys.startswith(CLEAR):
             cmd("sendkey ctrl-u")

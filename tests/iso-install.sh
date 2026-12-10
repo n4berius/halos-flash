@@ -197,10 +197,12 @@ done
 for l in 'WSIMG 0 0' 'WSON 1 1 [1-9][0-9]*' 'WSJSON 1 [1-9]' 'WSOFF 0 0 inactive'; do
   grep -qxE "$l" "$out/report.txt" || { echo "web search: expected '$l'" >&2; grep -E '^WS|web-search|SearXNG|network-config' "$out/report.txt" >&2; exit 1; }
 done
-# The recovery boot (phase 5): the installer saved the boot menu password (as GRUB's hash, 0600)
+# The recovery boot (phase 5): first-boot setup saved the boot menu password (as GRUB's hash, 0600)
 # and halOS's entry; the boot entries carry $halos_recovery, and this boot reached the login with
 # no password asked (the entries stay unrestricted) and nothing of it on the kernel line.
-grep -qxE 'RECOV 1 1 [1-9][0-9]* 0 600' "$out/report.txt" || { echo "recovery boot: expected 'RECOV 1 1 <entries> 0 600'" >&2; grep '^RECOV' "$out/report.txt" >&2; exit 1; }
+# A plain disk may have no boot menu password (setup offers it on encrypted disks only).
+if [ -n "$luks" ]; then recov='RECOV 1 1 [1-9][0-9]* 0 600'; else recov='RECOV .*'; fi
+grep -qxE "$recov" "$out/report.txt" || { echo "recovery boot: expected 'RECOV 1 1 <entries> 0 600'" >&2; grep '^RECOV' "$out/report.txt" >&2; exit 1; }
 grep -qE '^uid=[0-9]+\(admin\).*\(wheel\)' "$out/report.txt" || { echo "the admin user is missing or not in wheel" >&2; exit 1; }
 # No password or passphrase in a file or the journal on the installed system.
 if grep -q '^PWLEAK ' "$out/report.txt"; then grep '^PWLEAK ' "$out/report.txt" >&2; echo "a password was written to disk" >&2; exit 1; fi
@@ -234,7 +236,8 @@ grep -q 'halogen-fetch:' "$out/report.txt"
 # halos version reads bootc's status and the image's release file on a real install.
 grep -qE "^halOS [0-9]+\.[0-9]+\.[0-9]+.*, $variant edition" "$out/report.txt" || { echo "halos version failed" >&2; exit 1; }
 grep -qE '^Image: +[a-z]' "$out/report.txt" || { echo "halos version did not read bootc status" >&2; exit 1; }
-# Root never logs in over SSH (files/etc/ssh/sshd_config.d/00-halos.conf), as sshd itself reports.
+# Root never logs in over SSH (files/etc/ssh/sshd_config.d/00-halos.conf), as sshd itself reports,
+# also with the file Anaconda's "Allow root SSH login" writes (the report plants it for the check).
 grep -qix 'permitrootlogin no' "$out/report.txt" || { echo "sshd allows root logins" >&2; exit 1; }
 # Security audit P1: root's prepare must not chown or chmod a root folder through a planted link.
 grep -qE '^drwxr-xr-x\.? +[0-9]+ root +root .*/var/tmp/victim' "$out/report.txt" \
