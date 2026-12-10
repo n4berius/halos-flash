@@ -64,12 +64,29 @@ case "${1:-}" in
   start)
     hosted && { echo "GitHub's runner: nothing to do"; exit 0; }
     REGISTRY_AUTH_FILE="${RUNNER_TEMP:-/tmp}/registry-auth.json" "$0" cleanup
+    rt="/run/user/$(id -u)"
+    # Rootless podman records the folder its storage was made in. If the runner user's home moves
+    # (odin's did, December 2026), every podman call fails with "database configuration mismatch"
+    # deep inside a build. Say so here, with the fix (docs/RUNNER.md).
+    if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$rt" ]; then export XDG_RUNTIME_DIR="$rt"; fi
+    if ! out="$(podman info --format '{{.Store.GraphRoot}}' 2>&1)"; then
+      echo "::error::rootless podman doesn't work for $(id -un): $(tail -n 1 <<< "$out")"
+      if grep -q 'database configuration mismatch' <<< "$out"; then
+        echo "::error::its storage was made in another folder (the runner's home moved): reset it once on the runner, docs/RUNNER.md, \"Move the runner\""
+      fi
+      exit 1
+    fi
+    # The runner user's large temporary files go to $TMPDIR, else /var/tmp, which may be small
+    # (odin's was 8 GB): point it at this job's own temporary folder, which the runner deletes.
+    # Root's steps still use /var/tmp: glibc drops TMPDIR when sudo starts.
+    if [ -n "${RUNNER_TEMP:-}" ] && [ -n "${GITHUB_ENV:-}" ] && mkdir -p "$RUNNER_TEMP/tmp"; then
+      echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+    fi
     # The runner is a service with no login session, so podman and skopeo would look for logins in
     # /run/containers/<uid>, which they can't read. Give later steps the user's runtime folder when
     # there is one, and a login file of this job's own, so no login outlives the job.
     if [ -n "${GITHUB_ENV:-}" ]; then
-      rt="/run/user/$(id -u)"
-      if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$rt" ] && [ -w "$rt" ]; then
+      if [ -d "$rt" ] && [ -w "$rt" ]; then
         echo "XDG_RUNTIME_DIR=$rt" >> "$GITHUB_ENV"
       fi
       echo "REGISTRY_AUTH_FILE=${RUNNER_TEMP:?}/registry-auth.json" >> "$GITHUB_ENV"
