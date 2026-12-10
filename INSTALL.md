@@ -119,7 +119,7 @@ sudo dd if=halos-flash-<release>.iso of=/dev/sdX bs=4M status=progress conv=fsyn
 ## 5. Run the installer
 
 Boot from the USB drive. The first menu entry, **Install halOS**, is the guided install. It asks
-**which disk to erase** and, on a machine with a TPM 2.0, **if it encrypts the disk**. Then it
+**which disk to erase** and **if it encrypts the disk**. Then it
 installs automatically. It erases nothing until you answer.
 
 The installer shows the internal disks of the machine. It never shows USB drives, including the
@@ -131,8 +131,10 @@ installer. It shows disks smaller than 480 GB as too small (the models alone use
   to erase, for example `nvme0n1`. If you press Enter instead, the installer stops and changes
   nothing. The machine then powers off at the next Enter.
 
-Then, if the machine has a TPM 2.0, the installer asks **"Encrypt the disk? [Y/n]"**. Enter (or
-`y`) encrypts the disk. `n` installs without encryption. Encryption is optional.
+Then the installer asks **"Encrypt the disk?"**. Encryption is optional. If the machine has a
+TPM 2.0, the question is **"[Y/n]"**: Enter (or `y`) encrypts the disk, `n` does not. If the
+machine has no TPM 2.0, the question is **"[y/N]"**: Enter (or `n`) does not encrypt the disk.
+`y` asks for the disk passphrase two times.
 
 The installer asks nothing more. The admin account, the boot menu password, the recovery
 passphrase of the disk, the name of the machine, the time zone and the network are set on the
@@ -144,9 +146,10 @@ yes, the installer encrypts the disk (LUKS2). The TPM of the machine holds the k
 and you type nothing. The installer puts a random key on the disk, gives the TPM its own key and
 then deletes the random key. Until first-boot setup adds the recovery passphrase, only the TPM can
 unlock the disk, and the TPM does not yet check Secure Boot. So do first-boot setup immediately
-after the install. If you answer no, or the machine has no TPM 2.0 (the installer then tells you),
-the disk is **not** encrypted, and first-boot setup does not ask for a recovery passphrase. For an
-encrypted disk with a passphrase typed at each boot, use the custom partitioning entry (below).
+after the install. If the machine has no TPM 2.0 and you answer yes, the disk asks for its
+passphrase at each boot (type it on the screen or [over SSH](#unlock-over-ssh-at-boot), or let a
+[tang server](#unlock-from-a-tang-server-on-your-network) unlock it). If you answer no, the disk is **not**
+encrypted, and first-boot setup does not ask for a recovery passphrase or a boot menu password.
 
 The install copies the OS from the USB drive, so it needs no network. It takes a few minutes. Then
 the machine restarts. When it restarts, remove the USB drive. If you forget, and the machine boots
@@ -199,7 +202,7 @@ the machine:
 
 1. **Admin account:** a name and a password, typed two times. You cannot skip this step. This
    account signs in on the screen to change the machine, and logs in over SSH. It can use `sudo`.
-2. **Disk recovery passphrase** (only on an encrypted disk), two times. If the TPM cannot unlock
+2. **Disk recovery passphrase** (only on a disk that only the TPM unlocks), two times. If the TPM cannot unlock
    the disk (for example, after a BIOS update or with a new motherboard), the disk asks for this
    passphrase at boot. Without it, the data on the disk is lost. Use 8 or more letters, digits,
    spaces and the symbols of a US keyboard, because the boot prompt has that layout. Do not use
@@ -207,7 +210,7 @@ the machine:
    setup then makes the TPM check Secure Boot (PCR 7), as `halogen-enroll-tpm` does. When Secure
    Boot is off, setup tells you, and the TPM key stays as the installer made it: turn Secure Boot
    on, then run `sudo halogen-enroll-tpm`.
-3. **Boot menu password,** two times. It guards the recovery boot: a boot menu entry that
+3. **Boot menu password** (only on an encrypted disk; recommended), two times. It guards the recovery boot: a boot menu entry that
    restarts into a root shell on the screen, when nothing else lets you in (see
    [docs/CLI.md](docs/CLI.md#recovery-boot)). GRUB asks for the user name `root` and this
    password there, and when somebody edits a boot entry. A normal boot never asks. Use 8 to 64
@@ -216,9 +219,10 @@ the machine:
 4. **Host name**, 5. **Time zone**, 6. **Network (IPv4):** as in the Settings screen of the
    console. Leave a value empty to keep it.
 
-You cannot skip steps 1 and 2. On an encrypted disk you cannot skip step 3 either: the TPM
-unlocks that disk without a question, so without the boot menu password, a person at the keyboard
-could start a root shell from the boot menu. Esc skips the other steps. To set a skipped value
+You cannot skip steps 1 and 2. Esc skips the other steps. We recommend step 3: without the boot
+menu password, a person at the keyboard can start a root shell from the boot menu, and the TPM
+unlocks the disk for that person too. If the machine stops during setup (for example, a power
+failure), setup continues at the next start, after you sign in with the admin account. To set a skipped value
 later: `sudo halos recovery password`, `sudo halos hostname`, `sudo halos timezone` and
 `sudo halos network`. Then the screen shows the halOS console.
 

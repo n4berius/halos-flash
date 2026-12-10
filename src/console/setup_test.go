@@ -34,12 +34,17 @@ esac
 	c.Useradd = script("useradd", `echo "useradd $*" >> $D/log
 n=${@: -1}
 echo "$n:x:1000:1000::/var/home/$n:/bin/bash" >> $D/passwd
-sed -i "s/^wheel:x:10:\(.*\)/wheel:x:10:\1$n/" $D/group
 [ -e $D/USERADD_FAILS ] && { echo "useradd: cannot create directory" >&2; exit 12; }
 exit 0
 `)
 	c.Chpasswd = script("chpasswd", `cat >> $D/chpasswd.in
 [ -e $D/CHPASSWD_FAILS ] && { echo "chpasswd: BAD PASSWORD: too simple" >&2; exit 1; }
+exit 0
+`)
+	c.Usermod = script("usermod", `echo "usermod $*" >> $D/log
+n=${@: -1}
+sed -i "s/^wheel:x:10:\(.*\)/wheel:x:10:\1$n/" $D/group
+[ -e $D/USERMOD_FAILS ] && { echo "usermod: failed" >&2; exit 1; }
 exit 0
 `)
 	c.Userdel = script("userdel", `echo "userdel $*" >> $D/log
@@ -151,11 +156,12 @@ func TestFirstAdmin(t *testing.T) {
 	if b, _ := os.ReadFile(d + "/chpasswd.in"); string(b) != "ann:secret pass 1\n" {
 		t.Errorf("chpasswd read %q", b)
 	}
-	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --create-home --home-dir "+c.Homes+"/ann --shell /bin/bash --user-group --groups wheel --comment halOS admin -- ann") {
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --create-home --home-dir "+c.Homes+"/ann --shell /bin/bash --user-group --comment halOS admin -- ann") ||
+		!strings.Contains(string(b), "usermod --append --groups wheel -- ann") {
 		t.Errorf("useradd: %q", b)
 	}
-	if armed(c) {
-		t.Error("the marker stayed after the admin was made")
+	if !armed(c) {
+		t.Error("the marker went with the admin step: setup couldn't resume after a power cut")
 	}
 	for _, l := range append(log, records...) {
 		if strings.Contains(l, "secret") || strings.Contains(l, "7365637265") { // also hex, as audit records are
@@ -163,7 +169,6 @@ func TestFirstAdmin(t *testing.T) {
 		}
 	}
 	// Once an admin exists: refused, also from the display (marker or not).
-	write(t, c.VarLib+"/first-admin", "")
 	req.Args[0] = "bob"
 	if r := dm.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "an admin exists already (ann)") {
 		t.Fatalf("second admin: %+v", r)
@@ -247,6 +252,7 @@ func TestSetupFlow(t *testing.T) {
 	if m.setup == nil || m.setup.step != stepAdmin {
 		t.Fatal("no setup with no admin")
 	}
+	m.setup.begin.encrypted = true // the fake disk is plain; the boot menu password step needs one
 	out := ansi.Strip(m.render())
 	if !strings.Contains(out, "Setup 1 of 5: Admin account") || !strings.Contains(out, "No admin account exists yet") {
 		t.Fatalf("first screen:\n%s", out)
@@ -362,9 +368,16 @@ func TestSetupFlow(t *testing.T) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
 		}
 	}
-	m.key("enter")
-	if m.setup != nil {
-		t.Fatal("setup didn't end")
+	// A restart before the last Enter (a power cut): setup resumes after the admin step.
+	m3 := newModel(context.Background(), c)
+	m3.kiosk = true
+	run(m3, m3.checkSetup())
+	if m3.setup == nil || m3.setup.step == stepAdmin || !strings.Contains(strings.Join(m3.setup.done, " "), "made earlier") {
+		t.Fatalf("setup didn't resume: %+v", m3.setup)
+	}
+	run(m, m.key("enter"))
+	if m.setup != nil || armed(c) || !strings.Contains(log.String(), "setup-done") {
+		t.Fatalf("setup didn't end: %+v armed %v", m.setup, armed(c))
 	}
 	// The kiosk's next start: an admin exists, so no setup.
 	m2 := newModel(context.Background(), c)

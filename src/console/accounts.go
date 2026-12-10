@@ -4,7 +4,8 @@ package main
 // admin account, passwords and host settings are set on the machine's own display). While no
 // admin exists and the installer left root's marker /var/lib/halos/first-admin, the display's
 // console shows the setup screens instead of the dashboard, and halosd takes one change from it
-// with no sign-in: first-admin, which makes the first account in wheel and deletes the marker.
+// with no sign-in: first-admin, which makes the first account in wheel. The marker stays until
+// setup's last step (setup-done), so setup cut short by a power cut resumes after a sign-in.
 // Without the marker (an upgraded machine, or one whose admins were all removed later) nothing
 // is offered: a person at the keyboard must never become root just because no admin exists
 // (security audit). Once any admin exists, first-admin is refused too.
@@ -109,11 +110,29 @@ func armed(c Config) bool {
 // needsSetup: the marker, and no admin yet. An error counts as "an admin may exist": the
 // display then asks for a sign-in as always, and halosd refuses first-admin.
 func needsSetup(ctx context.Context, c Config) bool {
+	need, _ := setupStage(ctx, c)
+	return need
+}
+
+// setupStage: need (the marker, no admin) or resume (the marker, an admin: setup was cut short
+// after its first step, and goes on after a sign-in).
+func setupStage(ctx context.Context, c Config) (need, resume bool) {
 	if !armed(c) {
-		return false
+		return false, false
 	}
 	a, err := admins(ctx, c)
-	return err == nil && len(a) == 0
+	if err != nil {
+		return false, false
+	}
+	return len(a) == 0, len(a) > 0
+}
+
+// setupDone is the setup-done action (signed in): setup's last step removes the marker.
+func setupDone(ctx context.Context, c Config, a []string) (string, error) {
+	if err := os.Remove(c.firstAdminMarker()); err != nil && !os.IsNotExist(err) {
+		return "", fmt.Errorf("couldn't remove %s (%v)", c.firstAdminMarker(), err)
+	}
+	return "First-boot setup is done.", nil
 }
 
 // firstAdmin is the first-admin action: only while no admin exists (checked again here, under
@@ -178,15 +197,17 @@ func firstAdmin(ctx context.Context, c Config, a []string) (string, error) {
 		}
 		return fmt.Errorf("%v; the account was removed again", err)
 	}
+	// Into wheel only once the password is set: a power cut in between leaves no admin that
+	// can't sign in (which would close setup with nobody able to use the machine).
 	if err := run(tctx, "", c.Useradd, "--create-home", "--home-dir", home, "--shell", "/bin/bash", "--user-group",
-		"--groups", "wheel", "--comment", "halOS admin", "--", name); err != nil {
+		"--comment", "halOS admin", "--", name); err != nil {
 		return "", undo(err)
 	}
 	if err := run(tctx, name+":"+pw+"\n", c.Chpasswd); err != nil {
 		return "", undo(err)
 	}
-	if err := os.Remove(c.firstAdminMarker()); err != nil && !os.IsNotExist(err) {
-		return "", undo(fmt.Errorf("couldn't remove %s (%v)", c.firstAdminMarker(), err))
+	if err := run(tctx, "", c.Usermod, "--append", "--groups", "wheel", "--", name); err != nil {
+		return "", undo(err)
 	}
 	return "Made the admin account " + name + " (in the wheel group). It signs in on this display, and over SSH while SSH is on.", nil
 }

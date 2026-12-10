@@ -10,6 +10,11 @@ it promotes.
 
 ## Unreleased
 
+- First-boot setup (#PR): if the machine stops during setup (a power failure), setup continues
+  at the next start after you sign in, so the recovery passphrase is never left unset. The
+  installer asks "Encrypt the disk?" also without a TPM (then the disk asks for its passphrase
+  at each boot). The boot menu password is now a recommended step that you can skip, and setup
+  does not ask for it on a disk that isn't encrypted.
 - The console's Settings screen can change the model again, as the old settings screen did
   (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
