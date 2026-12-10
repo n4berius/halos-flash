@@ -1,21 +1,21 @@
 #!/bin/bash
-# Build-time step (Containerfile, level 3 of the image-slimming report): deletes the kernel
-# drivers halOS has no use for, then every module left that needs one of them, then the firmware
-# only those drivers asked for, and checks that the drivers halOS needs still load.
+# Build-time step (Containerfile): deletes kernel drivers halOS has no use for, then every module
+# that needs one of them, then firmware only those drivers named, and checks that the drivers halOS
+# needs still load.
 #
 #   trim-modules.sh <kernel version>
 #
-# Gone: Wi-Fi, Bluetooth, sound, TV and cameras (HDMI CEC stays: amdgpu's display code uses it),
-# other makers' GPUs, InfiniBand, mobile modems, CAN, IEEE 802.15.4, NFC and staging drivers.
-# A directory missing from the kernel stops the build, so a kernel that moved one is noticed.
+# Gone: Wi-Fi, Bluetooth, sound, TV and cameras (HDMI CEC stays: amdgpu uses it), other makers'
+# GPUs, InfiniBand, mobile modems, CAN, IEEE 802.15.4, NFC and staging drivers.
+# A directory missing from the kernel stops the build, so a moved one is noticed.
 set -euo pipefail
 kver="${1:?usage: trim-modules.sh <kernel version>}"
 m="/usr/lib/modules/$kver"
 cd "$m/kernel"
 
 die() { echo "trim-modules: $*" >&2; exit 1; }
-# The firmware every module and every built-in driver names (MODULE_FIRMWARE), before and after.
-# Called as a plain statement, so a failing modinfo stops the build (xargs then exits 123).
+# The firmware every module and built-in driver names, before and after. Called as a plain
+# statement, so a failing modinfo stops the build.
 fw_of() {
   { find . -name '*.ko*' -print0 | xargs -0 -r modinfo -F firmware &&
     tr '\0' '\n' < "$m/modules.builtin.modinfo" | sed -n 's/^[^.]*\.firmware=//p'; } | sort -u
@@ -53,9 +53,8 @@ orphans="$(orphans_now)" || exit 1
 rm -f "$dep_err"
 depmod -a "$kver"
 
-# Firmware only the deleted drivers named goes with them; firmware a remaining driver names stays.
-# Every name a remaining driver asks for that resolves now must still resolve afterwards (a link
-# to a deleted file, swept below, would otherwise take a kept driver's firmware with it).
+# Firmware only deleted drivers named goes. Every name a remaining driver asks for that resolves now
+# must still resolve afterwards (a link to a deleted file would take a kept driver's firmware).
 fw_of > "$fw_after" || die "listing the modules' firmware failed"
 fw_there() { local c; for c in "/usr/lib/firmware/$1" "/usr/lib/firmware/$1.xz" "/usr/lib/firmware/$1.zst"; do [ -e "$c" ] && return 0; done; return 1; }
 while IFS= read -r f; do if [ -n "$f" ] && fw_there "$f"; then printf '%s\n' "$f"; fi; done < "$fw_after" > "$fw_kept"

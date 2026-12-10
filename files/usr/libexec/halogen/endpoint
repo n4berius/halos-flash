@@ -1,14 +1,12 @@
 #!/bin/bash
-# Where other machines reach Halogen: the name or address apps should use, as login-status, halos
-# and the console show it (port 8731, through Caddy), never Halogen's own 127.0.0.1:18731.
+# Where other machines reach Halogen: the name or address apps should use (port 8731, through
+# Caddy), never Halogen's own 127.0.0.1:18731.
 #
-#   endpoint            the host: Let's Encrypt's public name, else this machine's full name (its
-#                       host name when that has a domain, else the host name plus the domain DHCP
-#                       gave, else hostname -f; each only when the network's DNS resolves it to
-#                       this machine), else its first IPv4 address, else the host name
+#   endpoint            Let's Encrypt's public name, else this machine's full name (only when the
+#                       network's DNS resolves it to this machine), else its first IPv4, else the
+#                       host name
 #   endpoint url        the same as http(s)://<host>:8731
-#   endpoint fqdn       only the full name from the host name and DHCP (nothing without a domain),
-#                       for the https helper's self-signed names
+#   endpoint fqdn       only the full name from the host name and DHCP, for the https helper
 #
 # Everything printed is cut to host-name characters: it goes to terminals (wall).
 set -euo pipefail
@@ -23,9 +21,8 @@ name_ok() { [ "${#1}" -le 253 ] && [[ "$1" =~ ^$label(\.$label)*$ ]]; }
 # A name only this machine or its own link knows is no use to another machine.
 local_only() { case "${1,,}" in *.localdomain|*.localhost|localhost|*.local) return 0 ;; esac; return 1; }
 
-# The domain NetworkManager's DHCP lease gave the link holding the default route: option 15
-# (domain_name), else the first plain DNS search domain of that link's IPv4 setup (DHCP fills it
-# in; never IPv6's, which any host on the LAN can set with a router advertisement).
+# The domain DHCP gave the link holding the default route: option 15, else that link's first plain
+# IPv4 search domain. Never IPv6's, which any LAN host can set with a router advertisement.
 dhcp_domain() {
   local dev d="" c
   command -v nmcli > /dev/null || return 0
@@ -44,12 +41,10 @@ dhcp_domain() {
   if [ -n "$d" ] && name_ok "$d" && [[ "${d##*.}" == *[A-Za-z]* ]] && ! local_only "x.$d"; then echo "${d,,}"; fi
 }
 
-# True when the network's DNS resolves NAME to one of this machine's own IPv4 addresses: a full
-# name is shown only where the network really knows this machine by it (many routers give a
-# domain but register no client names), and a name nobody's DNS serves never sends apps and their
-# API key elsewhere. DNS only: this machine always answers its own host name itself (resolved's
-# synthesized records, nss-myhostname, /etc/hosts), and LLMNR or mDNS answers come from any
-# device on the link, so neither proves what other machines will find.
+# True when the network's DNS resolves NAME to one of this machine's IPv4 addresses. Many routers
+# give a domain but register no names, and an unchecked name would send apps and their API key
+# elsewhere. DNS only: this machine always answers its own name itself, and LLMNR or mDNS answers
+# can come from any device on the link.
 resolves_here() {
   local mine a
   mine=" $(hostname -I 2> /dev/null || true) "

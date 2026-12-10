@@ -1,22 +1,15 @@
 package main
 
-// Phase 4: the laptop client over mTLS (owner's choice; SSH stays, keys only, until this works on
-// freyja). halosd itself ends the TLS: halosd-remote.socket (TCP 8733, private networks only)
-// hands it the connection, so no other process stands between a
-// laptop's certificate and what halosd lets it do. Remote access is off until the first
-// invitation: root's /etc/halos/remote-access says on, and without it halosd closes each
-// connection before any TLS (systemd refuses to start a socket while its service runs, so
-// halosd can't open the port from inside an action; the socket always listens). A connection without a client certificate can
-// only enrol; with one, each request is checked against clients.json again (a removed laptop
-// stops at its next request), by role: read runs only the read actions, admin also the changes.
-// Inviting, removing and turning remote access on or off stay on the machine (the console or
-// `sudo halos do`), so a laptop can't make itself more.
+// The laptop client over mTLS. halosd ends the TLS itself (halosd-remote.socket, TCP 8733,
+// private networks), so nothing stands between a laptop's certificate and what halosd allows.
+// The socket always listens (systemd can't start it from inside an action), but halosd closes
+// each connection unless root's /etc/halos/remote-access exists. Without a client certificate a
+// connection can only enrol; with one, each request is checked against clients.json by role.
+// Inviting, removing and turning remote access on or off stay on the machine.
 //
-// The laptop side: `halos remote enroll <address>` reads the code (asked on a terminal, else one
-// line of stdin: never an argument, which ps and the shell's history would keep), makes a key,
-// sends a certificate request with an HMAC under the code's secret and keeps the answer (its certificate and the
-// machine's authority, checked with the same secret) in ~/.config/halos/hosts/<name>; then
-// `halos remote <name> <action> [<arg>...]` talks to halosd as the console does.
+// The laptop side: `halos remote enroll <address>` reads the code (never an argument), makes a
+// key and keeps the signed certificate and the machine's authority in
+// ~/.config/halos/hosts/<name>; then `halos remote <name> <action> [<arg>...]` talks to halosd.
 
 import (
 	"bufio"
@@ -145,8 +138,8 @@ func privateAddr(a net.Addr) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip)
 }
 
-// may says whether this caller may run the action: on the machine (root) everything; a laptop
-// never the local ones, and with the read role only the read actions.
+// may says whether this caller may run the action: a laptop never the local ones, and with the
+// read role only the read actions.
 func (d *daemon) may(who peer, a action) bool {
 	if !who.remote {
 		return true
@@ -357,8 +350,8 @@ func enrollRemote(ctx context.Context, dir, addr, code string, replace bool) (st
 	if err != nil {
 		return "", err
 	}
-	// No authority to check yet: the answer's HMAC, under the code's secret, proves where it
-	// came from, and the server's certificate must then chain to that authority.
+	// No authority to check yet: the answer's HMAC proves its origin, and the server's
+	// certificate must then chain to the authority it names.
 	conf := &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}
 	req := Request{ID: 1, Action: "enroll", Args: []string{id, base64.StdEncoding.EncodeToString(csr),
 		hex.EncodeToString(enrollMAC(secret, enrollReqTag, csr))}}
@@ -400,8 +393,7 @@ func enrollRemote(ctx context.Context, dir, addr, code string, replace bool) (st
 	if !clientNameRe.MatchString(name) || (ans.Role != "admin" && ans.Role != "read") {
 		return "", errors.New("the machine named this laptop or its role oddly")
 	}
-	// The four files go into a new folder that then takes the name, so a failure never leaves
-	// a key with another certificate.
+	// Write into a new folder, then rename it, so a key never sits with another certificate.
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -468,9 +460,8 @@ const remoteUsage = `usage: halos remote enroll <address> [--replace] enrol this
        halos remote machines                     the machines enrolled here
 `
 
-// readCode reads the invitation code: asked on stderr when stdin is a terminal, else the first
-// line of stdin (`halos remote enroll <address> < code.txt`). At most 200 bytes; no echo is
-// turned off, since the code is on the machine's screen anyway and a typo is easier to see.
+// readCode reads the invitation code from a prompt or the first line of stdin, at most 200
+// bytes. Echo stays on: the code is on the machine's screen anyway.
 func readCode(in io.Reader, errw io.Writer) (string, error) {
 	if f, ok := in.(*os.File); ok && isTerminal(f) {
 		fmt.Fprint(errw, "Code from the machine: ")
@@ -555,8 +546,7 @@ func runRequest(args []string, in io.Reader, out, errw io.Writer, where string, 
 		return 2
 	}
 	if secretAction(rest[0]) {
-		// A password on a command line reaches ps, sudo's journal line, the shell's history and
-		// the audit rule on halos (EXECVE records every argument).
+		// A password in argv would reach ps, logs, shell history and audit records.
 		fmt.Fprintf(errw, "halos: %s takes a password, which must not go on a command line: use the machine's display, or sudo halos recovery password on the machine\n", rest[0])
 		return 2
 	}
@@ -564,10 +554,8 @@ func runRequest(args []string, in io.Reader, out, errw io.Writer, where string, 
 	if req.Args == nil {
 		req.Args = []string{}
 	}
-	// Check the words here first, before asking anything: halosd checks them again, but a
-	// question about a change that can't happen (api-key with no on or off, api-key status)
-	// read as if it would restart Halogen (a real laptop, December 2026). An action this build
-	// doesn't know (a newer machine) goes to halosd as it is.
+	// Check the words before asking, so no question is asked about a change that can't happen.
+	// An action this build doesn't know goes to halosd as it is.
 	if a, ok := actions()[req.Action]; ok {
 		if err := checkArgs(req.Action, a, req.Args); err != nil {
 			fmt.Fprintln(errw, "halos:", err)
@@ -643,8 +631,7 @@ func readAction(name string) bool {
 	return ok && a.data != nil
 }
 
-// termSafe escapes what JSON leaves as is but a terminal could act on (C1 controls, format
-// characters such as bidi overrides), so a machine's answer can't move the cursor or hide text.
+// termSafe escapes what JSON leaves but a terminal could act on (C1 controls, bidi overrides).
 func termSafe(s string) string {
 	var b strings.Builder
 	for _, r := range s {

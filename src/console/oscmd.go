@@ -1,12 +1,10 @@
 package main
 
-// The OS commands (the owner's plan: one halos command, the old bash tools rewritten in Go
-// and then removed): version, upgrade, switch, rollback, npu, power
-// and history here, fail2ban and ups in netcmd.go.
+// The OS commands, rewritten from the old bash tools: version, upgrade, switch, rollback, npu,
+// power and history (fail2ban and ups in netcmd.go).
 //
-// bootc does the work; this decides what to ask it for. Every switch passes
-// --enforce-container-sigpolicy (#46), an image's edition and kernel labels must agree with the
-// tag asked for, and each change is recorded in /var/lib/halos/history.
+// bootc does the work. Every switch passes --enforce-container-sigpolicy (#46), an image's
+// edition and kernel labels must match the tag, and each change goes into /var/lib/halos/history.
 
 import (
 	"bufio"
@@ -93,8 +91,7 @@ const (
 	webSearchDrop = "/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf"
 )
 
-// Releases since November 2026 are <Halogen>-<halOS number>-<stage> (0.20.7-1-stable); the older
-// forms (0.20.7-alpha.3, 0.20.7-rc.1, 0.20.7) still have their images.
+// Releases are <Halogen>-<halOS number>-<stage> (0.20.7-1-stable); older forms still have images.
 var (
 	releaseRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+|-[1-9][0-9]{0,3}-(alpha|rc|stable))?$`)
 	plainRe   = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -103,8 +100,7 @@ var (
 	pinnedRe  = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 )
 
-// osEnv is where the OS commands look. The paths can be moved by test hooks (HALOS_*, HALOGEN_*
-// in the environment), which are ignored under sudo, as the old script did.
+// osEnv is where the OS commands look; test hooks can move the paths, except under sudo.
 type osEnv struct {
 	release, history, policy, key, imageKey, sys, profile, platformProfile string
 	upsHelper, upsConf, tangRecord                                         string
@@ -124,9 +120,8 @@ type osEnv struct {
 	out, err                                                               io.Writer
 }
 
-// scrubHooks drops every HALOS_*/HALOGEN_* variable under sudo, so the helpers these commands run
-// (ups, platform-profile) never take a test hook either (sudo's env_reset already drops them;
-// this covers a sudoers env_keep), as the old bash tools did.
+// scrubHooks drops every HALOS_*/HALOGEN_* variable under sudo, so helpers never take a test hook
+// (this covers a sudoers env_keep).
 func scrubHooks() {
 	if os.Getenv("SUDO_COMMAND") == "" {
 		return
@@ -446,8 +441,7 @@ func jget(v any, keys ...string) any {
 
 func (r *osRun) queued() bool { b, _ := jget(r.st, "status", "rollbackQueued").(bool); return b }
 
-// field of a deployment (booted, staged or rollback): ref, version, digest or timestamp, as
-// printable text (the version comes from the image's label).
+// field of a deployment (booted, staged or rollback): ref, version, digest or timestamp.
 func (r *osRun) field(dep, f string) string {
 	img := jget(r.st, "status", dep, "image")
 	var v any
@@ -484,9 +478,8 @@ func or(s, def string) string {
 	return s
 }
 
-// verified: bootc checks images against containers-policy.json only when the image spec asks it
-// to ("containerPolicy", set by --enforce-container-sigpolicy). Installs from before #46 are
-// "insecure" until one switch with the flag; upgrade does that once.
+// verified: bootc checks signatures only when the image spec asks it to. Installs from before #46
+// don't until one switch with the flag, which upgrade does once.
 func (r *osRun) verified() bool {
 	s, _ := jget(r.st, "spec", "image", "signature").(string)
 	return s == "containerPolicy"
@@ -534,8 +527,7 @@ func (r *osRun) repo() string {
 	return repoDefault
 }
 
-// channelName names the channel a ref follows (…/halos-flash:rc-no-npu is rc), or "" when it is
-// pinned to one exact release.
+// channelName names the channel a ref follows (…:rc-no-npu is rc), or "" when pinned.
 func channelName(ref string) string {
 	t := ref[strings.LastIndex(ref, "/")+1:]
 	i := strings.LastIndex(t, ":")
@@ -561,10 +553,8 @@ func (r *osRun) nextDep() string {
 }
 
 // nextSuffix is the edition of what boots next, as a tag suffix, so switch and rollback --to keep
-// an edition change staged by npu on|off. A staged image pinned by digest names no edition in its
-// ref, so its edition label is read from the registry. "?" when it has none (images from before
-// the label), "!" when the registry can't be reached: guessing could turn the IOMMU off, or leave
-// it off, against what was asked.
+// a staged npu on|off. A digest's edition comes from the registry: "?" when it has no label, "!"
+// when unreachable, since a guess could set the IOMMU against what was asked.
 func (r *osRun) nextSuffix() string {
 	if r.nextDep() != "staged" {
 		return r.suffix
@@ -608,8 +598,7 @@ func keepOnly(s, allowed string) string {
 
 const lowerDigits = "abcdefghijklmnopqrstuvwxyz0123456789"
 
-// stagedEdition is the staged image's edition label (its ref is bound to one digest), "" when it
-// has none, or "error" when the registry can't be asked.
+// stagedEdition is the staged image's edition label, "" when none, "error" when unreachable.
 func (r *osRun) stagedEdition() string {
 	ref := r.field("staged", "ref")
 	if !pinnedRe.MatchString(ref) {
@@ -678,9 +667,8 @@ func (r *osRun) terminal() bool {
 	return err == nil
 }
 
-// oneByte reads a byte at a time, as bash's read does on a pipe, so nothing past the answer's
-// line is taken from stdin: the commands run next (tang-unlock's passphrase, the settings
-// screen) read the rest.
+// oneByte reads a byte at a time, so nothing past the answer's line is taken from stdin: the
+// commands run next read the rest.
 type oneByte struct{ r io.Reader }
 
 func (o oneByte) Read(p []byte) (int, error) {
@@ -716,11 +704,9 @@ func (r *osRun) confirm(q string) {
 	panic(osExit{1})
 }
 
-// readGuard covers a wait for the person's answer: INT, TERM or HUP then run cleanup and end
-// halos with 128+n, as bash's default action ended it at a read. Once the answer is in, end()
-// claims the guard first, under the same lock, so a signal that comes just then never runs
-// cleanup or exits behind the main goroutine's back (a goroutine with os.Exit raced the success
-// path once): it is raised again with the default action, as if no guard had been there.
+// readGuard covers a wait for an answer: INT, TERM or HUP run cleanup and end halos with 128+n.
+// end() claims the guard under the same lock, so a signal arriving just then can't exit behind
+// the main goroutine's back; it is raised again with the default action.
 type readGuard struct {
 	mu   sync.Mutex
 	sigs chan os.Signal
@@ -762,12 +748,9 @@ func (r *osRun) run(name string, args ...string) error {
 	return r.wait(cmd)
 }
 
-// wait runs a child to its end as bash waits for a foreground command: Ctrl-C, TERM or HUP
-// reach the child (same process group, default handling after exec, so its own traps run: tang-
-// unlock's undo of a half-made binding, https's revert), and halos waits for it instead of dying
-// at once and leaving root's helper running unseen. Then, as bash: TERM or HUP end halos
-// (128+signal); Ctrl-C ends it only when the child died of it, else the command goes on with the
-// child's answer. While a command keeps its own signal handling (ups on's putBack: r.trapping),
+// wait runs a child to its end as bash waits for a foreground command: signals reach the child,
+// so its own traps (undo, revert) run, and halos waits instead of leaving it running unseen.
+// Then TERM or HUP end halos; Ctrl-C does only if the child died of it. With r.trapping set,
 // wait only waits.
 func (r *osRun) wait(cmd *exec.Cmd) error {
 	sigs := make(chan os.Signal, 4)
@@ -796,9 +779,8 @@ func (r *osRun) wait(cmd *exec.Cmd) error {
 	}
 }
 
-// noteSigs makes INT/TERM/HUP no longer end halos at once for the rest of a command: checkSig,
-// called after each step on the main goroutine, ends it there (128+n), so its defers run (the
-// settings screen's private folder goes). While a child runs, wait handles them as before.
+// noteSigs defers INT/TERM/HUP for the rest of a command: checkSig, between steps, ends halos
+// there so its defers run.
 func (r *osRun) noteSigs() {
 	r.sigs = make(chan os.Signal, 4)
 	signal.Notify(r.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
@@ -851,8 +833,8 @@ func (r *osRun) finish() {
 	}
 }
 
-// remote reads an image's exact digest, edition and kernel labels and release from the registry,
-// with bootc's registry login if there is one (a private package). A missing label is "".
+// remote reads an image's digest, edition, kernel and release from the registry, with bootc's
+// login if any. A missing label is "".
 func (r *osRun) remote(ref string) (digest, edition, kernel, release string) {
 	args := append(append([]string{"inspect"}, authArgs()...), "--no-tags", "--format",
 		"{{.Digest}} "+editionLabel+" "+kernelLabel+` {{index .Labels "org.opencontainers.image.version"}}`, "docker://"+ref)
@@ -874,15 +856,14 @@ func (r *osRun) remote(ref string) (digest, edition, kernel, release string) {
 	return f[0], f[1], f[2], f[3]
 }
 
-// switchTo switches to another image after showing from -> to and asking. With pin it switches
-// to the exact digest, so the machine stays on that build even if the tag is ever pushed again.
+// switchTo switches to another image after asking. With pin it uses the exact digest, so the
+// machine stays on that build even if the tag moves.
 func (r *osRun) switchTo(what, target string, pin bool) {
 	digest, edition, kernel, release := r.remote(target)
 	if !digestRe.MatchString(digest) {
 		r.die("the registry gave no usable digest for %s", target)
 	}
-	// The tag names an edition; the image's label must agree, when it has one. A digest names one
-	// exact build already chosen (upgrade's first signed switch): it keeps its edition.
+	// The image's edition label must match the tag's. A digest keeps its edition.
 	want := "npu"
 	switch {
 	case strings.Contains(target, "@sha256:"):
@@ -899,8 +880,8 @@ func (r *osRun) switchTo(what, target string, pin bool) {
 	default:
 		r.die("%s has an edition label halos doesn't know (%s); nothing changed", target, keepOnly(edition, lowerDigits+".-"))
 	}
-	// The same for the kernel: only the kernel-next tags carry the test kernel (the same key signs
-	// both, so a channel tag moved onto a kernel-next build would otherwise pass unnoticed).
+	// The same for the kernel: one key signs both, so a channel tag moved onto a kernel-next
+	// build would otherwise pass.
 	wantKernel := "fedora"
 	switch {
 	case strings.Contains(target, "@sha256:"):
@@ -936,9 +917,8 @@ func (r *osRun) switchTo(what, target string, pin bool) {
 	if d := r.field("staged", "digest"); d != "" && d != digest {
 		r.say("Note: the image changed in the registry just now; staged instead: %s", staged)
 	}
-	// A tag pointed back at an older build (by someone with access to the registry but not the
-	// key, or a mistake): say so before the reboot. Only for the same image name (the first signed
-	// upgrade): other channels and the other edition are built at other times.
+	// Warn when a tag points back at an older build (a registry rollback). Only on upgrade, since
+	// other channels and editions are built at other times.
 	if what == "upgrade" && r.olderStaged() {
 		r.warnOlder()
 		r.say("Its channel may have moved back. Check with sudo halos version before rebooting; sudo bootc rollback undoes the staging.")
@@ -1040,9 +1020,8 @@ var noChangesRe = regexp.MustCompile(`(?im)^no changes in`)
 
 func (r *osRun) upgradeCmd() {
 	if !r.verified() {
-		// Once per machine: an upgrade with the signature check on is a switch to the same image
-		// name with --enforce-container-sigpolicy. It fetches the newest image of that name, so it
-		// is also the upgrade. An image pinned by digest stays the same build.
+		// Once per machine: turn the signature check on with a switch to the same name, which
+		// also fetches the newest image.
 		ref := r.field(r.nextDep(), "ref")
 		name := ref
 		if i := strings.LastIndex(name, "@"); i >= 0 {
@@ -1071,9 +1050,7 @@ func (r *osRun) upgradeCmd() {
 		r.die("bootc could not check for updates")
 	}
 	r.out.Write(found)
-	// bootc says "No changes in: <image>" when nothing newer is in the registry than what this
-	// machine already has, which includes an update staged earlier. Then there is nothing to
-	// stage, so don't ask. Any other answer (an update, or wording we don't know) goes on.
+	// "No changes in: <image>" means nothing to stage, so don't ask. Any other answer goes on.
 	if noChangesRe.Match(found) {
 		if d := r.field("staged", "digest"); d != "" && d != r.field("booted", "digest") {
 			r.say("An update is already staged: %s. Reboot to use it: sudo systemctl reboot", r.describe("staged"))
@@ -1138,8 +1115,8 @@ func (r *osRun) switchCmd(words []string) {
 }
 
 func (r *osRun) rollbackCmd() {
-	// Web search's drop-in (root's, in /etc) names a network file that older images don't have,
-	// and Quadlet then makes no halogen.service at all; an older image's halogenctl has no web-search off.
+	// Web search's drop-in names a network file older images lack, and Quadlet then makes no
+	// halogen.service at all.
 	if _, err := os.Lstat(webSearchDrop); err == nil {
 		r.say("Note: web search is on. An image from before web search can't start Halogen with it on. Turn it off first (sudo halos web-search off), or after the rollback remove %s.", webSearchDrop)
 	}
@@ -1147,8 +1124,8 @@ func (r *osRun) rollbackCmd() {
 		if !releaseRe.MatchString(r.to) {
 			r.die("not a release: %s (such as 0.20.7-1-stable or 0.20.7-2-alpha)", clean(r.to))
 		}
-		// A plain version (0.20.7) is followed, not pinned: it moves with that Halogen version's
-		// stable releases and their weekly rebuilds with Fedora's fixes. Every other release is pinned.
+		// A plain version (0.20.7) is followed, not pinned: it gets stable releases and weekly
+		// rebuilds. Every other release is pinned.
 		pin := true
 		if plainRe.MatchString(r.to) {
 			pin = false
@@ -1225,8 +1202,7 @@ func (r *osRun) npuCmd(words []string) {
 		tag = tag[strings.LastIndex(tag, "/")+1:]
 		switch {
 		case strings.Contains(tag, "@"):
-			// Pinned by digest: the release that boots next is its version label (a staged
-			// rollback --to keeps its own release), not necessarily the one running.
+			// Pinned by digest: the release is the next boot's version label.
 			tag = r.field(next, "version")
 		case strings.Contains(tag, ":"):
 			tag = strings.TrimSuffix(tag[strings.LastIndex(tag, ":")+1:], "-no-npu")
@@ -1234,8 +1210,7 @@ func (r *osRun) npuCmd(words []string) {
 			tag = ""
 		}
 		tag = or(tag, r.rel["HALOS_RELEASE"])
-		// A stable rebuild (0.20.6-r2) is published under its plain version (scripts/release-info.sh),
-		// which the other edition has too.
+		// A stable rebuild (0.20.6-r2) is published under its plain version.
 		if rebuildRe.MatchString(tag) {
 			tag = tag[:strings.LastIndex(tag, "-r")]
 		}

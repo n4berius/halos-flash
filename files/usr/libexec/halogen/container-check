@@ -1,23 +1,18 @@
 #!/bin/bash
-# Starts a tiny container set up the way Halogen's is (read-only files, /run in memory, a key file
-# mounted into /run/secrets, scratch volumes, no network, no capabilities), as halogen. Halogen's
-# own image is too large for the VM test, and the VM never starts Halogen, so this is how a
-# podman or crun update that breaks that setup is caught before it reaches a machine: crun 1.31
-# stopped creating the missing /run/secrets mount point under a read-only root (crun#2480), and
-# every start of Halogen failed. The selftest runs it too. The key is a stand-in, never the real one.
-# Then (#120) a second one on a network made like halogen-internal (internal, no DNS), with a port
-# published on 127.0.0.1 as Halogen's is: the port must answer from the host, and the container must
-# have no route out. Upstream podman treats a published port on an internal network as a bug for
-# its pasta forwarder (podman#29792), so a podman update could close Halogen's port this way.
-# Exit 0: both passed; 1: the first didn't start (podman's words follow); 3: it started, but the
-# network check failed; 2: a check couldn't be made.
+# Starts a tiny container set up like Halogen's (read-only, /run in memory, a stand-in key in
+# /run/secrets, scratch volumes, no network or capabilities), as halogen. The VM test never starts
+# Halogen, so this catches a podman or crun update that breaks that setup (crun 1.31 did: crun#2480).
+# Then (#120) a second one on an internal network like halogen-internal, with a port published on
+# 127.0.0.1: the port must answer from the host and the container must have no route out. Upstream
+# treats such a port as a bug for pasta (podman#29792), so an update could close Halogen's port.
+# Exit 0: both passed; 1: the first didn't start; 3: the network check failed; 2: a check couldn't
+# be made.
 set -uo pipefail
 img=localhost/halos-container-check:2
 work="$(mktemp -d)" || exit 2
 trap 'rm -rf "$work"' EXIT
 if ! podman image exists "$img" 2> /dev/null; then
-  # ldconfig is a static program, so it runs alone. The folders are those Halogen's image has;
-  # /run/secrets is not one of them, as in Halogen's.
+  # ldconfig is static, so it runs alone. The folders are Halogen's image's, without /run/secrets.
   mkdir -p "$work/root/usr/sbin" "$work/root"/{dev,proc,sys,run,tmp,var/tmp,root,etc} || exit 2
   # For the network check, which runs this machine's python3 from /usr mounted read-only.
   ln -s usr/lib64 "$work/root/lib64" && ln -s usr/lib "$work/root/lib" || exit 2
@@ -26,7 +21,7 @@ if ! podman image exists "$img" 2> /dev/null; then
     || { echo "container-check: couldn't make the test image" >&2; exit 2; }
 fi
 echo stand-in > "$work/key" || exit 2
-# A leftover from a check cut short (the selftest's time limit) goes first.
+# A leftover from a check cut short goes first.
 podman rm -v -f -i -t 0 halos-container-check halos-container-check-net > /dev/null 2>&1 || true
 podman rmi -i localhost/halos-container-check:1 > /dev/null 2>&1 || true
 if out="$(podman run --rm --name halos-container-check --pull=never --read-only --tmpfs /run --network=none --cap-drop all \
@@ -38,8 +33,8 @@ else
   exit 1
 fi
 
-# The network check. The listener binds :: as Halogen does, answers once with what its own
-# connections out got (192.0.2.1 and 2001:db8::1 are documentation addresses: no real host).
+# The listener binds :: as Halogen does and answers once with what its own connections out got
+# (192.0.2.1 and 2001:db8::1 are documentation addresses).
 net=halos-check-internal port="${HALOS_CHECK_PORT:-18739}"
 listener='import socket, errno
 r = []
@@ -69,7 +64,7 @@ l.settimeout(60)
 c, _ = l.accept()
 c.sendall(("HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nout: " + " ".join(r) + "\n").encode())
 c.close()'
-# This machine's python3, by its real path, which must lie under /usr (the only folder mounted).
+# The real path must lie under /usr, the only folder mounted.
 py="$(readlink -f "${HALOS_CHECK_PYTHON:-/usr/bin/python3}")"
 case "$py" in /usr/*) [ -x "$py" ] || { echo "container-check: no python3 for the network check" >&2; exit 2; } ;;
   *) echo "container-check: python3 isn't under /usr: $py" >&2; exit 2 ;; esac

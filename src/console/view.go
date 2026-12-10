@@ -29,11 +29,9 @@ var (
 	sTitle  = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
 )
 
-// vt: the Linux text console (TERM=linux: the machine's display, halos-kiosk.service). It has
-// 16 colours and a font of a few hundred characters: a light shade (░) shows as a dot pattern,
-// and bold black text on the accent colour (the selected tab) came out dark grey on blue, hard to
-// read (a real machine's display, December 2026). There the console uses reverse video for what
-// is selected, plain lines for a bar's empty part, square corners and ">" for the pointer.
+// vt: the Linux text console (the machine's display). With 16 colours and a small font, shades
+// and bold-on-accent text are hard to read, so there the console uses reverse video for the
+// selection, plain lines, square corners and ">" for the pointer.
 var vt = os.Getenv("TERM") == "linux"
 
 // glyph: fancy outside the text console, plain on it.
@@ -428,8 +426,7 @@ func (m *model) osBody(w int) string {
 	return strings.Join(b, "\n")
 }
 
-// dep names a deployment by its release (the image's version label), and the tag it follows
-// when that says something else (a channel).
+// dep names a deployment by its release, and by its channel tag when that differs.
 func dep(d *Deployment) string {
 	if d == nil {
 		return "–"

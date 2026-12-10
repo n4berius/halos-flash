@@ -10,8 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// The Health screen's history: the machine's numbers from halos-history.service, Halogen's from
-// halos-engine.service, over one of these spans. t switches to the selftest.
+// The Health screen's history spans. t switches to the selftest.
 var histRanges = []struct {
 	Name string
 	Span time.Duration

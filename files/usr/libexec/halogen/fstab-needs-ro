@@ -1,9 +1,7 @@
 #!/bin/bash
-# Exit 0 when / in fstab lacks the "ro" option, so bootc-fstab-edit.service still has work to do.
-# bootc 1.17 creates that unit at every boot while /etc/fstab says "Created by anaconda" and lacks
-# its own "Updated by bootc-fstab-edit.service" marker. Our Anaconda already writes ro for /, so
-# the marker never appears and the unit rewrote the same fstab at every boot (bootc-dev/bootc#2592),
-# making every later mount warn "your fstab has been modified". Skip it while ro is there.
+# Exit 0 when / in fstab lacks "ro", so bootc-fstab-edit.service still has work to do. bootc 1.17
+# runs that unit at every boot until its own marker is in fstab, which never happens when Anaconda
+# already wrote ro, so it rewrote fstab at every boot (bootc-dev/bootc#2592). Skip it while ro is there.
 fstab="${1:-/etc/fstab}"
 [ -r "$fstab" ] || exit 0
 awk '$1 !~ /^#/ && $2 == "/" { n = split($4, o, ","); for (i = 1; i <= n; i++) if (o[i] == "ro") found = 1 }

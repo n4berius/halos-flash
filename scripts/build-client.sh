@@ -1,18 +1,16 @@
 #!/bin/bash
-# Builds `halos` for a laptop or desktop: the client-only build of the machine's console
-# (`-tags halosclient`, src/console/client_main.go), which has only `halos remote ...` (enroll,
-# machines, <machine> <action>; mTLS to port 8733) and `halos version`, none of the machine's
-# root commands. It needs no root and no other file: copy it to ~/.local/bin or /usr/local/bin.
+# Builds `halos` for a laptop or desktop: the client-only build of the console (`-tags halosclient`),
+# with only `halos remote ...` (mTLS to port 8733) and `halos version`. It needs no root and no other
+# file.
 #
 #   scripts/build-client.sh <out-dir> [<version>]
 #
 # Writes, for Linux on x86-64 and ARM64:
-#   halos-client-<version>-linux-<arch>.tar.gz   halos, README, LICENSE and the licences of
-#                                                every Go module linked in
+#   halos-client-<version>-linux-<arch>.tar.gz   halos, README, LICENSE and every linked Go
+#                                                module's licence
 #   halos-client-<version>.sha256                one sha256sum line per archive
-# <version> defaults to the short commit. Static binaries (CGO off), built with the Go module pins
-# in src/console/go.sum and never changing go.mod or go.sum. macOS and Windows aren't built: the
-# machine-side code (netlink audit, Linux system calls) doesn't compile there yet.
+# <version> defaults to the short commit. Static binaries from src/console/go.sum's pins. macOS and
+# Windows aren't built: the machine-side code doesn't compile there yet.
 set -euo pipefail
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then echo "usage: $0 <out-dir> [<version>]" >&2; exit 2; fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -40,7 +38,7 @@ for arch in amd64 arm64; do
     file "$d/halos" > "$work/file.txt"
     grep -q 'statically linked' "$work/file.txt" || { cat "$work/file.txt" >&2; echo "$name: not a static binary" >&2; exit 1; }
   fi
-  # On a machine of the same architecture, run it as the user it is meant for: no root, no files.
+  # On the same architecture, run it as a normal user: no root, no files.
   if [ "$(go env GOHOSTARCH)" = "$arch" ] && [ "$(go env GOHOSTOS)" = linux ]; then
     rc=0
     env -i PATH=/usr/bin:/bin HOME="$work/home" "$d/halos" remote > "$work/usage.txt" 2>&1 || rc=$?
@@ -53,7 +51,7 @@ for arch in amd64 arm64; do
     if [ "$rc" != 2 ] || ! grep -q 'not in this build' "$work/usage.txt"; then
       cat "$work/usage.txt" >&2; echo "$name: not the client-only build (halos status: exit $rc)" >&2; exit 1
     fi
-    # And the linker left out the machine's entry points (a build with symbols, checked only).
+    # And the linker left out the machine's entry points (checked in a build with symbols).
     (cd "$src" && go build -tags halosclient -trimpath -buildvcs=false -o "$work/halos-syms" .)
     go tool nm "$work/halos-syms" > "$work/syms.txt"
     if grep -E ' T main\.(asLoginMain|bootMain|daemonMain|readStep|writeStep|osMain|engineMain|newModel|recoveryMain|doMain|apiMain|mcpServe)$' "$work/syms.txt"; then
@@ -79,7 +77,7 @@ for arch in amd64 arm64; do
       while read -r f; do cp "$f" "$d/licenses/modules/$m/"; done < "$work/lic.txt"
     fi
   done < "$work/mods.txt"
-  # The Go that built it (src/console's go.mod may have made go download a newer one).
+  # The Go that built it (go.mod may have made go download a newer one).
   gover="$(go version "$d/halos" | awk '{print $2}')"
   echo "go $gover (the standard library): go-LICENSE" >> "$d/licenses/modules.txt"
   cp "$(cd "$src" && go env GOROOT)/LICENSE" "$d/licenses/go-LICENSE"

@@ -1,10 +1,9 @@
 package main
 
-// The engine commands (group 5 of the Go rewrite of the old bash tools): status, start, restart,
-// stop, logs, fetch-logs, doctor, config, options, selftest, api-key and hf-token. A line-by-line
-// port of the old bash script. Halogen's files under
-// /srv are read and written only as halogen (runuser), its scripts run under halogen's own user
-// manager with no input and their output cleaned (halogenRun), as the script did.
+// The engine commands (status, start, restart, stop, logs, fetch-logs, doctor, config, options,
+// selftest, api-key, hf-token), ported from the old bash tool. Halogen's files under /srv are
+// read and written only as halogen, and its scripts run under halogen's own manager with no
+// input and cleaned output.
 
 import (
 	"bufio"
@@ -48,9 +47,7 @@ var engineCommands = map[string]bool{"status": true, "start": true, "restart": t
 
 const (
 	officialFlash = "qwen38-flash-next-v2.hgn"
-	// officialName is the official files' own folder under /srv/models/flash (the checkpoint, its
-	// lookup table, draft head, vision tower and tokenizer), which the fetch keeps; it is no
-	// checkpoint of yours, and flash use official names it.
+	// officialName is the official files' folder under /srv/models/flash, not your checkpoint.
 	officialName = "qwen3.8-flash-next"
 	officialDir  = "flash/" + officialName
 	flashMinGiB  = 100
@@ -178,9 +175,8 @@ func (r *osRun) unit(args ...string) *exec.Cmd {
 	return cmd
 }
 
-// startHalogen: a start you ask for always runs. halogen.service allows 3 starts in 15 minutes
-// so a crashing GPU can't restart forever, but your own restarts counted towards that too, and a
-// few in a row locked Halogen out; reset-failed clears it.
+// startHalogen runs reset-failed first: the unit's start limit is for crash loops, and your own
+// restarts must not lock Halogen out.
 func (r *osRun) startHalogen(verb string) {
 	c := exec.Command("systemctl", "--user", "--machine=halogen@.host", "reset-failed", "halogen.service")
 	c.Run()
@@ -188,7 +184,7 @@ func (r *osRun) startHalogen(verb string) {
 }
 
 // asOwner runs a plain program as halogen, from / (runuser keeps root's working folder, which
-// halogen may not enter). Its output comes back as bytes; stderr is dropped.
+// halogen may not enter). stderr is dropped.
 func (r *osRun) asOwner(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.Command("runuser", append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)...)
 	cmd.Stdin = stdin
@@ -197,16 +193,15 @@ func (r *osRun) asOwner(stdin io.Reader, args ...string) ([]byte, error) {
 	return out, err
 }
 
-// readAsOwner reads one of halogen's files as halogen, at most limit bytes and 5 seconds: halogen
-// (or a container of its) could put a link to /dev/zero or a FIFO at the name, which must neither
-// fill root's memory nor hang it. ok is false when it can't be read.
+// readAsOwner reads one of halogen's files as halogen, at most limit bytes and 5 seconds, so a
+// planted link to /dev/zero or a FIFO can't fill root's memory or hang it.
 func (r *osRun) readAsOwner(file string, limit int) (string, bool) {
 	out, err := r.asOwner(nil, "timeout", "-k", "1", "5", "head", "-c", strconv.Itoa(limit), "--", file)
 	return string(out), err == nil
 }
 
-// cleanText drops control characters other than tab and line breaks; a carriage return becomes
-// a line break; invalid UTF-8 goes (halos's clean: sed in C.UTF-8 keeping [:print:]).
+// cleanText drops control characters but tab and line breaks; a carriage return becomes a line
+// break.
 func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -239,11 +234,9 @@ func printable(s string) string {
 	}, s)
 }
 
-// halogenRun runs one of halOS's scripts as halogen, under its user manager. The script never
-// gets root's terminal: its input is /dev/null, and its output (stdout and stderr) comes back
-// cleaned, a line at a time to w. A process running as halogen could otherwise write terminal
-// escape codes to root's terminal, or push keystrokes into root's shell. The error is the
-// script's exit status.
+// halogenRun runs one of halOS's scripts as halogen, under its user manager, with no terminal:
+// input /dev/null, output cleaned line by line to w. Otherwise it could write escape codes to
+// root's terminal or push keystrokes into root's shell.
 func (r *osRun) halogenRun(w io.Writer, extra ...string) error {
 	args := append([]string{"--machine=halogen@.host", "--user", "--pipe", "--wait", "--quiet"}, extra...)
 	cmd := exec.Command("systemd-run", args...)
@@ -258,8 +251,7 @@ func (r *osRun) halogenRun(w io.Writer, extra ...string) error {
 		return err
 	}
 	pw.Close()
-	// The output is read beside the wait, so Ctrl-C, TERM and HUP are handled as wait handles them
-	// (as bash waited for its foreground command), also while the script still writes.
+	// Read the output beside the wait, so signals are handled while the script still writes.
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -287,8 +279,7 @@ func (r *osRun) halogenOut(extra ...string) (string, error) {
 	return b.String(), err
 }
 
-// gpuLock is root's lock for what needs the GPU while Halogen is stopped or restarted (#119),
-// held until halos ends (the old bash tool's gpu_lock took the same file).
+// gpuLock is root's lock for work that stops or restarts Halogen (#119), held until halos ends.
 func (r *osRun) gpuLock(extra string) {
 	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/gpu.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
@@ -302,8 +293,7 @@ func (r *osRun) gpuLock(extra string) {
 	r.locks = append(r.locks, f)
 }
 
-// lockFolder makes root's lock folder, or checks the one there is a real folder of root's, and
-// sets it to 0700 (as install -d -m 0700 did).
+// lockFolder makes root's lock folder, or checks it is a real folder of root's, mode 0700.
 func (r *osRun) lockFolder() {
 	if err := os.MkdirAll(r.lockDir, 0o700); err != nil {
 		r.die("can't make %s: %v", r.lockDir, err)
@@ -351,8 +341,8 @@ func (r *osRun) memGiB() int {
 	return 0
 }
 
-// flashAuto is auto as render-config decides it: under 100 GiB of memory Qwen3.8-27B once it is
-// downloaded, else the official checkpoint.
+// flashAuto is auto as render-config decides it: Qwen3.8-27B under 100 GiB once downloaded,
+// else official.
 func (r *osRun) flashAuto() string {
 	m := r.memGiB()
 	if m > 0 && m < flashMinGiB {
@@ -434,8 +424,7 @@ func (r *osRun) modelIDNow() string {
 	return defaultID
 }
 
-// halogenEnv reads halogen.env as halogen (once a run, 1 MiB at most); ok is false when it
-// can't be read.
+// halogenEnv reads halogen.env as halogen, once a run, at most 1 MiB.
 func (r *osRun) halogenEnv() (string, bool) {
 	if r.env == nil {
 		v, ok := r.readAsOwner(r.eng.configs+"/halogen.env", 1<<20)
@@ -490,8 +479,7 @@ func (r *osRun) duplicateNames() []string {
 	return d
 }
 
-// duplicateSettings prints a note on settings set twice, or nothing. Settings this system ignores
-// anyway are left to render-config's messages.
+// duplicateSettings prints a note on settings set twice, or nothing.
 func (r *osRun) duplicateSettings() {
 	if d := r.duplicateNames(); len(d) > 0 {
 		fmt.Fprintf(r.out, "\nSet more than once in halogen.env (only the last line counts): %s\nDelete the older lines (sudo nano %s/halogen.env), then: sudo halos restart\n",
@@ -596,8 +584,7 @@ func (r *osRun) statusJSON() {
 
 var linesRe = regexp.MustCompile(`^(all|\+?[0-9]{1,9})$`) // journalctl -n's forms
 
-// logsCmd: Halogen's log (logs) or the download's (fetch-logs); they keep following only on a
-// terminal, so | tail and > file finish. An optional number of lines (default 100).
+// logsCmd shows Halogen's log or the download's. It follows only on a terminal, so a pipe ends.
 func (r *osRun) logsCmd(cmd string, words []string) {
 	n := "100"
 	switch {
@@ -632,8 +619,8 @@ func (r *osRun) execInto(args []string) {
 	r.die("%s: %v", args[0], err)
 }
 
-// doctorCmd checks the settings (render-config, under the service manager so it sees the
-// service's real limits: only its warnings, or the whole output when it fails), then preflight.
+// doctorCmd runs render-config under the service manager (to see the service's real limits),
+// then preflight.
 func (r *osRun) doctorCmd() {
 	out, err := r.halogenOut("/usr/libexec/halogen/render-config")
 	if err != nil {
@@ -654,8 +641,7 @@ func (r *osRun) doctorCmd() {
 	r.exitWith(r.halogenRun(r.out, "--setenv=HALOGEN_SERVER_RUNNING="+running, "/usr/libexec/halogen/preflight"))
 }
 
-// configCmd shows what Halogen receives (ignored lines are explained above the list), then the
-// locked settings.
+// configCmd shows what Halogen receives, then the locked settings.
 func (r *osRun) configCmd() {
 	r.exitWith(r.halogenRun(r.out, "/usr/libexec/halogen/render-config", "--show"))
 	r.say("--- locked ---")
@@ -671,8 +657,8 @@ func (r *osRun) configCmd() {
 	r.duplicateSettings()
 }
 
-// optionsCmd lists every option this release offers (the edition's template) and whether
-// halogen.env has it; --new only the ones it doesn't mention yet, set or commented.
+// optionsCmd lists every option this release offers and whether halogen.env has it; --new
+// lists only those it doesn't mention.
 func (r *osRun) optionsCmd(words []string) {
 	onlyNew := false
 	switch {
@@ -739,10 +725,8 @@ func (r *osRun) optionsCmd(words []string) {
 	r.duplicateSettings()
 }
 
-// selftestCmd runs the hardware checklist with an empty environment: the selftest takes its paths
-// from HALOS_* and HALOGEN_* variables for its own tests, and one set for root would point its
-// checks at other files and make them pass. --json: one JSON object per line (fd 3 stays as the
-// console passed it).
+// selftestCmd runs the checklist with an empty environment: its test-hook variables, set for
+// root, would point its checks at other files and make them pass.
 func (r *osRun) selftestCmd(words []string) {
 	args := []string{"/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8", r.eng.selftest}
 	switch {
@@ -760,9 +744,8 @@ func (r *osRun) selftestCmd(words []string) {
 	r.die("%s: %v", args[0], err)
 }
 
-// apiKeyCmd: bare prints the key apps send; status; on/off switch whether Halogen requires it
-// (on by default). Off is root's api-key-off file, which render-config reads at Halogen's start;
-// the key file stays, so on again uses the same key.
+// apiKeyCmd prints the key, or says or switches whether Halogen requires it. Off is root's
+// api-key-off file; the key itself stays.
 func (r *osRun) apiKeyCmd(words []string) {
 	var args []string
 	for _, w := range words {
@@ -804,8 +787,7 @@ func (r *osRun) apiKeyCmd(words []string) {
 		r.say("The API key is already %s. If Halogen didn't restart since: sudo halos restart", sub)
 		return
 	}
-	// Web search's container shares a network with Halogen and reaches its API there directly,
-	// past the front door (fail2ban, the access log): with web search on, the key must stay on.
+	// Web search reaches Halogen's API past the front door, so the key must stay on with it.
 	if _, err := os.Lstat(r.eng.searchDrop); sub == "off" && err == nil {
 		fmt.Fprintln(r.err, "Web search is on, and its container can reach Halogen's API directly. Turn web search off first: sudo halos web-search off")
 		panic(osExit{1})
@@ -837,7 +819,7 @@ func (r *osRun) apiKeyCmd(words []string) {
 			werr = os.Chmod(tmp, 0o644)
 		}
 		if werr == nil {
-			// rename(2) never puts the file inside a folder at the name: the key then stays on.
+			// rename(2) fails on a folder at the name, so the key stays on.
 			werr = os.Rename(tmp, koff)
 		}
 		if werr != nil || !r.keyIsOff() {
@@ -861,9 +843,8 @@ func (r *osRun) apiKeyCmd(words []string) {
 	}
 }
 
-// halogenRunning asks halogen's own service manager over its socket (as records and cache do).
-// An answer that is neither running nor stopped stops here: taking it for "stopped" would skip
-// the restart.
+// halogenRunning asks halogen's service manager. Any answer but running or stopped is an error,
+// since "stopped" would skip the restart.
 func (r *osRun) halogenRunning() bool {
 	uid := "970"
 	if u, err := user.Lookup("halogen"); err == nil {

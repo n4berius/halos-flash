@@ -1,11 +1,9 @@
 package main
 
-// halosd (phase 3): `halos daemon`, root, started by halosd.socket on /run/halosd/api.sock. It
-// runs a fixed list of actions, each with its arguments checked here, so the console (and, in
-// phase 4, the laptop client) can change the machine without a shell. Most actions still run
-// halos's own commands with fixed arguments and --yes: their checks, locks and reverts stay
-// where they are. Halogen's options are written here directly, as the settings screen writes
-// them (as the halogen user, only if the file didn't change meanwhile).
+// halosd: `halos daemon`, root, socket-activated on /run/halosd/api.sock. It runs a fixed list
+// of actions with checked arguments, so the console and laptops can change the machine without
+// a shell. Most actions run halos's own commands with --yes, so their checks, locks and reverts
+// stay in one place. Halogen's options are written here directly, as the halogen user.
 //
 // Protocol: one JSON object per line each way.
 //   {"id":1,"action":"power","args":["balanced"]}
@@ -80,9 +78,8 @@ var (
 	selftestMu sync.Mutex
 )
 
-// halosArgv: halos takes the command first and its options after it; power and fail2ban
-// ask nothing and refuse --yes, so of these only the commands that ask get it here (the engine
-// actions name their --yes themselves).
+// halosArgv builds a halos command line. Only commands that ask get --yes: power and fail2ban
+// refuse it.
 func halosArgv(c Config, a ...string) []string {
 	argv := append([]string{c.Halos}, a...)
 	switch a[0] {
@@ -92,9 +89,8 @@ func halosArgv(c Config, a ...string) []string {
 	return argv
 }
 
-// flashOnDisk: halosd switches only to a checkpoint already downloaded. halos flash use
-// would download a listed one first (up to about 68 GB), past halosd's time limit and holding
-// its lock; that stays a command to run by hand.
+// flashOnDisk: halosd switches only to a downloaded checkpoint. A download (up to 68 GB) would
+// pass halosd's time limit while holding its lock, so that stays a command to run by hand.
 func flashOnDisk(ctx context.Context, c Config, a []string) error {
 	name := a[0]
 	switch name {
@@ -176,10 +172,9 @@ func actions() map[string]action {
 		"unset": {about: "Comment out one Halogen option in halogen.env, so Halogen's default applies at its next restart",
 			args: [][]string{nil}, native: setOption},
 
-		// Host settings (hostcmd.go). The name is local only: halOS shows a dotted name as the
-		// API's address, so a laptop's certificate must not be able to point apps (and their API
-		// key) elsewhere (security audit). The network too: a laptop that moves the address could
-		// cut itself off, and the revert checks only that the gateway answers.
+		// Host settings, local only. halOS shows a dotted name as the API's address, so a
+		// laptop must not point apps (and their API key) elsewhere. A laptop that changes the
+		// network could cut itself off, and the revert checks only the gateway.
 		"hostname": {about: "Set this machine's name (sudo halos hostname)", args: [][]string{nil}, local: true,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "hostname", a[0]) }},
 		"timezone": {about: "Set the time zone the screen and logs show (sudo halos timezone)", args: [][]string{nil},
@@ -195,8 +190,7 @@ func actions() map[string]action {
 				return halosArgv(c, "network", "static", a[0], a[1], a[2])
 			}},
 
-		// First-boot setup (accounts.go): the display's console makes the first admin while
-		// none exists; the boot menu password is set by a signed-in admin, in setup or later.
+		// First-boot setup (accounts.go): the display makes the first admin while none exists.
 		"first-admin": {about: "Make the first admin account (only while none exists; first-boot setup on the display)",
 			args: [][]string{nil, nil}, native: firstAdmin, local: true, secret: true, setup: true},
 		"setup-done": {about: "End first-boot setup (its last step on the display)", native: setupDone, local: true},
@@ -226,8 +220,8 @@ func actions() map[string]action {
 			data: func(ctx context.Context, c Config, a []string) (any, error) { return apiLogs(ctx, c, a[0], 200) }},
 		"selftest": {about: "Run the selftest, read-only (halos api selftest); one at a time",
 			data: func(ctx context.Context, c Config, a []string) (any, error) {
-				// Parallel runs would load the machine beside inference and break each other
-				// (the container check's container has one fixed name).
+				// Parallel runs would load the machine and break each other (the container
+				// check uses one fixed name).
 				if !selftestMu.TryLock() {
 					return nil, errors.New("busy: a selftest runs already; try again when it ends")
 				}
@@ -237,7 +231,7 @@ func actions() map[string]action {
 		"clients": {about: "The laptops enrolled for remote access",
 			data: clientList},
 
-		// Remote access (phase 4): only on the machine.
+		// Remote access: only on the machine.
 		"remote": {about: "Turn remote access for enrolled laptops on or off (port " + remotePort + ", private networks)", args: [][]string{onOffArgs},
 			local: true, native: remoteOnOff},
 		"client-invite": {about: "Make a one-time code (15 minutes) that enrols a laptop; turns remote access on", args: [][]string{nil, {"admin", "read"}},
@@ -248,8 +242,8 @@ func actions() map[string]action {
 	return m
 }
 
-// checkArgs: the count, each choice, and a checked word for the free ones (a checkpoint name,
-// an option name; an option's value is checked against its kind by setOption).
+// checkArgs checks the count, each choice, and a plain word for free arguments (setOption
+// checks an option's value).
 func checkArgs(name string, a action, args []string) error {
 	if len(args) != len(a.args) {
 		return fmt.Errorf("%s takes %d argument(s)", name, len(a.args))
@@ -308,9 +302,7 @@ func checkArgs(name string, a action, args []string) error {
 
 // --- halogen.env, written as the settings screen writes it --------------------------------
 
-// editEnv sets key=value (or comments the key out) as settings-tui's EnvFile does: the last
-// active line replaced and older ones commented, else the last commented line, else appended
-// under a marker.
+// editEnv sets key=value (or comments the key out) as settings-tui's EnvFile does.
 func editEnv(text, key, value string, remove bool) string {
 	lines := strings.Split(text, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
@@ -361,8 +353,7 @@ func editEnv(text, key, value string, remove bool) string {
 
 func sum(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 
-// setOption is the set and unset actions: the option must be one this system allows and the
-// value must pass its kind (option-kinds), as the settings screen requires.
+// setOption is the set and unset actions: an allowed option, and a value its kind accepts.
 func setOption(ctx context.Context, c Config, a []string) (string, error) {
 	key := a[0]
 	allowed := false
@@ -422,8 +413,7 @@ func readHalogenExact(ctx context.Context, c Config, path string) (string, error
 	return out.String(), nil
 }
 
-// writeHalogenFile replaces a file as halogen (`halos _write <file> <sha256 before>`), only if
-// it still holds what was read.
+// writeHalogenFile replaces a file as halogen, only if it still holds what was read.
 func writeHalogenFile(ctx context.Context, c Config, path, before, text string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -441,7 +431,7 @@ func writeHalogenFile(ctx context.Context, c Config, path, before, text string) 
 }
 
 // writeStep is `halos _write <file> <sha256>`, run as halogen: if the file still has that
-// hash, replace it with standard input (at most 1 MiB) through a new file beside it, mode 0640.
+// hash, replace it with stdin (at most 1 MiB), mode 0640.
 func writeStep(path, want string, in io.Reader) int {
 	if !filepath.IsAbs(path) {
 		return 2
@@ -514,13 +504,11 @@ type daemon struct {
 	idleTick time.Duration // how often the idle exit is looked at (10 s; tests shorten it)
 	logf     func(format string, a ...any)
 
-	// needLogin: a change on the local socket needs someone who logged in (a login uid) or
-	// the display's sign-in, and that only from halos-kiosk.service (fromKiosk). A root
-	// service with no login can't drive halosd. Tests leave it off.
+	// needLogin: a local change needs a login uid, or the display's sign-in from
+	// halos-kiosk.service, so a root service with no login can't drive halosd. Off in tests.
 	needLogin bool
 	fromKiosk func(pid int32) bool
-	// auditf writes one record to the audit log (AUDIT_USER_CMD), so the log names the admin
-	// behind each change; nil in tests.
+	// auditf writes one audit record naming the admin behind each change; nil in tests.
 	auditf func(msg string)
 }
 
@@ -631,8 +619,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	}
 	setupNow := false
 	if a.setup && !who.remote && (!d.needLogin || who.loginUID != "" || d.fromKiosk != nil && d.fromKiosk(who.pid)) {
-		// First-boot setup: no admin exists to sign in as yet. The action itself checks
-		// again, under the lock, that none exists.
+		// First-boot setup: no admin exists yet. The action checks again under the lock.
 		setupNow = true
 	}
 	if d.needLogin && !who.remote && who.user == "" && who.loginUID == "" && !setupNow {
@@ -666,8 +653,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		}
 		argv := a.argv(d.c, req.Args)
 		if d.needLogin && who.loginUID != "" {
-			// halos _as-login sets the command's login uid to the admin's, so the audit rule
-			// on halos (auid set) records it under the admin's name.
+			// Run with the admin's login uid, so the audit rules name the admin.
 			argv = append([]string{d.c.Self, "_as-login", who.loginUID}, argv...)
 		}
 		stdin := ""
@@ -681,11 +667,10 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 	return r
 }
 
-// runAction runs one command with no terminal (its own session), a plain environment, a time
-// limit, and its output (both streams) cut to printable text, at most 256 KiB. At the limit the
-// whole group gets SIGTERM, so the commands' own clean-ups put things back (Halogen
-// started again, a switch undone), and SIGKILL 30 s later. user (the caller's login name) is
-// SUDO_USER, which halos history records.
+// runAction runs one command in its own session with a plain environment, a time limit and
+// at most 256 KiB of cleaned output. At the limit the group gets SIGTERM, so the commands'
+// own clean-ups can put things back, then SIGKILL 30 s later. user becomes SUDO_USER, which
+// halos history records.
 func runAction(ctx context.Context, limit time.Duration, argv []string, user string) (string, int) {
 	return runActionIn(ctx, limit, argv, user, "")
 }
@@ -750,8 +735,7 @@ type peer struct {
 
 var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// peerUID gives the caller's uid and who logged in: halosd runs from systemd, so the audit
-// rule on halos (auid set) doesn't record what it runs for them.
+// peerUID gives the caller's uid and login uid.
 func peerUID(conn net.Conn) (uint32, peer, bool) {
 	var p peer
 	uc, ok := conn.(*net.UnixConn)
@@ -805,8 +789,7 @@ func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {
 	enc := json.NewEncoder(conn)
 	enc.SetEscapeHTML(false) // < > & stay one byte, so 256 KiB of output fits the client's line
 	for {
-		// A client that sends nothing for a minute is dropped, so a stuck one can't keep the
-		// daemon from its idle exit. An action's own time doesn't count: the deadline is reset.
+		// Drop a client silent for a minute, so it can't block the idle exit.
 		conn.SetReadDeadline(time.Now().Add(time.Minute))
 		if !sc.Scan() {
 			return
@@ -833,8 +816,7 @@ func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {
 	}
 }
 
-// listeners are systemd's sockets (LISTEN_FDS, named by LISTEN_FDNAMES): "local" from
-// halosd.socket, and "remote" from halosd-remote.socket while remote access is on.
+// listeners are systemd's sockets by name: "local" and, while remote access is on, "remote".
 func listeners() (local, remote net.Listener, err error) {
 	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
 		return nil, nil, errors.New("halos daemon runs from halosd.socket (systemd hands it the socket)")
@@ -872,8 +854,7 @@ func namedListeners(n int, fdnames string, fd func(int, string) *os.File) (local
 	return local, remote, nil
 }
 
-// serve answers on the local socket and, if given, the remote one, until ctx ends or it has
-// been idle that long.
+// serve answers on both sockets until ctx ends or it has been idle that long.
 func (d *daemon) serve(ctx context.Context, l net.Listener, idle time.Duration, remote ...net.Listener) error {
 	d.touch()
 	var ls []net.Listener
@@ -991,8 +972,7 @@ func call(ctx context.Context, sock string, req Request) (Response, error) {
 	}
 	defer conn.Close()
 	go func() { <-ctx.Done(); conn.Close() }()
-	// A refusal ("not allowed") comes before halosd reads anything, so a failed write is
-	// reported only when no answer can be read either.
+	// halosd may refuse before reading, so a failed write counts only if no answer comes.
 	werr := json.NewEncoder(conn).Encode(req)
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
