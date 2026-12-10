@@ -147,6 +147,13 @@ if [ "$rc" != 0 ] || grep -q 'restart halogen.service' "$work/log" || ! grep -qx
 fi
 apply '{"env_sha256":"'"$(envsum)"'"}'
 { [ "$rc" = 0 ] && grep -q 'Nothing to change' "$work/out"; } || fail "--apply with no change"
+# During first-boot setup a restart would wait for setup and the first download: none then.
+mkdir -p "$work/hstate"; : > "$work/hstate/setup-pending"
+apply '{"env_sha256":"'"$(envsum)"'","set":{"HALOGEN_CTX":"8192"},"restart":true}'
+rm -f "$work/hstate/setup-pending"
+if [ "$rc" != 0 ] || grep -q 'restart halogen.service' "$work/log" || ! grep -q 'when setup ends' "$work/out"; then
+  cat "$work/out" "$work/log" >&2; fail "--apply restarted Halogen during first-boot setup"
+fi
 rm -rf "$work/configs/profiles" "$work/configs/flash-checkpoint"; cp "$work/before-apply" "$work/configs/halogen.env"
 ok "--apply refuses a halogen.env changed meanwhile, a checkpoint not on disk and bad changes, writing nothing; it restarts only when asked"
 

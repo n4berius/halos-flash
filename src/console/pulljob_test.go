@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"strings"
 	"testing"
 )
@@ -71,5 +72,56 @@ func TestKindProblems(t *testing.T) {
 		if p := kindProblems(line + "\n"); len(p) == 0 {
 			t.Fatalf("%q passed", line)
 		}
+	}
+}
+
+func TestPullArgsOK(t *testing.T) {
+	good := []struct {
+		kind string
+		args []string
+	}{
+		{"flash", []string{"27b"}}, {"flash", []string{"someone/Repo", "--file", "x.hgn", "--keep-gguf"}},
+		{"flash", []string{"--as", "mine", "someone/Repo"}}, {"npu", []string{"LiquidAI/LFM3-1.7B", "--revision", "abc", "--qad"}},
+	}
+	for _, g := range good {
+		if !pullArgsOK(g.kind, g.args) {
+			t.Fatalf("%s %q refused", g.kind, g.args)
+		}
+	}
+	bad := []struct {
+		kind string
+		args []string
+	}{
+		{"flash", nil}, {"flash", []string{"--revison", "x", "a/b"}}, {"flash", []string{"a/b", "--as"}},
+		{"flash", []string{"a/b", "c/d"}}, {"npu", []string{"27b"}}, {"npu", []string{"a/b", "--keep-gguf"}},
+		{"npu", []string{"a/b", "--file", "x"}}, {"flash", []string{"a/b", "--qad"}}, {"flash", []string{"a/b", "--as", "--keep-gguf"}},
+	}
+	for _, b := range bad {
+		if pullArgsOK(b.kind, b.args) {
+			t.Fatalf("%s %q accepted", b.kind, b.args)
+		}
+	}
+	if j := (pullJob{Args: []string{"--revision", "abc", "owner/repo"}}); j.target() != "owner/repo" {
+		t.Fatalf("target skips a flag's value: %q", j.target())
+	}
+}
+
+func TestReadLongLine(t *testing.T) {
+	in := "short\n" + strings.Repeat("x", 300) + "\nafter\nlast"
+	rd := bufio.NewReaderSize(strings.NewReader(in), 16)
+	var got []string
+	for {
+		b, err := readLongLine(rd, 100)
+		if err != nil {
+			break
+		}
+		if b == nil {
+			got = append(got, "<skipped>")
+			continue
+		}
+		got = append(got, string(b))
+	}
+	if strings.Join(got, ",") != "short,<skipped>,after,last" {
+		t.Fatalf("lines: %q", got)
 	}
 }

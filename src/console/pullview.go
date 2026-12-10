@@ -134,6 +134,8 @@ func pullState(p pullStatus) string {
 		return "starting"
 	case "failed":
 		return fmt.Sprintf("failed (%d)", p.Exit)
+	case "unknown":
+		return "not known now (halogen's service manager didn't answer)"
 	}
 	return p.State
 }
@@ -159,7 +161,7 @@ func pullNote(r *flashRow, p *pullStatus) {
 	}
 	r.job = p
 	switch p.State {
-	case "running":
+	case "running", "unknown":
 		r.status = "pulling"
 		r.note = "downloading in the background (" + pullState(*p) + "); Halogen keeps serving. x stops it."
 	case "stopping":
@@ -167,7 +169,7 @@ func pullNote(r *flashRow, p *pullStatus) {
 		r.note = "the download is stopping"
 	case "done":
 		r.status = "checking"
-		r.note = "downloaded; reading the checkpoints again"
+		r.note = "its last download finished; if this line stays, it was removed since: Enter downloads it again"
 	default:
 		last := ""
 		if len(p.Lines) > 0 {

@@ -316,7 +316,11 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bo
 	if failed {
 		fmt.Fprintln(r.err, "Some changes weren't made (above).")
 	}
-	if restart {
+	if restart && r.ownerTest("-e", r.eng.state+"/setup-pending") {
+		// First-boot setup: a restart now would wait for setup's end, then for the whole first
+		// download, and hold halosd all that time. Setup starts Halogen when it ends.
+		r.say("Saved. Halogen starts with these settings when setup ends.")
+	} else if restart {
 		r.startHalogen("restart")
 		r.say("Halogen is starting with the new settings; follow it with: sudo halos logs")
 		r.say("Models not on disk yet are downloaded first (sudo halos fetch-logs).")

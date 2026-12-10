@@ -165,8 +165,8 @@ sudo halos pulls stop <job>          # stop one; what it downloaded is kept for 
 ```
 
 halOS checks each file of a download as before. A checkpoint is not used until you choose it.
-halOS keeps the list of downloads until the machine restarts. A restart stops a download that
-runs. Start it again: it continues with the files that are on the disk. A download stops after one
+halOS keeps an ended download in the list for one day. A restart of the machine clears the list
+and stops a download that runs. Start it again: it continues with the files that are on the disk. A download stops after one
 day.
 
 ## Where things are

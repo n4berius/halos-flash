@@ -85,13 +85,22 @@ type pullStatus struct {
 func (j pullJob) unit() string { return "halos-pull-" + j.ID + ".service" }
 
 func (j pullJob) target() string {
-	for _, a := range j.Args {
+	for i := 0; i < len(j.Args); i++ {
+		a := j.Args[i]
+		if pullValueFlag[a] {
+			i++ // its value
+			continue
+		}
 		if !strings.HasPrefix(a, "-") {
 			return a
 		}
 	}
 	return ""
 }
+
+// The helpers' flags that take a value (flash-checkpoint pull, model-pull), and those that don't.
+var pullValueFlag = map[string]bool{"--revision": true, "--as": true, "--file": true}
+var pullBareFlag = map[string]bool{"--keep-gguf": true, "--qad": true}
 
 // command is how the job was started, for the notes halos prints.
 func (j pullJob) command() string {
@@ -102,7 +111,9 @@ func (j pullJob) command() string {
 	return "sudo halos " + what + " " + strings.Join(j.Args, " ")
 }
 
-func (s pullStatus) ended() bool { return s.State != "running" && s.State != "stopping" }
+func (s pullStatus) ended() bool {
+	return s.State != "running" && s.State != "stopping" && s.State != "unknown"
+}
 
 func (r *osRun) pullsDir() string { return r.lockDir + "/pulls" }
 
@@ -169,7 +180,7 @@ func (r *osRun) pullJob(id string) (pullJob, bool) {
 // unitState asks halogen's service manager about a job's unit: its state, and the exit status
 // once it ended.
 func (r *osRun) pullUnitState(j pullJob) (state string, exit int) {
-	out, _ := r.manager("show", j.unit(), "--property=LoadState,ActiveState,SubState,Result,ExecMainStatus").Output()
+	out, err := r.manager("show", j.unit(), "--property=LoadState,ActiveState,SubState,Result,ExecMainStatus").Output()
 	p := map[string]string{}
 	for _, l := range strings.Split(string(out), "\n") {
 		if k, v, ok := strings.Cut(l, "="); ok {
@@ -178,7 +189,11 @@ func (r *osRun) pullUnitState(j pullJob) (state string, exit int) {
 	}
 	exit, _ = strconv.Atoi(p["ExecMainStatus"])
 	switch {
-	case p["LoadState"] == "" || p["LoadState"] == "not-found":
+	case err != nil || p["LoadState"] == "":
+		// The manager didn't answer (a unit it doesn't know still gets LoadState=not-found):
+		// not known, and not ended.
+		return "unknown", 0
+	case p["LoadState"] == "not-found":
 		if j.Stopped {
 			return "stopped", 0
 		}
@@ -212,14 +227,20 @@ func (r *osRun) pullOutput(j pullJob, cursor string) ([]string, string) {
 		return nil, cursor
 	}
 	var lines []string
-	sc := bufio.NewScanner(io.LimitReader(pr, pullOutLimit))
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
+	rd := bufio.NewReaderSize(io.LimitReader(pr, pullOutLimit), 64<<10)
+	for {
+		raw, err := readLongLine(rd, 4<<20) // a line past the cap is skipped, not the rest
+		if err != nil {
+			break
+		}
+		if raw == nil {
+			continue
+		}
 		var e struct {
 			Cursor  string `json:"__CURSOR"`
 			Message any    `json:"MESSAGE"`
 		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
+		if json.Unmarshal(raw, &e) != nil {
 			continue
 		}
 		if e.Cursor != "" {
@@ -247,6 +268,37 @@ func (r *osRun) pullOutput(j pullJob, cursor string) ([]string, string) {
 	return lines, cursor
 }
 
+// readLongLine reads one line; a line longer than max comes back nil (skipped). err only at
+// the end of the input.
+func readLongLine(rd *bufio.Reader, max int) ([]byte, error) {
+	var b []byte
+	over := false
+	for {
+		part, isPrefix, err := rd.ReadLine()
+		if err != nil {
+			if len(b) > 0 && !over {
+				return b, nil
+			}
+			return nil, err
+		}
+		if !over {
+			b = append(b, part...)
+			if len(b) > max {
+				over, b = true, nil
+			}
+		}
+		if !isPrefix {
+			if over {
+				return nil, nil
+			}
+			if b == nil {
+				b = []byte{}
+			}
+			return b, nil
+		}
+	}
+}
+
 // pullStatusOf is a job's state with what its output says.
 func (r *osRun) pullStatusOf(j pullJob, lines []string) pullStatus {
 	s := pullStatus{pullJob: j, Target: j.target()}
@@ -262,7 +314,7 @@ func (r *osRun) pullStatusOf(j pullJob, lines []string) pullStatus {
 		if m := soFarRe.FindStringSubmatch(l); m != nil {
 			s.SoFar = m[1]
 		}
-		if v, ok := strings.CutPrefix(l, key+"="); ok && (plainName.MatchString(v) || modelPath.MatchString(v)) {
+		if v, ok := strings.CutPrefix(l, key+"="); ok && (j.Kind == "flash" && plainName.MatchString(v) || j.Kind == "npu" && modelPath.MatchString(v)) {
 			s.Result = v
 		}
 	}
@@ -292,9 +344,15 @@ func (r *osRun) pullStatuses() []pullStatus {
 		s := r.pullStatusOf(j, lines)
 		if s.ended() {
 			if j.Ended == 0 {
-				j.Ended = now
-				s.Ended = now
-				r.writePullJob(j)
+				if fresh, ok := r.pullJob(j.ID); ok { // a stop may have been written meanwhile
+					j = fresh
+					s = r.pullStatusOf(j, lines)
+				}
+				if j.Ended == 0 && s.ended() {
+					j.Ended = now
+					s.Ended = now
+					r.writePullJob(j)
+				}
 			}
 			if now-j.Ended > int64(pullKeep/time.Second) {
 				r.forgetPull(j)
@@ -406,10 +464,24 @@ func (r *osRun) followPullWith(j pullJob, sigs chan os.Signal) (pullStatus, []st
 			return detached(s)
 		default:
 		}
-		if st != "running" && st != "stopping" {
-			lines, _ := r.pullOutput(j, cursor) // what came between the read and the end
-			r.showPullLines(lines)
-			all = append(all, lines...)
+		if st != "running" && st != "stopping" && st != "unknown" {
+			// What came between the read and the end. journald reads the unit's output on its
+			// own time, so the last lines (name=, path=) may come a moment after the exit.
+			exec.Command("journalctl", "--sync").Run()
+			key := "name="
+			if j.Kind == "npu" {
+				key = "path="
+			}
+			for try := 0; ; try++ {
+				lines, cur := r.pullOutput(j, cursor)
+				cursor = cur
+				r.showPullLines(lines)
+				all = append(all, lines...)
+				if st != "done" || try >= 10 || hasPrefixLine(all, key) {
+					break
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
 			if fresh, ok := r.pullJob(j.ID); ok {
 				j = fresh
 			}
@@ -421,6 +493,37 @@ func (r *osRun) followPullWith(j pullJob, sigs chan os.Signal) (pullStatus, []st
 		case <-time.After(nap):
 		}
 	}
+}
+
+func hasPrefixLine(lines []string, prefix string) bool {
+	for _, l := range lines {
+		if strings.HasPrefix(l, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// pullArgsOK: one target and only the helper's own flags, each with its value, so a typo is
+// a usage error here, not a background job that only prints its usage.
+func pullArgsOK(kind string, args []string) bool {
+	target := ""
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case pullValueFlag[a]:
+			if a == "--file" && kind != "flash" || i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
+				return false
+			}
+			i++
+		case a == "--keep-gguf" && kind == "flash", a == "--qad" && kind == "npu":
+		case strings.HasPrefix(a, "-") || target != "":
+			return false
+		default:
+			target = a
+		}
+	}
+	return hfRepoRe.MatchString(target) || kind == "flash" && plainName.MatchString(target)
 }
 
 // showPullLines prints a job's lines for people: name=, path= and fast=1 are for halos.
@@ -513,7 +616,7 @@ func (r *osRun) pullsList(asJSON bool) {
 
 // pullStop stops a running job, after asking unless --yes.
 func (r *osRun) pullStop(j pullJob) {
-	if st, _ := r.pullUnitState(j); st != "running" && st != "stopping" {
+	if st, _ := r.pullUnitState(j); st != "running" && st != "stopping" && st != "unknown" {
 		r.say("Job %s isn't running (%s).", j.ID, st)
 		return
 	}
@@ -555,6 +658,12 @@ func pullArgs(words []string) (args []string, detach bool) {
 // runPull starts a job and, unless detached, follows it. ok: it ended and succeeded; the output
 // comes back for what follows (name=, path=, fast=1, qad=1).
 func (r *osRun) runPull(kind string, args []string, detach bool) (s pullStatus, out string, ok bool) {
+	if !pullArgsOK(kind, args) {
+		if kind == "npu" {
+			r.usage(2, "usage: halos model pull <hf-repo, such as LiquidAI/LFM3-1.7B> [--revision <rev>] [--as <name>] [--qad] [--detach]")
+		}
+		r.usage(2, "usage: halos flash pull <hf-repo>|27b|35b-a3b|<listed name> [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] [--detach]")
+	}
 	var sigs chan os.Signal
 	if !detach {
 		sigs = pullSigs()

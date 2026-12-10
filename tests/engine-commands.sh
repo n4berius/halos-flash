@@ -537,6 +537,12 @@ for bad in "follow ../x" "stop 1234" "bogus" "follow"; do
   read -ra words <<< "$bad"
   rc=0; "$ctl" pulls "${words[@]}" > /dev/null 2>&1 || rc=$?; [ "$rc" = 2 ] || { echo "pulls $bad wasn't refused with the usage ($rc)" >&2; exit 1; }
 done
+# A typo or a missing repository is a usage error at once, not a background job.
+for bad in "" "--revison x a/b" "a/b --as" "a/b c/d"; do
+  read -ra words <<< "$bad"; : > "$work/log"
+  rc=0; "$ctl" flash pull "${words[@]}" > /dev/null 2>&1 || rc=$?
+  { [ "$rc" = 2 ] && ! grep -q 'halos-pull-' "$work/log"; } || { echo "flash pull $bad: exit $rc, or a job started" >&2; exit 1; }
+done
 rc=0; "$ctl" pulls follow 0123abcd > "$work/out" 2>&1 || rc=$?; { [ "$rc" = 1 ] && grep -q 'No download job 0123abcd' "$work/out"; } || { cat "$work/out" >&2; exit 1; }
 # A record older than a day that has ended is forgotten, unit and all.
 f="$work/locks/pulls/$id.json"; jq -c '.ended = 1' "$f" > "$f.new" && mv "$f.new" "$f"
