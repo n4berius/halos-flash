@@ -18,9 +18,10 @@ it promotes.
   The host name and time zone steps work again where hostnamed or timedated refuse the change
   ("Not allowed to update /etc/hostname", "Access denied"): halos then writes `/etc/hostname` or
   the `/etc/localtime` link itself and says so. The selected tab and the gauges are readable on
-  the machine's own display (reverse video, plain lines instead of a dot pattern). irqbalance is
-  no longer in the image: on Strix Halo it only filled the warnings log with "Cannot change IRQ
-  affinity: Permission denied" at every boot.
+  the machine's own display (reverse video, plain lines instead of a dot pattern). irqbalance stays,
+  but no longer fills the warnings log with "Cannot change IRQ N affinity: Permission denied" at
+  every boot: those are interrupts the kernel places itself (their setting is read-only), and
+  irqbalance now skips them. A new selftest line `irqbalance` says how many it balances.
 - Live-test fixes for the console and the laptop client (#256): `halos remote <host> api-key`
   with no `on`/`off` no longer crashes, and a word an action doesn't take (`api-key status`) is
   refused before anything is asked. The Logs screen no longer shows Halogen's `INFO:` lines and

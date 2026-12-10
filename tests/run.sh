@@ -17,6 +17,7 @@ tests/build-helpers.sh
 tests/build-base.sh
 tests/first-boot.sh
 tests/fstab.sh
+tests/irqbalance-bans.sh
 tests/prepare.sh
 tests/engine-commands.sh
 tests/settings.sh

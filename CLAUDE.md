@@ -500,9 +500,18 @@ name, but allows saying halOS runs Halogen.
   sets it) the selected tab is reverse video (bold black on the accent was dark grey on blue),
   a bar's empty part `─` in the dim colour (`░` is a dot pattern in the console font, the border
   grey is black in 16 colours), corners square and the pointer `>`; tests force `vt = false`.
-  irqbalance is removed from the image: on freyja every affinity write failed ("Permission
-  denied", ~30 IRQs then "unmanaged"), cause not established; unmeasured, put back if a bench
-  shows a difference. Logs: a container's stderr (`CONTAINER_NAME`, or a `970/` unit) reaches the
+  irqbalance stays (owner): on freyja it failed on 32 IRQs at start ("Permission denied", then
+  "now unmanaged"): kernel-managed interrupts (one per CPU thread), whose `smp_affinity` the
+  kernel creates 0444 (`irq_can_set_affinity_usr`), and Fedora's unit (`CapabilityBoundingSet=
+  CAP_SETPCAP`, `PrivateUsers`) has no DAC override; not halOS's hardening, stock Fedora 1.9.5 does
+  the same (upstream 2804ba1, unreleased, made it a debug line). `irqbalance.service.d/10-halos.conf`:
+  `ExecStartPre=-+/usr/libexec/halos/irqbalance-bans` (root) writes `/run/halos-irqbalance.env`,
+  `HALOS_IRQ_BANS="--banirq=<n> ..."` for every IRQ whose file has no owner-write bit (the mode, not
+  `access()`), read by `EnvironmentFile=-` and put on ExecStart (Fedora's `irqbalance.env` empties
+  `IRQBALANCE_ARGS`); not `--policyscript`: Fedora's policy lets `irqbalance_t` run no shell and only
+  scripts under `/usr/libexec/irqbalance` (`irqbalance_unconfined_script_exec_t`). A managed IRQ that
+  appears after irqbalance started isn't banned (the selftest WARNs then). `tests/irqbalance-bans.sh`. Selftest `irqbalance` (counts both kinds, WARNs on a
+  `Cannot change IRQ` since it started). Logs: a container's stderr (`CONTAINER_NAME`, or a `970/` unit) reaches the
   journal at priority 3 whatever it says, so `stderrLevel` takes the line's own level word
   (INFO/DEBUG 6, WARN 4, ERROR/Traceback/failed 3, else 6) and Warnings drops what it lowered. `isPoll` (sources.go) leaves the collector's own polls out of the console's log views and `halos api logs` (a `970/` unit, `GET|HEAD /cache|/metrics|/health` answered 2xx: every client comes from the same bridge address, so only the path tells them apart; `/v1/models` stays, real clients ask it).
   `halos remote`/`halos do` run `checkArgs` before asking (a bare `api-key` crashed `effect`).

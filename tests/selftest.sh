@@ -44,7 +44,7 @@ f getenforce 'echo "${FAKE_SELINUX:-Enforcing}"'
 # fail2ban: both jails loaded and two addresses shut out, unless FAKE_F2B says otherwise.
 f fail2ban-client 'case "$1" in status) printf "Status\n|- Number of jail:\t2\n\`- Jail list:\t%s\n" "${FAKE_F2B:-halos-api, sshd}" ;;
   banned) echo "[{\"sshd\": [\"203.0.113.9\", \"2001:db8::7\"]}, {\"halos-api\": []}]" ;; esac'
-f journalctl 'case "$*" in *nut-monitor*) echo "journalctl $*" >> "$FAKE/journalctl.log"; [ -z "${FAKE_UPS_J:-}" ] || echo "$FAKE_UPS_J" ;; *--grep*) echo "journalctl $*" >> "$FAKE/journalctl.log"; printf "%s\n" "${FAKE_DRAFT-halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn (HALOGEN_CK_OVERLAY=none keeps the built-in head)}" ;; *--disk-usage*) echo "Archived and active journals take up 1.2G in the file system." ;; *) cat "$FAKE/kernel.log" 2>/dev/null ;; esac; true'
+f journalctl 'case "$*" in *irqbalance*) [ -z "${FAKE_IRQ_J:-}" ] || echo "$FAKE_IRQ_J" ;; *nut-monitor*) echo "journalctl $*" >> "$FAKE/journalctl.log"; [ -z "${FAKE_UPS_J:-}" ] || echo "$FAKE_UPS_J" ;; *--grep*) echo "journalctl $*" >> "$FAKE/journalctl.log"; printf "%s\n" "${FAKE_DRAFT-halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn (HALOGEN_CK_OVERLAY=none keeps the built-in head)}" ;; *--disk-usage*) echo "Archived and active journals take up 1.2G in the file system." ;; *) cat "$FAKE/kernel.log" 2>/dev/null ;; esac; true'
 # firewalld's running rules: strict about DNAT'd ports unless FAKE_FW_LAX is set.
 f nft '[ -n "${FAKE_FW_LAX:-}" ] || { [ "$*" = "list chain inet firewalld filter_INPUT_dnat" ] && echo "    reject with icmpx admin-prohibited"; }; true'
 # auditd's loaded rules: halOS's watches unless FAKE_AUDIT says otherwise.
@@ -66,6 +66,7 @@ f tang-unlock 'case "$1" in status) echo "${FAKE_TANG:-off}" ;; thumbprints) cas
 f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
 f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOLLOWS:-ghcr.io/n4berius/halos-flash:stable}\",\"signature\":\"${FAKE_SIG:-containerPolicy}\"}}}" ;; *) echo "Booted image: ghcr.io/n4berius/halos-flash:9.9.9" ;; esac'
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
+  *"is-active irqbalance"*) echo "${FAKE_IRQ_ST:-active}" ;; *"ActiveEnterTimestamp irqbalance"*) echo "@1700000600" ;;
   *"is-active firewalld"*) echo active ;; *"is-active fail2ban"*) echo "${FAKE_F2B_STATE:-active}" ;; *"is-enabled fail2ban"*) echo "${FAKE_F2B_ENABLED:-enabled}" ;;
   *"is-active halos-search"*) echo "${FAKE_SSTATE:-active}" ;;
   *"IPIngressBytes --value nut-monitor"*) echo "${FAKE_UPS_IPIN-512}" ;; *"IPAddressDeny --value nut-monitor"*) echo "0.0.0.0/0 ::/0" ;;
@@ -109,6 +110,10 @@ export HALOS_CONTAINER_CHECK="$fake/container-check"
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api.sock"; chmod 600 "$work/api.sock"
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$work/api-open.sock"; chmod 666 "$work/api-open.sock"
 export HALOS_API_SOCK="$work/api.sock" HALOS_BOOT="$work/boot" HALOS_LOCKDOWN_FLAG="$work/lockdown"
+f irqbalance 'true'
+for n in 24 25 88; do mkdir -p "$work/procirq/$n"; : > "$work/procirq/$n/smp_affinity"; done
+chmod 0644 "$work/procirq/24/smp_affinity" "$work/procirq/25/smp_affinity"; chmod 0444 "$work/procirq/88/smp_affinity"
+export HALOS_PROC_IRQ="$work/procirq"
 export HALOS_ENGINE_SNAPSHOT="$work/snapshot.json"; echo '{}' > "$HALOS_ENGINE_SNAPSHOT"
 export HALOS_HISTORY_DIR="$work/history"; mkdir -p "$HALOS_HISTORY_DIR" "$work/history-empty" "$work/history-link"
 : > "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv"; ln -s "$HALOS_HISTORY_DIR/raw-$(date -u +%F).csv" "$work/history-link/raw-$(date -u +%F).csv"
@@ -164,6 +169,11 @@ done
 expect '^Summary: [0-9]+ passed, 0 warnings, 0 failed'
 expect 'serving: halogen-qwen3.8-flash-next qwen3.5-2b'
 expect '^INFO records: off'
+# irqbalance: interrupts it may move (owner-writable smp_affinity) and the kernel's own (read-only).
+expect '^PASS irqbalance: balances 2 interrupt\(s\); 1 the kernel places itself'
+FAKE_IRQ_J='Cannot change IRQ 24 affinity: Permission denied' "$selftest" > "$work/out" 2>&1 || true
+expect '^WARN irqbalance: running, but it failed to move an interrupt \(Cannot change IRQ 24'
+FAKE_IRQ_ST=failed "$selftest" > "$work/out" 2>&1 || true; expect '^WARN irqbalance: failed: interrupts stay'
 # fail2ban: on with both jails; a missing jail, a service that is on but down, and off.
 expect '^PASS fail2ban: on for SSH logins and API keys; 2 address\(es\) shut out now'
 if grep -q '203.0.113.9' "$work/out"; then echo "the selftest printed a shut-out address" >&2; exit 1; fi
