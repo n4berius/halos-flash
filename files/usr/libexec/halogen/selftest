@@ -755,14 +755,18 @@ elif [ -z "$flash" ] || [ "$flash" = auto ]; then
   rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
   ck="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' <<< "$rendered" | tail -n 1 | tr -cd 'A-Za-z0-9._/-')"
   why="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*Flash model needs' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
+  # The official checkpoint (its own folder since #259): memory may have wanted the 27B and
+  # render-config fell back; its last reason says why.
+  official_ck() {
+    last="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
+    if [ -n "$last" ]; then say WARN flash "chosen by memory, but Halogen serves the official one: $last"
+    elif [ -n "$why" ]; then say WARN flash "chosen by memory: $why"
+    else say INFO flash "serving the official Flash checkpoint"; fi
+  }
   case "$ck" in
-    /models/flash/qwen3.8-flash-next/*) say INFO flash "serving the official Flash checkpoint" ;;
+    /models/flash/qwen3.8-flash-next/*) official_ck ;;
     /models/flash/*/*) ck="${ck#/models/flash/}"; say INFO flash "chosen by memory: serving ${ck%%/*}${why:+ ($why)}" ;;
-    *) # Memory wanted the 27B but render-config fell back: its last reason says why.
-       last="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
-       if [ -n "$last" ]; then say WARN flash "chosen by memory, but Halogen serves the official one: $last"
-       elif [ -n "$why" ]; then say WARN flash "chosen by memory: $why"
-       else say INFO flash "serving the official Flash checkpoint"; fi ;;
+    *) official_ck ;;
   esac
 else
   from="$(as_owner sed -n 's/^repo=//p' "$models/flash/$flash/halos.info" | tail -n 1 | tr -cd '[:print:]' | cut -c1-100)"
