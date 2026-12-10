@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- First-boot setup (#PR): if the machine stops during setup (a power failure), setup continues
+- First-boot setup (#264): if the machine stops during setup (a power failure), setup continues
   at the next start after you sign in, so the recovery passphrase is never left unset. The
   installer asks "Encrypt the disk?" also without a TPM (then the disk asks for its passphrase
   at each boot). The boot menu password is now a recommended step that you can skip, and setup
