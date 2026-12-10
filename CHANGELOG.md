@@ -11,7 +11,7 @@ it promotes.
 ## Unreleased
 
 - Your own Flash checkpoint saved under the name `qwen3.8-flash-next` is no longer deleted when
-  the official files move into that folder (#PR): it is renamed `qwen3.8-flash-next-own` with all
+  the official files move into that folder (#262): it is renamed `qwen3.8-flash-next-own` with all
   its files, and your choice of checkpoint and its draft head go with it. A folder of unknown
   origin at that name is hash-checked before Halogen uses it.
 - The console's Settings screen can change the model again, as the old settings screen did
