@@ -1,12 +1,10 @@
 package main
 
-// halOS's own API certificates (phase 4: the laptop client over mTLS, owner's choice). halosd
-// keeps, in /var/lib/halos/api (root, 0700): an authority (ca.key, ca.crt) made on this machine,
-// the gateway's server certificate (server.key, server.crt, for the fixed name halos-api: clients
-// pin the authority, not a host name), the enrolled clients (clients.json) and open invitations
-// (invites.json). A laptop enrols with a one-time code shown on the console: it sends a CSR with
-// an HMAC of it under the code, and checks the answer's HMAC, so a machine in the middle, which
-// doesn't know the code, can neither swap the CSR nor pass off its own authority.
+// halOS's own API certificates for laptops over mTLS. halosd keeps in /var/lib/halos/api (root,
+// 0700) a local authority, a server certificate for the fixed name halos-api (clients pin the
+// authority, not a host name), the enrolled clients and open invitations. A laptop enrols with a
+// one-time code: both sides HMAC their messages with it, so a machine in the middle can neither
+// swap the CSR nor pass off its own authority.
 
 import (
 	"crypto/ecdsa"
@@ -136,9 +134,8 @@ func newKey() (*ecdsa.PrivateKey, []byte, error) {
 	return k, pemBlock("PRIVATE KEY", der), err
 }
 
-// ensurePKI makes the folder, the authority and the server certificate when missing, and a new
-// server certificate within 30 days of its end. It never replaces the authority: enrolled
-// laptops pin it.
+// ensurePKI makes what is missing and renews the server certificate within 30 days of its end.
+// It never replaces the authority, which laptops pin.
 func ensurePKI(dir string, now time.Time) error {
 	pkiMu.Lock()
 	defer pkiMu.Unlock()
@@ -273,9 +270,8 @@ func clientFor(dir, serial, name string, now time.Time) (Client, bool) {
 	return Client{}, false
 }
 
-// newInvite makes a one-time code for a laptop called name; it replaces an open one of the
-// same name. The code is 24 characters of base32 in groups of four: the first group names the
-// invitation, the rest (100 bits) is the secret.
+// newInvite makes a one-time code for a laptop, replacing an open one of the same name. Of its
+// 24 base32 characters the first four name the invitation and the rest (100 bits) are the secret.
 func newInvite(dir, name, role, by string, now time.Time) (string, error) {
 	return newInviteFor(dir, name, role, by, "", now)
 }
@@ -327,8 +323,8 @@ func newInviteFor(dir, name, role, by, account string, now time.Time) (string, e
 	return strings.Join(g, "-"), nil
 }
 
-// normCode drops dashes and spaces and takes the characters people type for base32's
-// letters (it has no 0, 1 or 8), so a typo doesn't use up one of the three tries.
+// normCode drops dashes and spaces and maps look-alike characters (base32 has no 0, 1 or 8), so
+// a typo doesn't use up one of the three tries.
 func normCode(code string) string {
 	return strings.NewReplacer("-", "", " ", "", "0", "O", "1", "I", "8", "B").Replace(strings.ToUpper(code))
 }

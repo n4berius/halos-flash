@@ -1,11 +1,8 @@
 //go:build !halosclient
 
-// halos: halOS's console. `sudo halos console` shows the machine at a glance (Halogen, the
-// system, halOS's release and storage), the journal and the selftest, in one full-screen view.
-// It reads the machine itself (bootc, systemd, halOS's files, halos-engine's numbers, the journal, /proc
-// and /sys), so it needs root; the selftest runs as `halos selftest`. Changes from its
-// Settings screen go, after a question, to halosd (`halos daemon`, daemon.go), which runs a fixed
-// list of them.
+// halos: halOS's console. `sudo halos console` shows the machine, the journal and the selftest
+// in one full-screen view. It reads the machine directly, so it needs root. Changes from its
+// Settings screen go to halosd (daemon.go), which runs a fixed list of actions.
 package main
 
 import (

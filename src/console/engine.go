@@ -36,10 +36,8 @@ func share(part, whole float64, n int) int {
 	return clamp(int(math.Ceil(part/whole*float64(n)-0.5)), 1, n)
 }
 
-// matrixBody draws the slots, the KV pool as a grid of cells (used, reserved beyond that,
-// free), its regions (decoding or held between turns) and the prompt cache's entries.
-// Halogen reports totals, not where each request sits, so the grid shows how full the pool
-// is, not a map of positions.
+// matrixBody draws the slots, the KV pool, its regions and the prompt cache's entries. Halogen
+// reports only totals, so the pool grid shows how full it is, not where requests sit.
 func (m *model) matrixBody(w, poolRows int) string {
 	const lw = 9
 	s, in, c := m.snap.Latest, m.snap.Info, m.snap.Cache
@@ -412,8 +410,7 @@ func (m *model) engineHeader() string {
 	return cut(strings.Join(parts, sDim.Render("  ·  ")), m.w)
 }
 
-// viewEngine draws the whole screen and shows the h lines from the scroll offset: a small
-// window scrolls (↑↓ PgUp PgDn) instead of losing the panels at the bottom.
+// viewEngine draws the screen and scrolls it in a small window.
 func (m *model) viewEngine(h int) string { return m.scrolled(m.engineAll(h), h) }
 
 // scrolled shows the h lines of s from the screen's scroll offset (kept within the text).
@@ -452,8 +449,7 @@ func (m *model) engineAll(h int) string {
 			panel("Prompt cache", m.cacheBody(m.w-4), m.w, 0), panel("NPU", m.npuBody(m.w-4), m.w, 0))
 	}
 	out := lipgloss.JoinVertical(lipgloss.Left, head, live, mid)
-	// Events take what is left, at least their own lines (up to 10): in a small window the
-	// screen scrolls to them.
+	// Events take what is left, at least their own lines (up to 10).
 	{
 		left := h - lipgloss.Height(out)
 		eh := max(3, min(len(m.snap.Events), 10)+2)

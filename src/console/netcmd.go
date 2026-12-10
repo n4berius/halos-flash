@@ -1,7 +1,6 @@
 package main
 
-// fail2ban and ups, ported from the old bash script (group 2 of the Go rewrite; oscmd.go has
-// the frame).
+// fail2ban and ups, ported from the old bash tool (oscmd.go has the frame).
 
 import (
 	"context"
@@ -18,8 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// asciiText keeps printable ASCII, tabs and line ends (fail2ban's and NUT's words come from the
-// network), as `LC_ALL=C tr -cd '[:print:]\n\t'` did.
+// asciiText keeps printable ASCII, tabs and line ends, since fail2ban's and NUT's words come
+// from the network.
 func asciiText(b []byte) string {
 	return strings.Map(func(c rune) rune {
 		if c == '\n' || c == '\t' || (c >= 0x20 && c < 0x7f) {
@@ -68,8 +67,8 @@ func lineAfter(text, label string) string {
 	return ""
 }
 
-// fail2ban (#92) shuts out, through the firewall, addresses that keep failing SSH logins or
-// sending a wrong API key. The service only: its settings are in /etc/fail2ban/jail.d.
+// fail2ban (#92) bans addresses that keep failing SSH logins or API keys. Only the service is
+// switched; its settings are in /etc/fail2ban/jail.d.
 func (r *osRun) fail2banCmd(words []string) {
 	if r.reboot || r.yes || r.check || r.skip || r.to != "" {
 		r.die("fail2ban takes no options")
@@ -146,8 +145,7 @@ func (r *osRun) fail2banCmd(words []string) {
 			r.die("fail2ban didn't stop: sudo systemctl status %s", unit)
 		}
 		r.record("fail2ban", "on", "off")
-		// fail2ban removes its nftables table (f2b-table) as it stops. If it was ended before it
-		// got there, the table and its bans would stay: remove it here, so off means off.
+		// A fail2ban killed before it removed its nftables table leaves the bans: remove them.
 		if tableLeft() && !dropTable() {
 			r.say("fail2ban off, and it stays off after reboots. Its firewall table is still there; remove it with: sudo nft delete table inet f2b-table")
 		} else {
@@ -157,8 +155,7 @@ func (r *osRun) fail2banCmd(words []string) {
 		if len(words) != 2 {
 			r.die("fail2ban unban <address>")
 		}
-		// An IPv4 or IPv6 address, nothing else reaches fail2ban-client. (Hex letters alone, such
-		// as "ab", would be looked up as a name.)
+		// Only an IP address reaches fail2ban-client ("ab" alone would be looked up as a name).
 		a := words[1]
 		if !ipv4Re.MatchString(a) && !(ipv6ish.MatchString(a) && strings.Contains(a, ":")) {
 			r.die("that isn't an address: %s", keepPrintable(a))
@@ -193,9 +190,8 @@ func keepPrintable(s string) string {
 
 // --- ups --------------------------------------------------------------------------------------
 
-// A UPS shared by a NUT server on the network (Network UPS Tools): upsmon watches it as a
-// secondary and powers this machine off when the server says so. The password stays in
-// /etc/ups/upsmon.conf (root and upsmon's own user only), never in a log or the history.
+// upsCmd: a UPS shared by a NUT server; upsmon watches it as a secondary and powers off when
+// told. The password stays in /etc/ups/upsmon.conf, never in a log or the history.
 func (r *osRun) upsCmd(words []string) {
 	if r.reboot || r.check || r.skip || r.to != "" {
 		r.die("ups takes --user and --yes only")
@@ -205,8 +201,8 @@ func (r *osRun) upsCmd(words []string) {
 		out, err := exec.Command(r.upsHelper, args...).Output()
 		return string(out), err
 	}
-	// nut-monitor's own [Install] is WantedBy=nut.target, which nothing starts unless it is
-	// enabled too (its preset comes with NUT's server package): both, or upsmon is gone after a reboot.
+	// nut-monitor is WantedBy=nut.target, which nothing enables without NUT's server package:
+	// enable both, or upsmon is gone after a reboot.
 	on := func() bool {
 		return unitState("is-enabled", unit) == "enabled" && unitState("is-enabled", "nut.target") == "enabled"
 	}
@@ -275,7 +271,7 @@ func (r *osRun) upsCmd(words []string) {
 		if _, err := exec.LookPath("upsmon"); err != nil {
 			r.die("this image has no NUT client (upsmon); halos upgrade first")
 		}
-		// No core file of this process (it holds the password from here on) for systemd-coredump.
+		// No core file: this process holds the password from here on.
 		unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
 		var pw string
 		if r.terminal() {
@@ -356,10 +352,8 @@ func (r *osRun) upsCmd(words []string) {
 	}
 }
 
-// upsSwitch writes the new settings and starts upsmon; if it doesn't start or connect (or the run
-// is stopped), the previous file and state come back. A signal (Ctrl-C, a dropped SSH session,
-// halosd's time limit) is only noted while a step runs, as bash's trap waited for the running
-// command; the next check between steps puts the old settings back and stops, on this goroutine.
+// upsSwitch writes the new settings and starts upsmon; if it doesn't start or connect, or a
+// signal comes, the previous file and state come back. Signals are acted on between steps.
 func (r *osRun) upsSwitch(t, user, pw, was string, on, active func() bool, helper func(...string) (string, error)) {
 	const unit = "nut-monitor.service"
 	conf := r.upsConf
@@ -457,8 +451,8 @@ func (r *osRun) upsSwitch(t, user, pw, was string, on, active func() bool, helpe
 		}
 		fail("upsmon didn't start, so the settings from before are back: sudo journalctl -u %s", unit)
 	}
-	// The probe asked as nobody, outside upsmon's address filter: upsmon itself must connect and
-	// log in. Up to 20 s; with no connection at all the settings from before come back.
+	// The probe ran outside upsmon's address filter, so upsmon itself must connect and log in
+	// within 20 s, or the old settings come back.
 	lg := "none"
 	for i := 0; i < 20; i++ {
 		out, err := helper("login", t)
@@ -505,8 +499,7 @@ func (r *osRun) upsSwitch(t, user, pw, was string, on, active func() bool, helpe
 func upsHost(t string) string { _, h, _ := strings.Cut(t, "@"); return h }
 func upsName(t string) string { n, _, _ := strings.Cut(t, "@"); return n }
 
-// readSecret reads one line from the terminal without echoing it. Ctrl-C (or TERM, HUP) at the
-// prompt turns echo back on before it stops, as bash's read -s did.
+// readSecret reads one line from the terminal without echo; a signal turns echo back on first.
 func (r *osRun) readSecret() (string, bool) {
 	f, ok := r.inFile.(*os.File)
 	if ok {

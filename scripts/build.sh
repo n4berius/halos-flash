@@ -1,10 +1,8 @@
 #!/bin/bash
 # Build an OS image, tagged with its Halogen version.
 # Usage: [HALOGEN_VARIANT=npu|no-npu] [KERNEL_TRACK=fedora|next] [HALOS_HELPERS=<dir>] scripts/build.sh
-# HALOS_HELPERS: a folder scripts/build-helpers.sh made (Caddy, tool-eval-bench, the console), which
-# CI builds once for its four image jobs. Without it they are built here first.
-# KERNEL_TRACK=next puts the test kernel versions.env names in place of Fedora 45's (the
-# kernel-next images); only main's build workflow and its VM test use it.
+# HALOS_HELPERS: a folder scripts/build-helpers.sh made; without it they are built here first.
+# KERNEL_TRACK=next swaps in the test kernel versions.env names (the kernel-next images).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=versions.env
@@ -15,8 +13,8 @@ case "$KERNEL_TRACK" in fedora|next) ;; *) echo "unknown KERNEL_TRACK: $KERNEL_T
 export KERNEL_TRACK
 TAG="$(scripts/image-ref.sh)"
 SOURCE=ghcr.io/peonist-ai/halogen-flash-server
-# The halOS release this image is: HALOS_RELEASE (the release's tag, such as 0.19.0-r2), else
-# the image tag, else <version>-dev.<commit> for other builds.
+# The halOS release name: HALOS_RELEASE (the release's tag), else the image tag, else
+# <version>-dev.<commit>.
 if [ -n "${HALOS_RELEASE:-}" ]; then RELEASE="${HALOS_RELEASE#v}"
 elif [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != edge ] && [ "$IMAGE_TAG" != kernel-next ] && [ "$IMAGE_TAG" != linux-next ]; then RELEASE="$IMAGE_TAG"
 else RELEASE="$HALOGEN_VERSION-dev.$(git rev-parse --short=7 HEAD 2>/dev/null || echo local)"; fi
@@ -34,12 +32,10 @@ case "$HALOGEN_DIGEST" in
   *) echo "bad digest: $HALOGEN_DIGEST" >&2; exit 1 ;;
 esac
 
-# The helper programs (Containerfile.helpers, #122) and the Fedora base they were built on.
-# Fedora's base is a moving tag (#121): build-helpers.sh resolves it once to repository@digest
-# (a digest pinned in versions.env is checked to answer with that digest), and every stage here
-# is built FROM that same digest, so the helpers' libraries are the image's. The image records
-# it (release.env, a label), so two builds can say which base each had. Packages still come
-# from Fedora's current repositories.
+# The helpers and the Fedora base they were built on. The base is a moving tag (#121):
+# build-helpers.sh resolves it once to a digest, and every stage here is built FROM it, so the
+# helpers' libraries are the image's. The image records it. Packages still come from Fedora's
+# current repositories.
 if [ -n "${HALOS_HELPERS:-}" ]; then
   HALOS_HELPERS="$(cd "$OLDPWD" && realpath -e "$HALOS_HELPERS")"
 else

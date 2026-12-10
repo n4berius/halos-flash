@@ -1,9 +1,8 @@
 package main
 
-// The console on the machine's own display (`halos console --kiosk`, halos-kiosk.service on
-// tty1): the same screens, with no way out to a shell (q and Ctrl-C do nothing), the journal
-// hidden, and changes locked until an admin signs in (a wheel account's name and password,
-// checked by PAM through halos-auth). A sign-in lasts until L, or 5 minutes without a key.
+// The console on the machine's own display (halos-kiosk.service on tty1): no way out to a shell,
+// the journal hidden, and changes locked until an admin signs in (PAM through halos-auth). A
+// sign-in lasts until L, or 5 minutes without a key.
 
 import (
 	"context"
@@ -47,11 +46,8 @@ type loginMsg struct {
 	code int
 }
 
-// unlocked: an admin signed in and pressed a key within the last 5 minutes. Outside the kiosk
-// the console is already root's (sudo), so it is always unlocked.
-// expire signs out an idle display, and takes an invitation code off the screen after two
-// minutes or at the sign-out, so a passer-by can't read it (it would enrol a laptop as admin).
-// It runs at every key and every system tick (2 s), so it doesn't wait for a key.
+// expire signs out an idle display, and hides an invitation code after two minutes or at the
+// sign-out, so a passer-by can't use it to enrol a laptop as admin. It runs at every key and tick.
 func (m *model) expire() {
 	if m.signedIn != "" && !m.unlocked() {
 		m.signedIn, m.notice = "", "Signed out (5 minutes without a key, or 15 minutes in all)."
@@ -65,6 +61,7 @@ func (m *model) expire() {
 	}
 }
 
+// unlocked: an admin signed in and is active. Outside the kiosk the console is root's already.
 func (m *model) unlocked() bool {
 	return !m.kiosk || (m.signedIn != "" && m.now().Sub(m.lastKey) < unlockIdle && m.now().Sub(m.signedAt) < signInMax)
 }
@@ -160,8 +157,7 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 		m.signedAt = m.now()
 		m.notice = "Signed in as " + msg.user + ". L signs out; so do 5 minutes without a key, and 15 minutes in all."
 		if l.then != nil && l.then.Action == "settings-save" {
-			// The changes are still on the screen: show them again rather than a bare question,
-			// so the admin sees what a passer-by may have queued before saving it.
+			// Show the changes again, so the admin sees what a passer-by may have queued.
 			m.openReview()
 			if m.hsView != nil {
 				m.notice = "Signed in as " + msg.user + ". Check the changes below; Enter saves them, Esc doesn't."

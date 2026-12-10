@@ -107,9 +107,8 @@ func runJSON(ctx context.Context, timeout time.Duration, v any, name string, arg
 	return json.Unmarshal(out.Bytes(), v)
 }
 
-// command runs name in a process group of its own, so the time limit (or quitting) ends
-// everything it started, and stops waiting for its output 2 s after that even if a grandchild
-// still holds the pipe.
+// command runs name in its own process group, so the time limit ends everything it started,
+// and stops waiting for output 2 s later even if a grandchild holds the pipe.
 func command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -189,8 +188,7 @@ func readEndpoint(ctx context.Context, c Config) string {
 }
 
 // --- Engine: halos-engine.service's snapshot.json (engine_collect.go) -----------------------
-// The collector is Halogen's only reader of /metrics (two of its gauges reset on every read),
-// so the console reads what the collector wrote, never /metrics itself.
+// Only the collector reads /metrics (two gauges reset on every read), so the console reads its file.
 
 type Snapshot struct {
 	Info   *Info      `json:"info"`
@@ -214,8 +212,7 @@ type Info struct {
 	LastScrapeOK   *int64   `json:"last_scrape_ok"`
 }
 
-// NPUInfo is Halogen's /health "npu" as the collector passes it on: the models it serves and
-// those loaded on the NPU now (they load and unload as requests come).
+// NPUInfo is Halogen's /health "npu": the models it serves and those loaded now.
 type NPUInfo struct {
 	Status   string   `json:"status"`
 	Models   []string `json:"models"`
@@ -315,8 +312,8 @@ func (s *Sample) field(name string) *float64 {
 	}[name]
 }
 
-// Only the address asked: no redirects, no proxy from the environment. When Halogen is stopped,
-// another local user could listen on its port; the answer is then only whether it said 200.
+// No redirects, no proxy. Another local user could listen on Halogen's port while it is stopped,
+// so only a 200 is taken from the answer.
 var httpc = &http.Client{
 	Timeout:       3 * time.Second,
 	Transport:     &http.Transport{Proxy: nil},
@@ -339,9 +336,8 @@ func getJSON(ctx context.Context, url string, v any) error {
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v)
 }
 
-// readEngine reads the collector's snapshot.json: its own user's file, so no link, a plain file,
-// at most 4 MiB, and only numbers and short strings come out of it. Older than 15 s means the
-// collector has stopped.
+// readEngine reads the collector's snapshot.json (another user's: plain file, at most 4 MiB).
+// Older than 15 s means the collector has stopped.
 func readEngine(c Config, now time.Time) (engSnapshot, error) {
 	var s engSnapshot
 	b, err := readOwn(c.Engine, 4<<20)
@@ -366,10 +362,8 @@ func readSnapshot(ctx context.Context, c Config) (Snapshot, error) {
 	return s.Snapshot, err
 }
 
-// The collector's own user writes the snapshot, so it is trusted with numbers only: every
-// number is made finite and kept within
-// [0, maxNum] (a negative count would become a huge repeat count when drawn), lists are cut
-// and strings shortened before anything uses them.
+// The snapshot is another user's, so every number is kept finite within [0, maxNum] (a negative
+// count would become a huge repeat count when drawn), and lists and strings are cut.
 const (
 	maxNum  = 1e12
 	maxList = 64
@@ -462,8 +456,7 @@ func (s *Snapshot) sanitize() {
 }
 
 // readSeries gives Halogen's tile numbers over the n steps before now, oldest first (NaN where
-// none): the last 4 minutes from the snapshot's sparklines (2 s apart), longer spans from the
-// collector's history files.
+// none): short spans from the snapshot, longer ones from the history files.
 func readSeries(ctx context.Context, c Config, now time.Time, n int, step time.Duration) (map[string][]float64, error) {
 	if n < 1 || step <= 0 {
 		return nil, errors.New("no span")
@@ -697,11 +690,9 @@ type Disk struct {
 	Used, Total           uint64
 }
 
-// readDisks lists every mounted file system that lives on a block device (a source under
-// /dev), once each: bind mounts of the same device (bootc's /etc and /var from /sysroot,
-// containers' volumes) share its major:minor, and the mount of the device's own top folder
-// wins, else the shortest path. Pseudo file systems (proc, tmpfs, overlay, composefs) have no
-// /dev source and are left out; so are network file systems, whose statfs could hang.
+// readDisks lists each mounted block-device file system once: bind mounts share a major:minor,
+// and the device's own top folder wins, else the shortest path. Network file systems are left
+// out, since their statfs could hang.
 func readDisks(mountinfo string) []Disk {
 	f, err := os.Open(mountinfo)
 	if err != nil {
@@ -718,9 +709,8 @@ func readDisks(mountinfo string) []Disk {
 		// id parent major:minor root mountpoint options [optional...] - fstype source superopts
 		pre, post, ok := strings.Cut(sc.Text(), " - ")
 		a, b := strings.Fields(pre), strings.Fields(post)
-		// The source is whatever the mounter named (FUSE's fsname=/dev/… too), so the file
-		// system type must also be a disk's: a FUSE daemon that never answers statfs would
-		// otherwise hang this read.
+		// Any mounter can name a /dev source (FUSE too), so the type must be a disk's, or a
+		// FUSE daemon could hang statfs.
 		if !ok || len(a) < 5 || len(b) < 2 || !strings.HasPrefix(b[1], "/dev/") || !diskFS[b[0]] {
 			continue
 		}
@@ -825,9 +815,8 @@ func parseJournal(line []byte) (LogLine, bool) {
 	if p, err := strconv.Atoi(str("PRIORITY")); err == nil {
 		l.Priority = p
 	}
-	// A user's own unit is named with its owner's uid (halogen's are "970/halogen"), so a unit
-	// someone names sshd under their own manager can't pass for the system's; a name the
-	// process gave itself (syslog identifier, command) is shown in brackets.
+	// A user unit carries its owner's uid ("970/halogen"), so it can't pass for a system unit;
+	// a name the process gave itself is shown in brackets.
 	switch {
 	case str("_SYSTEMD_USER_UNIT") != "":
 		l.Unit = str("_UID") + "/" + strings.TrimSuffix(str("_SYSTEMD_USER_UNIT"), ".service")
@@ -848,19 +837,15 @@ func parseJournal(line []byte) (LogLine, bool) {
 	return l, true
 }
 
-// pollLine: one of the engine collector's own polls in Halogen's access log (`"GET /cache
-// HTTP/1.1" 200`, every few seconds; also /metrics and /health). Every client reaches Halogen
-// through the same bridge address, so only the path and a 2xx answer tell them apart; the
-// console's log views leave these out (the journal keeps them). A failed poll still shows.
+// pollLine: one of the collector's own polls in Halogen's access log, which the log views leave
+// out. All clients share one bridge address, so only the path and a 2xx tell them apart.
 var pollLine = regexp.MustCompile(`"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`)
 
 func isPoll(l LogLine) bool {
 	return strings.HasPrefix(l.Unit, "970/") && pollLine.MatchString(l.Text)
 }
 
-// stderrLevel: a container's (Halogen's) standard error reaches the journal as errors
-// (priority 3) whatever it says, and Halogen writes its whole log there, so the Logs screen
-// showed uvicorn's "INFO:" lines and plain notes in red (a real machine, December 2026). The
+// stderrLevel: Halogen writes its whole log to stderr, which the journal marks as errors, so the
 // line's own level word decides; a line without one is an error only when it says so.
 func stderrLevel(t string) int {
 	switch u := strings.ToUpper(strings.TrimSpace(t)); {
@@ -879,10 +864,8 @@ func stderrLevel(t string) int {
 	return 6
 }
 
-// journalTail reads the newest lines of a source that keep accepts, at most n of them, and the
-// cursor of the newest entry read. It asks journalctl for 20 times as many (at most 10,000):
-// the engine collector's polls (isPoll) come about twice a second, so the newest n entries
-// alone would hold almost nothing else.
+// journalTail reads the newest n lines keep accepts, and the newest entry's cursor. It asks for
+// 20 times as many (at most 10,000), since the collector's polls fill the journal.
 func journalTail(ctx context.Context, c Config, src LogSource, n int, keep func(LogLine) bool) ([]LogLine, string, error) {
 	cmd := command(ctx, c.Journal, append([]string{"--no-pager", "-o", "json", "-n", strconv.Itoa(min(n*20, 10000))}, src.Args...)...)
 	stdout, err := cmd.StdoutPipe()
@@ -911,17 +894,14 @@ func journalTail(ctx context.Context, c Config, src LogSource, n int, keep func(
 	return out, cursor, cmd.Wait()
 }
 
-// shown: a line the log views show. The warnings sources ask journalctl for priority 4 and
-// worse; stderrLevel may have lowered a line since.
+// shown: a line the log views show; stderrLevel may have lowered a warning source's line.
 func shown(src LogSource) func(LogLine) bool {
 	warnings := slices.Contains(src.Args, "--priority=warning")
 	return func(l LogLine) bool { return (!warnings || l.Priority <= 4) && !isPoll(l) }
 }
 
-// followJournal sends the last lines of a source, then new ones, until ctx ends. A line longer
-// than 1 MiB is skipped, and the lines after it still come. The last lines come from
-// journalTail; the new ones from the entry after its cursor (journalctl -f --no-tail
-// --after-cursor), so none is lost or sent twice in between.
+// followJournal sends the last lines of a source, then new ones from after its cursor, so none
+// is lost or sent twice. Lines over 1 MiB are skipped.
 func followJournal(ctx context.Context, c Config, src LogSource, n int, out chan<- LogLine) error {
 	keep := shown(src)
 	send := func(l LogLine) {

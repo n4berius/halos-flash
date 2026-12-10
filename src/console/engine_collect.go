@@ -1,10 +1,8 @@
 package main
 
-// Halogen's numbers: `halos collect-engine` (halos-engine.service, a user of its own that can
-// reach only this machine) is the one reader of Halogen's /metrics. Two of its gauges are
-// worked out over the time since the last read, so a second reader would spoil both
-// (halogen-dashboard's ADR 0001, which this replaces). It also reads /health every 2 s and
-// /cache every 5 s, and keeps:
+// Halogen's numbers: `halos collect-engine` (halos-engine.service) is the only reader of
+// Halogen's /metrics, since two gauges reset at each read. It also reads /health and /cache,
+// and keeps:
 //   /run/halos-engine/snapshot.json   the live numbers, every second (the console's Engine screen)
 //   <state>/raw-YYYY-MM-DD.csv        a row every 10 s, kept 2 days
 //   <state>/min-YYYY-MM-DD.csv        one-minute averages, kept 30 days
@@ -398,8 +396,7 @@ func (k *engCollector) event(e Event) {
 
 func strp(s string) *string { return &s }
 
-// cutText keeps at most maxStr bytes of text from Halogen (whole characters), so nothing it says
-// can grow the events file or the snapshot past what the console reads.
+// cutText keeps at most maxStr bytes of Halogen's text, so it can't grow the files it lands in.
 func cutText(s string) string {
 	if len(s) <= maxStr {
 		return s
@@ -662,8 +659,7 @@ func appendLine(p string, b []byte, limit int64) error {
 	return err
 }
 
-// eventLines is the events file's lines, its last histFileMax bytes only (so the newest), a line
-// longer than 64 KiB skipped rather than ending the read.
+// eventLines is the lines of the events file's last histFileMax bytes; an overlong line is skipped.
 func eventLines(p string) ([][]byte, error) {
 	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
