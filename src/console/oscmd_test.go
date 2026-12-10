@@ -36,7 +36,7 @@ func TestEngineCommandsScript(t *testing.T) {
 	runShellTest(t, "engine-commands.sh", "bash", "script", "jq", "flock")
 }
 
-// tests/settings.sh: halos settings (the screen itself stays settings-tui).
+// tests/settings.sh: halos settings (the console's Settings screen, --editor, --state, --apply, --check-kinds).
 func TestSettingsScript(t *testing.T) {
 	runShellTest(t, "settings.sh", "bash", "script", "python3", "flock")
 }

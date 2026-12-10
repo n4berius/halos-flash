@@ -10,6 +10,15 @@ it promotes.
 
 ## Unreleased
 
+- One settings screen, and downloads that never hold it (#PR): `sudo halos settings` now opens
+  the console's Settings screen instead of the old screen of its own (`--editor` stays). There,
+  Enter on a checkpoint that isn't downloaded yet downloads it, and NPU models can download your
+  own NPU checkpoint by its Hugging Face repository. Every download (also `halos flash pull` and
+  `halos model pull`) runs in the background as a service of the `halogen` user: Halogen keeps
+  serving, Ctrl-C only stops watching, `--detach` returns at once, and the console and the
+  command can be closed. `sudo halos pulls` lists the downloads, `pulls follow` watches one again
+  and `pulls stop` stops one (what it downloaded is kept for the next try); the Settings screen
+  shows them under Downloads, with the size so far, and `x` stops one.
 - The console's Settings screen can change the model again, as the old settings screen did
   (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model

@@ -200,7 +200,12 @@ func (r *osRun) pullListed(name, then string) bool {
 			return false
 		}
 	}
-	if r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "pull", name) != nil {
+	s, _, ok := r.runPull("flash", []string{name}, false)
+	if s.State == "running" { // Ctrl-C: the download goes on, the switch doesn't wait for it
+		fmt.Fprintf(r.err, "Nothing was switched. Once it is done: sudo halos flash use %s\n", name)
+		return false
+	}
+	if !ok {
 		fmt.Fprintln(r.err, "The download didn't finish, so nothing was switched.")
 		return false
 	}

@@ -93,7 +93,7 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 	cmd, words := args[0], args[1:]
 	for _, w := range words {
 		if w == "-h" || w == "--help" {
-			fmt.Fprint(stdout, engineUsage+featureUsage+settingsUsage+flashUsage+modelUsage)
+			fmt.Fprint(stdout, engineUsage+featureUsage+settingsUsage+flashUsage+modelUsage+pullsUsage)
 			return 0
 		}
 	}
@@ -140,6 +140,8 @@ func engineMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Write
 		r.flashCmd(words)
 	case "model":
 		r.modelCmd(words)
+	case "pulls":
+		r.pullsCmd(words)
 	}
 	return 0
 }

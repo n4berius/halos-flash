@@ -39,6 +39,7 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             the screens, q to quit.
             --kiosk: what halos-kiosk.service runs on the machine's display (tty1): no
             quitting, the journal hidden, and changes only after an admin signs in (L).
+            --settings: open on the Settings screen (what sudo halos settings does).
   api       the same facts as JSON, read-only: sudo halos api status | engine | settings
             [<filter>] | history <1h|6h|24h|7d|30d> [<points>] | logs <source> [<lines>] | selftest
   mcp       a read-only MCP server on standard input and output (JSON-RPC), for coding agents:
@@ -123,7 +124,9 @@ func main() {
 		os.Exit(0)
 	}
 	kiosk := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--kiosk"
-	if len(os.Args) != 2 && !kiosk {
+	// halos settings opens the console on its Settings screen.
+	onSettings := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--settings"
+	if len(os.Args) != 2 && !kiosk && !onSettings {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
@@ -150,6 +153,9 @@ func main() {
 	defer stop()
 	m := newModel(ctx, defaultConfig())
 	m.kiosk = kiosk
+	if onSettings {
+		m.screen = screenSettings
+	}
 	p := tea.NewProgram(m, tea.WithContext(ctx))
 	if _, err := p.Run(); err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, "halos:", err)

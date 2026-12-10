@@ -89,9 +89,9 @@ grep -qx 'halos hf-token' "$work/log" || { echo "no token step" >&2; exit 1; }
 echo 'HALOGEN_FLASH_CTX=1' > "$work/configs/halogen.env"
 touch "$work/state/setup-pending"; : > "$work/log"
 FAKE_TOKENS='  0: systemd-tpm2' answer n n n y
-# The settings screen (halos settings, tested in tests/settings.sh) saves without its own
-# restart: setup asks once, at its end.
-grep -qx 'halos settings --no-restart' "$work/log" || { cat "$work/log" >&2; echo "the settings screen wasn't opened" >&2; exit 1; }
+# The console's Settings screen (halos settings, tested in tests/settings.sh); setup asks about
+# the restart once, at its end.
+grep -qx 'halos settings' "$work/log" || { cat "$work/log" >&2; echo "the settings screen wasn't opened" >&2; exit 1; }
 FAKE_LSBLK='' answer n n
 grep -q "isn't encrypted" "$work/out" || exit 1
 ok "setup knows an existing TPM binding and an unencrypted disk, and opens the settings screen"

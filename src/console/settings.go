@@ -110,7 +110,7 @@ func unmatchedQuote(v string) bool {
 
 // check says why a value isn't accepted, or "" when it is (the settings screen's Kind.check).
 func (k *Kind) check(v string) string {
-	// settings-tui's value_ok first: one printable line, no space at either end.
+	// The old settings screen's value_ok first: one printable line, no space at either end.
 	if strings.ContainsAny(v, "\n\r") || clean(v) != v {
 		return "has characters a setting can't hold"
 	}
@@ -503,10 +503,13 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 		"sudo halos flash drafter <checkpoint> official|off|<file>", nil)
 	add(modelG, rowNPU, "", "halogen.env (HALOGEN_NPU_MODELS)", "",
 		"The models that run on the NPU beside the Flash model: halOS's list of Halogen's models and your own NPU checkpoints.",
-		"sudo halos settings, or HALOGEN_NPU_MODELS in halogen.env", nil)
+		"the Settings screen (sudo halos settings), or HALOGEN_NPU_MODELS in halogen.env", nil)
 	add(modelG, rowProfiles, "", "/srv/configs/profiles", "",
 		"Settings kept under a name (the Flash checkpoint, the NPU models and halogen.env's options) to go back to later.",
-		"sudo halos settings", nil)
+		"the Settings screen (sudo halos settings)", nil)
+	add(modelG, rowPulls, "", "halos pulls", "",
+		"Checkpoint downloads running in the background (Halogen keeps serving), and those of the last day: how far each is, how it ended.",
+		"sudo halos pulls", nil)
 
 	const hg = "Halogen switches"
 	add(hg, "API key", h.APIKey, "/etc/halos/api-key-off", "on", "Whether the API asks for the key. Off lets anyone who reaches port 8731 use it.",

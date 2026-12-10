@@ -106,21 +106,22 @@ type model struct {
 	applying   string // the request halosd is carrying out, if any
 	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
 
-	repainted  time.Time // the display's last full redraw (Update)
-	sysSeen    bool      // a system reading came in (so a change of healthOK is news)
-	readyUntil time.Time // the "Halogen is ready" box shows until then (readyBox)
-	kiosk      bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
-	signedIn   string    // the admin signed in on the display
-	lastKey    time.Time // the last key while signed in
-	signedAt   time.Time // when the sign-in began
-	codeUntil  time.Time // an invitation code is in the notice until then
-	fails      int       // wrong sign-ins in a row on the display
-	waitUntil  time.Time // no sign-in before this, after 3 wrong ones
-	login      *login
-	pending    *pendingApply // a change chosen before a sign-in, asked about again after it
-	setup      *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
-	hs         hsState       // the Halogen model settings (Flash list, draft heads, NPU models, profiles; halsetup.go)
-	hsView     *hsPicker     // a picker or box over the Settings screen (halsetupview.go)
+	repainted   time.Time // the display's last full redraw (Update)
+	sysSeen     bool      // a system reading came in (so a change of healthOK is news)
+	readyUntil  time.Time // the "Halogen is ready" box shows until then (readyBox)
+	kiosk       bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	signedIn    string    // the admin signed in on the display
+	lastKey     time.Time // the last key while signed in
+	signedAt    time.Time // when the sign-in began
+	codeUntil   time.Time // an invitation code is in the notice until then
+	fails       int       // wrong sign-ins in a row on the display
+	waitUntil   time.Time // no sign-in before this, after 3 wrong ones
+	login       *login
+	pending     *pendingApply // a change chosen before a sign-in, asked about again after it
+	setup       *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
+	hs          hsState       // the Halogen model settings (Flash list, draft heads, NPU models, profiles; halsetup.go)
+	hsView      *hsPicker     // a picker or box over the Settings screen (halsetupview.go)
+	pullTicking bool          // a read of the downloads is due (pullview.go)
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -270,7 +271,11 @@ func (m *model) readSeries() tea.Cmd {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs(), m.readSettings(),
+	first := m.readSettings()
+	if m.screen == screenSettings { // halos settings: the model rows and downloads too
+		first = m.readAll()
+	}
+	return tea.Batch(m.readSeries(), m.readSys(), m.readHal(), m.readOS(), m.startLogs(), first,
 		m.readHist(), after(histEvery, histTick{}), m.checkSetup())
 }
 
@@ -412,6 +417,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setupBegin(msg)
 	case hsMsg:
 		m.gotSetup(msg)
+	case pullsMsg:
+		return m, m.gotPulls(msg)
+	case pullTick:
+		return m, m.pullTicked()
 	case logMsg:
 		if msg.ch != m.logCh || !msg.ok {
 			return m, nil // a source left behind, or journalctl ended

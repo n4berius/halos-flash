@@ -23,7 +23,7 @@ const (
 )
 
 func isHSRow(name string) bool {
-	return name == rowFlash || name == rowDrafter || name == rowNPU || name == rowProfiles
+	return name == rowFlash || name == rowDrafter || name == rowNPU || name == rowProfiles || name == rowPulls
 }
 
 const (
@@ -46,6 +46,9 @@ type hsPicker struct {
 	title  string
 	lines  []string // the help box's text
 	back   *hsPicker
+
+	ask     *Request // a download to start or stop, asked first (pullview.go)
+	askText string
 }
 
 // selRow: the selected line of a list, reverse video on the text console.
@@ -59,7 +62,7 @@ func selRow(w int) lipgloss.Style {
 // readAll reads the Settings list and what halos settings --state says (checkpoints, saved
 // settings, halogen.env's hash). The 30 s refresh reads only the list.
 func (m *model) readAll() tea.Cmd {
-	return tea.Batch(m.readSettings(), m.readSetup())
+	return tea.Batch(m.readSettings(), m.readSetup(), m.readPulls())
 }
 
 func (m *model) openHS(kind int) {
@@ -68,6 +71,10 @@ func (m *model) openHS(kind int) {
 		if m.hs.err != "" {
 			m.notice = m.hs.err + " (r reads again)"
 		}
+		return
+	}
+	if kind == hsPulls { // needs nothing else read: the jobs come from halos pulls
+		m.hsView, m.notice = &hsPicker{kind: kind}, ""
 		return
 	}
 	if kind == hsNPU && !m.hs.edition {
@@ -143,6 +150,17 @@ func (m *model) hsKey(k string) tea.Cmd {
 		case "esc", "ctrl+c":
 			p.typing, p.input, p.err = false, nil, ""
 		case "enter":
+			if p.kind == hsNPU { // your own NPU checkpoint's repository
+				repo := strings.TrimSpace(string(p.input))
+				if why := checkRepo(repo); why != "" {
+					p.err = why
+					return nil
+				}
+				p.typing, p.input = false, nil
+				askPull(p, Request{Action: "pull", Args: []string{"npu", repo}},
+					"Download "+repo+" from Hugging Face in the background? Halogen's probe picks its folder and fetches its NPU programs; Halogen keeps serving. Tick it here once it is done. Enter or y downloads, Esc doesn't.")
+				return nil
+			}
 			name := string(p.input)
 			if !profileName.MatchString(name) {
 				p.err = "Use letters, digits, dots, dashes and underscores (up to 64), starting with a letter or digit."
@@ -162,7 +180,7 @@ func (m *model) hsKey(k string) tea.Cmd {
 		case "ctrl+u":
 			p.input = nil
 		default:
-			if utf8.RuneCountInString(k) == 1 && clean(k) == k && len(p.input) < 64 {
+			if utf8.RuneCountInString(k) == 1 && clean(k) == k && (len(p.input) < 64 || p.kind == hsNPU && len(p.input) < 200) {
 				p.input = append(p.input, []rune(k)...)
 				p.err = ""
 			}
@@ -186,6 +204,9 @@ func (m *model) hsKey(k string) tea.Cmd {
 		p.top = clamp(p.top, 0, max(0, len(p.lines)-1))
 		return nil
 	}
+	if p.ask != nil {
+		return m.answerAsk(p, k)
+	}
 	if k == "esc" || (k == "ctrl+c" && m.kiosk) {
 		m.hsView = nil
 		return nil
@@ -206,6 +227,8 @@ func (m *model) hsKey(k string) tea.Cmd {
 		m.profilesKey(p, k)
 	case hsReview:
 		return m.reviewKey(k)
+	case hsPulls:
+		return m.pullsKey(p, k)
 	}
 	return nil
 }
@@ -230,10 +253,19 @@ func moveSel(sel int, k string, n int) int {
 
 func (m *model) flashKey(p *hsPicker, k string) tea.Cmd {
 	items := m.flashItems()
+	if k == "x" {
+		if it := items[clamp(p.sel, 0, len(items)-1)]; it.row != nil {
+			m.flashPullKey(p, it.row, k)
+		}
+		return nil
+	}
 	switch k {
 	case "enter", "space":
 		it := items[clamp(p.sel, 0, len(items)-1)]
 		if it.row == nil {
+			return nil
+		}
+		if m.flashPullKey(p, it.row, k) {
 			return nil
 		}
 		if !it.row.ok {
@@ -310,6 +342,14 @@ func (m *model) drafterKey(p *hsPicker, k string) {
 
 func (m *model) npuKey(p *hsPicker, k string) {
 	items := m.npuItems()
+	if p.sel == len(items) { // + Download your own NPU checkpoint…
+		if k == "enter" || k == "space" {
+			p.typing, p.input, p.err = true, nil, ""
+			return
+		}
+		p.sel = moveSel(p.sel, k, len(items)+1)
+		return
+	}
 	switch k {
 	case "enter":
 		m.hsView = nil
@@ -353,7 +393,7 @@ func (m *model) npuKey(p *hsPicker, k string) {
 		m.setNPU(list)
 		return
 	}
-	p.sel = moveSel(p.sel, k, len(items))
+	p.sel = moveSel(p.sel, k, len(items)+1)
 }
 
 func (m *model) profilesKey(p *hsPicker, k string) {
@@ -442,6 +482,8 @@ func (m *model) settingHelp(s Setting) (string, []string) {
 		return m.pickerHelp(&hsPicker{kind: hsNPU, sel: -1})
 	case rowProfiles:
 		return m.pickerHelp(&hsPicker{kind: hsProfiles, sel: -1})
+	case rowPulls:
+		return rowPulls, pullsHelp
 	}
 	out := []string{}
 	if s.About != "" {
@@ -555,7 +597,8 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 				out = append(out, "", "Examples", "  Choose it here:   Enter, then S saves every change",
 					"  From a shell:     sudo halos flash use "+r.name)
 				if r.name != "official" && r.name != "auto" && !r.there {
-					out = append(out, "  Download it:      sudo halos flash pull "+r.name)
+					out = append(out, "  Download it here: Enter (in the background; x stops it)",
+						"  From a shell:     sudo halos flash pull "+r.name+" --detach")
 				}
 				if r.name != "official" && r.name != "auto" {
 					out = append(out, "  Test its quality: sudo halos flash check "+r.name,
@@ -566,7 +609,7 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 			}
 		}
 		out = append(out, "Enter chooses the selected checkpoint; S saves it with the other changes and restarts Halogen once.",
-			"A checkpoint that isn't on this machine yet can't be chosen here: download it first with sudo halos flash pull <name> (Halogen keeps serving), then choose it.",
+			"Enter on a listed checkpoint that isn't on this machine yet downloads it in the background (Halogen keeps serving; Downloads shows how far it is, x stops it); choose it once it is done.",
 			"", "Examples", "  sudo halos flash list --all", "  sudo halos flash use 27b")
 		return rowFlash, out
 	case hsDrafter:
@@ -603,7 +646,8 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 				return it.id, out
 			}
 		}
-		out = append(out, "", "Space ticks or unticks a model, d puts back halOS's default list, Enter goes back.", "", "Halogen's docs: "+npuURL)
+		out = append(out, "", "Space ticks or unticks a model, d puts back halOS's default list, Enter goes back.",
+			"The last line downloads your own NPU checkpoint from Hugging Face in the background (sudo halos model pull <repo> --detach); tick it once it is done.", "", "Halogen's docs: "+npuURL)
 		return rowNPU, out
 	case hsProfiles:
 		return rowProfiles, []string{"Keep the settings under a name and go back to them later: the Flash checkpoint, the NPU models and halogen.env's settings (not the draft heads). They live in /srv/configs/profiles.", "",
@@ -611,6 +655,8 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 			"The last line saves the settings under a name: what they are after S saves.",
 			"D deletes the selected one when S saves.", "",
 			"Examples", "  Save the settings for long documents as \"long-context\", and the everyday ones as \"daily\"; load either later."}
+	case hsPulls:
+		return rowPulls, pullsHelp
 	case hsReview:
 		return "Saving", []string{"Every change is saved together: halogen.env (only if nobody changed it since it was read), the Flash checkpoint, the draft heads and saved settings. Then Halogen restarts once when a change needs it (a stopped Halogen is started).",
 			"If halogen.env changed meanwhile, nothing is saved: r reads it again, and the changes stay on the screen.",
@@ -623,6 +669,9 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 
 // hsRowValue: the value of a model row, and whether a change waits.
 func (m *model) hsRowValue(name string) (string, bool) {
+	if name == rowPulls {
+		return m.pullsRowValue(), false
+	}
 	if !m.hs.loaded {
 		if m.hs.err != "" {
 			return "couldn't be read", false
@@ -656,6 +705,8 @@ func (m *model) hsRowValue(name string) (string, bool) {
 			return "none", changed
 		}
 		return fmt.Sprintf("%d: %s", len(now), strings.Join(now, ", ")), changed
+	case rowPulls:
+		return m.pullsRowValue(), false
 	case rowProfiles:
 		p := m.hs.profiles()
 		if len(p) == 0 {
@@ -756,6 +807,9 @@ func (m *model) viewHS(rows int) string {
 	}
 	title := ""
 	switch p.kind {
+	case hsPulls:
+		title = rowPulls
+		head, list, detail, sel = m.viewPulls(p, w)
 	case hsFlash:
 		title = rowFlash
 		saved := m.hs.st.Saved
@@ -818,7 +872,7 @@ func (m *model) viewHS(rows int) string {
 		title = rowDrafter
 		own := m.hs.ownFlashNext()
 		if len(own) == 0 {
-			head = append(head, wrapText("None of your own checkpoints takes a draft head of its choosing: Peonist's official checkpoint, Qwen3.8-27B and Qwen4-35B-A3B pick their own. Pull a Qwen3.8-Flash-Next fine-tune (sudo halos flash pull <name>) to choose one here. Esc goes back.", w-4)...)
+			head = append(head, wrapText("None of your own checkpoints takes a draft head of its choosing: Peonist's official checkpoint, Qwen3.8-27B and Qwen4-35B-A3B pick their own. Download a Qwen3.8-Flash-Next fine-tune (Flash checkpoint: Enter on a listed one) to choose one here. Esc goes back.", w-4)...)
 			break
 		}
 		head = append(head, sDim.Render(cut("Enter or ←/→ changes the draft head, ? explains, Esc goes back.", w-4)))
@@ -837,7 +891,7 @@ func (m *model) viewHS(rows int) string {
 		head = append(head, sDim.Render(cut("Space ticks or unticks, d = halOS's default list, Enter done, ? explains.", w-4)))
 		items := m.npuItems()
 		orig, now := m.npuNow()
-		p.sel = clamp(p.sel, 0, max(0, len(items)-1))
+		p.sel = clamp(p.sel, 0, len(items))
 		iw := clamp((w-4)*35/100, 14, 44)
 		for i, it := range items {
 			box := "[ ]"
@@ -858,6 +912,16 @@ func (m *model) viewHS(rows int) string {
 					detail = append(detail, sDim.Render("Host memory while in use: "+it.mem))
 				}
 			}
+		}
+		add("  "+sAccent.Render("+ Download your own NPU checkpoint…"), p.sel == len(items))
+		for _, j := range m.hs.pulls {
+			if j.Kind == "npu" && !j.ended() {
+				detail = append(detail, sDim.Render(cut("Downloading "+j.Target+": "+pullState(j)+" (Downloads: x stops it)", w-4)))
+			}
+		}
+		if p.typing {
+			detail = append(detail, "Repository: "+sAccent.Render("> ")+string(p.input)+sAccent.Render("█"),
+				sDim.Render("owner/name on Hugging Face, for example LiquidAI/LFM3-1.7B. Enter asks before it downloads, Esc cancels."))
 		}
 	case hsProfiles:
 		title = rowProfiles
@@ -891,6 +955,9 @@ func (m *model) viewHS(rows int) string {
 	}
 	if p.err != "" {
 		detail = append(detail, wrapStyled(sBad, p.err, w-4)...)
+	}
+	if p.ask != nil {
+		detail = append(detail, wrapStyled(sWarn, p.askText, w-4)...)
 	}
 	room := max(1, rows-2-len(head)-len(detail)-1)
 	start := 0

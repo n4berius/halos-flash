@@ -864,16 +864,17 @@ func (r *osRun) setupCmd() {
 
 	r.say("")
 	r.say("3. Models and settings")
-	r.say("   One screen for the Flash checkpoint, the NPU models and Halogen's settings, each with its")
-	r.say("   default shown. Halogen's defaults suit most people. Later: sudo halos settings")
+	r.say("   The console's Settings screen: the Flash checkpoint, the NPU models, downloads and Halogen's")
+	r.say("   settings, each with its default shown. Halogen's defaults suit most people. S saves (n in its")
+	r.say("   review saves without a restart: this command asks once, at its end); q comes back here.")
+	r.say("   Later: sudo halos settings")
 	// Enter opens it on a new install (setup pending), as the first run is where it helps most.
 	setYN, setDef := "[y/N]", "n"
 	if pending {
 		setYN, setDef = "[Y/n]", "y"
 	}
 	if r.ask("   Open it now? "+setYN, setDef) {
-		// It saves without restarting: this command asks once, at its end (or starts the download).
-		if r.pass(r.u.ctl, "settings", "--no-restart") != 0 {
+		if r.pass(r.u.ctl, "settings") != 0 {
 			r.say("   Something there didn't work (above). Later: sudo halos settings, or --editor for the file")
 		}
 	} else {
