@@ -516,6 +516,13 @@ q4_repo; mv "$work/repo/qwen4-35b-a3b-ht4.hgn" "$work/repo/model.hgn"
 pull someone/Q4-Named --as q4m || fail "a 35B-A3B named model.hgn wasn't pulled"
 { [ "$(cat "$work/models/flash/q4m/qwen4-35b-a3b-vision.hgn" 2>/dev/null)" = eyes4 ] && [ ! -e "$work/models/flash/q4m/qwen38-flash-next-vision.hgn" ]; } \
   || fail "a 35B-A3B found by its header didn't swap to its own tower: $(ls "$work/models/flash/q4m")"
+# A checkpoint whose name holds "mtp" (Quat3rnion's ...-mtp1207.hgn: Qwen's newer built-in draft
+# layer) is still a checkpoint; only a separate head file named *mtp.hgn (Flash-Next's) isn't one.
+q4_repo; mv "$work/repo/qwen4-35b-a3b-ht4.hgn" "$work/repo/qwen4-35b-a3b-ht4-abl-mtp1207.hgn"
+pull someone/Q4-Mtp --as q4mtp || fail "a 35B-A3B checkpoint with mtp in its name wasn't pulled: $(cat "$work/out")"
+[ "$(info q4mtp checkpoint)" = qwen4-35b-a3b-ht4-abl-mtp1207.hgn ] || fail "the mtp-named checkpoint wasn't recorded"
+q4_repo; mv "$work/repo/qwen4-35b-a3b-ht4.hgn" "$work/repo/qwen4-35b-a3b-mtp.hgn"
+if pull someone/Q4-Head-Only --as q4ho; then fail "a file named *mtp.hgn was taken as a checkpoint"; fi
 q4_repo; rm "$work/repo/qwen4-35b-a3b-vision.hgn"
 pull someone/Q4-No-Eyes --as q4ne || fail "a 35B-A3B without a tower wasn't pulled"
 { grep -q 'has no vision tower' "$work/out" && [ ! -e "$work/models/flash/q4ne/qwen38-flash-next-vision.hgn" ]; } || fail "a 35B-A3B without its tower didn't say it answers text only"
@@ -561,7 +568,7 @@ if pull someone/X --as 35b-a3b; then fail "a checkpoint was named after a family
 sed -i '/^HALOGEN_35B_/d' "$work/release.env"
 if pull 35b-a3b --as p4; then fail "flash pull 35b-a3b ran without a pin"; fi
 grep -q 'pins no Qwen4-35B-A3B' "$work/out" || fail "the missing pin wasn't explained"
-rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/q4t" "$work/models/flash/q4nt" "$work/models/flash/q4nk" "$work/models/flash/p4" "$work/models/flash/q4m" "$work/models/flash/q4ne"; reset_repo
+rm -rf "$work/models/flash/qwen4-35b-a3b" "$work/models/flash/q4t" "$work/models/flash/q4nt" "$work/models/flash/q4nk" "$work/models/flash/p4" "$work/models/flash/q4m" "$work/models/flash/q4ne" "$work/models/flash/q4mtp"; reset_repo
 ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head, vision tower and tokenizer, Peonist's pinned; Peonist's generation_config.json fills in beside its tokenizer"
 
 # Pulling again: never the one Halogen serves, and unchecked from the first byte until it passes.
