@@ -800,15 +800,19 @@ name, but allows saying halOS runs Halogen.
 - First-boot setup on the display (owner's end state: the installer asks one question; linux-next,
   #245, stacked on #244): while root's marker `/var/lib/halos/first-admin` is a plain file
   (`armed`; written by the installer only when it makes no admin, from the one-question
-  installer on: `save-first-admin`; `firstAdmin` deletes it, so removing every admin later
-  never reopens setup: security audit) and `admins()` (`src/console/accounts.go`: `getent group wheel`
+  installer on: `save-first-admin`; `firstAdmin` swaps it for root's `/var/lib/halos/setup-resume`
+  before the account joins wheel, so removing every admin later never reopens first-admin:
+  security audit; while `setup-resume` and an admin exist the kiosk resumes setup at step 2 after
+  a sign-in (a power cut mid-setup, Fable review H1); setup's last Enter sends `setup-done`
+  (local, signed in), which removes both) and `admins()` (`src/console/accounts.go`: `getent group wheel`
   members plus `getent passwd` entries whose group is wheel's gid, root left out; an error counts
   as "an admin may exist") finds none, the kiosk (`setup.go`, `checkSetup` at start) shows five
   steps instead of the console: admin account (halosd `first-admin <name> <password>`, the only
   action that runs with no sign-in: `setup` actions pass the login rule from the kiosk's unit or a
   login uid, never a laptop; `firstAdmin` checks again under halosd's lock, `useradd
-  --create-home --home-dir /var/home/<name> --user-group --groups wheel` (an existing home folder
-  is refused), `chpasswd` on stdin, `userdel --remove` on a fresh context if either fails after
+  --create-home --home-dir /var/home/<name> --user-group --shell /sbin/nologin` (an existing home
+  folder is refused), `chpasswd` on stdin, then `usermod --append --groups wheel --shell
+  /bin/bash` (so a cut in between leaves no admin without a password), `userdel --remove` on a fresh context if either fails after
   the account exists; reserved names and `halos-*` refused; "an admin exists already" closes
   setup and opens the sign-in), after which the new admin counts as signed in; boot menu
   password (`boot-password`, local: `halos recovery password` with the password on stdin through
@@ -824,22 +828,24 @@ name, but allows saying halOS runs Halogen.
 - One-question installer (owner's choice, December 2026: the installer asks only which disk to
   erase; encryption: "TPM key now, passphrase at setup", and optional (owner, 2026-12-09)):
   `plan-install` without unattended answers (or unattended without `admin_user`) asks the disk,
-  then with a TPM 2.0 (`tpm_version_major` = 2, `HALOS_TPM_SYS` hook) "Encrypt the disk? [Y/n]"
-  (Enter = yes; unattended `encrypt=yes|no`, default yes), installs host name `halos`, root
+  then "Encrypt the disk?": with a TPM 2.0 (`tpm_version_major` = 2, `HALOS_TPM_SYS` hook) "[Y/n]"
+  (Enter = yes; unattended `encrypt=yes|no`, default yes), without one "[y/N]" (owner asked, #264:
+  yes reads a passphrase typed twice with `read -rs`, put in `--passphrase=`, asked at every boot;
+  unattended `encrypt=yes` then needs `luks_passphrase`), installs host name `halos`, root
   locked, no user, `finish=reboot`; when encrypting, Anaconda encrypts with a random 64-hex key (`od` of urandom), and a
   `%post --nochroot --erroronfail` runs `save-tpm <disk>` with the key in a here-document:
   `systemd-cryptenroll --unlock-key-file --tpm2-device=auto --tpm2-pcrs=` (no PCRs: the
   installer can't know the installed system's PCR 7), a check that the TPM token alone opens it
   (`cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2`), then
-  `--wipe-slot=password` (a failed wipe stops the install: a leftover slot reads as "set"). Without a TPM the disk isn't encrypted (the
-  intro says so). A second `%post` runs `save-first-admin`, which mounts `halos-var` and writes
+  `--wipe-slot=password` (a failed wipe stops the install: a leftover slot reads as "set"). A second `%post` runs `save-first-admin`, which mounts `halos-var` and writes
   root's empty `/var/lib/halos/first-admin` (0600, folder 0750). The display's setup gains step
   3, "Disk recovery passphrase", only while `diskPassState` says `needed` (a LUKS volume of
   crypttab's first UUID line with a systemd-tpm2 token and no keyslot outside a token, from
   `luksDump --dump-json-metadata`), before the boot menu password (so `halos recovery password`'s
-  cryptsetup check refuses the same secret); neither can be skipped on an encrypted disk (Esc:
-  GRUB without `superusers` lets anyone edit a boot entry into a root shell while the TPM unlocks
-  the disk: security audit): halosd action `disk-passphrase` (local, secret, sign-in needed)
+  cryptsetup check refuses the same secret); the passphrase can't be skipped; the boot menu
+  password is offered only when `diskPassState` isn't `none` and is skippable, marked recommended
+  (owner's choice, #264, over the security audit's: GRUB without `superusers` lets anyone edit a
+  boot entry into a root shell while the TPM unlocks the disk): halosd action `disk-passphrase` (local, secret, sign-in needed)
   runs `halos disk-passphrase set` with it on stdin, which adds it with
   `systemd-cryptenroll --unlock-tpm2-device=auto --password` (`NEWPASSWORD` in its env), then,
   with Secure Boot on, rebinds the TPM to PCR 7 (`--wipe-slot=tpm2 --tpm2-pcrs=7`, `PASSWORD`);

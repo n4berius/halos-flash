@@ -148,7 +148,8 @@ then deletes the random key. Until first-boot setup adds the recovery passphrase
 unlock the disk, and the TPM does not yet check Secure Boot. So do first-boot setup immediately
 after the install. If the machine has no TPM 2.0 and you answer yes, the disk asks for its
 passphrase at each boot (type it on the screen or [over SSH](#unlock-over-ssh-at-boot), or let a
-[tang server](#unlock-from-a-tang-server-on-your-network) unlock it). If you answer no, the disk is **not**
+[tang server](#unlock-from-a-tang-server-on-your-network) unlock it). This passphrase is then the
+only key: if you lose it, the data on the disk is lost. If you answer no, the disk is **not**
 encrypted, and first-boot setup does not ask for a recovery passphrase or a boot menu password.
 
 The install copies the OS from the USB drive, so it needs no network. It takes a few minutes. Then

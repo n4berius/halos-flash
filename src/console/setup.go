@@ -86,7 +86,7 @@ func (m *model) checkSetup() tea.Cmd {
 		// The network step starts with what it is now when that reads plainly, else empty
 		// (Enter then keeps it as it is).
 		disk := diskPassState(ctx, c)
-		msg := setupMsg{need: true, resume: resume, host: host, zone: zoneNow(c), disk: disk == "needed", encrypted: disk == "needed" || disk == "set"}
+		msg := setupMsg{need: true, resume: resume, host: host, zone: zoneNow(c), disk: disk == "needed", encrypted: disk != "none"}
 		msg.netNow = hostNetwork(ctx, c)
 		f := strings.Fields(msg.netNow)
 		switch {

@@ -156,12 +156,16 @@ func TestFirstAdmin(t *testing.T) {
 	if b, _ := os.ReadFile(d + "/chpasswd.in"); string(b) != "ann:secret pass 1\n" {
 		t.Errorf("chpasswd read %q", b)
 	}
-	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --create-home --home-dir "+c.Homes+"/ann --shell /bin/bash --user-group --comment halOS admin -- ann") ||
-		!strings.Contains(string(b), "usermod --append --groups wheel -- ann") {
+	if b, _ := os.ReadFile(d + "/log"); !strings.Contains(string(b), "useradd --create-home --home-dir "+c.Homes+"/ann --shell /sbin/nologin --user-group --comment halOS admin -- ann") ||
+		!strings.Contains(string(b), "usermod --append --groups wheel --shell /bin/bash -- ann") {
 		t.Errorf("useradd: %q", b)
 	}
-	if !armed(c) {
-		t.Error("the marker went with the admin step: setup couldn't resume after a power cut")
+	if armed(c) || !rootMarker(c.setupResumeMarker()) {
+		t.Error("first-admin's marker stayed, or no resume marker: setup couldn't resume after a power cut")
+	}
+	// Admins removed later never reopen first-admin, though setup was left unfinished.
+	if need, _ := setupStage(ctx, c); need {
+		t.Error("setup offered first-admin again")
 	}
 	for _, l := range append(log, records...) {
 		if strings.Contains(l, "secret") || strings.Contains(l, "7365637265") { // also hex, as audit records are
@@ -169,6 +173,7 @@ func TestFirstAdmin(t *testing.T) {
 		}
 	}
 	// Once an admin exists: refused, also from the display (marker or not).
+	write(t, c.VarLib+"/first-admin", "")
 	req.Args[0] = "bob"
 	if r := dm.handle(ctx, peer{pid: 7}, req); r.OK || !strings.Contains(r.Error, "an admin exists already (ann)") {
 		t.Fatalf("second admin: %+v", r)
