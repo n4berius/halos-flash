@@ -1,7 +1,6 @@
 #!/bin/bash
-# Package an ISO for GitHub Releases, which refuses any file of 2 GiB or more.
-# Ships the plain .iso when it fits, otherwise .iso.xz, and splits into parts only if
-# neither fits. Writes the asset(s) and a .sha256 file into the output directory.
+# Package an ISO for GitHub Releases, which refuses files of 2 GiB or more: the plain .iso when it
+# fits, else .iso.xz, else parts. Writes the asset(s) and a .sha256 file into the output directory.
 # Usage: scripts/package-iso.sh input.iso output-dir asset-name.iso
 set -euo pipefail
 iso="$1"; dir="$2"; name="$3"

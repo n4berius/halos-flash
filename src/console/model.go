@@ -282,12 +282,9 @@ func push(h []float64, v float64) []float64 {
 	return h
 }
 
-// Update is update plus the display's full repaints. On the machine's display (tty1) the console
-// shares the screen with whatever the kernel and systemd still write there (a message that gets
-// past the console's log level, systemd's status lines while the machine is still starting). The
-// renderer redraws only the lines it thinks changed, so such a line left boxes drawn half over
-// each other (seen on a real machine at first-boot setup). The kiosk clears and redraws the whole
-// screen when a setup step changes and every 30 seconds; Ctrl-L does it at once.
+// Update is update plus the display's full repaints. On tty1 the kernel and systemd may still
+// write over the console, and the renderer redraws only lines it thinks changed, leaving broken
+// boxes. So the kiosk redraws everything at each setup step and every 30 s; Ctrl-L does it at once.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.shownStep()
 	next, cmd := m.update(msg)
@@ -297,8 +294,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return next, cmd
 }
 
-// repaint: whether the kiosk redraws the whole screen after msg (before: the setup step showing
-// before it). It notes the time of the redraw.
+// repaint: whether the kiosk redraws the whole screen after msg; before is the earlier setup step.
 func (m *model) repaint(before int, msg tea.Msg) bool {
 	if !m.kiosk {
 		return false
@@ -469,8 +465,7 @@ func (m *model) key(k string) tea.Cmd {
 			return m.loginKey(k)
 		}
 		if p := m.pending; p != nil {
-			// After a sign-in, the change that asked for it is asked about again: it may have been
-			// chosen by someone else before the admin came.
+			// Ask about the pending change again: someone else may have chosen it before the admin came.
 			m.pending = nil
 			if k == "enter" || k == "y" {
 				cmd := m.apply(p.name, p.req)
@@ -735,9 +730,8 @@ func (m *model) render() string {
 	return lipgloss.JoinVertical(lipgloss.Left, top, body, foot)
 }
 
-// readyBox: for 20 seconds after Halogen first answers while the console runs, a box over the
-// screen says so and where apps reach it. It replaced a wall(1) broadcast, which printed over
-// every terminal, this console's too (owner's choice, December 2026). Any key closes it.
+// readyBox: for 20 seconds after Halogen first answers, a box says so and where apps reach it.
+// It replaces a wall(1) broadcast, which printed over this console. Any key closes it.
 func (m *model) readyBox() string {
 	if m.readyUntil.IsZero() || !m.now().Before(m.readyUntil) {
 		return ""

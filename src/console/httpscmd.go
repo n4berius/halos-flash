@@ -1,6 +1,6 @@
-// halos https: HTTPS for the API (#102), ported line by line from the old bash script. The https helper
-// keeps the mode and checks every value; Caddy (halos-proxy.service) serves it. A switch that
-// Caddy doesn't come up with is put back, so the API never stays down.
+// halos https: HTTPS for the API (#102), ported from the old bash tool. The https helper keeps
+// the mode and checks every value; Caddy serves it. A switch Caddy doesn't come up with is put
+// back, so the API never stays down.
 package main
 
 import (
@@ -26,8 +26,7 @@ func (r *osRun) httpsMode() string {
 	return strings.TrimRight(string(out), "\n")
 }
 
-// addr is the name or address other machines reach this one by (the endpoint helper: Let's
-// Encrypt's name, else the full name, from DHCP's domain if need be, else the first IPv4).
+// addr is the name or address other machines reach this one by (the endpoint helper).
 func (r *osRun) addr() string {
 	out, err := exec.Command(r.endpoint).Output()
 	if err != nil {
@@ -106,7 +105,7 @@ func (r *osRun) httpsShow() {
 	}
 }
 
-// httpCode asks a URL with curl, as the old script did (any answer counts; "" or 000 is none).
+// httpCode asks a URL with curl; "" or 000 means no answer.
 func httpCode(args ...string) string {
 	// -q: no /root/.curlrc; no proxy from the environment for this machine's own port.
 	out, _ := exec.Command("curl", append([]string{"-q", "-sS", "-k", "--noproxy", "*"}, args...)...).Output()
@@ -135,8 +134,8 @@ func (w *httpsWait) nap(n int) {
 	}
 }
 
-// proxyUp: Caddy answers on 8731 (any HTTP code: Halogen may be down), not only that it started:
-// systemd counts a start as done before Caddy has bound its ports.
+// proxyUp: Caddy answers on 8731 with any code. systemd counts a start as done before Caddy
+// binds its ports.
 func (w *httpsWait) proxyUp() bool {
 	s := "http"
 	switch w.r.httpsMode() {
@@ -159,9 +158,8 @@ func (w *httpsWait) proxyUp() bool {
 	return false
 }
 
-// acmeUp: with Let's Encrypt, each public name is served a certificate. Caddy gets them after it
-// starts, which takes from seconds to a few minutes. Asked once every few seconds, never with
-// curl's retries (a 503 answer would make curl wait 30 s each time).
+// acmeUp: each public name is served a Let's Encrypt certificate. No curl retries: a 503 would
+// make curl wait 30 s each time.
 func (w *httpsWait) acmeUp(since string) bool {
 	r := w.r
 	if r.httpsMode() != "letsencrypt" {
@@ -194,7 +192,7 @@ func (w *httpsWait) acmeUp(since string) bool {
 		}
 		w.nap(5)
 	}
-	// What Caddy said, the error text only (the providers' own credentials are kept out of it).
+	// Caddy's error text only, which keeps the providers' credentials out.
 	fmt.Fprintf(r.err, "No certificate after %d s. Caddy's last errors:\n", int(r.acmeWait/time.Second))
 	out, _ := exec.Command("journalctl", "-u", proxyUnit, "--since", since, "--no-pager", "-o", "cat").Output()
 	for _, l := range caddyErrors(string(out)) {
@@ -203,10 +201,8 @@ func (w *httpsWait) acmeUp(since string) bool {
 	return false
 }
 
-// caddyErrors is what halos printed with jq -r 'select(.level=="error") | .error // empty' |
-// tail -n 3 | cut -c1-300: the error field of Caddy's error lines, the last three output lines,
-// each cut to 300 characters. The text comes partly from outside (ACME problem documents, DNS
-// providers' answers), so each line goes through clean before it reaches root's terminal.
+// caddyErrors is the error field of Caddy's last three error lines, each cut to 300 characters
+// and cleaned, since the text partly comes from outside (ACME and DNS providers' answers).
 func caddyErrors(journal string) []string {
 	var lines []string
 	for _, l := range strings.Split(journal, "\n") {
@@ -251,9 +247,8 @@ func lastValue(file, key string) string {
 	return v
 }
 
-// httpsApply switches, and goes back to what was there (the mode, and the certificate or DNS
-// credentials it had) if Caddy doesn't come up with it. first is "commit" or "dns-commit" when
-// staged files go in with it.
+// httpsApply switches, and puts the old mode and files back if Caddy doesn't come up. first is
+// "commit" or "dns-commit" when staged files go in with it.
 func (r *osRun) httpsApply(first string, set ...string) {
 	conf := r.httpsConf()
 	saved, hadSaved := "", false
@@ -271,9 +266,7 @@ func (r *osRun) httpsApply(first string, set ...string) {
 			r.pass(r.u.https, certs)
 		}
 	}
-	// Interrupted (Ctrl-C, a dropped SSH session) from the first change on: the previous setting
-	// comes back. The signal is noted and acted on between steps, after the running command ends,
-	// as bash's trap did.
+	// A signal from the first change on puts the previous setting back, acted on between steps.
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	r.trapping = true
@@ -339,9 +332,8 @@ func (r *osRun) httpsApply(first string, set ...string) {
 	}
 }
 
-// confirmOr asks as confirm does; when the answer is no (or there is no terminal), or Ctrl-C,
-// TERM or HUP come while it waits, the helper's undo step (discard, dns-discard) runs before halos
-// ends, so a staged key or token isn't left behind.
+// confirmOr asks as confirm does; on no, no terminal or a signal it runs undo before halos ends,
+// so a staged key or token isn't left behind.
 func (r *osRun) confirmOr(q, undo string) {
 	g := guardRead(func() {
 		exec.Command(r.u.https, undo).Run()
@@ -358,8 +350,7 @@ func (r *osRun) confirmOr(q, undo string) {
 	r.confirm(q)
 }
 
-// httpsLock: one HTTPS change at a time (this command, halosd's action, setup's step), since each
-// saves https.env and may write it back. Root's folder under /run, as halos's GPU lock; held
+// httpsLock: one HTTPS change at a time, since each saves https.env and may write it back. Held
 // until halos ends.
 func (r *osRun) httpsLock() {
 	r.lockFolder()
@@ -434,8 +425,7 @@ func (r *osRun) httpsCmd(words []string) {
 			r.die("https custom <certificate> <key> (PEM files; the key without a passphrase)")
 		}
 		old := r.httpsMode()
-		// Checked from a staged copy; nothing in use changes until you say yes. A copy an earlier,
-		// interrupted run left goes first.
+		// Checked from a staged copy; nothing in use changes until you say yes.
 		must(r.pass(r.u.https, "discard"))
 		must(r.pass(r.u.https, "stage", words[1], words[2]))
 		staged := r.httpsEtc + "/https/.pending/cert.pem"
@@ -497,8 +487,8 @@ func (r *osRun) httpsLetsEncrypt(words []string) {
 	if r.staging {
 		r.say("Staging: Let's Encrypt's test service, whose certificates apps don't trust.")
 	}
-	// The provider's credentials: asked for here (secrets not shown), or field=value lines on stdin
-	// with --yes; never as arguments, which sudo's log and shell history would keep.
+	// The provider's credentials come from a prompt or stdin, never arguments, which sudo's log
+	// and shell history would keep.
 	dnsconf := r.httpsEtc + "/https/dns"
 	savedB, _ := os.ReadFile(dnsconf + "/provider")
 	savedP := strings.TrimRight(string(savedB), "\n")

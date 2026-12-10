@@ -1,8 +1,7 @@
 package main
 
-// halos model: your own NPU checkpoints under /srv/models/{decider,LFM,custom}. A line-by-line
-// port of the old bash script's model command. The work on halogen's folders is done by model-pull, run as
-// halogen under its own service manager (halogenRun); root only asks, lists and edits halogen.env
+// halos model: your own NPU checkpoints under /srv/models/{decider,LFM,custom}, ported from the
+// old bash tool. model-pull does the work as halogen; root only asks, lists and edits halogen.env
 // as halogen.
 
 import (
@@ -54,8 +53,7 @@ func (r *osRun) modelCmd(words []string) {
 	}
 }
 
-// npuModels are the entries of HALOGEN_NPU_MODELS as render-config gives them, without :fast or
-// :qad; ok is false when render-config failed (bash's pipefail then made in_use false).
+// npuModels are HALOGEN_NPU_MODELS's entries as render-config gives them, without :fast or :qad.
 func (r *osRun) npuModels() (active []string, rendered string, ok bool) {
 	out, err := r.halogenOut("/usr/libexec/halogen/render-config", "--show")
 	for _, l := range strings.Split(out, "\n") {
@@ -120,9 +118,8 @@ n="$(grep -n "^HALOGEN_NPU_MODELS=" "$f" | tail -n 1 | cut -d: -f1)"
 N="${n:-0}" awk 'NR == ENVIRON["N"] { print ENVIRON["NEW"]; done = 1; next } { print }
   END { if (!done) print ENVIRON["NEW"] }' "$f" > "$f.new" && mv -f "$f.new" "$f"`
 
-// modelPull downloads a checkpoint as halogen and offers to serve it. A failed --qad step still
-// leaves the checkpoint ready (path= printed): its other forms are offered, and the command ends
-// with the failure.
+// modelPull downloads a checkpoint as halogen and offers to serve it. After a failed --qad step
+// the other forms are still offered, and the command ends with the failure.
 func (r *osRun) modelPull(args []string) {
 	var out bytes.Buffer
 	rc := statusOf(r.halogenRun(teeKeep{&out, r.err}, append([]string{"/usr/libexec/halogen/model-pull"}, args...)...))
@@ -136,7 +133,7 @@ func (r *osRun) modelPull(args []string) {
 	if has(lines, "fast=1") {
 		entry = p + " or " + p + ":fast (faster, small quality cost)"
 	}
-	// Liquid's own 4-bit file (model pull --qad, Halogen 0.20.6): the fastest form, its weights Liquid's.
+	// Liquid's own 4-bit file (model pull --qad): the fastest form.
 	if has(lines, "qad=1") {
 		entry += ", or " + p + ":qad (fastest: Liquid's own 4-bit weights, not your checkpoint's)"
 	}
@@ -168,7 +165,7 @@ func (r *osRun) modelPull(args []string) {
 		if a, _ := r.readLine(); a == "y" || a == "Y" {
 			// Not during a flash check's measurement, and before anything is changed.
 			r.gpuLock("")
-			// NEW reaches halogen's shell through the environment, as bash's NEW=... as_owner did.
+			// NEW reaches halogen's shell through the environment.
 			edit := exec.Command("runuser", "-u", "halogen", "--", "env", "-C", "/", "sh", "-c", setNPUModels, "sh", r.eng.configs+"/halogen.env")
 			edit.Env = append(os.Environ(), "NEW="+newLine)
 			edit.Stdout, edit.Stderr = r.out, r.err
@@ -188,8 +185,7 @@ func (r *osRun) ownModels(kind string) []string {
 }
 
 func (r *osRun) modelList() {
-	// What HALOGEN_NPU_MODELS serves now (one read, not one per model), without :fast. Each read
-	// may fail (no npu folder yet, the halogen user's services down): still list.
+	// What HALOGEN_NPU_MODELS serves now, read once. A failed read still lists.
 	active, rendered, _ := r.npuModels()
 	used := func(p string) string {
 		if has(active, p) {
@@ -197,9 +193,8 @@ func (r *osRun) modelList() {
 		}
 		return "no"
 	}
-	// Halogen's NPU models also run when one of your checkpoints is built on them (the fetch notes
-	// which, in /var/lib/halogen/own-bases; a :fast id runs on <model>-fast), or when the agent
-	// guard adds them. The note is written by halogen, so only plain "path=model" lines count.
+	// Halogen's NPU models also run when your checkpoints are built on them (own-bases) or the
+	// agent guard adds them. halogen writes own-bases, so only plain "path=model" lines count.
 	note, _ := r.readAsOwner(r.eng.state+"/own-bases", 1<<20)
 	seen := map[string]bool{}
 	var bases []string
@@ -241,8 +236,7 @@ func (r *osRun) modelList() {
 	r.say("Your own checkpoints (/srv/models/decider, LFM and custom):")
 	n := 0
 	for _, kind := range modelKinds {
-		// Halogen's container can write these folders, so a name is listed only when it is plain
-		// (no terminal control codes reach your screen).
+		// Halogen's container can write these folders, so only plain names are listed.
 		for _, name := range r.ownModels(kind) {
 			if n == 0 {
 				fmt.Fprintf(r.out, "  %-28s %-8s %-8s %s\n", "NAME", "FOLDER", "SIZE", "IN USE")
@@ -277,8 +271,7 @@ func (r *osRun) modelRemove(name string) {
 	if !modelName.MatchString(name) || strings.HasPrefix(name, ".") {
 		r.usage(2, "usage: halos model remove <name>, as sudo halos model list shows it")
 	}
-	// A link is skipped, as model-pull skips it: the folder you are asked about is the one that is
-	// deleted, or nothing is.
+	// Skip links, as model-pull does, so the folder you are asked about is the one deleted.
 	dir, kind := "", ""
 	for _, k := range modelKinds {
 		d := r.eng.models + "/" + k + "/" + name
@@ -294,9 +287,8 @@ func (r *osRun) modelRemove(name string) {
 		r.fail("%s is in HALOGEN_NPU_MODELS. Take it out of /srv/configs/halogen.env first.", name)
 	}
 	r.askDelete(fmt.Sprintf("Delete %s (%s)?", dir, r.duOf(dir, keepSize)), "Run this in a terminal: it asks before deleting.")
-	// As halogen, under the model's lock: not being pulled, still a plain folder (a link planted
-	// by a container must not let root delete through it), and not added to HALOGEN_NPU_MODELS
-	// while you were asked (#119). Only the folder you were asked about.
+	// As halogen, under the model's lock, which checks again (#119); never root, so a planted
+	// link can't make root delete through it.
 	if r.halogenRun(r.out, "/usr/libexec/halogen/model-pull", "--remove", kind, name) != nil {
 		panic(osExit{1})
 	}
