@@ -100,9 +100,7 @@ put "$run/motd.d/50-halos" "$motd" || true
 # can't read /srv/models itself (model-names says more).
 "${HALOS_MODEL_NAMES:-/usr/libexec/halogen/model-names}" "$state_dir/model-names" || true
 
-# Tell logged-in terminals once per boot, the first time Halogen answers.
-if [ "$state" = ready ] && [ ! -e "$state_dir/announced" ]; then
-  : > "$state_dir/announced"
-  wall "halOS: Halogen is ready at $scheme://$host:$port/v1" 2>/dev/null || true
-fi
+# No wall(1) when Halogen first answers: it printed over every terminal, the console's full
+# screen too (owner's choice, December 2026). The console shows a box for 20 seconds instead,
+# and the login screen and SSH message above say it.
 exit 0

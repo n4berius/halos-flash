@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -186,3 +187,61 @@ exit 2
 		t.Fatal("a sign-in lasted past 15 minutes")
 	}
 }
+
+// On the display the kiosk redraws the whole screen when a setup step changes and every 30
+// seconds, so a line the kernel or systemd wrote over it doesn't stay (a real machine's first-boot
+// setup showed boxes drawn half over each other). Outside the kiosk it never does.
+func TestKioskRepaints(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, kiosk := range []bool{false, true} {
+		m := newModel(context.Background(), Config{})
+		m.now = func() time.Time { return now }
+		m.kiosk = kiosk
+		m.repainted = now
+		m.setup = &setupFlow{step: stepAdmin}
+		if m.repaint(stepAdmin, tea.KeyPressMsg{}) || m.repaint(stepAdmin, sysTick{}) {
+			t.Fatalf("kiosk=%v: a redraw with no step change, before 30 s", kiosk)
+		}
+		if got := m.repaint(-1, tea.KeyPressMsg{}); got != kiosk { // setup just began
+			t.Fatalf("kiosk=%v: redraw when setup begins = %v", kiosk, got)
+		}
+		m.setup.step = stepBoot
+		if got := m.repaint(stepAdmin, tea.KeyPressMsg{}); got != kiosk {
+			t.Fatalf("kiosk=%v: redraw at a new step = %v", kiosk, got)
+		}
+		now = now.Add(kioskRepaint)
+		if m.repaint(stepBoot, tea.KeyPressMsg{}) {
+			t.Fatalf("kiosk=%v: only the system tick redraws by time", kiosk)
+		}
+		if got := m.repaint(stepBoot, sysTick{}); got != kiosk {
+			t.Fatalf("kiosk=%v: redraw after 30 s = %v", kiosk, got)
+		}
+		if m.repaint(stepBoot, sysTick{}) {
+			t.Fatalf("kiosk=%v: a second redraw right after the first", kiosk)
+		}
+	}
+}
+
+// On the Linux text console (TERM=linux) the screens use only characters its font has and reverse
+// video for the selected tab.
+func TestTextConsoleGlyphs(t *testing.T) {
+	old := vt
+	defer func() { vt = old }()
+	for _, plain := range []bool{false, true} {
+		vt = plain
+		m := newModel(context.Background(), Config{})
+		m.w, m.h = 140, 40
+		out := m.render()
+		for _, r := range []string{"▸", "░", "╭", "╰"} {
+			if strings.Contains(out, r) == plain {
+				t.Fatalf("vt=%v: %q shown=%v", plain, r, !plain)
+			}
+		}
+		if plain && !strings.Contains(m.titleBar(), "\x1b[1;7m") && !strings.Contains(m.titleBar(), "\x1b[7;1m") {
+			t.Fatalf("the selected tab isn't in reverse video: %q", m.titleBar())
+		}
+	}
+}
+
+// The tests draw the screens as a full terminal shows them, whatever TERM the test runs under.
+func init() { vt = false }

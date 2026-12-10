@@ -24,7 +24,9 @@ const (
 var screenNames = []string{"Overview", "Engine", "Logs", "Health", "Settings"}
 
 const (
-	sysEvery = 2 * time.Second
+	sysEvery     = 2 * time.Second
+	kioskRepaint = 30 * time.Second // the display's full redraw (Update)
+	readyShown   = 20 * time.Second // the "Halogen is ready" box (readyBox)
 	// Halogen's units and settings are read directly (no audited halos run), every 30 s.
 	// bootc status runs under the os-update audit key, so only at start and on r.
 	statusEvery = 30 * time.Second
@@ -104,16 +106,19 @@ type model struct {
 	applying   string // the request halosd is carrying out, if any
 	askRestart bool   // R was pressed on Settings: Enter or y restarts Halogen through halosd
 
-	kiosk     bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
-	signedIn  string    // the admin signed in on the display
-	lastKey   time.Time // the last key while signed in
-	signedAt  time.Time // when the sign-in began
-	codeUntil time.Time // an invitation code is in the notice until then
-	fails     int       // wrong sign-ins in a row on the display
-	waitUntil time.Time // no sign-in before this, after 3 wrong ones
-	login     *login
-	pending   *pendingApply // a change chosen before a sign-in, asked about again after it
-	setup     *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
+	repainted  time.Time // the display's last full redraw (Update)
+	sysSeen    bool      // a system reading came in (so a change of healthOK is news)
+	readyUntil time.Time // the "Halogen is ready" box shows until then (readyBox)
+	kiosk      bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	signedIn   string    // the admin signed in on the display
+	lastKey    time.Time // the last key while signed in
+	signedAt   time.Time // when the sign-in began
+	codeUntil  time.Time // an invitation code is in the notice until then
+	fails      int       // wrong sign-ins in a row on the display
+	waitUntil  time.Time // no sign-in before this, after 3 wrong ones
+	login      *login
+	pending    *pendingApply // a change chosen before a sign-in, asked about again after it
+	setup      *setupFlow    // first-boot setup on the display, while no admin exists (setup.go)
 }
 
 func newModel(ctx context.Context, cfg Config) *model {
@@ -275,7 +280,43 @@ func push(h []float64, v float64) []float64 {
 	return h
 }
 
+// Update is update plus the display's full repaints. On the machine's display (tty1) the console
+// shares the screen with whatever the kernel and systemd still write there (a message that gets
+// past the console's log level, systemd's status lines while the machine is still starting). The
+// renderer redraws only the lines it thinks changed, so such a line left boxes drawn half over
+// each other (seen on a real machine at first-boot setup). The kiosk clears and redraws the whole
+// screen when a setup step changes and every 30 seconds; Ctrl-L does it at once.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	before := m.shownStep()
+	next, cmd := m.update(msg)
+	if m.repaint(before, msg) {
+		return next, tea.Batch(cmd, tea.ClearScreen)
+	}
+	return next, cmd
+}
+
+// repaint: whether the kiosk redraws the whole screen after msg (before: the setup step showing
+// before it). It notes the time of the redraw.
+func (m *model) repaint(before int, msg tea.Msg) bool {
+	if !m.kiosk {
+		return false
+	}
+	if _, tick := msg.(sysTick); m.shownStep() != before || tick && m.now().Sub(m.repainted) >= kioskRepaint {
+		m.repainted = m.now()
+		return true
+	}
+	return false
+}
+
+// shownStep: the setup step showing, or -1 when setup isn't on the screen.
+func (m *model) shownStep() int {
+	if m.setup == nil {
+		return -1
+	}
+	return m.setup.step
+}
+
+func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -293,7 +334,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.gpu.Found {
 			m.gpuHist = push(m.gpuHist, float64(m.gpu.Busy))
 		}
-		m.healthOK = msg.healthOK
+		if msg.healthOK && !m.healthOK && m.sysSeen { // Halogen came up while the console ran
+			m.readyUntil = m.now().Add(readyShown)
+		}
+		m.healthOK, m.sysSeen = msg.healthOK, true
 		if msg.snapErr != nil {
 			m.snap, m.snapErr = Snapshot{}, cut(clean(msg.snapErr.Error()), 120)
 		} else {
@@ -407,6 +451,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) key(k string) tea.Cmd {
+	if m.readyBox() != "" { // the first key only closes the "Halogen is ready" box
+		m.readyUntil = time.Time{}
+		return nil
+	}
 	if m.kiosk {
 		if m.login != nil {
 			if m.now().Sub(m.login.at) > loginIdle {
@@ -671,7 +719,31 @@ func (m *model) render() string {
 		body = m.viewOverview(bodyH)
 	}
 	body = lipgloss.NewStyle().Width(m.w).Height(bodyH).MaxHeight(bodyH).Render(body)
+	if box := m.readyBox(); box != "" && m.login == nil && m.setup == nil {
+		x := max(0, (m.w-lipgloss.Width(box))/2)
+		y := max(0, (bodyH-lipgloss.Height(box))/2)
+		body = lipgloss.NewCompositor(lipgloss.NewLayer(body), lipgloss.NewLayer(box).X(x).Y(y).Z(1)).Render()
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, top, body, foot)
+}
+
+// readyBox: for 20 seconds after Halogen first answers while the console runs, a box over the
+// screen says so and where apps reach it. It replaced a wall(1) broadcast, which printed over
+// every terminal, this console's too (owner's choice, December 2026). Any key closes it.
+func (m *model) readyBox() string {
+	if m.readyUntil.IsZero() || !m.now().Before(m.readyUntil) {
+		return ""
+	}
+	lines := []string{sGood.Render("● ") + "Halogen answers requests now."}
+	if m.endpoint != "" {
+		lines = append(lines, "Apps reach it at "+m.endpoint+", port 8731.")
+	}
+	lines = append(lines, sDim.Render("Any key closes this."))
+	w := 44
+	for _, l := range lines {
+		w = max(w, lipgloss.Width(l)+4)
+	}
+	return panel("Halogen is ready", strings.Join(lines, "\n"), min(m.w-4, w), 0)
 }
 
 func fmtDur(d time.Duration) string {

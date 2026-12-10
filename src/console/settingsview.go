@@ -340,7 +340,7 @@ func (m *model) settingsDetail(s Setting, w int) string {
 				}
 				l = cut(l, w-2)
 				if i == e.sel {
-					l = lipgloss.NewStyle().Background(cBarBg).Width(w).Render(sAccent.Render("▸ ") + l)
+					l = lipgloss.NewStyle().Background(cBarBg).Width(w).Render(sAccent.Render(glyph("▸ ", "> ")) + l)
 				} else {
 					l = "  " + l
 				}

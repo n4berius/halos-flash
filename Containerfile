@@ -43,6 +43,12 @@ ARG HALOGEN_35B_SHA256
 # No btop, nvtop, htop, amd-smi, rocm-smi, tmux or vim (owner's choice, image-slimming report): the
 # console (halos console) shows CPU, memory, GPU, disks and network, reading the GPU from sysfs, and
 # Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
+# irqbalance stays (owner, December 2026). Its burst of "Cannot change IRQ N affinity: Permission
+# denied" / "now unmanaged" at start on freyja (32 IRQs, one per CPU thread) came from kernel-managed
+# interrupts (per-CPU device queues): the kernel makes their smp_affinity read-only (0444,
+# irq_can_set_affinity_usr) and Fedora's unit gives irqbalance no DAC override, so the open fails.
+# It could never move those; upstream lowered the message to debug (2804ba1, after 1.9.5). halOS's
+# drop-in bans the read-only IRQs at start (irqbalance-bans), so it skips them quietly.
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
       pciutils usbutils nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
@@ -73,6 +79,9 @@ RUN dnf -y --setopt=install_weak_deps=False install \
     python3 -I -c 'import curses' && \
     for p in nut nut-server; do if rpm -q "$p" > /dev/null 2>&1; then echo "the NUT server ($p) came in with nut-client" >&2; exit 1; fi; done && \
     [ -x /sbin/shutdown ] && \
+    rpm -q irqbalance && systemctl enable irqbalance.service && \
+    grep -qx 'ExecStart=/usr/sbin/irqbalance $IRQBALANCE_ARGS' /usr/lib/systemd/system/irqbalance.service && \
+    grep -qx 'RuntimeDirectory=irqbalance/' /usr/lib/systemd/system/irqbalance.service && \
     [ "$(systemctl is-enabled nut-monitor.service 2> /dev/null)" = disabled ] && \
     if grep -q '^ExecCondition' /usr/lib/systemd/system/nut-monitor.service; then echo "nut-monitor.service now checks nut.conf's MODE, which halOS keeps at none" >&2; exit 1; fi && \
     [ "$(systemctl is-enabled nut.target 2> /dev/null)" = disabled ] && \

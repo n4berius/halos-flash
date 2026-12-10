@@ -359,6 +359,9 @@ With `--yes`, `ups on` reads the password from standard input. Give it from a fi
 - `ups-filter`: the address limit above is active.
 - `ups-restarts` (only when it occurs): the NUT client stopped and started again. Find the cause
   before a power cut does.
+- `irqbalance`: the service that moves interrupts between the CPUs runs. The line gives the
+  number of interrupts it moves and the number that the kernel places itself (irqbalance does
+  not touch these). WARN when it stops, or when it cannot move an interrupt.
 
 halOS doesn't set up TLS to the NUT server, because TrueNAS doesn't offer TLS for its NUT server.
 

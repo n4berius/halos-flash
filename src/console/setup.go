@@ -442,7 +442,7 @@ func (m *model) viewSetup(h int) string {
 		}
 		line := sDim.Render(f.label) + val
 		if i == s.field {
-			line = sAccent.Render("▸ ") + line + sAccent.Render("█")
+			line = sAccent.Render(glyph("▸ ", "> ")) + line + sAccent.Render("█")
 		} else {
 			line = "  " + line
 		}
