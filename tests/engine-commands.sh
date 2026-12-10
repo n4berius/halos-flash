@@ -12,11 +12,16 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/configs"
 export FAKE="$work"
 f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
+# Downloads run as background jobs in halogen's service manager (pulljob.go).
+# shellcheck source=tests/pull-fakes.sh
+. "$repo/tests/pull-fakes.sh"; pull_fakes
 # runuser -u halogen -- cmd...: log it, then run cmd (as this user; the test checks the routing).
 f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
-f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;; esac'
+f systemctl "$pull_ctl"'
+echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;; esac'
 # model-pull and render-config, run through systemd-run as halogen.
-f systemd-run 'case "$*" in
+f systemd-run "$pull_run"'
+case "$*" in
   *flash-checkpoint\ use\ *|*flash-checkpoint\ remove\ *|*model-pull\ --remove\ *)
     # The real helper, as it runs under the lock; FAKE_BEFORE is what another terminal does
     # while halos was asking.
@@ -255,7 +260,8 @@ grep -q '^  None downloaded yet\.' "$work/out" || { cat "$work/out" >&2; echo "n
 ok "model list still works with no NPU folder and no readable settings"
 
 # flash: your own Flash checkpoints beside the official one, switched only to verified ones.
-f systemd-run 'case "$*" in
+f systemd-run "$pull_run"'
+case "$*" in
   *flash-checkpoint\ use\ *|*flash-checkpoint\ drafter\ *|*flash-checkpoint\ remove\ *|*model-pull\ --remove\ *)
     # The real helper, as it runs under the lock; FAKE_BEFORE is what another terminal does
     # while halos was asking.
@@ -492,6 +498,62 @@ grep -q "not Peonist's" "$work/out" || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use flash-next didn't choose the official checkpoint" >&2; exit 1; }
 rm -rf "$fm/flash/qwen4-35b-a3b" "$fm/flash/q4tune"
 ok "flash use takes the family names, flash list groups by family, and the model id follows the switch"
+
+# Downloads are jobs in halogen's service manager (pulljob.go): --detach returns at once, Ctrl-C
+# leaves the job running, halos pulls lists, follows and stops them, and one download of the same
+# thing at a time.
+export HALOS_PULL_POLL_MS=50
+rm -rf "$work/jobs" "$work/locks/pulls"; : > "$work/log"
+"$ctl" flash pull someone/Mine-HGN --as mine --detach > "$work/out" 2>&1 || { cat "$work/out" >&2; echo "flash pull --detach failed" >&2; exit 1; }
+id="$(sed -n 's/^job=//p' "$work/out")"
+{ [[ "$id" =~ ^[0-9a-f]{8}$ ]] && grep -q -- "--user --unit=halos-pull-$id .*--property=RemainAfterExit=yes .*/usr/libexec/halogen/flash-checkpoint pull someone/Mine-HGN --as mine$" "$work/log" \
+  && grep -q "sudo halos pulls follow $id" "$work/out"; } || { cat "$work/out" "$work/log" >&2; echo "flash pull --detach didn't start a job in halogen's manager" >&2; exit 1; }
+[ "$(stat -c %a "$work/locks/pulls")" = 700 ] || { echo "the job records' folder isn't root's alone" >&2; exit 1; }
+"$ctl" pulls > "$work/out"; grep -qE "^$id +flash +someone/Mine-HGN +done " "$work/out" || { cat "$work/out" >&2; echo "pulls doesn't list the job as done" >&2; exit 1; }
+"$ctl" pulls --json | jq -e --arg id "$id" '.[0].id == $id and .[0].state == "done" and .[0].result == "mine" and .[0].lines == ["Downloading..."]' > /dev/null \
+  || { "$ctl" pulls --json >&2; echo "pulls --json is wrong" >&2; exit 1; }
+"$ctl" pulls follow "$id" > "$work/out" 2>&1 || { cat "$work/out" >&2; echo "follow of a finished job failed" >&2; exit 1; }
+{ grep -q '^Downloading\.\.\.$' "$work/out" && grep -q 'To serve it: sudo halos flash use mine' "$work/out" && ! grep -q '^name=' "$work/out"; } \
+  || { cat "$work/out" >&2; echo "follow didn't replay the output and say how to serve it" >&2; exit 1; }
+"$ctl" flash pull someone/Mine-HGN --as mine > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ grep -q 'Downloading in the background as job' "$work/out" && grep -q 'To serve it: sudo halos flash use mine' "$work/out"; } || { cat "$work/out" >&2; echo "an attached flash pull didn't follow its job" >&2; exit 1; }
+if FAKE_PULL_FAILS=1 "$ctl" flash pull someone/Bad > "$work/out" 2>&1; then echo "a failed download exited 0" >&2; exit 1; fi
+grep -q 'The download failed (exit 1)' "$work/out" || { cat "$work/out" >&2; exit 1; }
+if FAKE_JOB_START_FAILS=1 "$ctl" flash pull someone/Bad --detach > "$work/out" 2>&1; then echo "a job that didn't start exited 0" >&2; exit 1; fi
+grep -q "couldn't be started in halogen's service manager: Failed to start" "$work/out" || { cat "$work/out" >&2; exit 1; }
+# One running: a second of the same is refused, the list shows how far it is, stop asks.
+FAKE_JOB_RUNNING=1 "$ctl" flash pull someone/Big --detach > "$work/out" 2>&1
+big="$(sed -n 's/^job=//p' "$work/out")"
+rc=0; FAKE_JOB_RUNNING=1 "$ctl" flash pull someone/Big --detach > "$work/out" 2>&1 || rc=$?
+{ [ "$rc" = 75 ] && grep -q "someone/Big is downloading already (job $big)" "$work/out"; } || { cat "$work/out" >&2; echo "a second download of the same repository wasn't refused ($rc)" >&2; exit 1; }
+"$ctl" pulls --json | jq -e --arg id "$big" '.[0].id == $id and .[0].state == "running" and .[0].so_far == "3.2G"' > /dev/null || { "$ctl" pulls --json >&2; echo "a running job isn't first, or its size so far is missing" >&2; exit 1; }
+rc=0; FAKE_JOB_RUNNING=1 timeout --preserve-status -s INT 2 "$ctl" flash pull someone/Slow > "$work/out" 2>&1 || rc=$?
+{ [ "$rc" = 130 ] && grep -q 'The download goes on in the background' "$work/out"; } || { cat "$work/out" >&2; echo "Ctrl-C didn't leave the download running ($rc)" >&2; exit 1; }
+if "$ctl" pulls stop "$big" < /dev/null > "$work/out" 2>&1; then echo "pulls stop went ahead without a terminal or --yes" >&2; exit 1; fi
+"$ctl" pulls stop "$big" --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ grep -q "systemctl --user stop halos-pull-$big.service" "$work/log" && "$ctl" pulls --json | jq -e --arg id "$big" '.[] | select(.id == $id) | .state == "stopped"' > /dev/null; } \
+  || { cat "$work/out" >&2; "$ctl" pulls --json >&2; echo "pulls stop didn't stop the job's unit" >&2; exit 1; }
+for bad in "follow ../x" "stop 1234" "bogus" "follow"; do
+  read -ra words <<< "$bad"
+  rc=0; "$ctl" pulls "${words[@]}" > /dev/null 2>&1 || rc=$?; [ "$rc" = 2 ] || { echo "pulls $bad wasn't refused with the usage ($rc)" >&2; exit 1; }
+done
+# A typo or a missing repository is a usage error at once, not a background job.
+for bad in "" "--revison x a/b" "a/b --as" "a/b c/d"; do
+  read -ra words <<< "$bad"; : > "$work/log"
+  rc=0; "$ctl" flash pull "${words[@]}" > /dev/null 2>&1 || rc=$?
+  { [ "$rc" = 2 ] && ! grep -q 'halos-pull-' "$work/log"; } || { echo "flash pull $bad: exit $rc, or a job started" >&2; exit 1; }
+done
+rc=0; "$ctl" pulls follow 0123abcd > "$work/out" 2>&1 || rc=$?; { [ "$rc" = 1 ] && grep -q 'No download job 0123abcd' "$work/out"; } || { cat "$work/out" >&2; exit 1; }
+# A record older than a day that has ended is forgotten, unit and all.
+f="$work/locks/pulls/$id.json"; jq -c '.ended = 1' "$f" > "$f.new" && mv "$f.new" "$f"
+"$ctl" pulls --json > /dev/null; { [ ! -e "$f" ] && grep -q "systemctl --user reset-failed halos-pull-$id.service" "$work/log"; } || { echo "an old ended job wasn't forgotten" >&2; exit 1; }
+# model pull --detach asks nothing and changes no setting.
+cp "$work/configs/halogen.env" "$work/env-before"
+"$ctl" model pull LiquidAI/LFM3-1.7B --detach < /dev/null > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ cmp -s "$work/configs/halogen.env" "$work/env-before" && grep -q -- "--unit=halos-pull-.*/usr/libexec/halogen/model-pull LiquidAI/LFM3-1.7B$" "$work/log"; } \
+  || { cat "$work/out" >&2; echo "model pull --detach didn't just start a job" >&2; exit 1; }
+rm -rf "$work/jobs" "$work/locks/pulls"; unset HALOS_PULL_POLL_MS
+ok "downloads run as jobs in halogen's manager: --detach, Ctrl-C leaves them running, pulls lists, follows and stops them"
 
 # What another terminal does while flash use or remove asks is checked again under the
 # checkpoint's lock (#119), and a checkpoint another command holds is a busy message.

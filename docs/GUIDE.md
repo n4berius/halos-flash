@@ -96,76 +96,78 @@ To change what is allowed or locked:
 
 ### The settings screen
 
-`sudo halos settings` shows one screen for the models and the settings. Use it instead of
-editing `/srv/configs/halogen.env`. Each item shows its default. Nothing changes until you save.
-On each line, press `?` to open a help box with all the information about the line and examples.
-Press any other key to close it. If a message (such as "Halogen is ready") writes over the screen,
-the screen draws itself again after a short time. `Ctrl-L` draws it again at once.
+`sudo halos settings` opens the console (`sudo halos console`) on its Settings screen. The
+machine's display shows the same screen. Use it instead of editing `/srv/configs/halogen.env`.
+Each line shows its value and its default. Press `?` on a line to open a help box with all the
+information about the line and examples. Press any other key to close it. Press `q` to leave the
+console.
+
+The group "Halogen: model" has these items. Press Enter on an item to open its list:
 
 - **Flash checkpoint.** The model on the GPU, by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
   Qwen3.8-27B). In each family, the checkpoints are put under who made them: Peonist, the third
   parties that halOS knows (see [Checkpoints that halOS knows](#checkpoints-that-halos-knows)) and
-  your own. Each line shows the status (`on disk`, `download`, `failed`), the size in GiB, the
-  access (`open`, or `gated`: you need access on Hugging Face), the licence and what the
-  checkpoint is. Under the list, the screen tells more about the selected checkpoint. If you
-  choose a checkpoint that is not on disk, then when you save, halOS downloads and checks it
-  first, while Halogen continues to serve, and then switches to it. If the download fails, the
-  checkpoint does not change. A checkpoint that did not pass Halogen's verify is shown but you
-  cannot choose it.
+  your own. Each line shows the status (`on disk`, `download`, `pulling`, `failed`), the size in
+  GiB, the access (`open`, or `gated`: you need access on Hugging Face), the licence and what the
+  checkpoint is. Under the list, the screen tells more about the selected checkpoint. Press Enter
+  to choose a checkpoint that is on the disk. A checkpoint that did not pass Halogen's verify is
+  shown, but you cannot choose it.
+
+  Press Enter on a checkpoint with the status `download` to download it. The screen asks first.
+  The download runs in the background (see [Downloads](#downloads)): Halogen continues to serve,
+  and you can use the screen, leave it or sign out. The line shows `pulling` and the size so far.
+  Press `x` on the line to stop the download. When the download is complete and halOS checked
+  each file, the screen tells you. Then choose the checkpoint and save.
 - **Draft heads.** For each of your own checkpoints: `official` (the default), `off`, or a draft
   head file that came with the checkpoint.
 - **NPU models** (NPU edition). A checklist of Halogen's NPU models and your own checkpoints. Press
   Space to tick or untick a model. `on disk` shows the models that are downloaded. Halogen downloads
   the other ticked models before its next start. Press `d` to go back to the default list.
   `halogen-spotter-0.6b` is not in the list: only the agent guard uses it, and
-  `HALOGEN_AGENT_GUARD` (`watch` or `hold`, under All settings) adds it.
-- **Common settings** and **All settings.** Each line shows the value from your file, or
-  `default:` and the default. Under the list, the screen tells what the selected setting does,
-  which values it takes and an example. Press Enter to change the setting, `r` for the default,
-  `u` to undo your change, and `/` to search. When you press Enter:
-  - A setting that is on or off (`0` or `1`), or that has a fixed set of values (such as
-    `HALOGEN_REASONING_EFFORT`), shows a list of its values with what each one does, and
-    `default`. Choose one with Enter.
-  - A number shows a list of usual values, `default`, and `type a value`.
-  - Text with a set form (such as `HALOGEN_PLD`, `3,3`) shows examples and `type a value`.
-  - Other text: you type it. An empty value means the default.
+  `HALOGEN_AGENT_GUARD` (`watch` or `hold`) adds it. The last line,
+  **+ Download your own NPU checkpoint**, downloads a checkpoint from Hugging Face in the
+  background (type the repository as `owner/name`). When it is complete, tick it in the list.
+- **Saved settings.** Keep the settings under a name, and go back to them later. Saved settings
+  hold the Flash checkpoint, the NPU models and the settings of `halogen.env` (not the draft
+  heads). Press Enter on a name to put its settings on the screen, Enter on the last line to save
+  the settings under a name, and `D` to delete a name. Loading replaces all the settings: a setting
+  that the saved file does not name goes back to its default. The files are
+  `/srv/configs/profiles/<name>.env` (64 KiB each; the screen shows the first 50 names).
+- **Downloads.** The downloads that run now, and the downloads of the last day: how far each one
+  is, or how it ended, with its last lines. Press `x` to stop a download.
 
-  The screen checks a value before it takes it, with the limits in
-  [Halogen's FLAGS.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md):
-  a number must be a number in its range, on, off and choices must be one of their values, and
-  text must have the right form. Where FLAGS.md gives no lower limit for a count, the screen asks
-  for 1 or more. If your file has a value that the
-  screen does not accept, the screen tells you. It does not change that value until you do.
-- **Saved settings.** Keep the settings of the screen under a name, and go back to them later.
-  Saved settings hold the Flash checkpoint, the NPU models and the settings of `halogen.env` (not
-  the draft heads). Press `s` to save the screen under a name, Enter on a name to put its settings
-  on the screen, and `x` to delete a name. Each line shows how many settings are different from the
-  screen. Loading replaces all the settings: a setting that the saved file does not name goes back
-  to its default. A loaded name changes nothing until you use **Review and save**. A value that
-  the screen does not accept stays as it is, and the screen tells you. An NPU model that is not on
-  this machine is shown, and the screen tells you. Saving only names does not restart Halogen. The
-  files are `/srv/configs/profiles/<name>.env` (64 KiB each; the screen shows the first 50 names).
-- **Review and save.** Shows all changes. Then save and restart Halogen one time, or save and
-  restart later with `sudo halos restart`.
+Each Halogen option has a line too. Press Enter to change it: a list of values for a setting that
+is on or off or that has a fixed set of values, or a value that you type. The screen checks a value
+before it takes it, with the limits in
+[Halogen's FLAGS.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md).
 
-The screen changes only the lines that you change, and keeps your comments. If somebody else
-changes `halogen.env` while the screen is open, your changes are not saved. Then run the command
-again. `sudo halos settings --editor` opens the file in an editor instead.
+A change to the model or to a Halogen option waits. Press `S` to see all the changes that wait.
+Press Enter to save them together and restart Halogen one time, or `n` to save them without a
+restart. Press `x` to remove the changes that wait. halOS changes only the lines of `halogen.env`
+that you change, and keeps your comments. If somebody else changes `halogen.env` while the screen
+is open, your changes are not saved: press `r` to read the file again. On the display, a change
+needs an admin's sign-in (`L`).
 
-The console (`sudo halos console`, and the machine's display) has the same items on its Settings
-screen, in the group "Halogen: model": **Flash checkpoint**, **Draft heads**, **NPU models** and
-**Saved settings**. Press Enter on an item to open its list, and `?` for help and examples. The
-console works in the same way as `sudo halos settings`, with these differences:
+`sudo halos settings --editor` opens `halogen.env` in an editor instead.
 
-- A change to the model or to a Halogen option waits. Press `S` to see all the changes that wait.
-  Press Enter to save them together and restart Halogen one time, or `n` to save them without a
-  restart. Press `x` to remove the changes that wait.
-- On the console, you can choose only a Flash checkpoint that is on the disk. For a checkpoint
-  that is not on the disk, the line tells the command that downloads it
-  (`sudo halos flash pull <name>`). After the download, choose it on the console.
-- In **Saved settings**, press Enter on the last line to save the settings under a name, and `D` to
-  delete a name. halOS writes and deletes them when you save with `S`.
-- On the display, saving needs an admin's sign-in (`L`).
+### Downloads
+
+A checkpoint download (`halos flash pull`, `halos model pull`, or Enter on the Settings screen)
+runs in the background, as a service of the `halogen` user. Halogen continues to serve while it
+runs. The command line shows the progress. Press Ctrl-C to stop watching: the download continues.
+To start a download and not watch it, add `--detach`.
+
+```bash
+sudo halos flash pull 27b --detach   # start it and return at once
+sudo halos pulls                     # the downloads now and of the last day
+sudo halos pulls follow <job>        # watch one again (Ctrl-C stops watching)
+sudo halos pulls stop <job>          # stop one; what it downloaded is kept for the next try
+```
+
+halOS checks each file of a download as before. A checkpoint is not used until you choose it.
+halOS keeps an ended download in the list for one day. A restart of the machine clears the list
+and stops a download that runs. Start it again: it continues with the files that are on the disk. A download stops after one
+day.
 
 ## Where things are
 
@@ -1183,11 +1185,12 @@ halOS has a list of checkpoints that it knows, in each family: Peonist's own che
 the full list. Each checkpoint has a name, for example `Signal-3.8-Flash-Next-HGN-v2`:
 
 ```bash
-sudo halos flash pull Signal-3.8-Flash-Next-HGN-v2    # download it, Halogen continues to serve
+sudo halos flash pull Signal-3.8-Flash-Next-HGN-v2    # download it in the background, Halogen continues to serve
 sudo halos flash use Signal-3.8-Flash-Next-HGN-v2     # or download it and switch, with one question
 ```
 
-The settings screen shows the same list (see [The settings screen](#the-settings-screen)).
+The settings screen shows the same list, and Enter on a line downloads it (see
+[The settings screen](#the-settings-screen) and [Downloads](#downloads)).
 
 - **Pinned.** For each checkpoint, the list gives one repository, one exact commit and one file.
   A pull by the name takes only that commit. If Hugging Face gives a different commit, the pull

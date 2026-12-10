@@ -5,7 +5,6 @@ package main
 // as halogen.
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +16,7 @@ import (
 	"syscall"
 )
 
-const modelUsage = `  model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad] | list | remove <name>
+const modelUsage = `  model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad] [--detach] | list | remove <name>
 `
 
 func init() { engineCommands["model"] = true }
@@ -49,7 +48,7 @@ func (r *osRun) modelCmd(words []string) {
 		}
 		r.modelRemove(name)
 	default:
-		r.usage(2, "usage: halos model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad] | list | remove <name>")
+		r.usage(2, "usage: halos model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad] [--detach] | list | remove <name>")
 	}
 }
 
@@ -118,17 +117,28 @@ n="$(grep -n "^HALOGEN_NPU_MODELS=" "$f" | tail -n 1 | cut -d: -f1)"
 N="${n:-0}" awk 'NR == ENVIRON["N"] { print ENVIRON["NEW"]; done = 1; next } { print }
   END { if (!done) print ENVIRON["NEW"] }' "$f" > "$f.new" && mv -f "$f.new" "$f"`
 
-// modelPull downloads a checkpoint as halogen and offers to serve it. After a failed --qad step
-// the other forms are still offered, and the command ends with the failure.
-func (r *osRun) modelPull(args []string) {
-	var out bytes.Buffer
-	rc := statusOf(r.halogenRun(teeKeep{&out, r.err}, append([]string{"/usr/libexec/halogen/model-pull"}, args...)...))
-	p := lastIn(out.String(), "path")
+// modelPull downloads a checkpoint as halogen and offers to serve it. A failed --qad step still
+// leaves the checkpoint ready (path= printed): its other forms are offered, and the command ends
+// with the failure.
+func (r *osRun) modelPull(words []string) {
+	args, detach := pullArgs(words)
+	s, out, ok := r.runPull("npu", args, detach)
+	if detach {
+		return
+	}
+	if s.State == "running" { // Ctrl-C or a closed terminal: the job goes on
+		panic(osExit{130})
+	}
+	rc := 0
+	if !ok {
+		rc = 1 // model-pull prints path= also when only its 4-bit step (--qad) failed
+	}
+	p := lastIn(out, "path")
 	if !modelPath.MatchString(p) {
 		panic(osExit{1})
 	}
 	r.namesNow()
-	lines := strings.Split(out.String(), "\n")
+	lines := strings.Split(out, "\n")
 	entry := p
 	if has(lines, "fast=1") {
 		entry = p + " or " + p + ":fast (faster, small quality cost)"

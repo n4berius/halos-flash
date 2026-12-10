@@ -170,7 +170,7 @@ exec 8>&-
 # stop it (a pull stopped with Ctrl-C goes on in the background); otherwise, just wait.
 exec 8>> "$work/state/pull-npu-Busy.lock"; flock -n 8; ps -o pgid= -p "$$" | tr -cd 0-9 > "$work/state/pull-npu-Busy.lock"
 "$pull" LiquidAI/Busy > "$work/out" 2>&1 || true
-grep -q "to stop it: sudo kill -- -$(ps -o pgid= -p "$$" | tr -cd 0-9)" "$work/out" || { cat "$work/out" >&2; echo "the busy message didn't say how to stop the pull" >&2; exit 1; }
+grep -q "(else: sudo kill -- -$(ps -o pgid= -p "$$" | tr -cd 0-9)" "$work/out" || { cat "$work/out" >&2; echo "the busy message didn't say how to stop the pull" >&2; exit 1; }
 echo 999999999 > "$work/state/pull-npu-Busy.lock"
 "$pull" LiquidAI/Busy > "$work/out" 2>&1 || true
 if grep -q "sudo kill" "$work/out"; then echo "the busy message offered to kill a process that isn't there" >&2; exit 1; fi

@@ -1,46 +1,46 @@
 package main
 
-// sudo halos settings: one screen for the Flash checkpoint, its draft head, the NPU models and
-// Halogen's settings (group 7 of the Go rewrite). A line-by-line port of the old bash
-// script's settings command; the screen itself is still settings-tui (Python curses), which never opens halogen's
-// files: halos reads them as halogen into root's private folder, runs the screen on root's
-// terminal, and applies its answer (halogen.env written back as halogen, saved settings, the
-// checkpoint and draft heads through flash-checkpoint, then one restart when asked).
+// sudo halos settings: the console's Settings screen (halos console --settings), which shows the
+// Flash checkpoint, its draft heads, the NPU models, saved settings, background downloads and
+// every other setting, and saves them together through halosd. The old curses screen
+// (settings-tui) is gone (owner's choice, December 2026): one screen for both, with downloads that
+// never hold it.
+//
+// What stays here: --editor (halogen.env in an editor, as sudoedit does: root edits a private copy
+// that goes back as halogen, only if nobody changed the file meanwhile), --state and --apply (the
+// console's own reads and saves, setupstate.go), and --check-kinds (option-kinds against the
+// edition's template, kindcheck.go).
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"syscall"
 )
 
-const settingsUsage = `  settings [--editor] [--no-restart]
-                              one screen for the checkpoint, the NPU models and every setting
+const settingsUsage = `  settings [--editor]          the console's Settings screen: the checkpoint, the NPU models,
+                              downloads and every setting (--editor: halogen.env in an editor)
 `
 
 func init() { engineCommands["settings"] = true }
 
-// settingsEnv is where the screen and its lists are; test hooks as halos's.
+// settingsEnv is where the lists are, and the console that shows them; test hooks as halos's.
 type settingsEnv struct {
-	tui                             []string // the screen: a command and its first arguments
+	console                         string // the halos that runs the console: this one
 	npuCatalog, kinds, flashCatalog string
 }
 
 func settingsHooks(hook func(string, string) string) settingsEnv {
-	const screen = "/usr/bin/python3 -I /usr/libexec/halogen/settings-tui"
-	tui := strings.Fields(hook("HALOGEN_SETTINGS_TUI", screen))
-	if len(tui) == 0 {
-		tui = strings.Fields(screen)
+	self, err := os.Executable()
+	if err != nil {
+		self = "/usr/bin/halos"
 	}
 	return settingsEnv{
-		tui:          tui,
+		console:      hook("HALOS_CONSOLE", self),
 		npuCatalog:   hook("HALOGEN_NPU_CATALOG", "/usr/share/halogen/npu-models.list"),
 		kinds:        hook("HALOGEN_OPTION_KINDS", "/usr/share/halogen/option-kinds"),
 		flashCatalog: hook("HALOGEN_FLASH_CATALOG", "/usr/share/halogen/flash-catalog"),
@@ -96,43 +96,54 @@ func (r *osRun) ownerNames(dir, kind string, re *regexp.Regexp, extra ...string)
 }
 
 func (r *osRun) settingsCmd(words []string) {
-	editor, noRestart := false, false
-	if len(words) == 1 && (words[0] == "--state" || words[0] == "--apply") {
-		// The console's Settings screen (halsetup.go): what is on the machine as JSON, and its
-		// changes applied with no terminal (from halosd's settings-save action).
-		if words[0] == "--state" {
+	if len(words) == 1 {
+		switch words[0] {
+		case "--state": // the console's Settings screen (halsetup.go): what is on the machine as JSON
 			r.settingsState()
-		} else {
+			return
+		case "--apply": // its changes, applied with no terminal (from halosd's settings-save action)
 			r.settingsApply()
-		}
-		return
-	}
-	for _, w := range words {
-		switch w {
+			return
+		case "--check-kinds":
+			r.settingsCheckKinds()
+			return
 		case "--editor":
-			editor = true
-		case "--no-restart":
-			noRestart = true
-		default:
-			r.usage(2, "usage: halos settings [--editor] [--no-restart]")
+			r.settingsEditor()
+			return
 		}
 	}
-	envFile := r.eng.configs + "/halogen.env"
+	if len(words) > 0 {
+		r.usage(2, "usage: halos settings [--editor]")
+	}
 	if out, ok := r.out.(*os.File); !r.terminal() || !ok || !isTerminal(out) {
-		r.fail("settings needs a terminal. Edit the file instead: sudo nano %s", envFile)
+		r.fail("settings needs a terminal: it opens the console's Settings screen. Without one: sudo halos api settings reads them, and sudo nano %s edits halogen.env", r.eng.configs+"/halogen.env")
+	}
+	// The console, on its Settings screen, in this process's place (same terminal, same sudo).
+	argv := []string{r.set.console, "console", "--settings"}
+	if err := syscall.Exec(r.set.console, argv, os.Environ()); err != nil {
+		r.fail("Couldn't open the console (%v). Edit the file instead: sudo halos settings --editor", err)
+	}
+}
+
+// settingsEditor (--editor) opens a private copy of halogen.env in an editor and writes it back
+// as halogen, only if nobody changed it meanwhile.
+func (r *osRun) settingsEditor() {
+	envFile := r.eng.configs + "/halogen.env"
+	if !r.terminal() {
+		r.fail("--editor needs a terminal. Edit the file instead: sudo nano %s", envFile)
 	}
 	if !r.ownerTest("-r", envFile) {
-		r.fail("Cannot read %s. Run it with sudo: sudo halos settings", envFile)
+		r.fail("Cannot read %s. Run it with sudo: sudo halos settings --editor", envFile)
 	}
-	// Root's private copies (as sudoedit does): nothing of halogen's runs on root's terminal, and
+	// Root's private copy (as sudoedit does): nothing of halogen's runs on root's terminal, and
 	// root never opens halogen's files itself. The answer goes back as halogen.
 	tmp, err := os.MkdirTemp("", "halos-settings.")
 	if err != nil {
 		r.die("can't make a private folder: %v", err)
 	}
 	defer os.RemoveAll(tmp)
-	// bash's EXIT trap removed the folder on INT/TERM/HUP too: they are noted from here on and
-	// end halos between steps (checkSig), so the defer runs.
+	// INT/TERM/HUP are noted from here on and end halos between steps (checkSig), so the defer
+	// removes the folder.
 	r.noteSigs()
 	defer signal.Stop(r.sigs)
 	before, ok := r.readOwnerPlain(envFile, envLimit)
@@ -146,31 +157,7 @@ func (r *osRun) settingsCmd(words []string) {
 	if err := os.WriteFile(envCopy, before, 0o600); err != nil {
 		r.die("can't write %s: %v", envCopy, err)
 	}
-	saveEnv := r.envSaver(before)
-	if editor {
-		r.editEnv(envCopy, before, saveEnv)
-		return
-	}
-	r.writeState(tmp)
-	r.copyProfiles(tmp)
-
-	args := append(append([]string{}, r.set.tui[1:]...), "--dir", tmp, "--template", r.eng.template,
-		"--allowed", r.eng.allowed, "--catalog", r.set.npuCatalog, "--flash-catalog", r.set.flashCatalog,
-		"--kinds", r.set.kinds)
-	if noRestart {
-		args = append(args, "--no-restart")
-	}
-	screen := exec.Command(r.set.tui[0], args...)
-	screen.Stdin, screen.Stdout, screen.Stderr = r.inFile, r.out, r.err
-	switch rc := screenCode(r.wait(screen)); rc {
-	case 0:
-	case 3:
-		r.say("Nothing changed.")
-		return
-	default:
-		r.fail("The settings screen stopped (exit %d); nothing changed. Edit the file instead: sudo halos settings --editor", rc)
-	}
-	r.applyChoices(tmp, saveEnv, noRestart, false)
+	r.editEnv(envCopy, before, r.envSaver(before))
 }
 
 // envSaver writes a new halogen.env (from a file) as halogen, only if nobody changed the file
@@ -190,22 +177,6 @@ func (r *osRun) envSaver(before []byte) func(string) bool {
 		}
 		return true
 	}
-}
-
-// screenCode is the screen's exit status as bash reported it: 128+n when a signal killed it,
-// 127 when it couldn't be started.
-func screenCode(err error) int {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return 128 + int(ws.Signal())
-		}
-		return ee.ExitCode()
-	}
-	if err != nil {
-		return 127
-	}
-	return 0
 }
 
 // editEnv (--editor) opens root's private copy in an editor, and writes it back as halogen.
@@ -237,36 +208,11 @@ func (r *osRun) editEnv(copy string, before []byte, saveEnv func(string) bool) {
 	r.say("No change.")
 }
 
-// writeState tells the screen what is on the machine, as plain names only (halogen and its
-// containers write these folders).
-func (r *osRun) writeState(tmp string) {
-	if err := os.WriteFile(tmp+"/state", []byte(r.setupState().text()), 0o600); err != nil {
-		r.die("can't write the screen's state: %v", err)
-	}
-}
-
-// copyProfiles copies the saved settings (/srv/configs/profiles/<name>.env, halogen's) for the
-// screen: at most 50 plain files of at most 64 KiB each, read as halogen.
-func (r *osRun) copyProfiles(tmp string) {
-	dir := tmp + "/profiles"
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		r.die("can't make %s: %v", dir, err)
-	}
-	names := r.ownerNames(r.eng.configs+"/profiles", "f", profileFile, "-name", "*.env")
-	sort.Strings(names)
-	if len(names) > maxProfiles {
-		names = names[:maxProfiles]
-	}
-	for _, pf := range names {
-		if data, ok := r.readOwnerPlain(r.eng.configs+"/profiles/"+pf, profileLimit); ok && len(data) <= profileLimit {
-			os.WriteFile(filepath.Join(dir, pf), data, 0o600)
-		}
-	}
-}
-
-// applyChoices carries out the screen's answer: a listed checkpoint downloaded first, then
-// halogen.env, saved settings, the checkpoint and draft heads, and one restart when asked.
-func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, noPull bool) {
+// applyChoices carries out the console's changes (settingsApply wrote them into tmp as the old
+// screen's answer looked): halogen.env, saved settings, the checkpoint and draft heads, and one
+// restart when asked. A checkpoint not on disk was refused before (it downloads in the
+// background first, from the Settings screen or with halos flash pull).
+func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart bool) {
 	raw, _ := os.ReadFile(tmp + "/choices")
 	var choices [][]string
 	restart := false
@@ -283,24 +229,6 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, n
 			return f[i]
 		}
 		return ""
-	}
-	// A checkpoint chosen from halOS's list that isn't on disk is downloaded first (you chose it
-	// on the screen), while Halogen keeps serving: before the GPU lock (held until this ends) and
-	// before anything is saved, so a failed download changes nothing.
-	for _, f := range choices {
-		name := field(f, 1)
-		if f[0] != "flash" || !plainName.MatchString(name) {
-			continue
-		}
-		if name != "official" && r.flashInfo(name, "repo") == "" && r.listed(name) != nil {
-			if noPull { // halosd's settings-save: no download (it can outlast the action's limit)
-				r.fail("%s isn't downloaded. Download it first: sudo halos flash pull %s. Nothing was saved.", name, name)
-			}
-			r.yes = true
-			if !r.pullListed(name, "then switch Halogen to it") {
-				r.fail("Nothing was saved.")
-			}
-		}
 	}
 	// Not during a flash check's measurement, and before anything changes, when it restarts.
 	if restart {
@@ -412,7 +340,11 @@ func (r *osRun) applyChoices(tmp string, saveEnv func(string) bool, noRestart, n
 		}
 		panic(osExit{1})
 	}
-	if restart {
+	if restart && r.ownerTest("-e", r.eng.state+"/setup-pending") {
+		// First-boot setup: a restart now would wait for setup's end, then for the whole first
+		// download, and hold halosd all that time. Setup starts Halogen when it ends.
+		r.say("Saved. Halogen starts with these settings when setup ends.")
+	} else if restart {
 		r.startHalogen("restart")
 		r.say("Halogen is starting with the new settings; follow it with: sudo halos logs")
 		r.say("Models not on disk yet are downloaded first (sudo halos fetch-logs).")

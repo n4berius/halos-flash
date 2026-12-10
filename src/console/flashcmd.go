@@ -5,9 +5,7 @@ package main
 // change runs as halogen through flash-checkpoint, which checks again under the checkpoint's lock.
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"regexp"
@@ -17,7 +15,7 @@ import (
 	"syscall"
 )
 
-const flashUsage = `  flash [list [--all] | pull <hf-repo>|27b|35b-a3b | use <name> | drafter [<name>] [<choice>] |
+const flashUsage = `  flash [list [--all] | pull <hf-repo>|27b|35b-a3b [--detach] | use <name> | drafter [<name>] [<choice>] |
          verify <name> | check <name> | convert-stop [<name>] | remove <name>] [--yes]
                               your own Flash checkpoints beside the official one
 `
@@ -145,15 +143,19 @@ func (r *osRun) flashCmd(words []string) {
 	}
 }
 
-// flashPull downloads a checkpoint as halogen.
-func (r *osRun) flashPull(args []string) {
-	var out bytes.Buffer
-	err := r.halogenRun(teeKeep{&out, r.err}, append([]string{"/usr/libexec/halogen/flash-checkpoint", "pull"}, args...)...)
-	if err != nil {
-		panic(osExit{1})
+// flashPull downloads a checkpoint as halogen; its output shows as it comes and the name it
+// gives (name=) says how to serve it.
+func (r *osRun) flashPull(words []string) {
+	args, detach := pullArgs(words)
+	s, out, ok := r.runPull("flash", args, detach)
+	if detach {
+		return
 	}
-	name := lastIn(out.String(), "name")
-	if !plainName.MatchString(name) {
+	if s.State == "running" { // Ctrl-C or a closed terminal: the job goes on
+		panic(osExit{130})
+	}
+	name := lastIn(out, "name")
+	if !ok || !plainName.MatchString(name) {
 		panic(osExit{1})
 	}
 	r.say("")
@@ -725,17 +727,4 @@ func (r *osRun) flashRemove(name string) {
 		panic(osExit{1})
 	}
 	r.namesNow()
-}
-
-// teeKeep writes to keep, then to show, ignoring show's errors, so a closed terminal never stops
-// the copy the answer is read from.
-type teeKeep struct {
-	keep *bytes.Buffer
-	show io.Writer
-}
-
-func (t teeKeep) Write(p []byte) (int, error) {
-	t.keep.Write(p)
-	t.show.Write(p)
-	return len(p), nil
 }
