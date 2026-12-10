@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- One settings screen, and downloads that never hold it (#PR): `sudo halos settings` now opens
+- One settings screen, and downloads that never hold it (#266): `sudo halos settings` now opens
   the console's Settings screen instead of the old screen of its own (`--editor` stays). There,
   Enter on a checkpoint that isn't downloaded yet downloads it, and NPU models can download your
   own NPU checkpoint by its Hugging Face repository. Every download (also `halos flash pull` and
