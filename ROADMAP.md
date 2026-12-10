@@ -62,9 +62,9 @@ Simplified Technical English (#152).
    WebSearch through Halogen, SearXNG's page on port 8730, and `external` with a SearXNG on the
    network. Podman 6 reads Halogen's drop-in there for the first time. With #186: the search
    container's own user IDs, IPv6 off on its links, and `isolate=strict` on its network.
-7. Try the settings screen (`halos settings`) on the test machine over SSH. Then extend it:
-   the `:fast` and `:qad` forms of own NPU checkpoints. (Pick lists and value checks for every
-   setting: #179.)
+7. Try the settings screen (`halos settings`, now the console's Settings screen) on the test
+   machine over SSH, with a background download (Enter on a listed checkpoint, `halos pulls`).
+   Then extend it: the `:fast` and `:qad` forms of own NPU checkpoints.
 8. On the `linux-next` branch (#205): try the console on the test machine (the display on
    tty1, Settings that apply through halosd), then a laptop over remote access (`halos remote`,
    mTLS on port 8733), then the recovery boot and lockdown (`halos recovery`, `halos do lockdown

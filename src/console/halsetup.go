@@ -51,6 +51,9 @@ type hsState struct {
 	drafter  map[string]string // checkpoint -> draft head chosen here
 	profSave []string          // saved settings to write (the settings after saving)
 	profDel  map[string]bool   // saved settings to delete
+
+	pulls    []pullStatus // downloads now and in the last day (pullview.go)
+	pullsErr string
 }
 
 type npuItem struct {
@@ -205,8 +208,10 @@ type flashRow struct {
 	name, fam, by, status, note string
 	gib, access, licence, about string
 	repo                        string
-	ok                          bool // can be chosen here now
-	there                       bool // on disk
+	ok                          bool        // can be chosen here now
+	there                       bool        // on disk
+	pull                        bool        // can be downloaded from here now
+	job                         *pullStatus // its download, now or in the last day
 }
 
 func (h *hsState) own(name string) (setupFlash, bool) {
@@ -239,8 +244,8 @@ func (h *hsState) chosen() string {
 }
 
 // flashRows: per family, halOS's list (Peonist's first, then the others in the list's order),
-// then your own it doesn't list. One not on disk can't be chosen here: halosd would hold its
-// lock for the whole download; the row says how to download it.
+// then your own it doesn't list. One not on disk can't be chosen yet: Enter downloads it in the
+// background (pullview.go), and it can be chosen once it is there.
 func (h *hsState) flashRows() []struct {
 	label string
 	rows  []flashRow
@@ -294,10 +299,14 @@ func (h *hsState) flashRows() []struct {
 					r.status = "later"
 					r.note = why
 				} else {
-					r.note = "not downloaded: sudo halos flash pull " + r.name + ", then choose it here"
+					r.pull = true
+					r.note = "not downloaded: Enter downloads it in the background (Halogen keeps serving), then choose it here"
 				}
 				if r.access == "gated" {
 					r.note += "; gated: needs your Hugging Face access (sudo halos hf-token)"
+				}
+				if r.pull {
+					pullNote(&r, h.pullFor("flash", r.name))
 				}
 			}
 			rows = append(rows, r)

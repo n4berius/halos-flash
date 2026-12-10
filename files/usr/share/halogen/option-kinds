@@ -1,4 +1,4 @@
-# What each Halogen option takes, for the settings screen (sudo halos settings): how it asks for a
+# What each Halogen option takes, for the console's Settings screen (sudo halos settings) and halosd: how it asks for a
 # value, which values it accepts, a few presets and an example. Read from Halogen's docs/FLAGS.md (0.21.0):
 # check this file with each Halogen pin (tests/settings.sh fails when an allowed option has no line).
 # Tab-separated: name, kind, accepted, presets, hint.
@@ -6,7 +6,8 @@
 #   choice  one of the listed values (value=label|...).
 #   int     a whole number, accepted min..max (either side may be empty); presets are offered in a list.
 #   dec     a decimal number, the same way.
-#   form    text matching the regular expression in accepted (the whole value); presets offered.
+#   form    text matching the regular expression in accepted (the whole value; Go's RE2, or the one
+#           look-ahead form (?!.*(X)).{a,b}: halos settings --check-kinds refuses others); presets offered.
 #   text    any printable text up to accepted characters.
 # The hint is shown under the entry: an example, a unit or what 0 means.
 HALOGEN_ACCESS_LOG	choice	quiet=every request but health and metrics polls|all=every request|off=no request lines (errors still print)
