@@ -66,13 +66,33 @@ case "${1:-}" in
   start)
     hosted && { echo "GitHub's runner: nothing to do"; exit 0; }
     REGISTRY_AUTH_FILE="${RUNNER_TEMP:-/tmp}/registry-auth.json" "$0" cleanup
+    rt="/run/user/$(id -u)"
+    # Rootless podman records the folder its storage was made in. When the runner user's home
+    # moves (odin's runner moved from /srv/runner to /srv/runners/github, December 2026), every
+    # podman call then fails with "database configuration mismatch", deep inside a build. Say so
+    # here, with the fix: the runner user's storage must be made again, once, by the owner.
+    if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$rt" ]; then export XDG_RUNTIME_DIR="$rt"; fi
+    if ! out="$(podman info --format '{{.Store.GraphRoot}}' 2>&1)"; then
+      echo "::error::rootless podman doesn't work for $(id -un): $(tail -n 1 <<< "$out")"
+      if grep -q 'database configuration mismatch' <<< "$out"; then
+        echo "::error::its storage was made in another folder (the runner's home moved): reset it once on the runner, docs/RUNNER.md, \"Move the runner\""
+      fi
+      exit 1
+    fi
+    # Large temporary files of the runner user's builds (Podman's and skopeo's image copies,
+    # buildah's cache mounts) go to $TMPDIR, else /var/tmp, which may be a small volume of its own
+    # (odin's was 8 GB). Give them a folder in this job's own temporary folder, on the runner's
+    # disk, which the runner deletes after the job. Root's steps still use /var/tmp: glibc drops
+    # TMPDIR when sudo starts (setuid), whatever sudoers says.
+    if [ -n "${RUNNER_TEMP:-}" ] && [ -n "${GITHUB_ENV:-}" ] && mkdir -p "$RUNNER_TEMP/tmp"; then
+      echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+    fi
     # The runner is a service with no login session, so XDG_RUNTIME_DIR is unset and podman and
     # skopeo look for registry logins in /run/containers/<uid>, which they can't read. Give the
     # job's later steps the user's runtime folder when it has one (runner-setup.sh turns on
     # lingering), and a login file of this job's own either way, so no login outlives the job.
     if [ -n "${GITHUB_ENV:-}" ]; then
-      rt="/run/user/$(id -u)"
-      if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$rt" ] && [ -w "$rt" ]; then
+      if [ -d "$rt" ] && [ -w "$rt" ]; then
         echo "XDG_RUNTIME_DIR=$rt" >> "$GITHUB_ENV"
       fi
       echo "REGISTRY_AUTH_FILE=${RUNNER_TEMP:?}/registry-auth.json" >> "$GITHUB_ENV"
