@@ -112,6 +112,7 @@ type model struct {
 	sysSeen     bool      // a system reading came in (so a change of healthOK is news)
 	readyUntil  time.Time // the "Halogen is ready" box shows until then (readyBox)
 	kiosk       bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	failsPath   string    // the kiosk's wrong tries across restarts (failsFile); "" elsewhere and in tests
 	signedIn    string    // the admin signed in on the display
 	lastKey     time.Time // the last key while signed in
 	signedAt    time.Time // when the sign-in began

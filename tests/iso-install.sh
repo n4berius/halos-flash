@@ -154,6 +154,7 @@ setup_has 'CLIZONE-RC=0 America/New_York'
 setup_has 'CLIHOST-RC=0 halostest-cli'
 setup_has 'CLIBACK-RC=0 halostest halostest'
 setup_has 'SETUPAVC 0'
+setup_has 'SETUPKS 0 *'
 # The disk only the TPM unlocked now has the recovery passphrase, and the TPM's one key is bound to PCR 7.
 [ -z "$luks" ] || setup_has 'SETUPDISK set 0 \[\[7\]\]'
 grep -q '^SETUPNOTE 0 0$' "$out/setup-check.txt" || echo "note: halos wrote the host name or time zone itself (the daemon refused; see above)"

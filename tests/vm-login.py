@@ -246,6 +246,9 @@ SETUPCHK = ("{ echo SETUPCHK-START; "
     "halos hostname halostest >> /tmp/hn 2>&1; echo CLIBACK-RC=$? $(hostnamectl --static hostname) $(uname -n); cat /tmp/tz /tmp/hn; "
     "echo SETUPNOTE $(grep -c 'refused it' /tmp/tz /tmp/hn | awk -F: '{n += $2} END {print n}') "
     "$(journalctl -b --no-pager -o cat | grep -c -e 'hostnamectl refused it' -e 'timedatectl refused it'); "
+    # The installer's LUKS key (or a typed passphrase) must not stay in Anaconda's saved kickstart or logs.
+    "echo SETUPKS $(grep -rlE -- 'passphrase=[^ ]' /root/anaconda-ks.cfg /var/log/anaconda 2>/dev/null | wc -l) "
+    "$(grep -rlE -- 'passphrase=[^ ]' /root/anaconda-ks.cfg /var/log/anaconda 2>/dev/null | head -n 3 | tr '\\n' ' '); "
     f"echo SETUPAVC $(ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -c -E '{NAMES}'); "
     f"ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -E '{NAMES}' | tail -n 5 | cut -c 1-400 | sed -e 's/^/SETUPAVCL /'; "
     "echo SETUPCHK-END; } > /tmp/setupchk 2>&1; cat /tmp/setupchk > /dev/ttyS0\n")

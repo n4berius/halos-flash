@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- Hardening (#276): a removed or expired device is refused right after the TLS handshake, each
+  device certificate holds at most 4 connections and each address 8 (handshakes time out after
+  3 s); the selftest through halosd (laptops, `halos do`) reuses a result for 10 minutes; the
+  display's wait after wrong passwords survives a restart of the console; the display's console
+  gets halosd's no-cost sandbox lines; INSTALL.md says plainly what a boot menu password doesn't
+  stop and recommends TPM and tang against theft; the VM test checks the installer's disk key
+  isn't left in Anaconda's saved kickstart or logs.
 - Polish (#275): finishing first-boot setup on the display starts the model download at once
   (it waited up to 30 minutes); the console's Overview, `halos version`, the login message and
   the selftest warn when the running image is over 30 days old; `sudo halos logs` leaves out the
