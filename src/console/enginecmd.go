@@ -397,7 +397,7 @@ func (r *osRun) takeLock(name string) bool {
 	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/"+name+".lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
-		r.die("can't open the %s lock: %v", name, err)
+		r.die("can't open the lock %s/%s.lock: %v", r.lockDir, name, err)
 	}
 	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
 		f.Close()

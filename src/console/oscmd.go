@@ -861,6 +861,17 @@ func diedOf(err error, sig syscall.Signal) bool {
 	return ok && ws.Signaled() && ws.Signal() == sig
 }
 
+// rebootLocks takes root's locks for changes a reboot must not cut short (held until halos ends);
+// it names the change that holds one, or "".
+func (r *osRun) rebootLocks() string {
+	for _, l := range [][2]string{{"gpu", "a flash check or a Halogen restart"}, {"https", "an HTTPS change"}, {"network", "a network change"}} {
+		if !r.takeLock(l[0]) {
+			return l[1]
+		}
+	}
+	return ""
+}
+
 func (r *osRun) finish() {
 	if !r.reboot {
 		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo halos reboot")
@@ -869,6 +880,10 @@ func (r *osRun) finish() {
 	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.say("Not rebooting: Halogen is downloading models (sudo halos fetch-logs). Reboot when it is done.")
+		return
+	}
+	if l := r.rebootLocks(); l != "" {
+		r.say("Not rebooting: %s is running. Reboot when it is done: sudo halos reboot", l)
 		return
 	}
 	r.say("Rebooting now.")
@@ -1246,12 +1261,9 @@ func (r *osRun) rebootCmd() {
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.die("not restarting: Halogen is downloading models (sudo halos fetch-logs). Restart when it is done.")
 	}
-	// Not in the middle of another root command's change (a flash check, HTTPS, the network).
-	for _, l := range []string{"gpu", "https", "network"} {
-		if !r.takeLock(l) {
-			fmt.Fprintf(r.err, "halos: not restarting: another command holds the %s lock; wait for it to end, then try again.\n", l)
-			panic(osExit{75})
-		}
+	if l := r.rebootLocks(); l != "" {
+		fmt.Fprintf(r.err, "halos: not restarting: %s is running; wait for it to end, then try again.\n", l)
+		panic(osExit{75})
 	}
 	// Recorded first: once systemctl has asked, this process may be stopped at any moment.
 	r.record("reboot", r.describe("booted"), or(next, "same image"))

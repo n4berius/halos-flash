@@ -11,8 +11,9 @@ it promotes.
 ## Unreleased
 
 - Clean-up (#279): every "run as halogen" in `halos` goes through one helper, so all of them start
-  from `/` (setup's own checks did not); one helper takes root's locks, and `halos reboot` now
-  also waits while a flash check, an HTTPS or a network change runs. `accounts remove` removes an
+  from `/` (setup's own checks did not); one helper takes root's locks, and a reboot (`halos reboot` or
+  `--reboot`) now also refuses, to try again later, while a flash check, an HTTPS or a network
+  change runs. `accounts remove` removes an
   admin's home in `/home` too. Tab completion offers `console --settings`, `api history` spans,
   `api logs` sources and every `do` action. `HALOS_SEARCH_ALLOW` is the new name for the web
   search page's extra networks (`HALOS_DASHBOARD_ALLOW` still works). The unused CI helper paths
