@@ -1,8 +1,8 @@
-# The firmware's power profile, as chosen with halosctl power (performance when none is chosen).
+# The firmware's power profile, as chosen with halos power (performance when none is chosen).
 # Runs at boot and after resume, like the fabric clock. Machines without an ACPI platform profile
 # (QEMU, some boards) skip it.
 [Unit]
-Description=Set the firmware power profile chosen with halosctl power
+Description=Set the firmware power profile chosen with halos power
 ConditionPathExists=/sys/firmware/acpi/platform_profile
 After=systemd-modules-load.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 Before=user@970.service

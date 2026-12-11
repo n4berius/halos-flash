@@ -161,7 +161,21 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/go-mod
         run: scripts/go-test.sh
       - name: go.mod and go.sum are unchanged
-        run: git diff --exit-code -- src/caddy
+        run: git diff --exit-code -- src/caddy src/console
+      # The laptop client: halos for Linux (x86-64 and ARM64) as a plain user, kept 30 days.
+      # Static, so it runs on any Linux; copy it to ~/.local/bin or /usr/local/bin (no root).
+      - name: Build the laptop client
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
+          GOMODCACHE: ${{ runner.temp }}/go-mod
+        run: scripts/build-client.sh "$RUNNER_TEMP/client"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # A pull request's build carries its own name, never the official one.
+          name: ${{ github.event_name == 'pull_request' && format('halos-client-unreviewed-pr{0}', github.event.pull_request.number) || 'halos-client' }}
+          path: ${{ runner.temp }}/client/*
+          if-no-files-found: error
+          retention-days: 30
 
       # 3. The helper programs (Containerfile.helpers), in one build on Fedora's base, resolved once
       # by digest (a moving tag, #121): every image and the installer of this run build on it.
@@ -277,8 +291,9 @@ jobs:
           scripts/package-iso.sh package-test/in.iso package-test/out "halos-flash-$HALOGEN_VARIANT.iso"
           rm -rf package-test
 
-      # 7. The installer in a VM with Secure Boot: the live boot, then an unattended install on
-      # LUKS with the TPM, the tang server and the UPS's forced shutdown (tests/iso-install.sh).
+      # 7. The installer in a VM with Secure Boot: the live boot, then the one-question install on
+      # LUKS with the TPM, first-boot setup on the display, the tang server and the UPS's forced
+      # shutdown (tests/iso-install.sh).
       - name: Boot with Secure Boot on
         if: env.ISO == 'true'
         run: tests/iso-boot.sh "$(sudo find output -name '*.iso' | head -1)" boot-test
@@ -306,6 +321,7 @@ jobs:
           path: |
             boot-test/*.png
             boot-test/serial.log
+            install-test/*.png
             install-test/*.log
             install-test/*.txt
           retention-days: 14

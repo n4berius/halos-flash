@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <service>
-  <short>halOS dashboard</short>
-  <description>Live page of Halogen's load and health (halogen-dashboard, read-only)</description>
-  <port protocol="tcp" port="8732"/>
+  <short>halOS dashboard (retired)</short>
+  <description>The web dashboard on port 8732 is gone; this service opens no port. It stays so that a zone that still names it loads.</description>
 </service>

@@ -1,5 +1,5 @@
 #!/bin/bash
-# halogenctl model pull's helper against fake podman, hf and halogen-npu.
+# halos model pull's helper against fake podman, hf and halogen-npu.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -87,7 +87,7 @@ if FAKE_QAD_BASE=d3-lite "$pull" LiquidAI/LFM3-1.7B --qad > "$work/out" 2>&1; th
 grep -q "not lfm3-1.7b-qad" "$work/out" || { cat "$work/out" >&2; exit 1; }
 if FAKE_BASE=d1-2b "$pull" LiquidAI/d1-2B --qad > "$work/out" 2>&1; then echo "--qad without a 4-bit form succeeded" >&2; exit 1; fi
 grep -q "no 4-bit (QAD) form for a d1-2b" "$work/out" || { cat "$work/out" >&2; exit 1; }
-# The checkpoint itself is still ready (moved and named), so halogenctl can offer its other forms.
+# The checkpoint itself is still ready (moved and named), so halos can offer its other forms.
 { grep -qx 'path=/models/decider/d1-2B' "$work/out" && [ -f "$work/models/decider/d1-2B/config.json" ]; } \
   || { cat "$work/out" >&2; echo "a failed 4-bit step left the checkpoint unready" >&2; exit 1; }
 rm -rf "$work/models/decider"
@@ -170,7 +170,7 @@ exec 8>&-
 # stop it (a pull stopped with Ctrl-C goes on in the background); otherwise, just wait.
 exec 8>> "$work/state/pull-npu-Busy.lock"; flock -n 8; ps -o pgid= -p "$$" | tr -cd 0-9 > "$work/state/pull-npu-Busy.lock"
 "$pull" LiquidAI/Busy > "$work/out" 2>&1 || true
-grep -q "to stop it: sudo kill -- -$(ps -o pgid= -p "$$" | tr -cd 0-9)" "$work/out" || { cat "$work/out" >&2; echo "the busy message didn't say how to stop the pull" >&2; exit 1; }
+grep -q "(else: sudo kill -- -$(ps -o pgid= -p "$$" | tr -cd 0-9)" "$work/out" || { cat "$work/out" >&2; echo "the busy message didn't say how to stop the pull" >&2; exit 1; }
 echo 999999999 > "$work/state/pull-npu-Busy.lock"
 "$pull" LiquidAI/Busy > "$work/out" 2>&1 || true
 if grep -q "sudo kill" "$work/out"; then echo "the busy message offered to kill a process that isn't there" >&2; exit 1; fi

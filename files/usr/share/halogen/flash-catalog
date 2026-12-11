@@ -1,17 +1,17 @@
-# Flash checkpoints halOS knows, for sudo halogenctl flash pull <name>, flash list, flash use and the
+# Flash checkpoints halOS knows, for sudo halos flash pull <name>, flash list, flash use and the
 # settings screen. Tab-separated, one checkpoint per line:
 #   name  family  by  repository  revision  file  licence  access  GiB  about
 # name: the folder under /srv/models/flash (and the model name apps use for a third party's).
 # family: flash-next (Qwen3.8-Flash-Next), 35b-a3b (Qwen4-35B-A3B) or 27b (Qwen3.8-27B).
 # repository: a Hugging Face repository; or 27b / 35b-a3b, Peonist's downloads that versions.env
 #   pins with every file's sha256 (HALOGEN_27B_*, HALOGEN_35B_*); or - for the official
-#   checkpoint, which the fetch keeps at the top of /srv/models.
+#   checkpoint, which the fetch keeps in /srv/models/flash/qwen3.8-flash-next.
 # revision: the exact commit pulled (40 hex), or "weights" for HALOGEN_WEIGHTS_REVISION. Each pull
 #   lists the repository at that commit and checks every file against the hashes in
 #   flash-catalog.sums (taken at that commit), then runs Halogen's verify.
 #   scripts/flash-catalog-update.sh moves the commits.
 # access: open, or gated (ask the author for access on Hugging Face with the account whose token
-#   is set: sudo halogenctl hf-token).
+#   is set: sudo halos hf-token).
 # GiB: the checkpoint file alone (the lookup table, about 48 GiB for Flash-Next and 19 GiB for
 #   Qwen4-35B-A3B, comes too unless it is identical to Peonist's, which is copied).
 # Only .hgn checkpoints are listed: a repository's GGUF, safetensors, loom, basalt or strata files
@@ -43,4 +43,6 @@ ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	flash-next	johnlockejrr	johnlockejrr/Thi
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	f8fa18057180e957da0a618703f3dfc024a321de	model.hgn	qwen-community-1.0	gated	60.7	ThinkingCap at ht4 precision
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	flash-next	johnlockejrr	johnlockejrr/ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	1297d0599f1bfb65c690508665583e5dede91a2b	model.hgn	qwen-community-1.0	gated	53.7	ThinkingCap at ht43 precision
 unsloth-Qwen3.8-Flash-Next-HGN	flash-next	johnlockejrr	johnlockejrr/unsloth-Qwen3.8-Flash-Next-HGN	8ecfe8e867fb18ccad5c2e35e48ced0f9b78ecce	model.hgn	qwen-community-1.0	gated	62.1	Qwen's base model, from unsloth's GGUF
-Qwen4-35B-A3B-abliterated-Halogen	35b-a3b	Quat3rnion	Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen	62696bcd4b178b99073f161fc0895e6f52b7ce07	qwen4-35b-a3b-ht4-abliterated.hgn	apache-2.0	open	17.1	Qwen4-35B-A3B abliterated, text only, with its own 19 GiB lookup table
+Qwen4-35B-A3B-abliterated-Halogen	35b-a3b	Quat3rnion	Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen	a0b1fc88a8a10bc0809bd0c47c630fd2f6073b37	qwen4-35b-a3b-ht4-abliterated.hgn	apache-2.0	open	17.1	Qwen4-35B-A3B abliterated, with its own 19 GiB lookup table; reads images
+qwen4-35b-a3b-ht4-abliterated-mtp1207	35b-a3b	Quat3rnion	Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen	a0b1fc88a8a10bc0809bd0c47c630fd2f6073b37	qwen4-35b-a3b-ht4-abliterated-mtp1207.hgn	apache-2.0	open	17.1	the same, with Qwen's newer built-in draft layer: about 11% faster replies; reads images
+ThinkingCap-Qwen4-35B-A3B-ht4-HGN	35b-a3b	johnlockejrr	johnlockejrr/ThinkingCap-Qwen4-35B-A3B-ht4-HGN	6400861880a2bd909ca0135d156a18f5c79013ae	qwen4-35b-a3b-ht4.hgn	apache-2.0	open	17.1	bottlecapai's ThinkingCap (shorter thinking); reads images

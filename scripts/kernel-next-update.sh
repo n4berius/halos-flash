@@ -1,13 +1,11 @@
 #!/bin/bash
-# Move kernel-next's pinned test kernel (KERNEL_NEXT_* in versions.env) to the newest plain build
-# of Fedora's kernel on Koji: a release candidate's own build (0.rcN.M.<dist>) or a final release
-# (M.<dist>), never a git snapshot (0.rcN.<date>g<commit>.M.<dist>, which Rawhide builds with its
-# debug options on). Same Fedora dist tag as the current pin (a new one is signed with a key the
-# base image may not carry yet), same kernel line or newer.
-# Downloads the four packages the image swaps in and records their sha256; the image build then
-# checks them again, their Fedora signature and the kernel's Secure Boot signature, and refuses a
-# debug build. Writes a pull request description to the given file. Exit 0 with nothing changed
-# when the pin is already the newest.
+# Move kernel-next's pinned test kernel (KERNEL_NEXT_* in versions.env) to Koji's newest plain build:
+# an rc's own build (0.rcN.M.<dist>) or a final release (M.<dist>), never a git snapshot (built with
+# debug options). Same dist tag as the pin (a new one's key may not be in the base), same kernel
+# line or newer.
+# Records the four packages' sha256; the image build checks them again with their Fedora and Secure
+# Boot signatures and refuses a debug build. Writes a pull request description to the given file.
+# Exit 0 with nothing changed when the pin is already the newest.
 # Usage: scripts/kernel-next-update.sh pr-body.md
 # KOJI_KERNEL replaces Koji's kernel folder (for tests).
 set -euo pipefail
@@ -26,7 +24,7 @@ old_ver="${old%%-*}"
 listing() {
   curl -fsSL --proto =https --proto-redir =https --retry 3 "$1/" | grep -o 'href="[^"?/][^"]*"' | sed -e 's/^href="//' -e 's/"$//' -e 's#/$##'
 }
-# A sort key: version, then a final release above its release candidates, then rc and build.
+# Sort key: version, then a final release above its rcs, then rc and build.
 key() {  # key <version> <release>
   local v="$1" r="$2" rc=999 n
   if [[ "$r" =~ ^0\.rc([0-9]+)\.([0-9]+)\.$dist$ ]]; then rc="${BASH_REMATCH[1]}"; n="${BASH_REMATCH[2]}"
@@ -104,7 +102,7 @@ the base image's shim.
 - [ ] \`tests/run.sh\` passes
 - [ ] CI builds both editions, and the kernel-next install test passes
 - [ ] Tested on real hardware, or noted here that it was not: not yet. On freyja after merge:
-  \`sudo halosctl upgrade\` (on kernel-next), reboot, \`sudo halogenctl selftest\`
+  \`sudo halos upgrade\` (on kernel-next), reboot, \`sudo halos selftest\`
 
 ## Halogen version change
 

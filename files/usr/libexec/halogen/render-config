@@ -1,52 +1,43 @@
 #!/bin/bash
-# Build the settings Halogen receives from /srv/configs/halogen.env. Only options this
-# image allows pass through, so a typo or a locked setting cannot reach the server.
-# The Flash checkpoint comes from /srv/configs/flash-checkpoint, which only halogenctl flash use
-# writes: the official one, or a checkpoint flash pull downloaded and Halogen's verify passed.
-# With no choice there (or auto), it goes by memory: under 100 GiB, Qwen3.8-27B (qwen3.8-27b).
-# Request records (#107) are on only while sudo halogenctl records on has mounted /srv/logs/halogen
-# at /records (a Quadlet drop-in only root writes); then the text kept defaults to none.
-# The prompt cache on disk (HALOGEN_CACHE_DIR=/models/.prompt-cache, the folder /srv/models/.prompt-cache) is on
-# unless sudo halogenctl cache off wrote "off" in /srv/configs/prompt-cache.
-# Web search (Halogen's HALOGEN_WEB_SEARCH_URL) is on only while sudo halogenctl web-search has put
-# Halogen on the halos-search network (root's drop-in), where the search container (bundled SearXNG
-# or the relay to your own) stands at 10.89.250.2:8080; root's /etc/halos/web-search.env says which.
-# The API key (/srv/configs/api-key, mounted at /run/secrets/halogen-api-key) is required unless
-# sudo halogenctl api-key off made root's /etc/halos/api-key-off, which halogen can't write.
-# Halogen's own draft head file (qwen38-flash-next-drafter-r2-ht4.hgn) drafts beside the official
-# checkpoint on its own, and halOS names it for your own checkpoints too (HALOGEN_CK_OVERLAY, with
-# the two rules Halogen's entrypoint sets beside it), unless /srv/configs/flash-drafter (sudo
-# halogenctl flash drafter <name> ...) says off (the checkpoint's built-in head), official-r2
-# (Halogen 0.20.6's qwen38-flash-next-drafter-r2.hgn, still in /srv/models) or names a draft head
-# file the checkpoint's repository ships.
-# The model id (HALOGEN_MODEL_ID, what /v1/models lists and apps name) follows the checkpoint
-# served: Halogen's own name for Peonist's models (halogen-qwen3.8-flash-next,
-# halogen-qwen3.8-27b, halogen-qwen4-35b-a3b), the checkpoint's name for a third party's. A
-# HALOGEN_MODEL_ID in halogen.env wins.
-# Prints the path of the result. With --show, prints its contents instead.
+# Build the settings Halogen receives from /srv/configs/halogen.env. Only options this image allows
+# pass, so a typo or a locked setting can't reach the server. Prints the result's path; --show
+# prints its contents.
+# - Flash checkpoint: from /srv/configs/flash-checkpoint (halos flash use: official, or a verified
+#  pull). With no choice or auto, by memory: under 100 GiB, Qwen3.8-27B.
+# - Request records (#107): only while root's drop-in mounts /srv/logs/halogen at /records; the
+#  text kept defaults to none.
+# - Prompt cache on disk: on unless halos cache off.
+# - Web search: only while root's drop-in puts Halogen on halos-search, with the search container
+#  at 10.89.250.2:8080.
+# - API key: required unless root's /etc/halos/api-key-off, which halogen can't write, exists.
+# - Draft head: the official one for your own checkpoints too (HALOGEN_CK_OVERLAY), unless
+#  /srv/configs/flash-drafter says off, official-r2 or names a file the repository ships.
+# - Model id: Halogen's own name for Peonist's models, the folder name for a third party's.
+#  HALOGEN_MODEL_ID in halogen.env wins.
 set -uo pipefail
 config="${HALOGEN_CONFIG_FILE:-/srv/configs/halogen.env}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
-official=/models/qwen38-flash-next-v2.hgn
-# Below this much memory (what the OS sees), no choice means Qwen3.8-27B: the Flash model's
-# weights (about 68 GiB), its lookup table (47.7 GiB through the file cache) and its context
-# don't fit. The selftest's memory line uses the same line.
+# The official checkpoint, in its own folder under flash with its companions.
+official_dir=flash/qwen3.8-flash-next
+official="/models/$official_dir/qwen38-flash-next-v2.hgn"
+# Below this much memory, no choice means Qwen3.8-27B: the Flash model's weights, lookup table and
+# context don't fit. The selftest uses the same line.
 flash_min_gib=100
 auto_small=qwen3.8-27b
 drafter=qwen38-flash-next-drafter-r2-ht4.hgn
 drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-/srv/configs/flash-drafter}"
 allowed="${HALOGEN_ALLOWED_FILE:-/usr/share/halogen/options.allowed}"
 cache_choice="${HALOGEN_CACHE_CHOICE_FILE:-/srv/configs/prompt-cache}"
-# Root's drop-in that mounts the cache folder read-only while it is off (halogenctl cache off).
+# Root's drop-in that mounts the cache folder read-only while it is off (halos cache off).
 cache_off_dropin="${HALOGEN_CACHE_OFF_DROPIN:-/etc/containers/systemd/users/halogen.container.d/15-prompt-cache.conf}"
 # A fixed path, never from the environment: this runs under halogen's user manager, whose
-# environment halogen can set (systemctl --user set-environment), and that must not open the API.
+# environment halogen can set, and that must not open the API.
 api_key_off=/etc/halos/api-key-off
 records_dropin="${HALOGEN_RECORDS_DROPIN:-/etc/containers/systemd/users/970/halogen.container.d/20-records.conf}"
-# Fixed too: it decides whether the key may be off (below), so halogen mustn't point it elsewhere.
+# Fixed too: it decides whether the key may be off.
 search_dropin=/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf
-# Fixed, as the API key's off file: halogen can't write /etc/halos, nor point this elsewhere.
+# Fixed, as the API key's off file.
 search_conf=/etc/halos/web-search.env
 runtime="${XDG_RUNTIME_DIR:-/run/user/970}/halogen"
 output="$runtime/effective.env"
@@ -72,18 +63,22 @@ if [ -r "$config" ]; then
       continue
     fi
     case "$value" in \"*\"|\'*\') value="${value:1:${#value}-2}" ;; esac
+    # What is left must not start with a quote, or Halogen's env file would hold an unmatched quote.
+    case "$value" in \"*|\'*)
+      ignore "$key" "its value starts with a quote that isn't closed"
+      continue ;;
+    esac
     if [ "$key" = HALOGEN_VISION_TOWER ] && [ -n "$value" ] && [ "$value" != 1 ]; then
       ignore "$key" "the only supported value is 1"
       continue
     fi
-    # Halogen takes a file path here; halOS passes only none from halogen.env (the checkpoint's own
-    # draft head), since a path would reach files nothing checked. The draft heads halOS names
-    # itself (below) are the fetch's official file or one a pull hash-checked.
+    # halOS passes only none from halogen.env: a path would reach files nothing checked. The draft heads
+    # halOS names itself (below) are the fetch's official file or one a pull hash-checked.
     if [ "$key" = HALOGEN_CK_OVERLAY ] && [ -n "$value" ] && [ "$value" != none ]; then
       ignore "$key" "the only value halOS accepts is none (the checkpoint's own draft head)"
       continue
     fi
-    # The last line wins, but a setting written twice is usually a copy-paste left behind.
+    # The last line wins, but a setting written twice is usually a leftover.
     if [ -n "${where[$key]:-}" ]; then
       echo "halogen-config: $key is set more than once in $config (lines ${where[$key]} and $n); line $n is used" >&2
     fi
@@ -97,17 +92,16 @@ fi
 # Which Flash checkpoint. Anything unexpected falls back to the official one, so Halogen starts.
 checkpoint="$official"
 choice="$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')"
-# No choice (or flash use auto): by memory. Below what the Flash model needs, Qwen3.8-27B, the
-# checkpoint flash pull 27b makes (the fetch pulls it); else the official one. The same rule is
-# in fetch-models and halogenctl (flash_auto).
+# No choice (or auto): by memory. Below what the Flash model needs, Qwen3.8-27B (the fetch pulls
+# it); else the official one. fetch-models and halos (flash_auto) use the same rule.
 if [ -z "$choice" ] || [ "$choice" = auto ]; then
   mem_gib="$(awk '$1 == "MemTotal:" { printf "%d", $2 / 1048576 }' "${HALOGEN_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
   if [ "${mem_gib:-0}" -gt 0 ] && [ "$mem_gib" -lt "$flash_min_gib" ]; then
     choice="$auto_small"
     if [ -f "$models/flash/$choice/halos.info" ]; then
-      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, so Halogen serves $choice (sudo halogenctl flash use official chooses Flash)" >&2
+      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, so Halogen serves $choice (sudo halos flash use official chooses Flash)" >&2
     else
-      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, but $choice isn't downloaded yet (sudo halogenctl flash pull 27b); using the official one" >&2
+      echo "halogen-config: the OS sees $mem_gib GiB, less than the $flash_min_gib GiB the Flash model needs, but $choice isn't downloaded yet (sudo halos flash pull 27b); using the official one" >&2
       choice=official
     fi
   else
@@ -116,6 +110,7 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
 fi
 case "$choice" in
   official) ;;
+  qwen3.8-flash-next) echo "halogen-config: $flash_choice names the official checkpoint's folder; using the official one" >&2 ;;
   *[!A-Za-z0-9._-]*|.*) echo "halogen-config: $flash_choice names '$choice', which is not a checkpoint name; using the official one" >&2 ;;
   *)
     info="$models/flash/$choice/halos.info"
@@ -128,26 +123,23 @@ case "$choice" in
     elif ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] || [ ! -f "$models/flash/$choice/$file" ]; then
       echo "halogen-config: $choice is missing its checkpoint file; using the official one" >&2
     elif [ -L "$models/flash/$choice" ] || [ -L "$info" ] || [ -L "$models/flash/$choice/$file" ]; then
-      # A link could lead to a file that changed after it was checked.
+      # A link could lead to a file that changed after the check.
       echo "halogen-config: $choice holds links, not its own files; using the official one" >&2
     else
       checkpoint="/models/flash/$choice/$file"
       own_dir="$models/flash/$choice"; own_file="$file"
-      # The model its header names (bytes 40..103 of an HGN1 file), where Halogen's entrypoint
-      # reads it to pick an engine: Qwen3.8-27B (Halogen 0.21.0) by qwen3.8-27b-* (a file whose
-      # header names none it refuses). Read into a variable, not piped into grep -q.
+      # The model id in the header (bytes 40..103 of an HGN1 file), where the entrypoint reads it to pick
+      # an engine. Read into a variable, not piped into grep -q.
       mid=""
       if [ "$(timeout 5 head -c 4 -- "$own_dir/$own_file" 2>/dev/null)" = HGN1 ]; then
         mid="$(timeout 5 head -c 104 -- "$own_dir/$own_file" 2>/dev/null | tail -c 64 | tr -d '\0')"
       fi
-      # The family, as the entrypoint picks the engine: Qwen3.8-27B (0.21.0) by qwen3.8-27b-*,
-      # Qwen4-35B-A3B (0.22.0) by qwen4-35b-a3b*, else Flash-Next.
+      # The family, as the entrypoint picks the engine.
       own_fam=flash-next
       case "$mid" in qwen3.8-27b-*) own_fam=27b ;; qwen4-35b-a3b*) own_fam=35b-a3b ;; esac
       own_27b=0
       [ "$own_fam" != 27b ] || own_27b=1
-      # Each family's vision tower, under the name the entrypoint's vision_name looks for (the
-      # 35B-A3B's since Halogen 0.22.2).
+      # Each family's vision tower, under the name the entrypoint looks for.
       case "$own_fam" in
         27b) tower=qwen38-27b-vision.hgn ;;
         35b-a3b) tower=qwen4-35b-a3b-vision.hgn ;;
@@ -156,8 +148,8 @@ case "$choice" in
       # HALOGEN_VISION_TOWER=1 looks beside the checkpoint, and a missing tower stops Halogen.
       if [ -n "${values[HALOGEN_VISION_TOWER]:-}" ] && [ ! -f "$models/flash/$choice/$tower" ]; then
         if [ "$own_fam" = 35b-a3b ]; then
-          # Pulled before Halogen 0.22.2 gave the 35B-A3B images: a pull again adds the tower.
-          ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off (to get it: switch to another checkpoint, then sudo halogenctl flash pull 35b-a3b, or pull $choice's repository again)"
+          # Pulled before 0.22.2 gave the 35B-A3B images: pulling again adds the tower.
+          ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off (to get it: switch to another checkpoint, then sudo halos flash pull 35b-a3b, or pull $choice's repository again)"
         else
           ignore HALOGEN_VISION_TOWER "$choice has no vision tower, so images stay off"
         fi
@@ -173,11 +165,9 @@ if [ "${own_27b:-0}" = 1 ]; then
     unset 'values[HALOGEN_COMPOSABLE_CONTEXT]'
   fi
 fi
-# The model id follows what is served, said here so that halogenctl config and the benchmarks
-# name it. Peonist's models keep the names Halogen gives them (its entrypoint's defaults); a third
-# party's checkpoint answers to its own name (its folder under /srv/models/flash), so an app sees
-# which model it talks to. A HALOGEN_MODEL_ID in halogen.env wins (one name, whatever is served).
-# The official Flash-Next checkpoint needs no line: Halogen's own default is its name.
+# The model id follows what is served, said here so halos config and the benchmarks name it.
+# Peonist's models keep Halogen's own names; a third party's answers to its folder name, so an app
+# sees which model it talks to. The official checkpoint needs no line.
 if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
   # Peonist's own files: pulled from its repositories, not converted here.
   if [[ "$(sed -n 's/^repo=//p' "$own_dir/halos.info" 2>/dev/null | tail -n 1)" == peonist-ai/* ]] \
@@ -189,8 +179,8 @@ if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
     esac
   else
     values[HALOGEN_MODEL_ID]="$choice"
-    # The name must not be an NPU model's too: Halogen refuses to start an own NPU checkpoint whose
-    # folder has the model id's name, and two models of one name in /v1/models would be ambiguous.
+    # The name must not also be an NPU model's: Halogen refuses that for an own NPU checkpoint, and
+    # /v1/models would be ambiguous.
     clash=0
     if grep -qxF -- "$choice" <(cut -f1 "${HALOGEN_NPU_LIST:-/usr/share/halogen/npu-models.list}" 2>/dev/null); then clash=1; fi
     IFS=, read -ra npu_names <<< "${values[HALOGEN_NPU_MODELS]:-}"
@@ -208,25 +198,18 @@ if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
   fi
 fi
 
-# The draft head for your own checkpoint. Halogen's entrypoint picks the official one up only
-# beside a checkpoint named qwen38-flash-next-*.hgn, so for any other it is named here. A draft
-# head changes no answer (the model checks every drafted token), only the speed. The official one
-# by default; flash drafter <name> off keeps the checkpoint's built-in head, and flash drafter
-# <name> <file> picks a draft head file its repository ships (the pull listed it as drafter= in
-# halos.info after checking its hash). HALOGEN_CK_OVERLAY holds one file, so a checkpoint with a
-# quality sidecar (<checkpoint>.overlay.hgn) keeps the sidecar, and HALOGEN_CK_OVERLAY=none in
-# halogen.env wins.
+# The draft head for your own checkpoint. The entrypoint picks the official one only beside a
+# checkpoint named qwen38-flash-next-*.hgn, so it is named here for others. It changes only speed,
+# never answers. flash drafter can choose off or a hash-checked file from the repository.
+# HALOGEN_CK_OVERLAY holds one file, so a quality sidecar wins, and none in halogen.env wins.
 if [ -n "${own_dir:-}" ] && [ "$own_fam" != flash-next ]; then
-  # The 27B's engine takes no draft head file (the entrypoint's drafter_head skips it), and the
-  # 35B-A3B's entrypoint finds its own (qwen4-35b-a3b-drafter-v2.hgn, else -v1) beside the checkpoint and
-  # checks that it fits, so nothing is named. A line left in flash-drafter changes nothing.
+  # The 27B takes no draft head file and the 35B-A3B's entrypoint finds its own, so nothing is named.
   :
 elif [ -n "${own_dir:-}" ]; then
   want="$(N="$choice" awk -F= '$1 == ENVIRON["N"] { v = substr($0, length($1) + 2) } END { print v }' "$drafter_choice" 2>/dev/null)"
   [[ "$want" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || want=official
   head_path=""
-  # A GGUF converted to .hgn (Halogen's convert mode) names it in its header (mid, above); such a
-  # file takes no sidecar.
+  # A converted GGUF (named in its header) takes no sidecar.
   if [ "$want" = off ]; then :
   elif [ -n "${values[HALOGEN_CK_OVERLAY]:-}" ]; then
     echo "halogen-config: $choice: halogen.env sets HALOGEN_CK_OVERLAY=${values[HALOGEN_CK_OVERLAY]}, which wins over the draft head choice ($want)" >&2
@@ -234,24 +217,23 @@ elif [ -n "${own_dir:-}" ]; then
     echo "halogen-config: $choice: it has a quality sidecar (${own_file%.hgn}.overlay.hgn), which takes the place a draft head would, so its built-in head drafts" >&2
   elif [[ "${mid,,}" == *gguf* ]]; then
     echo "halogen-config: $choice: a converted GGUF takes no draft head file, so its built-in head drafts" >&2
-  # HALOGEN_CK_OVERLAY names a draft head only for a checkpoint that carries its own precision
-  # (FLAGS.md: with a w4b-style one it selects the precision sidecar). Halogen's verify run by halOS
-  # records that (flash pull, flash verify).
+  # HALOGEN_CK_OVERLAY names a draft head only for a checkpoint with its own precision (FLAGS.md: for
+  # a w4b-style one it selects the precision sidecar). halOS's verify records which.
   elif [ "$(sed -n 's/^own_precision=//p' "$own_dir/halos.info" 2>/dev/null | tail -n 1)" != 1 ]; then
-    echo "halogen-config: $choice: halOS doesn't know yet whether it carries its own precision, so its built-in head drafts (sudo halogenctl flash verify $choice finds out)" >&2
+    echo "halogen-config: $choice: halOS doesn't know yet whether it carries its own precision, so its built-in head drafts (sudo halos flash verify $choice finds out)" >&2
   else
     if [ "$want" = official-r2 ]; then
-      # Halogen 0.20.6's official draft head, if it is still in /srv/models (the fetch checks its
-      # hash like the other official files); else the current one.
-      if [ ! -L "$models/qwen38-flash-next-drafter-r2.hgn" ] && [ -f "$models/qwen38-flash-next-drafter-r2.hgn" ] \
-         && [ "$(timeout 5 head -c 4 -- "$models/qwen38-flash-next-drafter-r2.hgn" 2>/dev/null)" = HGN1 ]; then
-        head_path=/models/qwen38-flash-next-drafter-r2.hgn
+      # Halogen 0.20.6's draft head if still beside the official checkpoint (hash-checked by the fetch);
+      # else the current one.
+      if [ ! -L "$models/$official_dir/qwen38-flash-next-drafter-r2.hgn" ] && [ -f "$models/$official_dir/qwen38-flash-next-drafter-r2.hgn" ] \
+         && [ "$(timeout 5 head -c 4 -- "$models/$official_dir/qwen38-flash-next-drafter-r2.hgn" 2>/dev/null)" = HGN1 ]; then
+        head_path="/models/$official_dir/qwen38-flash-next-drafter-r2.hgn"
       else
         echo "halogen-config: $choice: Halogen 0.20.6's draft head (qwen38-flash-next-drafter-r2.hgn) isn't there, so the official one drafts" >&2
       fi
     elif [ "$want" != official ]; then
-      # Only a file the pull listed and checked, a plain file in the checkpoint's own folder that
-      # starts as a draft head does (HGN1, as Halogen checks); else the official one.
+      # Only a file the pull listed and checked: plain, in the checkpoint's folder, starting with HGN1.
+      # Else the official one.
       if [[ "$want" =~ ^[A-Za-z0-9._-]*drafter[A-Za-z0-9._-]*\.hgn$ ]] && [ "$want" != "$own_file" ] \
          && sed -n 's/^drafter=//p' "$own_dir/halos.info" 2>/dev/null | grep -qxF -- "$want" \
          && [ ! -L "$own_dir/$want" ] && [ -f "$own_dir/$want" ] && [ "$(timeout 5 head -c 4 -- "$own_dir/$want" 2>/dev/null)" = HGN1 ]; then
@@ -261,24 +243,22 @@ elif [ -n "${own_dir:-}" ]; then
       fi
     fi
     if [ -z "$head_path" ]; then
-      if [ -L "$models/$drafter" ] || [ ! -f "$models/$drafter" ] || [ "$(timeout 5 head -c 4 -- "$models/$drafter" 2>/dev/null)" != HGN1 ]; then
+      if [ -L "$models/$official_dir" ] || [ -L "$models/$official_dir/$drafter" ] || [ ! -f "$models/$official_dir/$drafter" ] || [ "$(timeout 5 head -c 4 -- "$models/$official_dir/$drafter" 2>/dev/null)" != HGN1 ]; then
         echo "halogen-config: $choice: the official draft head isn't downloaded yet, so its built-in head drafts" >&2
       else
-        head_path="/models/$drafter"
+        head_path="/models/$official_dir/$drafter"
       fi
     fi
     if [ -n "$head_path" ]; then
       values[HALOGEN_CK_OVERLAY]="$head_path"
-      # What Halogen's entrypoint sets when it finds a draft head itself (drafter_head).
+      # What the entrypoint sets when it finds a draft head itself.
       values[HALOGEN_MTP_GATE_RULE]=cost
       values[HALOGEN_SAMPLED_GATE]="${values[HALOGEN_SAMPLED_GATE]:-cost}"
     fi
   fi
-  # Where halOS left HALOGEN_CK_OVERLAY unset, Halogen's entrypoint picks a draft head file by itself
-  # when the checkpoint is named qwen38-flash-next-*.hgn (not w4b) and one with Halogen's own names
-  # lies beside it, as a repository in Peonist's layout ships them. Then that would win over off and
-  # over a quality sidecar (drafter_head runs before check_sidecar), so say it outright: the sidecar
-  # by its path, else none (the built-in head).
+  # Where HALOGEN_CK_OVERLAY is unset, the entrypoint picks a draft head file itself for a checkpoint
+  # named qwen38-flash-next-*.hgn with one beside it (Peonist's layout), and that would win over off
+  # and a quality sidecar. So say it outright: the sidecar's path, else none.
   if [ -z "${values[HALOGEN_CK_OVERLAY]:-}" ]; then
     case "$own_file" in
       qwen38-flash-next-w4b.hgn) ;;
@@ -294,7 +274,7 @@ elif [ -n "${own_dir:-}" ]; then
   fi
 fi
 
-# Request records. Halogen refuses to start on a text field it doesn't know, so check them here.
+# Halogen refuses to start on an unknown text field, so check them here.
 if [ -n "${values[HALOGEN_RECORD_GIB]:-}" ] && ! [[ "${values[HALOGEN_RECORD_GIB]}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   ignore HALOGEN_RECORD_GIB "it must be a number of GiB, such as 2 or 0.5"; unset 'values[HALOGEN_RECORD_GIB]'
 fi
@@ -310,36 +290,35 @@ if [ -f "$records_dropin" ]; then
   values[HALOGEN_RECORD_DIR]=/records
   values[HALOGEN_RECORD_TEXT]="${text:-none}"
 else
-  # Off: nothing is mounted, so nothing about records reaches Halogen.
+  # Off: nothing is mounted, so no record setting reaches Halogen.
   unset 'values[HALOGEN_RECORD_TEXT]' 'values[HALOGEN_RECORD_GIB]' 'values[HALOGEN_RECORD_DAYS]'
 fi
 
-# Web search. HALOGEN_WEB_SEARCH_URL is blocked in halogen.env (gen-options.py): the address is
-# always the search container's on halos-search, the only place Halogen's container can reach.
+# HALOGEN_WEB_SEARCH_URL is blocked in halogen.env: the address is always the search container's,
+# the only place Halogen's container can reach.
 unset 'values[HALOGEN_WEB_SEARCH_URL]'
 if [ -f "$search_dropin" ]; then
   smode="$(sed -n 's/^HALOS_WEB_SEARCH=//p' "$search_conf" 2>/dev/null | tail -n 1)"
   spath="$(sed -n 's/^HALOS_SEARCH_PATH=//p' "$search_conf" 2>/dev/null | tail -n 1)"
   case "$smode" in
     bundled) values[HALOGEN_WEB_SEARCH_URL]=http://10.89.250.2:8080 ;;
-    # Your SearXNG's own path, if it has one: the relay passes it on as it is.
+    # Your SearXNG's own path, if it has one: the relay passes it on.
     external)
       if [[ "$spath" =~ ^(/[A-Za-z0-9._~-]+)*$ ]] && [[ "$spath/" != */./* ]] && [[ "$spath/" != */../* ]]; then values[HALOGEN_WEB_SEARCH_URL]="http://10.89.250.2:8080$spath"
-      else echo "halogen-config: web search stays off: the path in $search_conf isn't plain (sudo halogenctl web-search external <url> again)" >&2; fi ;;
-    *) echo "halogen-config: web search stays off: $search_conf names no mode (sudo halogenctl web-search off, then on again)" >&2 ;;
+      else echo "halogen-config: web search stays off: the path in $search_conf isn't plain (sudo halos web-search external <url> again)" >&2; fi ;;
+    *) echo "halogen-config: web search stays off: $search_conf names no mode (sudo halos web-search off, then on again)" >&2 ;;
   esac
 fi
 
-# The prompt cache on disk. Halogen writes only under HALOGEN_CACHE_DIR; without the folder
-# (prepare makes it) or after "cache off" its settings don't reach Halogen either.
+# Without the folder, or after cache off, no cache settings reach Halogen.
 if [ -n "${values[HALOGEN_CACHE_DISK_GIB]:-}" ] && ! [[ "${values[HALOGEN_CACHE_DISK_GIB]}" =~ ^[0-9]+$ ]]; then
   ignore HALOGEN_CACHE_DISK_GIB "it must be a whole number of GiB (0 is unbounded); using Halogen's 64"; unset 'values[HALOGEN_CACHE_DISK_GIB]'
 fi
 if [ -n "${values[HALOGEN_CACHE_PRUNE_OLD]:-}" ] && ! [[ "${values[HALOGEN_CACHE_PRUNE_OLD]}" =~ ^[01]$ ]]; then
   ignore HALOGEN_CACHE_PRUNE_OLD "it must be 0 or 1; using 1"; unset 'values[HALOGEN_CACHE_PRUNE_OLD]'
 fi
-# Halogen is told about the folder only while it is mounted writable: off is the choice file or
-# the read-only drop-in, whichever is there (what Halogen does with a read-only cache folder isn't known).
+# Halogen is told about the folder only while it is mounted writable: off is the choice file or the
+# read-only drop-in, whichever is there.
 if [ "$(head -n 1 "$cache_choice" 2>/dev/null | tr -cd '[:lower:]')" != off ] && [ ! -e "$cache_off_dropin" ] && [ -d "$models/.prompt-cache" ]; then
   values[HALOGEN_CACHE_DIR]=/models/.prompt-cache
   values[HALOGEN_CACHE_PRUNE_OLD]="${values[HALOGEN_CACHE_PRUNE_OLD]:-1}"
@@ -347,17 +326,16 @@ else
   unset 'values[HALOGEN_CACHE_DIR]' 'values[HALOGEN_CACHE_DISK_GIB]' 'values[HALOGEN_CACHE_PRUNE_OLD]'
 fi
 
-# The API key. Required unless root's off file is there: anything else (no file, a folder that
-# can't be read) keeps it, so a mistake never opens the API. HALOGEN_API_KEY and _FILE are blocked
-# in halogen.env (gen-options.py), so only this line sets them.
+# Required unless root's off file is there: anything else keeps the key, so a mistake never opens
+# the API. HALOGEN_API_KEY and _FILE are blocked in halogen.env, so only this line sets them.
 unset 'values[HALOGEN_API_KEY]' 'values[HALOGEN_API_KEY_FILE]'
-# Never off beside web search: the search container reaches Halogen's API on halos-search, past the
-# front door (halogenctl refuses both at once; this holds when they were made otherwise, say by hand).
+# Never off beside web search: the search container reaches the API past the front door. halos
+# refuses both at once; this covers a hand-made setup.
 if [ -f "$api_key_off" ] && [ -e "$search_dropin" ]; then
-  echo "halogen-config: the API key stays on: web search is on, and its container reaches the API (sudo halogenctl web-search off first)" >&2
+  echo "halogen-config: the API key stays on: web search is on, and its container reaches the API (sudo halos web-search off first)" >&2
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key
 elif [ -f "$api_key_off" ]; then
-  echo "halogen-config: the API key is off (sudo halogenctl api-key off): anyone who can reach port 8731 can use the API" >&2
+  echo "halogen-config: the API key is off (sudo halos api-key off): anyone who can reach port 8731 can use the API" >&2
 else
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key
 fi

@@ -1,9 +1,8 @@
 #!/bin/bash
-# Runs as halogen before the bundled web search starts (halos-search.container): makes SearXNG's
-# settings file, /srv/configs/searxng/settings.yml, from halOS's template when it is missing, with
-# a secret made for this machine. Once there, the file is yours: it is never changed again. It goes
-# into the container read-only, read by SearXNG's own user, so it must be readable by others (the
-# folder above it, /srv/configs, still keeps other users of this machine out).
+# Runs as halogen before the bundled web search starts: makes /srv/configs/searxng/settings.yml from
+# halOS's template with a secret for this machine, if missing. Once there it is yours and never
+# changed. SearXNG's user reads it, so it must be readable by others (/srv/configs still keeps
+# other users out).
 set -euo pipefail
 configs="${HALOGEN_CONFIGS_DIR:-/srv/configs}"
 template="${HALOS_SEARCH_TEMPLATE:-/usr/share/halos/search/settings.yml}"
@@ -19,11 +18,11 @@ if [ ! -e "$f" ]; then
   tmp="$(mktemp "$dir/.settings.XXXXXX")"
   sed "s/@SECRET@/$secret/" "$template" > "$tmp"
   chmod 0644 "$tmp"
-  # -n: one made meanwhile (a second start) is kept.
+  # -n: keep one a second start made meanwhile.
   mv -n -T "$tmp" "$f" || true; rm -f "$tmp"
   echo "search-prepare: made $f from halOS's template"
 fi
 [ -f "$f" ] || fail "$f isn't a plain file"
 [ -O "$f" ] || fail "$f isn't halogen's"
-# SearXNG's user in the container is one of halogen's subordinate ids, so it reads as "others".
+# SearXNG's container user is one of halogen's subordinate ids, so it reads as "others".
 chmod go+r,go-w -- "$f"

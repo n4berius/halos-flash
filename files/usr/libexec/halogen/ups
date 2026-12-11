@@ -1,6 +1,6 @@
 #!/bin/bash -p
-# halOS: watching a UPS through a NUT server on the network (Network UPS Tools, upsmon as a
-# secondary). halosctl ups drives it; it runs as root.
+# halOS: watching a UPS through a NUT server on the network (upsmon as a secondary). halos ups
+# drives it; it runs as root.
 #
 #   ups check <ups>@<host>[:<port>] <user>    the shapes only (no secret needed)
 #   ups probe <ups>@<host>[:<port>] <user>    password on stdin: asks the server, as nobody,
@@ -9,15 +9,14 @@
 #   ups reset                                 puts the package's upsmon.conf back (no password left)
 #   ups target                                the UPS that halOS's upsmon.conf watches, if any
 #   ups status <ups>@<host>[:<port>]          status, charge and runtime, asked as nobody
-#   ups clients <ups>@<host>[:<port>]         the addresses the server has logged in for the UPS
-#                                             (LIST CLIENT, no login needed), asked as nobody
-#   ups login <ups>@<host>[:<port>]           whether upsmon is logged in there: in, none (no
-#                                             connection), or connected nolist|notlisted|unknown
+#   ups clients <ups>@<host>[:<port>]         the addresses logged in for the UPS (LIST CLIENT)
+#   ups login <ups>@<host>[:<port>]           whether upsmon is logged in: in, none, or
+#                                             connected nolist|notlisted|unknown
 #   ups reach <ups>@<host>[:<port>]           the server's addresses, each inside or outside the
-#                                             ranges upsmon's unit may reach (looked up as nobody)
+#                                             ranges upsmon's unit may reach
 #
-# The password lives only in /etc/ups/upsmon.conf, as NUT's own client keeps it. upsmon's
-# unprivileged half (user nut) needs it to log in, so the file is the nut group's to read.
+# The password lives only in /etc/ups/upsmon.conf, which upsmon's unprivileged half (user nut)
+# reads to log in, so the nut group may read it.
 set -euo pipefail
 export LC_ALL=C
 # Test hooks: never taken under sudo.
@@ -27,20 +26,21 @@ usr_etc="${HALOS_UPS_USR_ETC:-/usr/etc/ups}"
 group="${HALOS_UPS_GROUP:-nut}"
 owner="${HALOS_UPS_OWNER:-root}"
 conf="$etc/upsmon.conf"
-marker="# halOS: written by sudo halosctl ups on"
+marker="# halOS: written by sudo halos ups on" # target, the selftest and the console find halOS's file by it
+old_marker="# halOS: written by sudo halosctl ups on" # what releases before halos ups wrote
 
 die() { echo "ups: $*" >&2; exit 1; }
 
-# Network work runs as nobody, in a session of its own, with no terminal: what comes back from
-# the network is never parsed by root's tools while they hold root's terminal.
+# Network work runs as nobody in its own session with no terminal: what the network sends is never
+# parsed by root's tools while they hold root's terminal.
 as_nobody() {
   if [ -z "${HALOS_FETCH_AS_ROOT:-}" ]; then
     setsid -w setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs -- env -C / "$@"
   else setsid -w "$@"; fi
 }
 
-# <ups>@<host>[:<port>] into ups, host and port; host may be a name, an IPv4 address or an IPv6
-# one in brackets. Plain characters only: these go into upsmon.conf.
+# <ups>@<host>[:<port>]: host a name, IPv4, or bracketed IPv6. Plain characters only: these go into
+# upsmon.conf.
 split() {
   local s="$1" rest
   [[ "$s" == *@* ]] || die "give the UPS as <name>@<server>, such as ups@truenas.lan (TrueNAS calls the name its Identifier)"
@@ -60,9 +60,9 @@ split() {
 check_user() {
   [[ "$1" =~ ^[A-Za-z0-9_.@-]{1,64}$ ]] || die "the user name may have letters, digits and _ . @ - only (TrueNAS's default is upsmon)"
 }
-# The password, from the first line of stdin: printable ASCII, at most 128 characters. upsmon
-# sends it unquoted (PASSWORD %s), and upsd splits a word at spaces, = and #, then refuses more
-# than one; upsmon.conf refuses # even inside quotes. So none of those, nor " and \.
+# The password: first line of stdin, printable ASCII, 128 characters at most. upsmon sends it
+# unquoted and upsd splits at spaces, = and #; upsmon.conf refuses # even in quotes. So none of
+# those, nor " and \.
 read_password() {
   pass=""; IFS= read -r pass || [ -n "$pass" ] || die "no password given"
   pass="${pass%$'\r'}"
@@ -72,8 +72,8 @@ read_password() {
   case "$pass" in *[[:space:]=#\"\\]*) die "NUT can't use a password with a space or any of = # \" \\ in it: choose another on the server" ;; esac
 }
 
-# One NUT conversation, as nobody: GET VAR ups.status (the UPS is there), then USERNAME, PASSWORD,
-# LOGIN (the account may watch it), LOGOUT, each sent as upsmon sends it (unquoted). One line out: "ok <status>" or "err <step> <reason>".
+# One NUT conversation as nobody: GET VAR ups.status, USERNAME, PASSWORD, LOGIN, LOGOUT, sent as
+# upsmon sends them. One line out: "ok <status>" or "err <step> <reason>".
 probe_py='
 import socket, sys
 host, port, ups, user = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
@@ -104,8 +104,8 @@ except OSError as e:
     print("err talk", clean(e.strerror or type(e).__name__))
 '
 
-# LIST CLIENT <ups>: one "client <address>" line per login the server holds for the UPS, or
-# "err <reason>" (an older or stricter server may not answer it).
+# One "client <address>" line per login the server holds for the UPS, or "err <reason>" (a server
+# may not answer it).
 clients_py='
 import socket, sys
 host, port, ups = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -129,8 +129,8 @@ except OSError as e:
     print("err talk", clean(e.strerror or type(e).__name__))
 '
 
-# The server's addresses, each "inside" or "outside" the ranges nut-monitor.service's
-# IPAddressAllow= lets upsmon reach (keep the two lists the same), or "err <reason>".
+# Each address "inside" or "outside" nut-monitor.service's IPAddressAllow= (keep the two lists the
+# same), or "err <reason>".
 reach_py='
 import ipaddress, socket, sys
 host, port = sys.argv[1], int(sys.argv[2])
@@ -186,7 +186,7 @@ case "${1:-}" in
     chmod 0640 "$tmp"; chown "$owner:$group" "$tmp"
     cat > "$tmp" <<EOF
 $marker (halOS).
-# sudo halosctl ups off puts the package's file back. upsmon.conf(5) explains each line.
+# sudo halos ups off puts the package's file back. upsmon.conf(5) explains each line.
 # This machine is a secondary: it powers off when the NUT server says the UPS is about to run
 # out (low battery, or the server's own shutdown timer). It never turns the UPS off itself.
 MONITOR $system 1 "$3" "$pass" secondary
@@ -213,7 +213,7 @@ EOF
     else rm -f "$conf"; fi ;;
   target)
     [ $# = 1 ] || die "target takes nothing more"
-    [ -f "$conf" ] && [ ! -L "$conf" ] && head -n 1 "$conf" | grep -qxF "$marker (halOS)." || exit 0
+    [ -f "$conf" ] && [ ! -L "$conf" ] && head -n 1 "$conf" | grep -qxF -e "$marker (halOS)." -e "$old_marker (halOS)." || exit 0
     sed -n 's/^MONITOR \([^ ]*\) .*/\1/p' "$conf" | head -n 1 | tr -cd 'A-Za-z0-9_.@:[]-' ;;
   status)
     [ $# = 2 ] || die "status <ups>@<host>[:<port>]"
@@ -231,8 +231,8 @@ EOF
     [ $# = 2 ] || die "clients <ups>@<host>[:<port>]"
     split "$2"; clients_of ;;
   login)
-    # upsmon's own connection (ss, as root: only root sees another user's sockets' processes):
-    # its local address must be on the server's list of logins for the UPS.
+    # upsmon's own connection (ss as root, which alone sees other users' sockets' processes): its local
+    # address must be on the server's login list.
     [ $# = 2 ] || die "login <ups>@<host>[:<port>]"
     split "$2"
     loc="$(timeout 10 ss -Htnp state established "( dport = :$port )" 2> /dev/null | grep -F '"upsmon"' | awk '{print $3}' \

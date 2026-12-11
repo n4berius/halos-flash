@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs in the initramfs. When the EFI system partition holds /halos/ssh-unlock/ (put there by
-# halosctl ssh-unlock), brings up wired network with DHCP (halos-initrd-net, which also drops it
+# halos ssh-unlock), brings up wired network with DHCP (halos-initrd-net, which also drops it
 # before the real system starts) and starts an SSH server whose only command answers the disk
 # passphrase prompt. Otherwise it does nothing.
 set -u
