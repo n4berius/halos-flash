@@ -253,7 +253,7 @@ func actions() map[string]action {
 					return v, nil
 				}
 				v := apiSelftest(ctx, c)
-				if ctx.Err() == nil {
+				if _, failed := v["error"]; ctx.Err() == nil && v["summary"] != nil && !failed { // a failed run isn't kept
 					selftestLast, selftestAt = v, time.Now()
 				}
 				return maps.Clone(v), nil

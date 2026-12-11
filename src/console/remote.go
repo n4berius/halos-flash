@@ -92,17 +92,20 @@ func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 		return
 	}
 	who := peer{remote: true, text: "laptop at " + cut(clean(conn.RemoteAddr().String()), 60)}
-	ip := ""
-	if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		ip = ta.IP.String()
-	}
-	release, ok := takeConn("addr "+ip, perAddr)
-	if !ok {
-		return
-	}
-	defer release()
 	pc := tc.ConnectionState().PeerCertificates
 	if len(pc) == 0 { // only enrolment: a few at a time, so the LAN can't tie halosd up
+		// Per address too, for these only: enrolled devices behind the same address (NAT, an
+		// SSH tunnel) are held only to their own certificate's cap.
+		ip := ""
+		if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+			ip = ta.IP.String()
+		}
+		release, ok := takeConn("addr "+ip, perAddr)
+		if !ok {
+			refuseOnce(tc, "too many connections without a certificate from this address; try again in a minute")
+			return
+		}
+		defer release()
 		select {
 		case anonSlots <- struct{}{}:
 			defer func() { <-anonSlots }()
@@ -134,12 +137,12 @@ func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 		// A removed or lapsed certificate goes at once, not after its first request, and one
 		// certificate (stolen, say) holds only a few connections.
 		if d.remoteRole(ctx, who).role == "" {
-			tc.SetDeadline(time.Now().Add(5 * time.Second))
-			json.NewEncoder(tc).Encode(Response{Error: notEnrolled}) // said once, then closed
+			refuseOnce(tc, notEnrolled)
 			return
 		}
 		release, ok := takeConn("cert "+who.serial, perCert)
 		if !ok {
+			refuseOnce(tc, fmt.Sprintf("this device has %d connections open already; close one and try again", perCert))
 			return
 		}
 		defer release()
@@ -186,8 +189,24 @@ var (
 	connCount     = map[string]int{} // open connections per address and per certificate
 )
 
-// At most this many open connections per client address, and per certificate.
-const perAddr, perCert = 8, 4
+// refuseOnce reads the client's one request (5 s at most), answers it with the error and
+// closes: an answer before the request was read could reach the client as a reset.
+func refuseOnce(conn net.Conn, msg string) {
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64<<10), 64<<10)
+	r := Response{Error: msg}
+	if sc.Scan() {
+		var req Request
+		if json.Unmarshal(sc.Bytes(), &req) == nil {
+			r.ID = req.ID
+		}
+	}
+	json.NewEncoder(conn).Encode(r)
+}
+
+// At most this many open connections without a certificate per address, and per certificate.
+const perAddr, perCert = 4, 4
 
 // takeConn counts one connection under key, refused at max; release gives it back.
 func takeConn(key string, max int) (release func(), ok bool) {

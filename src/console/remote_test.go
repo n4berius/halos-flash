@@ -520,3 +520,20 @@ func TestSelftestCached(t *testing.T) {
 		t.Error("the kept result was changed")
 	}
 }
+
+func TestSelftestFailureNotKept(t *testing.T) {
+	selftestMu.Lock()
+	selftestLast, selftestAt = map[string]any{"error": "it broke"}, time.Now().Add(-11*time.Minute)
+	selftestMu.Unlock()
+	defer func() { selftestMu.Lock(); selftestLast = nil; selftestMu.Unlock() }()
+	// With no selftest program the run fails at once: an error and no summary, never kept.
+	v, _ := actions()["selftest"].data(context.Background(), Config{Halos: "/nonexistent/halos"}, nil)
+	if m, _ := v.(map[string]any); m["error"] == nil || m["summary"] != nil {
+		t.Fatalf("expected a failed run: %v", v)
+	}
+	selftestMu.Lock()
+	defer selftestMu.Unlock()
+	if selftestLast["error"] != "it broke" {
+		t.Errorf("a cut-short run replaced the kept result: %v", selftestLast)
+	}
+}

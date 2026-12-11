@@ -84,10 +84,15 @@ func (m *model) loadFails() {
 	}
 	var n int
 	var until int64
-	if k, _ := fmt.Sscanf(string(b), "%d %d", &n, &until); k == 2 && n >= 0 && n < 1000 {
-		m.fails, m.waitUntil = n, time.Unix(until, 0)
-		if until == 0 {
-			m.waitUntil = time.Time{}
+	if k, _ := fmt.Sscanf(string(b), "%d %d", &n, &until); k == 2 && n >= 0 {
+		m.fails = min(n, 999)
+		if until > 0 {
+			// The wall clock may have stepped back since (first boot's time sync): never more
+			// than the longest wait, a minute.
+			m.waitUntil = time.Unix(until, 0)
+			if w := m.waitUntil.Sub(m.now()); w > time.Minute {
+				m.waitUntil = m.now().Add(time.Minute)
+			}
 		}
 	}
 }
