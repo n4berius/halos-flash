@@ -2014,11 +2014,15 @@ name, but allows saying halOS runs Halogen.
   (`asUserManager` in `enginecmd.go`, `as_mgr` in the selftest): that route starts a PAM `login`
   session per call (journal noise, `pam_selinux` devpts lines) and, from halosd on freyja, failed
   every console save and restart with "Failed to start transient service unit: Connection reset
-  by peer" / "Transport endpoint is not connected". systemctl goes as halogen (`setpriv`) over
-  `/run/user/970/systemd/private`; systemd-run, which needs a full bus for `--user`, over
-  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/970/bus`. A restart from halos is `stop`, a write
-  of `1` to `/proc/sys/vm/compact_memory` (`HALOS_COMPACT_FILE` hook; Halogen's FLAGS.md,
-  `HALOGEN_FRAG_WARN_BLOCKS`), then `restart`. fail2ban runs with `TZ=UTC` (1.1.0's `mktime`
+  by peer" / "Transport endpoint is not connected". `asUserManager` runs them as halogen
+  (`setpriv … env -i … setsid -w`, a clean environment, its own session; `wait` passes
+  INT/TERM/HUP on, since the terminal no longer does; `unit()`'s output comes through a pipe,
+  `cleanText`ed): systemctl over `/run/user/970/systemd/private`, systemd-run over
+  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/970/bus` (it needs the bus for `--wait`/`--pipe`).
+  A restart from halos is `stop`, a write of `1` to `/proc/sys/vm/compact_memory`
+  (`HALOS_COMPACT_FILE` hook; Halogen's FLAGS.md, `HALOGEN_FRAG_WARN_BLOCKS`; a `start` compacts
+  only while Halogen is stopped, the flash check's start too), then `restart`, with signals held
+  until the restart is queued. fail2ban runs with `TZ=UTC` (1.1.0's `mktime`
   bug, see its drop-in). The bundled SearXNG gets `SEARXNG_CONTACT_URL` (the project page) from
   its Quadlet, so Wikipedia, Wikidata and OpenStreetMap load.
 - `setpriv` and `runuser` keep the caller's working folder. Run as halogen from an admin's home

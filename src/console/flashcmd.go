@@ -219,6 +219,7 @@ func (r *osRun) flashCheck(name string) {
 			start := r.unit("reset-failed", "halogen.service")
 			start.Stdin, start.Stdout, start.Stderr = nil, nil, nil
 			start.Run()
+			r.compactMemory() // the check's ppl just freed a large GPU allocation
 			start = r.unit("start", "halogen.service")
 			start.Stdin, start.Stdout, start.Stderr = nil, nil, nil
 			start.Run()

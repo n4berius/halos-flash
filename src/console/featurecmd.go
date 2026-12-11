@@ -108,7 +108,7 @@ func (r *osRun) usage(code int, line string) {
 
 // manager is systemctl in halogen's service manager over its private socket, in a session of its
 // own so nothing of halogen's holds root's terminal (asUserManager).
-func (r *osRun) manager(args ...string) *exec.Cmd { return asUserManager(true, "systemctl", args...) }
+func (r *osRun) manager(args ...string) *exec.Cmd { return asUserManager("systemctl", args...) }
 
 // managerOK runs a manager command, its output dropped; true when it succeeded.
 func (r *osRun) managerOK(args ...string) bool { return r.wait(r.manager(args...)) == nil }
@@ -564,7 +564,7 @@ func (r *osRun) cacheCmd(words []string) {
 
 // startQuiet starts or restarts Halogen and goes on whatever happens.
 func (r *osRun) startQuiet(verb string) {
-	r.halogenUp(verb).Run()
+	r.halogenUp(verb)
 }
 
 // asOwnerAll is asOwner with stdout and stderr together, as text.

@@ -62,8 +62,8 @@ run_alone() { setsid -w timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/nu
 as_mgr() {
   local u; u="$(id -u halogen 2> /dev/null || echo 970)"
   local t="$1"; shift
-  run_alone setpriv --reuid="$u" --regid="$u" --clear-groups env -C / XDG_RUNTIME_DIR="/run/user/$u" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" "$t" --user "$@"
+  run_alone setpriv --reuid="$u" --regid="$u" --clear-groups env -i -C / PATH="$PATH" LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" "$t" --user "$@"
 }
 
 board="$(cat "$sys/class/dmi/id/board_vendor" "$sys/class/dmi/id/board_name" 2>/dev/null | paste -sd' ' - | tr -cd '[:print:]')"

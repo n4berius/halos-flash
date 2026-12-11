@@ -756,12 +756,49 @@ func (r *osRun) wait(cmd *exec.Cmd) error {
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	var err error
-	if cmd.Process != nil { // already started (halogenRun reads its output first)
+	if _, alone := aloneCmds.LoadAndDelete(cmd); alone && !r.trapping {
+		// In a session of its own, the child gets no signal from the terminal: pass them on, and
+		// keep them for the answer below.
+		if cmd.Process == nil {
+			if err = cmd.Start(); err != nil {
+				signal.Stop(sigs)
+				return err
+			}
+		}
+		fwd := make(chan os.Signal, 4)
+		done := make(chan struct{})
+		go func() {
+			defer close(fwd)
+			for {
+				select {
+				case s := <-sigs:
+					cmd.Process.Signal(s)
+					select {
+					case fwd <- s:
+					default:
+					}
+				case <-done:
+					return
+				}
+			}
+		}()
+		err = cmd.Wait()
+		close(done)
+		for s := range fwd {
+			sigs <- s
+		}
+	} else if cmd.Process != nil { // already started (halogenRun reads its output first)
 		err = cmd.Wait()
 	} else {
 		err = cmd.Run()
 	}
 	signal.Stop(sigs)
+	if f, ok := cmd.Stdout.(*lineCleaner); ok {
+		f.flush()
+	}
+	if f, ok := cmd.Stderr.(*lineCleaner); ok {
+		f.flush()
+	}
 	r.drainSigs() // wait answers what came while the child ran
 	if r.trapping {
 		return err
@@ -822,7 +859,7 @@ func (r *osRun) finish() {
 		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo systemctl reboot")
 		return
 	}
-	out, _ := asUserManager(true, "systemctl", "is-active", "halogen-fetch.service").Output()
+	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.say("Not rebooting: Halogen is downloading models (sudo halos fetch-logs). Reboot when it is done.")
 		return

@@ -35,7 +35,8 @@ esac'
 pull_fakes() {
   # shellcheck disable=SC2154 # work is the sourcing test's folder.
   # setpriv ... env -C / XDG_RUNTIME_DIR=... setsid -w systemctl --user ...: run what comes after env.
-  printf '#!/bin/bash\nwhile [ $# -gt 0 ] && [ "$1" != env ]; do shift; done\nexec "$@"\n' > "$work/bin/setpriv"
+  # env -i and its PATH would hide the fakes and their FAKE variables: both are dropped here.
+  printf '#!/bin/bash\n%s\n' 'while [ $# -gt 0 ] && [ "$1" != env ]; do shift; done; [ $# -gt 0 ] && shift; a=(); for x in "$@"; do case "$x" in -i|PATH=*) ;; *) a+=("$x") ;; esac; done; exec env "${a[@]}"' > "$work/bin/setpriv"
   # journalctl -o json _SYSTEMD_USER_UNIT=<unit> [--after-cursor=N]: one JSON line per output line.
   cat > "$work/bin/journalctl" <<'EOF'
 #!/usr/bin/python3 -I

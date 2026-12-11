@@ -412,7 +412,7 @@ func (r *osRun) startPull(kind string, args []string) pullJob {
 		"--property=TimeoutStopSec=90",
 		// A download that never ends is stopped after a day.
 		"--property=RuntimeMaxSec=1d"}, pullHelper(kind)...)
-	cmd := asUserManager(true, "systemd-run", append(run, args...)...)
+	cmd := asUserManager("systemd-run", append(run, args...)...)
 	var errb strings.Builder
 	cmd.Stderr = &limited{w: &errb, n: 4096}
 	if err := cmd.Run(); err != nil {
