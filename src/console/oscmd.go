@@ -47,9 +47,9 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos timezone [<Area/City> | list [<start>]]
        sudo halos network [dhcp | static <address>/<prefix> <gateway> [<dns>,...]] [--device <name>] [--yes]
 
-Channels: alpha is test releases; release (stable) is for production; edge is every change to
-main. Each channel also gets newer releases of the more stable ones. rc and beta (no longer
-released) still work and get the same releases as release.
+Channels: alpha is test releases; stable is for production (release, the older name, works
+too); edge is every change to main. Each channel also gets newer releases of the more stable
+ones. rc and beta (no longer released) still work and get the same releases as stable.
 kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's; switch edge goes back.
 npu off moves to the no-NPU edition (IOMMU off, faster prefill); npu on moves back. Both keep
 the channel or release, and /srv: the NPU models stay on disk.
@@ -1148,7 +1148,7 @@ func (r *osRun) switchCmd(words []string) {
 	}
 	// Machines that followed beta or rc keep working: stable releases move both tags too.
 	if ch == "beta" || ch == "rc" {
-		r.say("Note: %s releases are no longer made; %s gets the same releases as release (stable).", ch, ch)
+		r.say("Note: %s releases are no longer made; %s gets the same releases as stable.", ch, ch)
 	}
 	if ch == "kernel-next" {
 		r.say("Note: kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")

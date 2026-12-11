@@ -542,6 +542,7 @@ func (m *model) key(k string) tea.Cmd {
 			}
 		case "L":
 			if m.edit == nil && (m.hsView == nil || !m.hsView.typing) {
+				m.help = nil // the sign-in box takes the screen
 				if m.signedIn != "" {
 					m.signedIn, m.notice = "", "Signed out."
 				} else {
@@ -574,7 +575,7 @@ func (m *model) key(k string) tea.Cmd {
 	case "ctrl+l":
 		return tea.ClearScreen
 	case "?", "f1":
-		if m.screen != screenSettings { // Settings' ? explains the selected row
+		if m.screen != screenSettings && !(m.screen == screenLogs && !m.unlocked()) { // Settings' ? explains the selected row; locked Logs show nothing to explain
 			t, l := m.screenHelp()
 			m.help = &hsPicker{kind: hsHelp, title: t, lines: l}
 			return nil

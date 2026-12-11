@@ -61,7 +61,7 @@ func (m *model) screenHelp() (string, []string) {
 			"",
 			"Keys (history):",
 			"  ← → [ ]       a shorter or longer span",
-			"  ↑↓ k j        select a row",
+			"  ↑↓ k j        scroll",
 			"  r             read the history again",
 			"  t             the selftest",
 			"",

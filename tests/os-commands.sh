@@ -114,6 +114,9 @@ has '403 Forbidden' "$work/out"
 if "$ctl" rollback --to '0.19; reboot' --yes > "$work/out" 2>&1; then echo "took a bad version" >&2; exit 1; fi
 [ ! -e "$work/history" ] || { echo "history written for refused changes" >&2; exit 1; }
 HALOS_FAKE_UID=1000 "$ctl" version --help > "$work/out"; has '^usage: sudo halos version' "$work/out"
+if "$ctl" frobnicate > "$work/out" 2>&1; then echo "an unknown command passed" >&2; exit 1; fi
+has '^halos: unknown command frobnicate' "$work/out"; hasnt '^usage:' "$work/out"
+"$ctl" "do" > "$work/out" 2>&1 || true; has '^usage:' "$work/out"
 : > "$work/log"; "$ctl" version > /dev/null
 [ "$(grep -c '^bootc status' "$work/log")" = 1 ] || { echo "bootc status was read more than once" >&2; exit 1; }
 for extra in "rollback 0.19.0-alpha.1 --yes" "upgrade now --yes" "version beta"; do

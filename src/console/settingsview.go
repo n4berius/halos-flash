@@ -83,6 +83,9 @@ func (m *model) readSettings() tea.Cmd {
 // appliesHere: halosd can apply some value of this halOS row (apply.go's request), so Enter
 // changes it for real rather than only previewing it.
 func appliesHere(s Setting) bool {
+	if s.option() || !editable(s) { // options wait for S; fixed and ignored ones don't change here
+		return false
+	}
 	probes := []string{s.Value, "on", "off", "self-signed", "bundled", "dhcp", "x", "x\x00y"}
 	if s.Kind != nil {
 		for _, c := range s.Kind.Choices {
@@ -580,7 +583,9 @@ func (m *model) settingsDetail(s Setting, w int) string {
 		}
 	}
 	switch {
-	case s.option() && editable(s):
+	case !editable(s):
+		label("Change it", s.Command)
+	case s.option():
 		label("Change it", "Enter here; S saves it with the other changes (or: "+s.Command+")")
 	case appliesHere(s):
 		label("Change it", "Enter here: it applies at once, after a question")

@@ -434,7 +434,7 @@ func (m *model) viewSetup(h int) string {
 	switch s.step {
 	case stepAdmin:
 		add("Welcome to halOS. No admin account exists yet, so make one now. The admin signs in on this display to change the machine, and over SSH while SSH is on.")
-		add("The name: 1 to 32 of a-z, 0-9, dash and underscore, starting with a letter. The password: 8 to 256 characters, not the name.")
+		add("The name: 1 to 32 of a-z, 0-9, dash and underscore, starting with a letter or underscore; it is kept in lower case. The password: 8 to 256 characters, not the name.")
 	case stepBoot:
 		add("Recommended: the boot menu password guards the recovery boot, a root shell on this display. Without it, anyone at the keyboard can start one. At the boot menu the user name is root.")
 		add("Use 8 to 64 letters, digits and US keyboard symbols, no spaces; not the admin's password. Keep it somewhere safe.")

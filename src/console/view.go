@@ -86,7 +86,7 @@ func (m *model) titleBar() string {
 }
 
 func (m *model) footer() string {
-	if m.help != nil {
+	if m.help != nil && m.login == nil && m.setup == nil {
 		return sDim.Render(cut(" ↑↓ scroll  any other key closes the help", m.w))
 	}
 	keys := map[int]string{
