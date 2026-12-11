@@ -616,7 +616,7 @@ func (m *model) viewHealth(h int) string {
 		l := statusStyle(c.Status).Render(fmt.Sprintf(" %-4s ", c.Status)) + sBold.Render(fmt.Sprintf("%-20s", cut(c.Name, 20))) + " " +
 			cut(c.Message, max(0, m.w-29))
 		if i == m.sel {
-			l = lipgloss.NewStyle().Background(cBarBg).Width(m.w).Render(l)
+			l = selRow(m.w).Render(l)
 		}
 		lines = append(lines, l)
 	}

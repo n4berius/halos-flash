@@ -47,7 +47,7 @@ Common options:
 | `halos version` | Shows the release that runs, its edition, the channel that it follows, what starts at the next boot, the rollback image, and if updates must have halOS's key signature. |
 | `halos version --json` | Gives the same data as JSON, for scripts. |
 | `halos upgrade [--check] [--reboot] [--yes]` | Downloads the newest release on your channel and stages it for the next boot. `--check` only tells if there is a newer release. |
-| `halos switch alpha\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` is the test releases. `beta` and `rc` still work and get the stable releases. There are no more beta or rc releases. `edge` is every change to `main`. `kernel-next` is `edge` with a test kernel (a Linux 7.4 release candidate) in place of the Fedora 45 kernel. `linux-next` is every change to the `linux-next` branch, where larger work such as the new console (`sudo halos console`) lands before `main`; it may break. Each channel also gets the newer releases of the more stable channels. |
+| `halos switch alpha\|release\|edge\|kernel-next\|linux-next [--reboot] [--yes]` | Follows a different channel. `release` is the stable channel. `alpha` is the test releases. `beta` and `rc` still work and get the stable releases. There are no more beta or rc releases. `edge` is every change to `main`. `kernel-next` is `edge` with Fedora's newer test kernel in place of the Fedora 45 kernel. `linux-next` is every change to the `linux-next` branch, where larger work such as the new console (`sudo halos console`) lands before `main`; it may break. Each channel also gets the newer releases of the more stable channels. |
 | `halos rollback [--to <release>] [--reboot] [--yes]` | Starts the previous image at the next boot. With `--to`, it starts an exact release, for example `0.20.7-1-stable` or an older name such as `0.20.0`. An exact release such as `0.20.7-1-stable` never changes, so it gets no weekly Fedora fixes. With a plain version such as `0.20.7`, the machine is not pinned: it follows the newest stable release of that Halogen version and its weekly rebuild. |
 | `halos npu on\|off [--reboot] [--yes]` | Moves to the NPU edition (`on`) or to the no-NPU edition (`off`: the IOMMU is off for faster prefill). It keeps the channel and `/srv`. |
 | `halos history` | Shows each change that `halos` (or the older `halosctl`) made: when, what, from what to what, and who. |
@@ -473,14 +473,14 @@ the machine's keyboard and screen.
 sudo halos recovery              # status: is it set up?
 sudo halos recovery password     # set the boot menu password and add the recovery entry
 sudo halos recovery next-boot    # make the next boot a recovery boot, to try it
+sudo halos recovery clear        # undo next-boot: the next boot is a normal one
 sudo halos recovery off          # remove both (not while lockdown is on)
 ```
 
 First-boot setup asks for the boot menu password on an encrypted disk. Use 8 to 64 letters, digits and the
 symbols of a US keyboard, with no spaces: GRUB reads the keyboard as US English. The boot menu
-password must be different from your other passwords: the installer and `halos recovery
-password` refuse the disk passphrase and the admin password (the installer also refuses the
-root password).
+password must be different from your other passwords: first-boot setup and `halos
+recovery password` refuse the disk passphrase and the admin password.
 
 To use it:
 

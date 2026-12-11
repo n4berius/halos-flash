@@ -137,7 +137,7 @@ exit 2
 	m.key("tab")
 	typ("pw")
 	run(m, m.key("enter"))
-	if m.login == nil || m.login.err != "Wrong name or password, or not an admin (the wheel group)." {
+	if m.login == nil || m.login.err != "Wrong name or password, or not an admin account." {
 		t.Fatalf("non-admin: %+v", m.login)
 	}
 	m.key("esc")

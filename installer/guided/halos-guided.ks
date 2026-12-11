@@ -1,5 +1,5 @@
 # halOS guided install (#42): the first boot menu entry. plan-install picks the disk and asks
-# for encryption, root and the admin user, then this kickstart installs with no more questions.
+# whether to encrypt it, then this kickstart installs with no more questions.
 # The custom partitioning entry still opens the full graphical installer.
 text
 lang en_US.UTF-8

@@ -179,9 +179,9 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 			m.waitUntil = m.now().Add(min(time.Duration(1<<min(m.fails-3, 6))*time.Second*2, time.Minute))
 			l.waitUntil = m.waitUntil
 		}
-		l.err = "Wrong name or password, or not an admin (the wheel group)."
+		l.err = "Wrong name or password, or not an admin account."
 	default:
-		l.err = "The password check failed. See the journal (sudo journalctl -t halos-auth) from a recovery console."
+		l.err = "The password check itself failed. Try again, or restart the machine. An admin finds the details on the Logs screen."
 	}
 	return nil
 }
@@ -228,5 +228,5 @@ func (m *model) viewLogin(h int) string {
 
 func (m *model) viewLocked(h int, what string) string {
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center,
-		panel("Locked", what+"\n\nPress L and sign in as an admin to see it.", min(60, m.w-4), 0))
+		panel("Locked", strings.Join(wrapText(what, min(60, m.w-4)-4), "\n")+"\n\nPress L and sign in as an admin to see it.", min(60, m.w-4), 0))
 }

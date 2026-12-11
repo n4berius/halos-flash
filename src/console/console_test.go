@@ -569,7 +569,7 @@ func TestNative(t *testing.T) {
 	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" {
 		t.Fatalf("27B missing: %+v", h.Flash)
 	}
-	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\ncheckpoint=qwen38-27b-ht4.hgn\n")
+	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\ncheckpoint=qwen38-27b-ht4.hgn\nmodel=qwen3.8-27b\nrepo=peonist-ai/halogen-qwen3.8-27b-ht4\n")
 	write(t, c.Models+"/flash/qwen3.8-27b/qwen38-27b-ht4.hgn", "HGN1")
 	if h, _ = readHalogen(ctx, c); h.Flash.Served != "qwen3.8-27b" || !h.Flash.ByMemory || h.ModelID != "halogen-qwen3.8-27b" {
 		t.Fatalf("27B: %+v", h.Flash)

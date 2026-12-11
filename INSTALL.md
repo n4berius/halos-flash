@@ -430,8 +430,8 @@ If somebody could take or tamper with the machine itself, make those two ways in
 1. **In the BIOS:** set an administrator (setup) password. Allow boot only from the internal disk:
    turn off USB boot and network (PXE) boot. Check that an external drive on a USB4 port can't boot
    either. To install again later, type the password and turn USB boot on again.
-2. **A boot menu password,** so that nobody can edit the kernel line. The guided installer
-   asks for one. To set or change it later:
+2. **A boot menu password,** so that nobody can edit the kernel line. First-boot setup on
+   the display asks for one on an encrypted disk. To set or change it later:
 
    ```bash
    sudo halos recovery password

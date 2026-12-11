@@ -32,7 +32,7 @@ name, but allows saying halOS runs Halogen.
   stable, or a tag pushed by hand on a main commit; `scripts/next-tag.sh` numbers it). No
   promotion since December 2026 (owner's decision, #207): every release builds main under the next
   number; no rc step (old rc and beta tags stay; the `rc` and `beta` channel tags move with every
-  stable, so `halosctl switch rc|beta` still works with a note but isn't offered).
+  stable, so `halos switch rc|beta` still works with a note but isn't offered).
   Tags are `v<Halogen version>-<halOS number>-<stage>` (`v0.20.7-1-stable`, `v0.20.7-2-alpha`;
   owner's decision, #168): every release takes the next halOS number of versions.env's Halogen
   version (over every stage, published or not; restarts at 1 per Halogen version). Order
@@ -399,7 +399,7 @@ name, but allows saying halOS runs Halogen.
   names them `halos-root`, `-var`, `-log`, `-audit`, `-home`, `-configs`, `-logs`, `-models` (VG `halos`);
   older installs keep Anaconda's `<product>_<hostname>` names (freyja: `halogen_freyja`).
 - Console (phase 1 and 2 of the owner's console plan, Claude Doc "halOS console: one TUI and a remote
-  client"): `sudo halos console` (`src/console`) is read-only and root-only. The owner means to
+  client"): `sudo halos console` (`src/console`) is root-only (phases 1 and 2 were read-only; changes go through halosd since phase 3). The owner means to
   retire the old bash tools, so it reads the machine itself (`native.go`): bootc's `status
   --format=json` and `release.env` (at start and on `r` only: bootc is under the os-update audit
   key), systemctl (`--user is-active` as halogen: uid 970, `XDG_RUNTIME_DIR`, its own session),

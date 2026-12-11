@@ -8,7 +8,7 @@ label: "halos-flash"
 grub2:
   timeout: 5
   entries:
-    # Guided (#42): picks the disk and asks only encryption, root and the admin user.
+    # Guided (#42): picks the disk and asks only whether to encrypt it.
     # inst.ks reads the kickstart from the boot image, where the Containerfile puts it.
     - name: "Install halOS@EDITION@"
       linux: ${kernelpath} ${root} inst.ks=file:/halos-guided.ks inst.text

@@ -26,9 +26,9 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             start, stop, restart, logs, fetch-logs, doctor, config, options, selftest, api-key
             and hf-token. sudo halos status --help says more.
   setup     first-boot setup: disk unlock, Hugging Face token, models and settings, HTTPS.
-            The machine's other settings: https, ssh-unlock, tang-unlock, ssh-passwords,
-            fail2ban, ups. Halogen's: settings, flash, model, records, cache, web-search,
-            bench. docs/CLI.md lists every command and option.
+            The machine's other settings: hostname, timezone, network, disk-passphrase,
+            https, ssh-unlock, tang-unlock, ssh-passwords, fail2ban, ups. Halogen's: settings, flash, model, records, cache, web-search,
+            bench, and pulls (the background downloads). docs/CLI.md lists every command and option.
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal, the selftest, history
@@ -42,9 +42,9 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
   mcp       a read-only MCP server on standard input and output (JSON-RPC), for coding agents:
             ssh -T <admin>@<machine> sudo halos mcp
   do        one of halosd's actions, as the console's Settings screen sends them, from a shell
-            on the machine: sudo halos do list | <action> [<arg>...] [--yes]. Laptops:
-            sudo halos do client-invite <name> admin|read (a one-time code), clients,
-            client-remove <name>, remote on|off, lockdown on|off.
+            on the machine: sudo halos do list | <action> [<arg>...] [--yes], for example
+            clients, client-remove <name>, remote on|off, lockdown on|off. To invite a
+            laptop: sudo halos accounts invite <account> <device>.
   accounts  the accounts: sudo halos accounts [list] | add <name> admin|read | password <name> |
             read-only <name> | remove <name> | invite <account> <device> | devices. Admins sign
             in with a password; a read-only account's devices (a laptop, Grafana) only read.

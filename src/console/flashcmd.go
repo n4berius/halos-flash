@@ -42,16 +42,9 @@ func (r *osRun) defaultModelID(name string) string {
 	if name == "official" {
 		return defaultID
 	}
-	if r.isPeonist(name) {
-		switch r.flashFamily(name) {
-		case "27b":
-			return "halogen-qwen3.8-27b"
-		case "35b-a3b":
-			return "halogen-qwen4-35b-a3b"
-		}
-		return defaultID
-	}
-	return name
+	info, _ := r.readAsOwner(r.eng.models+"/flash/"+name+"/halos.info", 1<<20)
+	env, _ := r.halogenEnv()
+	return ownModelID(name, info, readUsr(r.set.npuCatalog), lastIn(env, "HALOGEN_NPU_MODELS"))
 }
 
 // restartNow asks before a restart (q: what to say first) unless --yes.
