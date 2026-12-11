@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -54,7 +53,7 @@ type setupListed struct {
 
 func (r *osRun) setupState() setupState {
 	st := setupState{Chosen: r.chosenFlash(), Saved: r.flashRaw(), PullReady: true, PullTokenizer: true}
-	st.Running = exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "--quiet", "halogen.service").Run() == nil
+	st.Running = asUserManager("systemctl", "is-active", "--quiet", "halogen.service").Run() == nil
 	r.checkSig()
 	flashDir := r.eng.models + "/flash"
 	for _, name := range withoutOfficial(r.ownerNames(flashDir, "d", plainName)) {

@@ -219,6 +219,15 @@ for path, ok in (("files/usr/libexec/halogen/selftest", r"\brun_alone\s+(\S+\s+)
         code = line.split(" #", 1)[0]
         if re.search(r"\bsetpriv\b", code) and re.search(r"\b(podman|systemctl|container-check)\b", code) and not code.lstrip().startswith("#"):
             assert re.search(ok, code), f"{path} runs something as halogen outside a session of its own: {code.strip()[:120]}"
+# The console reaches halogen's service manager only through asUserManager (setpriv, a clean
+# environment, setsid), and nothing goes through --machine=halogen@.host, which failed every
+# console save under halosd on freyja (#267).
+um = re.search(r"func asUserManager\(.*?\n}\n", open("src/console/enginecmd.go").read(), re.S).group(0)
+assert all(w in um for w in ('"--clear-groups"', '"env", "-i"', '"setsid", "-w"')), "asUserManager must drop root's environment and terminal"
+for path in [*glob.glob("src/console/*.go"), "files/usr/libexec/halogen/selftest"]:
+    for line in open(path).read().splitlines():
+        code = line.split("//", 1)[0] if path.endswith(".go") else line.split("#", 1)[0]
+        assert "--machine=halogen@.host" not in code and "machine=halogen@" not in code, f"{path} reaches halogen's manager through --machine: {line.strip()[:120]}"
 # A container set up like Halogen's is started by the selftest (and so by the VM test), since the
 # VM never starts Halogen: crun 1.31 broke every start of it unseen by CI.
 assert re.fullmatch(r"[0-9a-f]{64}", pins["CRUN_PIN_SHA256"]) and pins["CRUN_PIN_URL"].startswith("https://kojipkgs.fedoraproject.org/packages/crun/") and "/data/signed/" in pins["CRUN_PIN_URL"] and "rpmkeys -K /tmp/crun.rpm" in cf, "crun's hold needs an exact package and its sha256"

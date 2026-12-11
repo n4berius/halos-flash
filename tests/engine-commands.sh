@@ -18,7 +18,8 @@ f() { printf '#!/bin/bash\n%s\n' "$2" > "$work/bin/$1"; chmod +x "$work/bin/$1";
 # runuser -u halogen -- cmd...: log it, then run cmd (as this user; the test checks the routing).
 f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
 f systemctl "$pull_ctl"'
-echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;; esac'
+echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;;
+  *"--user start halogen.service"*) [ -z "${FAKE_SLOW:-}" ] || exec sleep 30 ;; esac'
 # model-pull and render-config, run through systemd-run as halogen.
 f systemd-run "$pull_run"'
 case "$*" in
@@ -34,6 +35,7 @@ esac'
 mkdir -p "$work/hstate" "$work/locks"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs"
 # The helpers that run under a checkpoint's lock run for real (#119); root's GPU lock is here.
+export HALOS_COMPACT_FILE="$work/compact"; : > "$work/compact"
 export FAKE_REPO="$repo" HALOS_LOCK_DIR="$work/locks" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_RENDER="$work/bin/render-show"
 printf 'HALOGEN_IMAGE=x\nHALOGEN_VERSION=0.19.1\n' > "$work/release.env"
 f render-show 'grep -E "^HALOGEN_NPU_MODELS=" "$FAKE/configs/halogen.env" || true'
@@ -78,13 +80,21 @@ grep -qx 'HALOGEN_NPU_MODELS=a touch .*pwned|e;#,/models/LFM/LFM3-1.7B' "$work/c
 grep -qx 'HALOGEN_FLASH_CTX=1' "$work/configs/halogen.env" || { echo "other settings were lost" >&2; exit 1; }
 [ "$(stat -c %a "$work/configs/halogen.env")" = 640 ] || { echo "halogen.env lost its 0640 mode" >&2; exit 1; }
 grep -q 'runuser -u halogen -- env -C / sh -c' "$work/log" || { echo "halogen.env was not edited as halogen" >&2; exit 1; }
-grep -q 'systemctl --user --machine=halogen@.host restart halogen.service' "$work/log" \
+grep -q 'systemctl --user restart halogen.service' "$work/log" \
   || { echo "model pull did not restart Halogen; its output and calls:" >&2; cat "$work/out" "$work/log" >&2; exit 1; }
+# A restart is a stop, a memory compaction (Halogen's FLAGS.md, HALOGEN_FRAG_WARN_BLOCKS), then the start.
+grep -A1 'stop halogen.service' "$work/log" | grep -q 'restart halogen.service' && [ "$(cat "$work/compact")" = 1 ] \
+  || { echo "the restart didn't stop Halogen and compact memory first" >&2; cat "$work/log" >&2; exit 1; }
 # A start or restart you ask for clears the crash-loop limit first, so it always runs.
-cleared_then() { grep -A1 'reset-failed halogen.service' "$work/log" > "$work/after-reset" || true
+cleared_then() { grep -A2 'reset-failed halogen.service' "$work/log" > "$work/after-reset" || true
   grep -q "$1 halogen.service" "$work/after-reset" || { cat "$work/log" >&2; echo "$1 didn't clear the start limit first" >&2; exit 1; }; }
 cleared_then restart
 for cmd in restart start; do : > "$work/log"; "$ctl" "$cmd" > /dev/null; cleared_then "$cmd"; done
+# systemctl runs in a session of its own (no terminal of root's), so halos passes Ctrl-C on: a long
+# start job (the fetch) can still be left with Ctrl-C, as before (code review of #267).
+FAKE_SLOW=1 "$ctl" start > /dev/null 2>&1 & slow=$!
+sleep 2; kill -INT "$slow"; t0=$SECONDS; rc=0; wait "$slow" || rc=$?
+[ "$rc" = 130 ] && [ $((SECONDS - t0)) -lt 10 ] || { echo "Ctrl-C didn't end a waiting halos start (exit $rc)" >&2; exit 1; }
 ok "model pull edits halogen.env as halogen, and a crafted value stays plain text"
 
 printf 'HALOGEN_FLASH_CTX=1\n' > "$work/configs/halogen.env"
@@ -300,7 +310,7 @@ if "$ctl" flash use ../mine --yes > "$work/out" 2>&1; then echo "a path was acce
 : > "$work/log"
 "$ctl" flash use mine --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 if [ "$(cat "$work/configs/flash-checkpoint")" != mine ] || ! grep -q 'systemd-run .*flash-checkpoint use mine' "$work/log" ||
-   ! grep -q 'systemctl --user --machine=halogen@.host restart halogen.service' "$work/log"; then
+   ! grep -q 'systemctl --user restart halogen.service' "$work/log"; then
   echo "use did not write the choice as halogen and restart" >&2; exit 1
 fi
 "$ctl" flash list > "$work/out"; grep -qE '^  mine +\S+ +yes ' "$work/out" || { echo "list doesn't show the active one" >&2; exit 1; }
@@ -705,7 +715,7 @@ mkdir -p "$work/logs/halogen"
 printf 'HALOGEN_IMAGE=ghcr.io/peonist-ai/halogen-flash-server@sha256:abc\n' > "$work/release.env"
 export HALOGEN_RELEASE_FILE="$work/release.env"
 # setpriv as halogen: log it, then run what follows env (the fake systemctl below).
-f setpriv 'echo "setpriv $*" >> "$FAKE/log"; while [ $# -gt 0 ] && [ "$1" != env ]; do shift; done; exec "$@"'
+f setpriv 'echo "setpriv $*" >> "$FAKE/log"; while [ $# -gt 0 ] && [ "$1" != env ]; do shift; done; [ $# -gt 0 ] && shift; a=(); for x in "$@"; do case "$x" in -i|PATH=*) ;; *) a+=("$x") ;; esac; done; exec env "${a[@]}"'
 f curl 'h="${FAKE_HEALTH:-}"; [ -n "$h" ] || h="{\"status\":\"ok\"}"; echo "$h"'
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;;
   *"--user is-active halogen.service"*) if [ -n "${FAKE_NOANSWER:-}" ]; then exit 1; elif [ -n "${FAKE_INACTIVE:-}" ]; then echo inactive; exit 3; else echo active; fi ;;
@@ -717,7 +727,7 @@ if "$ctl" records on < /dev/null > /dev/null 2>&1; then echo "records on ran wit
 [ ! -e "$work/dropin.d/20-records.conf" ] || { echo "records on changed something before asking" >&2; exit 1; }
 "$ctl" records on --yes > /dev/null
 grep -qx 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' "$work/dropin.d/20-records.conf" || { echo "no records mount" >&2; exit 1; }
-if ! { grep -q 'setpriv --reuid=.* env -C / XDG_RUNTIME_DIR=/run/user/.* systemctl --user daemon-reload' "$work/log" && grep -q 'restart halogen.service' "$work/log"; }; then
+if ! { grep -q 'setpriv --reuid=[0-9]* --regid=[0-9]* --clear-groups env -i -C / .*XDG_RUNTIME_DIR=/run/user/.* setsid -w systemctl --user daemon-reload' "$work/log" && grep -q 'restart halogen.service' "$work/log"; }; then
   cat "$work/log" >&2; echo "records on didn't reload and restart" >&2; exit 1
 fi
 "$ctl" records > "$work/out"; grep -q '^Request records: on, text kept: none' "$work/out" || { cat "$work/out" >&2; exit 1; }

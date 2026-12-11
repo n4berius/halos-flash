@@ -56,6 +56,15 @@ run() { timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1 3>&-; }
 # root runs the selftest on (halogen's podman and systemd settings decide what those programs
 # run). setsid goes before timeout, so the time limit still reaches everything started inside.
 run_alone() { setsid -w timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1 3>&-; }
+# systemctl or systemd-run (first word) in halogen's own service manager, as halogen: systemctl over
+# its private socket, systemd-run over its user bus. Never --machine=halogen@.host, which opens a
+# PAM login each time and failed on freyja ("Transport endpoint is not connected").
+as_mgr() {
+  local u; u="$(id -u halogen 2> /dev/null || echo 970)"
+  local t="$1"; shift
+  run_alone setpriv --reuid="$u" --regid="$u" --clear-groups env -i -C / PATH="$PATH" LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" "$t" --user "$@"
+}
 
 board="$(cat "$sys/class/dmi/id/board_vendor" "$sys/class/dmi/id/board_name" 2>/dev/null | paste -sd' ' - | tr -cd '[:print:]')"
 bios="$(tr -cd '[:print:]' 2>/dev/null < "$sys/class/dmi/id/bios_version")"
@@ -377,7 +386,7 @@ if have systemctl; then
   state="$(run systemctl is-active halogen-prepare.service)"
   if [ "$state" = active ]; then say PASS prepare "halogen-prepare ran"
   else say FAIL prepare "halogen-prepare is $state"; fi
-  user() { run systemctl --user --machine=halogen@.host "$@"; }
+  user() { as_mgr systemctl "$@"; }
   state="$(user is-active halogen.service)"
   running=0; [ "$state" = active ] && running=1
   case "$state" in
@@ -400,7 +409,7 @@ fi
 if as_owner test -f "${HALOGEN_STATE_DIR:-/var/lib/halogen}/fetch-stamp"; then say PASS models "the models for this release are downloaded and checked"
 else say WARN models "the models are not all downloaded yet; see sudo halos fetch-logs"; fi
 if have systemd-run; then
-  out="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet --setenv=HALOGEN_SERVER_RUNNING="${running:-0}" /usr/libexec/halogen/preflight)"
+  out="$(as_mgr systemd-run --pipe --wait --quiet --setenv=HALOGEN_SERVER_RUNNING="${running:-0}" /usr/libexec/halogen/preflight)"
   case "$out" in *"preflight: ok"*) say PASS preflight "Halogen's own host checks pass" ;;
     *) why="$(printf '%s\n' "$out" | grep -E 'FAIL|warning' | paste -sd';' -)"
        say FAIL preflight "$(printf '%s' "${why:-$(printf '%s\n' "$out" | tail -n 1)}" | cut -c1-200)" ;; esac
@@ -771,7 +780,7 @@ flash="$(as_owner head -n 1 "$configs/flash-checkpoint" | tr -cd 'A-Za-z0-9._-')
 if [ "$flash" = official ]; then say INFO flash "serving the official Flash checkpoint"
 elif [ -z "$flash" ] || [ "$flash" = auto ]; then
   # No choice: render-config goes by memory (Qwen3.8-27B under 100 GiB, once it is downloaded).
-  rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+  rendered="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
   ck="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' <<< "$rendered" | tail -n 1 | tr -cd 'A-Za-z0-9._/-')"
   why="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*Flash model needs' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
   # The official checkpoint (its own folder since #259): memory may have wanted the 27B and
@@ -790,7 +799,7 @@ elif [ -z "$flash" ] || [ "$flash" = auto ]; then
 else
   from="$(as_owner sed -n 's/^repo=//p' "$models/flash/$flash/halos.info" | tail -n 1 | tr -cd '[:print:]' | cut -c1-100)"
   # What Halogen gets: render-config serves the official checkpoint if yours is missing or failed.
-  rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+  rendered="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
   why="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
   if grep -q "^HALOGEN_CHECKPOINT=/models/flash/$flash/" <<< "$rendered"; then why=""
   elif [ -z "$why" ]; then why="see sudo halos config"; fi
@@ -800,7 +809,7 @@ else
 fi
 # The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
 # models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
-[ -n "${rendered:-}" ] || rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+[ -n "${rendered:-}" ] || rendered="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
 model_id="$(sed -n 's/^HALOGEN_MODEL_ID=//p' <<< "$rendered" | tail -n 1 | tr -cd '[:print:]' | cut -c1-128)"
 say INFO model-id "apps name the model ${model_id:-halogen-qwen3.8-flash-next}"
 # The family of your own checkpoint served (what its verify recorded), for the draft head line.
@@ -815,7 +824,7 @@ served_model=""
 # checkpoint: the official one by default, or one its repository ships). Only lines since the
 # container's start, so an earlier start's line never stands in.
 if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
-  since="$(run systemctl --user --machine=halogen@.host show --timestamp=unix -p ExecMainStartTimestamp --value halogen.service | head -n 1)"
+  since="$(as_mgr systemctl show --timestamp=unix -p ExecMainStartTimestamp --value halogen.service | head -n 1)"
   dh=""
   if [[ "$since" =~ ^@[0-9]+$ ]]; then
     dh="$(run journalctl -q --no-pager -o cat --since "$since" --grep '^halogen: (draft head|overlay /models/)' _UID=970 _SYSTEMD_USER_UNIT=halogen.service \

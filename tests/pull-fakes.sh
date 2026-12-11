@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Fakes for halos's background downloads (src/console/pulljob.go), sourced by the tests that run
 # flash pull or model pull. A download is a transient unit in halogen's service manager:
-#   systemd-run --machine=halogen@.host --user --unit=halos-pull-<id> ... <helper> <args>
+#   setpriv ... systemd-run --user --unit=halos-pull-<id> ... <helper> <args>
 # then `setpriv ... systemctl --user show|stop|reset-failed halos-pull-<id>.service` and
 # `journalctl -o json _SYSTEMD_USER_UNIT=halos-pull-<id>.service [--after-cursor=N]`.
 #
@@ -35,7 +35,8 @@ esac'
 pull_fakes() {
   # shellcheck disable=SC2154 # work is the sourcing test's folder.
   # setpriv ... env -C / XDG_RUNTIME_DIR=... setsid -w systemctl --user ...: run what comes after env.
-  printf '#!/bin/bash\nwhile [ $# -gt 0 ] && [ "$1" != env ]; do shift; done\nexec "$@"\n' > "$work/bin/setpriv"
+  # env -i and its PATH would hide the fakes and their FAKE variables: both are dropped here.
+  printf '#!/bin/bash\n%s\n' 'while [ $# -gt 0 ] && [ "$1" != env ]; do shift; done; [ $# -gt 0 ] && shift; a=(); for x in "$@"; do case "$x" in -i|PATH=*) ;; *) a+=("$x") ;; esac; done; exec env "${a[@]}"' > "$work/bin/setpriv"
   # journalctl -o json _SYSTEMD_USER_UNIT=<unit> [--after-cursor=N]: one JSON line per output line.
   cat > "$work/bin/journalctl" <<'EOF'
 #!/usr/bin/python3 -I

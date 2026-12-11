@@ -404,7 +404,7 @@ func (r *osRun) startPull(kind string, args []string) pullJob {
 		r.die("%v", err)
 	}
 	desc := "halOS download: " + kind + " " + cut(clean(j.target()), 120)
-	run := append([]string{"--machine=halogen@.host", "--user", "--unit=" + strings.TrimSuffix(j.unit(), ".service"),
+	run := append([]string{"--unit=" + strings.TrimSuffix(j.unit(), ".service"),
 		"--description=" + desc, "--quiet",
 		// The unit stays after its helper ends, so its exit status can be read (forgetPull removes it).
 		"--property=RemainAfterExit=yes",
@@ -412,7 +412,7 @@ func (r *osRun) startPull(kind string, args []string) pullJob {
 		"--property=TimeoutStopSec=90",
 		// A download that never ends is stopped after a day.
 		"--property=RuntimeMaxSec=1d"}, pullHelper(kind)...)
-	cmd := exec.Command("systemd-run", append(run, args...)...)
+	cmd := asUserManager("systemd-run", append(run, args...)...)
 	var errb strings.Builder
 	cmd.Stderr = &limited{w: &errb, n: 4096}
 	if err := cmd.Run(); err != nil {

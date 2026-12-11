@@ -10,6 +10,17 @@ it promotes.
 
 ## Unreleased
 
+- Saving a change in the console's Settings (such as another Flash model) and restarting Halogen
+  from the console work again: they failed with "Failed to start transient service unit:
+  Connection reset by peer". halOS now talks to Halogen's service manager directly instead of
+  opening a login session for each step, which also removes the `pam_selinux` lines from the log (#267).
+- A restart of Halogen now frees up large blocks of memory between stopping and starting it, as
+  Halogen's documentation advises, so the "only N contiguous 2 MiB blocks" warning and slow starts
+  after a model switch are less likely (#267).
+- fail2ban no longer reports "a log entry 5h after the current time" after the time zone is set
+  (a fail2ban 1.1.0 bug); in some zones it could miss failed logins (#267).
+- Bundled web search: Wikipedia, Wikidata and OpenStreetMap results work (SearXNG needed a
+  contact link, now halOS's project page) (#267).
 - Your own Flash checkpoint saved under the name `qwen3.8-flash-next` is no longer deleted when
   the official files move into that folder (#262): it is renamed `qwen3.8-flash-next-own` with all
   its files, and your choice of checkpoint and its draft head go with it. A folder of unknown
