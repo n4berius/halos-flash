@@ -2360,6 +2360,29 @@ pipeline, console); the notes below are the history per Halogen version. When th
   weights revision and the 27B pin are unchanged. The update workflow's run failed only because
   shellcheck 0.9.0 on GitHub's runners flagged #216's `A && B || C` lines (#228). Not checked: the
   `-v2` head's speed and start (freyja).
+- **Halogen 0.23.1** (#272, the update workflow's PR, finished by hand; includes 0.23.0): FLAGS.md is
+  byte-identical to 0.22.4's, so `options.allowed`, the templates and option-kinds' lines stay
+  (`HALOGEN_KV_SLOTS`' hint now names the new default). The image's entrypoint at e4a152b now equals
+  the public `deploy/entrypoint.sh`; against 0.22.4's image it adds: Qwen4-35B-A3B's default
+  `ENG_SLOTS` 8 (others 4), more 35B engine defaults (`HALOGEN_HT_DN889` 3, `HALOGEN_WIDE_DRAFT`,
+  `HALOGEN_WP_TM4_ROWS`, `HALOGEN_HT_W917`; not in FLAGS.md, so not allowed here), and Loom programs:
+  when `HALOGEN_CHECKPOINT` is a folder with `model.json`, `flash_serve-loom` runs it
+  (`HALOGEN_LOOM_PRESET`/`_MODE`/`_SAMPLER`, only in docs/loom.md, not FLAGS.md: not allowed), the
+  model id comes from `model.json`, and the package's own `tokenizer.json` is used. halOS never names
+  a folder as the checkpoint (render-config names an `.hgn` file), so a Loom program can't be served
+  by accident; serving one is a separate feature (pull, checks, model id), not done. `models.txt`
+  and `halogen-bench.py` are 0.22.4's layers (read anonymously from ghcr.io), so no NPU program
+  downloads and bench needs nothing. `/metrics`' prompt counters now move during prefill and
+  `llamacpp:prompt_tokens_seconds` is live (generated tokens since 0.23.0): the engine collector's
+  exact seconds come from `dt / gauge` while tokens move, and a read with the gauge present but no new
+  tokens now adds no time (before, it fell back to the seconds total, which, if it still jumps at a
+  request's end, counted a prefill twice; `TestEngineLiveCounters`). The Engine screen's "Service"
+  (engine seconds in 30 s over the requests that ended in it) reads low for long requests if
+  `requests_total` still counts only at the end: to check with a `/metrics` capture on freyja; `/health` `busy` now means any request in flight (nothing in halOS reads it);
+  new `halogen:schema_enums_degraded_total` and `/slots` fields aren't read. A thinking budget now
+  ends one token earlier on Flash-Next and the 27B (upstream's fix; their kernels are unchanged). The 27B and 35B pins
+  moved to README-only commits (every pinned file's hash unchanged). Not checked: the 35B with 8 slots
+  beside the NPU models, its speed (freyja).
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at
   `/srv/models/adapters` or `/srv/models/flash/*/adapters` (0.21.0's `adapters_setup` runs
   `lora_to_hgn.py --scan` on the folder beside the checkpoint at every start, 27B only today;
