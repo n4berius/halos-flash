@@ -26,6 +26,18 @@ func (s Setting) request(v string) (Request, bool) {
 	switch s.Name {
 	case "Update channel":
 		return r("switch", v)
+	case "Update":
+		if v == "download" {
+			return r("upgrade")
+		}
+	case "Restart the machine":
+		if v == "restart" {
+			return r("reboot")
+		}
+	case "Undo the last update":
+		if v == "undo" {
+			return r("rollback")
+		}
 	case "Edition":
 		switch v {
 		case "npu":
@@ -122,6 +134,10 @@ func effect(req Request) string {
 		return "It downloads the NPU edition now (a few minutes) and boots it at the next restart; nothing stops before that."
 	case "switch", "upgrade":
 		return "It downloads the image now (a few minutes) and boots it at the next restart; nothing stops before that."
+	case "reboot":
+		return "The machine restarts now: Halogen stops, and requests in progress end. It is back in a few minutes. Not while models download."
+	case "rollback":
+		return "The previous image boots at the next restart, and a staged update is dropped. Nothing stops before that: restart the machine to use it."
 	case "api-key":
 		if first == "off" {
 			return "Anyone who can reach port 8731 can then use Halogen: send prompts, read the replies and fill its memory. " +

@@ -89,7 +89,7 @@ var (
 func halosArgv(c Config, a ...string) []string {
 	argv := append([]string{c.Halos}, a...)
 	switch a[0] {
-	case "switch", "npu", "upgrade", "https", "network":
+	case "switch", "npu", "upgrade", "rollback", "reboot", "https", "network":
 		argv = append(argv, "--yes")
 	}
 	return argv
@@ -155,6 +155,10 @@ func actions() map[string]action {
 			func(c Config, v string) []string { return halosArgv(c, "switch", v) }),
 		"npu": simple("Stage the NPU or no-NPU edition (sudo halos npu); it boots at the next restart", onOffArgs,
 			func(c Config, v string) []string { return halosArgv(c, "npu", v) }),
+		"rollback": {about: "Boot the previous image at the next restart (sudo halos rollback); it drops a staged update",
+			argv: func(c Config, a []string) []string { return halosArgv(c, "rollback") }},
+		"reboot": {about: "Restart the machine into what boots next (sudo halos reboot); Halogen stops for a few minutes",
+			argv: func(c Config, a []string) []string { return halosArgv(c, "reboot") }},
 		"upgrade": {about: "Download and stage the newest release of this channel (sudo halos upgrade); it boots at the next restart",
 			argv: func(c Config, a []string) []string { return halosArgv(c, "upgrade") }},
 		"api-key": {about: "Turn the API key check on or off (sudo halos api-key); restarts a running Halogen", args: [][]string{onOffArgs}, restart: true,

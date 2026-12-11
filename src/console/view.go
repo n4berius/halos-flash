@@ -449,7 +449,7 @@ func (m *model) osBody(w int) string {
 	case o.RollbackQueued && o.Rollback != nil:
 		b = append(b, row("Next boot", lw, dep(o.Rollback)+sWarn.Render(" rollback queued")))
 	case o.Staged != nil:
-		b = append(b, row("Next boot", lw, dep(o.Staged)+sAccent.Render(" staged: reboot to use")))
+		b = append(b, row("Next boot", lw, dep(o.Staged)+sAccent.Render(" staged: Settings > Updates restarts")))
 	default:
 		b = append(b, row("Next boot", lw, sDim.Render("no change staged")))
 	}
@@ -480,7 +480,12 @@ func imageAgeDays(d *Deployment, now time.Time) int {
 }
 
 // dep names a deployment by its release, and by its channel tag when that differs.
-func dep(d *Deployment) string {
+func dep(d *Deployment) string { return depText(d, true) }
+
+// plainDep is dep without colour, for values that are not drawn as they are (Settings rows).
+func plainDep(d *Deployment) string { return depText(d, false) }
+
+func depText(d *Deployment, styled bool) string {
 	if d == nil {
 		return "–"
 	}
@@ -498,6 +503,8 @@ func dep(d *Deployment) string {
 		return orDash(tag)
 	case tag == "" || tag == v:
 		return v
+	case !styled:
+		return v + " (" + tag + ")"
 	default:
 		return v + sDim.Render(" ("+tag+")")
 	}

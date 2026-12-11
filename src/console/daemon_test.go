@@ -72,6 +72,9 @@ func TestCheckArgs(t *testing.T) {
 		{"switch", []string{"linux-next"}, false},
 		{"switch", []string{"--reboot"}, false},
 		{"upgrade", nil, true},
+		{"reboot", nil, true},
+		{"reboot", []string{"now"}, false},
+		{"rollback", []string{"--to"}, false},
 		{"flash-use", []string{"qwen4-35b-a3b"}, true},
 		{"flash-use", []string{"auto"}, true},
 		{"flash-use", []string{"--all"}, false},
@@ -402,6 +405,8 @@ func TestActionArgv(t *testing.T) {
 		{"switch", []string{"edge"}, "/usr/bin/halos switch edge --yes"},
 		{"npu", []string{"off"}, "/usr/bin/halos npu off --yes"},
 		{"upgrade", nil, "/usr/bin/halos upgrade --yes"},
+		{"rollback", nil, "/usr/bin/halos rollback --yes"},
+		{"reboot", nil, "/usr/bin/halos reboot --yes"},
 		{"api-key", []string{"off"}, "/usr/bin/halos api-key off --yes"},
 		{"records", []string{"on"}, "/usr/bin/halos records on --yes"},
 		{"cache", []string{"off"}, "/usr/bin/halos cache off --yes"},
@@ -525,6 +530,10 @@ func TestHostRequests(t *testing.T) {
 		{"Network (IPv4)", "static 192.168.1.20/24 192.168.1.1", Request{Action: "network-static", Args: []string{"192.168.1.20/24", "192.168.1.1", "-"}}, true},
 		{"Network (IPv4)", "static 192.168.1.20/24 192.168.1.1 9.9.9.9", Request{Action: "network-static", Args: []string{"192.168.1.20/24", "192.168.1.1", "9.9.9.9"}}, true},
 		{"Network (IPv4)", "static 192.168.1.20/24", Request{}, false},
+		{"Update", "download", Request{Action: "upgrade"}, true},
+		{"Restart the machine", "restart", Request{Action: "reboot"}, true},
+		{"Undo the last update", "undo", Request{Action: "rollback"}, true},
+		{"Restart the machine", "now", Request{}, false},
 	} {
 		got, ok := Setting{Name: tc.name}.request(tc.v)
 		if ok != tc.ok || ok && (got.Action != tc.want.Action || strings.Join(got.Args, " ") != strings.Join(tc.want.Args, " ")) {
