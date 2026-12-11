@@ -7,7 +7,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"regexp"
 	"sort"
@@ -157,7 +156,7 @@ func (r *osRun) modelPull(words []string) {
 			// Not during a flash check's measurement, and before anything is changed.
 			r.gpuLock("")
 			// NEW reaches halogen's shell through the environment.
-			edit := exec.Command("runuser", "-u", "halogen", "--", "env", "-C", "/", "sh", "-c", setNPUModels, "sh", r.eng.configs+"/halogen.env")
+			edit := ownerCmd("", "sh", "-c", setNPUModels, "sh", r.eng.configs+"/halogen.env")
 			edit.Env = append(os.Environ(), "NEW="+newLine)
 			edit.Stdout, edit.Stderr = r.out, r.err
 			r.exitWith(edit.Run())

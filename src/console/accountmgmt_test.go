@@ -337,3 +337,16 @@ func TestSettingsHideAccounts(t *testing.T) {
 		t.Errorf("rows: %d", seen)
 	}
 }
+
+func TestManagedHome(t *testing.T) {
+	c := Config{Homes: "/var/home"}
+	for home, want := range map[string]bool{"/var/home/ann": true, "/home/ann": true, "/": false,
+		"/home/bob": false, "/srv/ann": false, "/var/home/ann/x": false} {
+		if managedHome(c, home, "ann") != want {
+			t.Errorf("%s: %v", home, !want)
+		}
+	}
+	if managedHome(Config{Homes: "/tmp/x"}, "/home/ann", "ann") {
+		t.Error("/home counts only beside /var/home")
+	}
+}

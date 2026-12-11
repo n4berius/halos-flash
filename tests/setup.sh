@@ -77,7 +77,7 @@ answer y n n n n
 grep -qx 'enroll-tpm' "$work/log" || { cat "$work/out" >&2; echo "TPM not enrolled" >&2; exit 1; }
 if grep -q 'halos hf-token\|halos settings' "$work/log"; then echo "a declined step ran" >&2; exit 1; fi
 [ ! -e "$work/state/setup-pending" ] || { echo "setup didn't release the download" >&2; exit 1; }
-grep -q "runuser -u halogen -- rm -f $work/state/setup-pending" "$work/log" || { echo "the marker was removed as root" >&2; exit 1; }
+grep -q "runuser -u halogen -- env -C / rm -f $work/state/setup-pending" "$work/log" || { echo "the marker was removed as root" >&2; exit 1; }
 grep -q 'first download' "$work/out" || exit 1
 ok "setup enrolls the TPM when asked, skips declined steps, and releases the first download as halogen"
 

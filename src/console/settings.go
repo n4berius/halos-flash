@@ -640,12 +640,7 @@ func upsTarget(path string) string {
 	}
 	for _, l := range lines {
 		if f := strings.Fields(l); len(f) >= 2 && f[0] == "MONITOR" {
-			return strings.Map(func(r rune) rune {
-				if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("_.@:[]-", r) {
-					return r
-				}
-				return -1
-			}, cut(f[1], 120))
+			return keepOnly(cut(f[1], 120), letterDigits+"_.@:[]-")
 		}
 	}
 	return ""

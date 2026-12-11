@@ -111,14 +111,8 @@ func rootMarker(p string) bool {
 	return err == nil && fi.Mode().IsRegular() && ownedByMe(fi)
 }
 
-// needsSetup: the marker, and no admin yet. An error counts as "an admin may exist": the
-// display then asks for a sign-in as always, and halosd refuses first-admin.
-func needsSetup(ctx context.Context, c Config) bool {
-	need, _ := setupStage(ctx, c)
-	return need
-}
-
-// setupStage: need (first-admin, no admin) or resume (setup-resume and an admin: setup was cut
+// setupStage: need (the marker, and no admin yet; an error counts as "an admin may exist": the
+// display then asks for a sign-in as always, and halosd refuses first-admin) or resume (setup-resume and an admin: setup was cut
 // short after its first step, and goes on after a sign-in).
 func setupStage(ctx context.Context, c Config) (need, resume bool) {
 	first, again := armed(c), rootMarker(c.setupResumeMarker())

@@ -701,20 +701,16 @@ func (r *osRun) sshPasswordsCmd(words []string) {
 
 // --- first-boot setup ---------------------------------------------------------------------------
 
-func (r *osRun) asHalogen(args ...string) bool {
-	return exec.Command("runuser", append([]string{"-u", "halogen", "--"}, args...)...).Run() == nil
-}
-
 // setupCmd: first-boot setup (disk unlock, Hugging Face token, settings, HTTPS). On a new install
 // the first download waits for it (up to 30 minutes); finishing or --skip lets it start.
 func (r *osRun) setupCmd() {
 	marker := r.u.state + "/setup-pending"
-	pending := r.asHalogen("test", "-e", marker)
+	pending := r.ownerOK("test", "-e", marker)
 	releaseFetch := func() {
 		if !pending {
 			return
 		}
-		if !r.asHalogen("rm", "-f", marker) {
+		if !r.ownerOK("rm", "-f", marker) {
 			must(1) // as bash's set -e
 		}
 		r.say("The first download (about 130 GB) starts now. The login screen shows its progress;")
@@ -862,13 +858,13 @@ func (r *osRun) setupCmd() {
 	r.say("2. Hugging Face token (optional: higher download limits, and access to gated repositories)")
 	r.say("   It stays on this machine, in /srv/configs, and is never printed.")
 	token := r.u.configs + "/hf-token"
-	if r.asHalogen("test", "-s", token) {
+	if r.ownerOK("test", "-s", token) {
 		r.say("   A token is saved. Change it with: sudo halos hf-token")
 	} else if r.ask("   Add one now? Create it at huggingface.co/settings/tokens (read access is enough). [y/N]", "n") {
 		hf := exec.Command(r.u.ctl, "hf-token")
 		hf.Stdin, hf.Stderr = r.inFile, r.err
 		r.wait(hf)
-		if r.asHalogen("test", "-s", token) {
+		if r.ownerOK("test", "-s", token) {
 			r.say("   Saved.")
 		}
 	} else {

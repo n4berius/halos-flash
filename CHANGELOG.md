@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- Clean-up (#279): every "run as halogen" in `halos` goes through one helper, so all of them start
+  from `/` (setup's own checks did not); one helper takes root's locks, and `halos reboot` now
+  also waits while a flash check, an HTTPS or a network change runs. `accounts remove` removes an
+  admin's home in `/home` too. Tab completion offers `console --settings`, `api history` spans,
+  `api logs` sources and every `do` action. `HALOS_SEARCH_ALLOW` is the new name for the web
+  search page's extra networks (`HALOS_DASHBOARD_ALLOW` still works). The unused CI helper paths
+  (`build-helpers.sh --part/--merge`, `ci-unpack-helpers.sh`) are gone.
 - Updates from the console (#278): Settings has an "Updates" group that downloads the newest
   release, restarts the machine and goes back to the previous image, so the display needs no
   shell for updates. `sudo halos reboot` is new: it says what starts next, records the restart

@@ -599,7 +599,11 @@ func keepOnly(s, allowed string) string {
 	}, s)
 }
 
-const lowerDigits = "abcdefghijklmnopqrstuvwxyz0123456789"
+const (
+	lowerLetters = "abcdefghijklmnopqrstuvwxyz"
+	lowerDigits  = lowerLetters + "0123456789"
+	letterDigits = lowerDigits + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+)
 
 // stagedEdition is the staged image's edition label, "" when none, "error" when unreachable.
 func (r *osRun) stagedEdition() string {
@@ -1241,6 +1245,13 @@ func (r *osRun) rebootCmd() {
 	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.die("not restarting: Halogen is downloading models (sudo halos fetch-logs). Restart when it is done.")
+	}
+	// Not in the middle of another root command's change (a flash check, HTTPS, the network).
+	for _, l := range []string{"gpu", "https", "network"} {
+		if !r.takeLock(l) {
+			fmt.Fprintf(r.err, "halos: not restarting: another command holds the %s lock; wait for it to end, then try again.\n", l)
+			panic(osExit{75})
+		}
 	}
 	// Recorded first: once systemctl has asked, this process may be stopped at any moment.
 	r.record("reboot", r.describe("booted"), or(next, "same image"))

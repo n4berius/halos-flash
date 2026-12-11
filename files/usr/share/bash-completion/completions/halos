@@ -74,13 +74,19 @@ _halos() {
   # After an option that takes a value, there is nothing to offer.
   case "${words[cword-1]}" in --revision|--as|--file|--days|--gib|--session|--unit|--threads) return ;; esac
   case "${words[1]}" in
-    console) [ "$cword" -eq 2 ] && _halos_offer "--kiosk" ;;
-    api) [ "$cword" -eq 2 ] && _halos_offer "status engine settings history logs selftest" ;;
+    console) [ "$cword" -eq 2 ] && _halos_offer "--kiosk --settings" ;;
+    api)
+      case "$cword:${words[2]}" in
+        2:*) _halos_offer "status engine settings history logs selftest" ;;
+        3:history) _halos_offer "1h 6h 24h 7d 30d" ;;
+        3:logs) _halos_offer "halogen front-door warnings everything" ;;
+      esac ;;
     recovery) [ "$cword" -eq 2 ] && _halos_offer "status password off next-boot clear" ;;
     disk-passphrase) [ "$cword" -eq 2 ] && _halos_offer "status set" ;;
     accounts) [ "$cword" -eq 2 ] && _halos_offer "list add password read-only remove invite devices" ;;
     remote) [ "$cword" -eq 2 ] && _halos_offer "enroll machines" ;;
-    do) [ "$cword" -eq 2 ] && _halos_offer "list" ;;
+    # halosd's actions (TestCompletionDoActions keeps the list in step with daemon.go).
+    do) [ "$cword" -eq 2 ] && _halos_offer "list account-add account-remove account-role accounts api-key cache client-invite client-remove clients device-invite engine fail2ban flash-use halogen-restart history hostname https lockdown logs network-dhcp network-static npu power pull pull-stop pulls reboot records remote rollback selftest set settings settings-save setup-done status switch timezone unset upgrade web-search" ;;
     upgrade) mapfile -t COMPREPLY < <(compgen -W "--check --reboot --yes" -- "$cur") ;;
     switch)
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "alpha stable edge kernel-next" -- "$cur")

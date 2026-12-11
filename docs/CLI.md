@@ -557,6 +557,6 @@ change lockdown: a stolen laptop certificate must not open SSH again.
 | `/run/halos/model-names` | The names of your checkpoints and models, for Tab completion (root writes it, the `wheel` group can read it) |
 | `/srv/configs/flash-checkpoint` | The Flash checkpoint that `flash use` chose (`official`, `auto` or a name; no file is `auto`) |
 | `/srv/configs/flash-drafter` | The draft head of each of your Flash checkpoints that does not use the official one (`flash drafter`), as `<name>=off`, `<name>=official-r2` or `<name>=<file>` |
-| `/etc/halos/proxy.env` | Optional: more networks that can see the web search page (`HALOS_DASHBOARD_ALLOW`, a name from the old dashboard) |
+| `/etc/halos/proxy.env` | Optional: more networks that can see the web search page (`HALOS_SEARCH_ALLOW`; the old name `HALOS_DASHBOARD_ALLOW` also works) |
 | `/var/lib/halos/history` | What `halos history` shows |
 | `/var/log/audit/` | The audit log (`sudo ausearch -i -k halos-config`; [the keys](GUIDE.md#logs-and-the-audit-trail)) |
