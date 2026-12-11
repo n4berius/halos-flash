@@ -17,9 +17,15 @@ ARG HALOGEN_35B_REPO
 ARG HALOGEN_35B_REVISION
 ARG HALOGEN_35B_SHA256
 
-# A headless AMD server: AMD GPU, NPU and CPU firmware, the network firmware Strix Halo boards
-# use (Realtek, MediaTek, Qualcomm), the Wi-Fi channel rules (wireless-regdb, small, with iw;
-# the Wi-Fi driver asks for them at boot) and a few admin tools. fwupd stays for firmware updates,
+# A headless AMD server: AMD GPU, NPU and CPU firmware, the wired network firmware (Realtek's
+# rtl_nic, in linux-firmware) and a few admin tools. No Wi-Fi or Bluetooth: user space has no stack
+# for them (no NetworkManager Wi-Fi plugin, wpa_supplicant or bluez), and since level 3 of the
+# image-slimming report the kernel has no Wi-Fi or Bluetooth drivers either (scripts/trim-modules.sh),
+# so no card asks for firmware at boot: all Wi-Fi/Bluetooth firmware goes, with wireless-regdb and iw. Packages nothing in halOS uses go too (image-slimming report,
+# Dec 2026): libicu (nothing links to it), rpm-ostree and dnf's Python bindings (bootc does updates),
+# cloud, NFS, crash-dump, RAID-check and desktop extras, and passim (fwupd's cache that announces
+# itself on the LAN). console-login-helper-messages stays (SSH host keys on the login screen, failed
+# units at login). nvme-cli stays for disk health. fwupd stays for firmware updates,
 # with udisks2: fwupd finds the EFI partition only through it (EspLocation only picks among what it
 # lists), so without it the Secure Boot revocation list (dbx) can't be updated. It starts on demand.
 # auditd (#107): Fedora's default rules file turns syscall auditing, and file watches with it, off,
@@ -31,15 +37,21 @@ ARG HALOGEN_35B_SHA256
 # clevis (#44): unlocks the disk from a tang server on the network; its dracut and systemd parts put
 # the password agent into the initramfs, which halOS's own module starts only where it's set up.
 # nut-client: upsmon and NUT's small client tools (no UPS hardware drivers, no NUT server), off until
-# halosctl ups on: it watches a UPS that a NUT server on the network shares, and powers this
+# halos ups on: it watches a UPS that a NUT server on the network shares, and powers this
 # machine off when the server says so.
-# httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halogenctl bench tools).
-# btop: a live view of CPU, memory, disks, network and processes. It shows the GPU only through
-# ROCm SMI's library, which it opens at run time (librocm_smi64.so.1.0 is one of the names btop 1.4
-# tries) and which Fedora's btop only recommends, so rocm-smi is named here (weak dependencies are off).
+# httpx, PyYAML, rich and python-dotenv: the libraries tool-eval-bench needs (halos bench tools).
+# No btop, nvtop, htop, amd-smi, rocm-smi, tmux or vim (owner's choice, image-slimming report): the
+# console (halos console) shows CPU, memory, GPU, disks and network, reading the GPU from sysfs, and
+# Halogen brings its own ROCm. nano stays as the one editor, pciutils and usbutils for lspci/lsusb.
+# irqbalance stays (owner, December 2026). Its burst of "Cannot change IRQ N affinity: Permission
+# denied" / "now unmanaged" at start on freyja (32 IRQs, one per CPU thread) came from kernel-managed
+# interrupts (per-CPU device queues): the kernel makes their smp_affinity read-only (0444,
+# irq_can_set_affinity_usr) and Fedora's unit gives irqbalance no DAC override, so the open fails.
+# It could never move those; upstream lowered the message to debug (2804ba1, after 1.9.5). halOS's
+# drop-in bans the read-only IRQs at start (irqbalance-bans), so it skips them quietly.
 RUN dnf -y --setopt=install_weak_deps=False install \
       amd-gpu-firmware firewalld linux-firmware tpm2-tss tpm2-tools clevis clevis-luks clevis-dracut clevis-systemd \
-      amdsmi nvtop htop btop rocm-smi pciutils usbutils tmux wireless-regdb nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
+      pciutils usbutils nano bash-completion audit audit-rules fail2ban-server nftables nut-client \
       python3-httpx python3-pyyaml python3-rich python3-dotenv && \
     dnf -y remove \
       nvidia-gpu-firmware intel-gpu-firmware intel-npu-firmware intel-audio-firmware \
@@ -48,21 +60,32 @@ RUN dnf -y --setopt=install_weak_deps=False install \
       'qemu-user-static*' toolbox sos python3-boto3 python3-botocore python3-s3transfer \
       'sssd*' adcli libsmbclient 'samba-*' nfs-utils \
       btrfs-progs nilfs-utils f2fs-tools ntfsprogs ntfs-3g exfatprogs udftools \
-      fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim && \
+      fwupd-plugin-modem-manager ModemManager-glib libqmi libmbim \
+      atheros-firmware realtek-firmware mt7xxx-firmware iw wireless-regdb \
+      libicu icu-tzdata glibc-gconv-extra fwupd-plugin-uefi-capsule-data \
+      rpm-ostree python3-libdnf5 chunkah 7zip criu socat net-tools bind-utils lsof sg3_utils \
+      kexec-tools kdump-utils makedumpfile stalld WALinuxAgent-udev NetworkManager-cloud-setup \
+      passim flatpak-session-helper iptables-services zram-generator \
+      'nfs*-utils' nfs-common-utils rpcbind gssproxy quota quota-nls squashfs-tools \
+      ntfs-3g-libs ntfs-3g-system-compression unzip whois-nls mkpasswd pinentry \
+      libibverbs rdma-core-common vim-minimal vim-data man-db groff-base && \
     dnf clean all && \
     rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf && \
-    rpm -q btop rocm-smi > /dev/null && ls /usr/lib64/librocm_smi64.so.1.0 > /dev/null && \
-    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware realtek-firmware mt7xxx-firmware atheros-firmware && \
+    rpm -q bash-completion fwupd udisks2 skopeo jq clevis-dracut clevis-systemd amd-ucode-firmware linux-firmware nvme-cli console-login-helper-messages-profile && \
+    ls /usr/lib/firmware/rtl_nic > /dev/null && \
+    for p in atheros-firmware realtek-firmware mt7xxx-firmware wireless-regdb libicu rpm-ostree passim btop nvtop htop amdsmi rocm-smi tmux vim-minimal; do if rpm -q "$p" > /dev/null 2>&1; then echo "$p is back (image-slimming)" >&2; exit 1; fi; done && \
     systemctl disable udisks2.service && ls /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service && \
     ls -d /usr/lib/firmware/amdgpu /usr/lib/firmware/amdnpu && \
-    python3 -I -c 'import curses' && \
     for p in nut nut-server; do if rpm -q "$p" > /dev/null 2>&1; then echo "the NUT server ($p) came in with nut-client" >&2; exit 1; fi; done && \
     [ -x /sbin/shutdown ] && \
+    rpm -q irqbalance && systemctl enable irqbalance.service && \
+    grep -qx 'ExecStart=/usr/sbin/irqbalance $IRQBALANCE_ARGS' /usr/lib/systemd/system/irqbalance.service && \
+    grep -qx 'RuntimeDirectory=irqbalance/' /usr/lib/systemd/system/irqbalance.service && \
     [ "$(systemctl is-enabled nut-monitor.service 2> /dev/null)" = disabled ] && \
     if grep -q '^ExecCondition' /usr/lib/systemd/system/nut-monitor.service; then echo "nut-monitor.service now checks nut.conf's MODE, which halOS keeps at none" >&2; exit 1; fi && \
     [ "$(systemctl is-enabled nut.target 2> /dev/null)" = disabled ] && \
     id nut > /dev/null && \
-    for c in runuser setpriv prlimit nano auditctl augenrules ausearch aureport clevis jose curl upsmon upsc; do command -v "$c" > /dev/null || { echo "missing: $c" >&2; exit 1; }; done && \
+    for c in runuser setpriv prlimit nano auditctl augenrules ausearch aureport clevis jose curl upsmon upsc resolvectl ip; do command -v "$c" > /dev/null || { echo "missing: $c" >&2; exit 1; }; done && \
     rm -f /etc/audit/rules.d/audit.rules && \
     sed -i -E -e 's/^max_log_file *=.*/max_log_file = 50/' -e 's/^num_logs *=.*/num_logs = 20/' \
       -e 's/^max_log_file_action *=.*/max_log_file_action = ROTATE/' \
@@ -141,25 +164,37 @@ RUN --mount=type=bind,source=src/authenticode-check.py,target=/tmp/authenticode-
       || { echo "the test kernel's Secure Boot signature doesn't check out against the base's shim" >&2; exit 1; }; \
     echo "kernel: test kernel $kver in place of $old"; \
     rm -rf /tmp/k; dnf clean all; rm -rf /var/log/dnf5.log /var/lib/dnf /var/cache/libdnf5 /run/dnf
+
+# Level 3 of the image-slimming report (Dec 2026). No package manager: bootc does updates, and no
+# step below installs anything (dnf5 and the libraries only it uses go; rpm stays for the build
+# record and the checks). Then the kernel drivers halOS has no use for (Wi-Fi, Bluetooth, sound, TV
+# and cameras, other makers' GPUs, InfiniBand, modems, CAN, NFC, staging), every module that needs
+# one of them, and the firmware only those drivers asked for (scripts/trim-modules.sh, which also
+# checks the GPU, NPU, network, disk, LUKS and TPM drivers still load). After the kernel step, so a
+# test kernel is trimmed too; before the initramfs step, which then carries none of them.
+RUN --mount=type=bind,source=scripts/trim-modules.sh,target=/tmp/trim-modules.sh \
+    set -eu; \
+    rpm -e dnf5 libdnf5 libdnf5-cli libdnf5-plugin-expired-pgp-keys libdnf5-plugin-systemd-inhibit librepo libsolv \
+      libmodulemd zchunk-libs sdbus-cpp fmt rpm-ostree-libs python3-rpm rpm-build-libs rpm-sign-libs; \
+    rm -rf /etc/dnf /var/lib/dnf /var/cache/libdnf5 /usr/lib/sysimage/libdnf5; \
+    for c in dnf dnf5 yum microdnf; do if command -v "$c" > /dev/null; then echo "a package manager is left: $c" >&2; exit 1; fi; done; \
+    bash /tmp/trim-modules.sh "$(ls /usr/lib/modules)"
 COPY files/ /
 COPY variants/${HALOGEN_VARIANT}/ /
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/halos-flash/
-# bf16-to-hgn, halogen-dashboard, Caddy and tool-eval-bench, built by Containerfile.helpers on this same base:
+# Caddy, tool-eval-bench and the console, built by Containerfile.helpers on this same base:
 # "helpers" is the build context scripts/build.sh passes (--build-context helpers=<tree>).
-COPY --from=helpers bf16-to-hgn/bf16-to-hgn /usr/libexec/halogen/bf16-to-hgn
-COPY --from=helpers bf16-to-hgn/licenses/ /usr/share/licenses/bf16-to-hgn/
-COPY --from=helpers dashboard/halogen-dashboard /usr/libexec/halogen/halogen-dashboard
-COPY --from=helpers dashboard/licenses/ /usr/share/licenses/halogen-dashboard/
-COPY --from=helpers dashboard/dashboard-nodump.so /usr/lib64/halos/dashboard-nodump.so
 COPY --from=helpers caddy/caddy /usr/libexec/halogen/caddy
 COPY --from=helpers caddy/licenses/ /usr/share/licenses/halos-caddy/
 COPY --from=helpers tool-eval-bench/tool_eval_bench/ /usr/lib/halos/tool-eval-bench/tool_eval_bench/
 COPY --from=helpers tool-eval-bench/licenses/ /usr/share/licenses/tool-eval-bench/
+COPY --from=helpers console/halos /usr/bin/halos
+COPY --from=helpers console/halos-auth /usr/libexec/halos/halos-auth
+COPY --from=helpers console/licenses/ /usr/share/licenses/halos-console/
 # The compilers each helper stage used, for the build record (scripts/build-info.sh, #121).
-COPY --from=helpers bf16-to-hgn/toolchain.txt /tmp/toolchain-1.txt
-COPY --from=helpers dashboard/toolchain.txt /tmp/toolchain-2.txt
-COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-3.txt
-COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-4.txt
+COPY --from=helpers caddy/toolchain.txt /tmp/toolchain-1.txt
+COPY --from=helpers tool-eval-bench/toolchain.txt /tmp/toolchain-2.txt
+COPY --from=helpers console/toolchain.txt /tmp/toolchain-3.txt
 
 # Upstream's clock script and terms, unmodified and checked by hash.
 RUN set -eu; \
@@ -172,10 +207,8 @@ RUN set -eu; \
       echo "$HALOGEN_LICENSE_SHA256  /usr/share/licenses/halogen/LICENSE.md"; \
       echo "$HALOGEN_NOTICES_SHA256  /usr/share/licenses/halogen/THIRD-PARTY-NOTICES.md"; } | sha256sum -c -
 
-# The halOS release (0.19.0-alpha.2, or 0.19.0-dev.<commit> for builds of main), for halosctl.
+# The halOS release (0.19.0-alpha.2, or 0.19.0-dev.<commit> for builds of main), for halos.
 ARG HALOS_RELEASE
-ARG BF16_TO_HGN_COMMIT
-ARG HALOGEN_DASHBOARD_COMMIT
 ARG TOOL_EVAL_BENCH_COMMIT
 ARG TOOL_EVAL_BENCH_VERSION
 ARG SEARXNG_IMAGE
@@ -186,30 +219,39 @@ ARG FEDORA_BOOTC_IMAGE
 ARG HALOS_BASE_VERSION=unknown
 ARG HALOS_SOURCE_COMMIT=unknown
 RUN set -eu; \
-    /usr/libexec/halogen/bf16-to-hgn --version; \
-    /usr/libexec/halogen/halogen-dashboard --version; \
-    [ -z "$(LD_PRELOAD=/usr/lib64/halos/dashboard-nodump.so /usr/bin/true 2>&1)" ]; \
     HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp /usr/libexec/halogen/caddy validate --config /usr/share/halos/proxy/Caddyfile --adapter caddyfile; \
     for tls in internal custom; do \
       HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp HALOS_TLS=$tls RUNTIME_DIRECTORY=/tmp/halos-tls \
-        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" HALOS_DASH_SITES="https://localhost:8732" \
+        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" \
         HALOS_SEARCH_SITES="https://localhost:8730" \
         /usr/libexec/halogen/caddy adapt --config /usr/share/halos/proxy/Caddyfile.https --adapter caddyfile > /dev/null; \
     done; \
     for dns in cloudflare duckdns porkbun namecheap; do for mail in yes no; do \
       HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp CREDENTIALS_DIRECTORY=/tmp/halos-creds HALOS_ACME_DNS=$dns \
         HALOS_ACME_EMAIL_SET=$mail HALOS_ACME_EMAIL=admin@example.com HALOS_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory \
-        HALOS_ACME_API_SITES="https://halos.example.com:8731" HALOS_ACME_DASH_SITES="https://halos.example.com:8732" \
+        HALOS_ACME_API_SITES="https://halos.example.com:8731" \
         HALOS_ACME_SEARCH_SITES="https://halos.example.com:8730" \
-        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" HALOS_DASH_SITES="https://localhost:8732" \
+        HALOS_API_SITES="https://localhost:8731, https://127.0.0.1:8731" \
         HALOS_SEARCH_SITES="https://localhost:8730" \
         /usr/libexec/halogen/caddy adapt --config /usr/share/halos/proxy/Caddyfile.letsencrypt --adapter caddyfile > /dev/null; \
     done; done; \
-    # The relay to your own SearXNG (halogenctl web-search external): its Caddyfile, with an upstream.
+    # The relay to your own SearXNG (halos web-search external): its Caddyfile, with an upstream.
     HOME=/tmp XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp HALOS_SEARCH_UPSTREAM=https://search.example.com HALOS_SEARCH_PATH=/searx \
       /usr/libexec/halogen/caddy adapt --config /usr/share/halos/search/relay.caddy --adapter caddyfile > /dev/null; \
     grep -q '@SECRET@' /usr/share/halos/search/settings.yml; \
-    chmod 0755 /usr/bin/halosctl /usr/bin/halogenctl /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
+    chmod 0755 /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
+    # The console (built and tested in Containerfile.helpers) runs here too, and wants root.
+    /usr/bin/halos --help | grep -q 'sudo halos console'; \
+    if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
+    # Its history service (halos collect) refuses to start outside its unit and as root.
+    if STATE_DIRECTORY=/tmp /usr/bin/halos collect < /dev/null > /dev/null 2>&1; then echo "halos collect ran as root" >&2; exit 1; fi; \
+    # The display's sign-in check (halos console --kiosk): root's alone, linked to PAM, with its
+    # PAM service; it refuses a name without a password before asking PAM.
+    chmod 0700 /usr/libexec/halos/halos-auth; \
+    ldd /usr/libexec/halos/halos-auth | grep -q 'libpam\.so'; \
+    grep -q '^auth .*include .*system-auth' /etc/pam.d/halos-console; \
+    grep -qx 'TMOUT=900' /usr/share/halos/recovery.bashrc; \
+    if printf 'x\0' | /usr/libexec/halos/halos-auth; then echo "halos-auth took a name without a password" >&2; exit 1; fi; \
     # tool-eval-bench must import with Fedora's libraries and list its scenarios (no server needed);
     # compiled once here, since /usr is read-only on the machine (unchecked-hash: ostree sets every
     # file's time to 0, which would make time-checked caches look stale at every run).
@@ -236,9 +278,9 @@ RUN set -eu; \
       || { echo "Halogen's container isn't on halogen-internal" >&2; exit 1; }; \
     grep -E '^ExecStart=/usr/bin/podman run ' /tmp/quadlet.txt | grep -qF -- ' --sysctl net.ipv6.conf.eth0.disable_ipv6=1' \
       || { echo "Halogen's container keeps IPv6 on its network link" >&2; exit 1; }; \
-    # Web search (halogenctl web-search): its link to Halogen is internal, without DNS, at the
+    # Web search (halos web-search): its link to Halogen is internal, without DNS, at the
     # addresses render-config names; only the search container is on the network with a way out,
-    # and Halogen isn't on either until the drop-in halogenctl writes (Podman 5's Quadlet reads it).
+    # and Halogen isn't on either until the drop-in halos writes (Podman 5's Quadlet reads it).
     netline="$(grep -E '^ExecStart=/usr/bin/podman network create .* halos-search$' /tmp/quadlet.txt)"; \
     for want in ' --internal ' ' --disable-dns ' ' --subnet[= ]10\.89\.250\.0/29 '; do \
       printf '%s \n' "$netline" | grep -qE -- "$want" \
@@ -256,7 +298,7 @@ RUN set -eu; \
     done; \
     sed -n '/^---halogen.service---/,/^---/p' /tmp/quadlet.txt | grep -E '^ExecStart=/usr/bin/podman run ' > /tmp/q-run.txt; \
     if grep -qF 'halos-search' /tmp/q-run.txt; then echo "Halogen joins web search's network without the drop-in" >&2; exit 1; fi; \
-    # With the drop-in halogenctl writes (the same lines as write_dropin), Halogen joins at its address
+    # With the drop-in halos writes (the same lines as write_dropin), Halogen joins at its address
     # with IPv6 off on that link too; the drop-in is removed again, as web search starts off.
     dd=/etc/containers/systemd/users/970/halogen.container.d; install -d -m 0755 "$dd"; \
     printf '%s\n' '[Unit]' 'Wants=halos-search.service' 'After=halos-search.service' '[Container]' \
@@ -281,8 +323,6 @@ RUN set -eu; \
       echo "HALOGEN_35B_REPO=${HALOGEN_35B_REPO}"; \
       echo "HALOGEN_35B_REVISION=${HALOGEN_35B_REVISION}"; \
       echo "HALOGEN_35B_SHA256=\"${HALOGEN_35B_SHA256}\""; \
-      echo "BF16_TO_HGN_COMMIT=${BF16_TO_HGN_COMMIT}"; \
-      echo "HALOGEN_DASHBOARD_COMMIT=${HALOGEN_DASHBOARD_COMMIT}"; \
       echo "TOOL_EVAL_BENCH_COMMIT=${TOOL_EVAL_BENCH_COMMIT}"; \
       echo "TOOL_EVAL_BENCH_VERSION=${TOOL_EVAL_BENCH_VERSION}"; \
       echo "SEARXNG_IMAGE=${SEARXNG_IMAGE}"; \
@@ -297,17 +337,20 @@ RUN set -eu; \
       || { echo "versions.env must pin the 27B download to a commit with its hashes (scripts/pin-model.sh 27B)" >&2; exit 1; }; \
     printf '%s\n' "$HALOGEN_35B_REVISION" | grep -qxE '[0-9a-f]{40}' && [ -n "$HALOGEN_35B_REPO" ] && [ -n "$HALOGEN_35B_SHA256" ] \
       || { echo "versions.env must pin the 35B-A3B download to a commit with its hashes (scripts/pin-model.sh 35B)" >&2; exit 1; }; \
-    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt /tmp/toolchain-4.txt > /usr/share/halogen/toolchains.txt; \
+    cat /tmp/toolchain-1.txt /tmp/toolchain-2.txt /tmp/toolchain-3.txt > /usr/share/halogen/toolchains.txt; \
     rm -f /tmp/toolchain-*.txt; \
     rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/share/halogen/packages.txt; \
     grep -q '^kernel-core-' /usr/share/halogen/packages.txt; \
     echo 'halogen:524288:65536' >> /etc/subuid; \
     echo 'halogen:524288:65536' >> /etc/subgid; \
     firewall-offline-cmd --add-service=halogen; \
-    firewall-offline-cmd --add-service=halos-dashboard; \
-    # Web search's page (8730): open as the dashboard's is; Caddy answers it only from private networks,
-    # and says "off" until sudo halogenctl web-search bundled.
+    # Web search's page (8730): open; Caddy answers it only from private networks,
+    # and says "off" until sudo halos web-search bundled.
     firewall-offline-cmd --add-service=halos-search; \
+    # Remote access for laptops (8733, phase 4): open; halosd closes every
+    # connection until the first laptop is invited, then answers only private networks and
+    # enrolled certificates.
+    firewall-offline-cmd --add-service=halos-api; \
     # Only ports firewalld itself opens are reachable: by default it also lets through any port a
     # rootful container publishes (traffic DNAT'd by others), which something with CAP_NET_ADMIN
     # could use to open one with a NAT rule of its own. halOS publishes none that way (Halogen is
@@ -316,7 +359,29 @@ RUN set -eu; \
     sed -i 's/^StrictForwardPorts=no$/StrictForwardPorts=yes/' /etc/firewalld/firewalld.conf; \
     grep -qx 'StrictForwardPorts=yes' /etc/firewalld/firewalld.conf; \
     systemctl enable firewalld.service halogen-prepare.service halos-status.timer halos-platform-profile.service; \
-    systemctl enable halos-dashboard.service; \
+    systemctl enable halos-engine.service; \
+    systemctl enable halos-history.service halosd.socket halosd-remote.socket halos-kiosk.service; \
+    # tty1 is the console's (halos-kiosk.service); the other ttys keep their login prompts
+    # unless lockdown is on. A recovery boot gives tty1 to halos-recovery.service (a root shell).
+    # Fedora's kmscon draws the ttys' login prompts: its preset enables kmsconvt@tty1 (wanted by
+    # getty.target, which conflicts only with getty@tty1) and aliases it as autovt@, so it took
+    # tty1 from the recovery shell (VM test). Masked like getty@tty1; lockdown covers it too.
+    test -f /usr/lib/systemd/system/kmsconvt@.service; \
+    systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service; \
+    systemctl enable halos-recovery.service; \
+    # Lockdown: systemd-ssh-generator's sockets start the packaged sshd@.service (which carries
+    # halOS's lockdown condition) only while there is one; else it writes its own template.
+    test -f /usr/lib/systemd/system/sshd@.service; \
+    # The recovery boot (phase 5) relies on bootupd's static GRUB config reading user.cfg (the
+    # boot menu password) and custom.cfg (halOS's entry), and on Fedora's blscfg putting GRUB
+    # variables in an entry's options ($halos_recovery, kargs.d/20-halos-recovery.toml).
+    grep -q 'user.cfg' /usr/lib/bootupd/grub2-static/configs.d/01_users.cfg; \
+    grep -q 'password_pbkdf2 root' /usr/lib/bootupd/grub2-static/configs.d/01_users.cfg; \
+    grep -q 'custom.cfg' /usr/lib/bootupd/grub2-static/configs.d/41_custom.cfg; \
+    grep -qx 'blscfg' /usr/lib/bootupd/grub2-static/configs.d/10_blscfg.cfg; \
+    grep -q 'load_env' /usr/lib/bootupd/grub2-static/grub-static-pre.cfg; \
+    head -1 /usr/share/halos/grub/custom.cfg | grep -qx '# halOS recovery boot.*'; \
+    test -x /usr/bin/unshare; \
     systemctl enable halos-proxy.service; \
     systemctl enable halos-https-refresh.timer; \
     systemctl enable auditd.service audit-rules.service; \
@@ -336,6 +401,11 @@ RUN set -eu; \
     fail2ban-regex /tmp/f2b.log /etc/fail2ban/filter.d/halos-api.conf > /tmp/f2b.out; grep -q '^Lines: 4 lines, 0 ignored, 2 matched, 2 missed' /tmp/f2b.out; rm -f /tmp/f2b.log /tmp/f2b.out; \
     augenrules; \
     grep -q -- '-w /etc/halos -p wa -k halos-config' /etc/audit/audit.rules; \
+    grep -q -- '-w /etc/NetworkManager -p wa -k host-settings' /etc/audit/audit.rules; \
+    # No LLMNR: the endpoint helper trusts DNS answers only, and no device on the link may answer
+    # for a server's name (resolved.conf.d/60-halos.conf).
+    [ "$(systemd-analyze cat-config systemd/resolved.conf | grep '^LLMNR=' | tail -n 1)" = 'LLMNR=no' ]; \
+    [ "$(systemd-analyze cat-config systemd/resolved.conf | grep '^MulticastDNS=' | tail -n 1)" = 'MulticastDNS=no' ]; \
     grep -qx -- '-a task,never -F uid=970 -F auid=970' /etc/audit/audit.rules; \
     [ "$(grep -c -- '^-a task,never' /etc/audit/audit.rules)" = 1 ]; \
     [ "$(grep -v -e '^#' -e '^$' /etc/audit/audit.rules | tail -n 1)" = '-e 2' ]; \
@@ -346,7 +416,10 @@ RUN set -eu; \
       rm -rf /usr/lib/systemd/system/halogen-fabric-clock.service /usr/libexec/halogen/halogen-fabric-clock; \
     fi; \
     systemctl mask bootc-fetch-apply-updates.timer; \
-    systemctl disable systemd-homed.service systemd-homed-activate.service
+    systemctl disable systemd-homed.service systemd-homed-activate.service; \
+    # No RAID to watch, and systemd-oomd has no unit or slice with a ManagedOOM policy to act on
+    # (image-slimming report): three services that would only run idle.
+    systemctl disable mdmonitor.service raid-check.timer systemd-oomd.service systemd-oomd.socket
 
 # Rebuild the initramfs with LUKS, TPM2 and LVM support, SSH and tang unlock, and fail the build
 # without them.
@@ -375,7 +448,14 @@ RUN set -eu; \
 
 # The base image's own OSTree copy of its files, which still holds everything removed above.
 # A flattened image does not use it; Fedora's rechunker drops it the same way.
-RUN rm -rf /sysroot/ostree && bootc container lint
+# Then man pages, package documentation and translations: nobody reads them on a server with no
+# shell, and halOS and its console speak English (about 180 MB, image-slimming report). Licences stay
+# in /usr/share/licenses; English and locale.alias stay in /usr/share/locale.
+RUN rm -rf /sysroot/ostree && \
+    rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/* && \
+    find /usr/share/locale -mindepth 1 -maxdepth 1 -type d ! -name 'en' ! -name 'en_*' ! -name 'en@*' -exec rm -rf {} + && \
+    [ -s /usr/share/licenses/halos-flash/LICENSE ] && [ -s /usr/share/licenses/halogen/LICENSE.md ] && \
+    bootc container lint
 
 # One layer, so the files removed above are not shipped in the base image's layers
 # underneath. This keeps the installer ISO small. Labels and start-up as in the base image.

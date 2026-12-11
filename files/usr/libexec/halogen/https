@@ -1,40 +1,34 @@
 #!/bin/bash
-# HTTPS for halOS's front door (halos-proxy.service, Caddy on 8731, 8732 and 8730). Root only.
+# HTTPS for halOS's front door (halos-proxy.service, Caddy on 8731 and 8730). Root only.
 #
 #   https mode                 off, self-signed, custom or letsencrypt (from /etc/halos/https.env)
-#   https names                the names and addresses halOS's own authority covers (self-signed,
-#                              and with letsencrypt the local ones beside the public names)
-#   https env                  halos-proxy's ExecStartPre=+: writes /run/halos-https/proxy.env (which
-#                              Caddyfile, which sites; root's folder, as systemd reads it as root)
-#                              and, for custom, copies the certificate and key into
-#                              $RUNTIME_DIRECTORY for Caddy's own user
+#   https names                the names and addresses halOS's own authority covers
+#   https env                  halos-proxy's ExecStartPre=+: writes /run/halos-https/proxy.env and,
+#                              for custom, copies the certificate and key for Caddy's own user
 #   https set <mode> [<name>...] writes /etc/halos/https.env
 #   https set letsencrypt <provider> [--email <address>] [--staging] <name>...
 #                              Let's Encrypt through the DNS provider's API (DNS-01), for public
-#                              names; the provider's credentials must be in place first (dns-*)
-#   https dns-stage <provider> reads the provider's credentials as field=value lines on stdin, never
-#                              as arguments (sudo, shell history), into /etc/halos/https/dns/.pending/
+#                              names; the credentials must be in place first (dns-*)
+#   https dns-stage <provider> reads the credentials as field=value lines on stdin, never as
+#                              arguments (sudo, shell history), into /etc/halos/https/dns/.pending/
 #   https dns-commit | dns-discard | dns-restore
 #                              as commit, discard and restore, for the DNS credentials
 #   https dns-forget-prev | dns-forget
 #                              removes the replaced credentials, or all of them (not in letsencrypt)
 #   https stage <cert> <key>   reads a certificate (chain) and key once, checks the copies, and
 #                              keeps them in /etc/halos/https/.pending/ until commit or discard
-#   https commit | discard     puts the staged pair in place (the previous one kept as .prev) or drops it
-#   https restore              puts the previous pair back (halosctl, when Caddy won't start)
-#   https ca                   the self-signed authority's root certificate (PEM), to trust it
-#   https describe             one line per fact, for halosctl and the selftest
+#   https commit | discard     puts the staged pair in place (keeping .prev) or drops it
+#   https restore              puts the previous pair back (when Caddy won't start)
+#   https ca                   the self-signed authority's root certificate (PEM)
+#   https describe             one line per fact, for halos and the selftest
 #   https public               the Let's Encrypt names (nothing in other modes)
-#   https refresh              halos-https-refresh.timer, every minute: in self-signed (and
-#                              letsencrypt) mode,
-#                              restarts Caddy when this machine has an address its certificates
-#                              don't cover yet (Caddy may start before DHCP or Tailscale, and
-#                              addresses change); otherwise does nothing
+#   https refresh              every minute: restarts Caddy when an address isn't covered yet
+#                              (self-signed and letsencrypt); otherwise does nothing
 #
-# /etc/halos/https.env is read as data, never sourced; a mode it doesn't know stops Caddy's start
-# rather than fall back to plain HTTP. Caddy's own state (the self-signed authority) belongs to its
-# dynamic user: root reads the authority's certificate only as a regular file inside that state,
-# with a time and size limit, and passes on only what openssl re-encodes as a certificate.
+# /etc/halos/https.env is read as data, never sourced; an unknown mode stops Caddy's start rather
+# than fall back to plain HTTP. Root reads the authority's certificate from Caddy's dynamic user's
+# state only as a regular file, with time and size limits, and passes on only what openssl
+# re-encodes.
 set -euo pipefail
 set -f   # no file-name globbing: names come from a file and from hostname
 LC_ALL=C
@@ -74,9 +68,8 @@ public_name() {
   [[ ! "$1" =~ ^[0-9.]+$ ]] || return 1
   case "${1,,}" in *.local|*.localhost|localhost.*|*.lan|*.home|*.internal|*.home.arpa) return 1 ;; esac
 }
-# A credential's value: one printable word, in the shape its provider uses. Checked when staged and
-# again at every start: caddy-dns/cloudflare refuses any other token shape and prints the token in
-# its refusal (journal), so no other shape may reach Caddy, even a hand-edited file.
+# A credential's value: one printable word in its provider's shape. Checked when staged and at every
+# start: caddy-dns/cloudflare prints a token of another shape in its refusal (journal).
 dns_value_ok() { # dns_value_ok <provider> <field> <value>; prints the reason when not
   [[ "$3" =~ ^[!-~]{1,512}$ ]] || { echo "the value for $2 must be one word of printable characters"; return 1; }
   case "$1/$2" in
@@ -94,8 +87,7 @@ valid_email() { [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0
 valid_name() {
   [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] || [[ "$1" =~ ^[0-9A-Fa-f:.]+$ && "$1" == *:* ]]
 }
-# This machine's addresses: global scope only, and not IPv6 privacy addresses, which change daily
-# and which no app is told to use.
+# Global addresses only, not IPv6 privacy addresses, which change daily and no app is told to use.
 addrs() {
   if command -v ip > /dev/null; then
     ip -o addr show scope global 2> /dev/null | grep -v -e ' temporary' -e ' deprecated' -e ' tentative' \
@@ -114,8 +106,7 @@ uncovered() {
     [[ "$sites" == *"https://$b:"* ]] || echo "$a"
   done < <(addrs; n="$(full_name)"; if [ -n "$n" ] && grep -qxF -- "$n" <<< "$(names)"; then echo "$n"; fi)
 }
-# This machine's full name when its host name has none: the host name plus DHCP's domain (the
-# endpoint helper), which halosctl and the login screen tell apps to use.
+# The host name plus DHCP's domain when the host name has none, which halos tells apps to use.
 full_name() { "${HALOS_ENDPOINT_HELPER:-/usr/libexec/halogen/endpoint}" fqdn 2> /dev/null || true; }
 names() {
   local h n seen=" " public=""
@@ -159,11 +150,10 @@ served() { # served NAME [openssl x509 options...]
 pem_cert() { openssl x509 -in "$1" -outform PEM 2> /dev/null; }
 pubkey_of_cert() { openssl x509 -in "$1" -noout -pubkey 2> /dev/null; }
 pubkey_of_key() { openssl pkey -in "$1" -pubout -passin pass: 2> /dev/null < /dev/null; }
-# The authority's certificate, into "$1". Caddy's state is its dynamic user's, under
-# /var/lib/private, which only root may enter. Root checks the file really lies inside that state,
-# then enters the state folder and reads it from there as Caddy's own user, by a relative path, so
-# a link Caddy swaps in after the check is followed only with Caddy's own rights. A time and size
-# limit stop a FIFO or an endless file, and only what openssl re-encodes as a certificate is passed on.
+# The authority's certificate, into "$1". Caddy's state is under /var/lib/private, which only root
+# may enter. Root checks the file lies inside that state, then reads it by a relative path as Caddy's
+# own user, so a link swapped in after the check is followed only with Caddy's rights. Time and size
+# limits stop a FIFO or an endless file; only what openssl re-encodes is passed on.
 read_ca() {
   local real uid gid
   real="$(realpath -e -- "$root_ca" 2> /dev/null)" || return 1
@@ -189,36 +179,32 @@ case "${1:-}" in
     tmp="$(mktemp "$run/.proxy.env.XXXXXX")"
     case "$(mode)" in
       invalid)
-        rm -f "$tmp"; die "HALOS_HTTPS in $conf is neither off, self-signed, custom nor letsencrypt: sudo halosctl https off, or self-signed" ;;
+        rm -f "$tmp"; die "HALOS_HTTPS in $conf is neither off, self-signed, custom nor letsencrypt: sudo halos https off, or self-signed" ;;
       letsencrypt)
         # Fail closed, as for custom: a missing provider, name or credential stops Caddy's start.
         p="$(value HALOS_ACME_DNS)"
-        fields="$(dns_fields "$p")" || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the DNS provider '$p' isn't one halOS knows: sudo halosctl https letsencrypt <provider> <name>..., or sudo halosctl https off"; }
+        fields="$(dns_fields "$p")" || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the DNS provider '$p' isn't one halOS knows: sudo halos https letsencrypt <provider> <name>..., or sudo halos https off"; }
         api="$(acme_sites 8731)"
-        [ -n "$api" ] || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but no public name is set: sudo halosctl https letsencrypt $p <name>..."; }
+        [ -n "$api" ] || { rm -f "$tmp"; die "HTTPS is set to letsencrypt, but no public name is set: sudo halos https letsencrypt $p <name>..."; }
         for f in $fields; do
           if [ ! -s "$dnsdir/$f" ] || [ -L "$dnsdir/$f" ]; then
-            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' is missing: sudo halosctl https letsencrypt $p <name>..., or sudo halosctl https off"
+            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' is missing: sudo halos https letsencrypt $p <name>..., or sudo halos https off"
           fi
-          # Never printed: only whether it has its provider's shape.
-          # What Caddy's {file.…} passes on: the whole file less one trailing newline. $(...) alone
-          # would drop them all, and the Cloudflare plugin prints a token with a newline left in.
+          # Never printed. What Caddy's {file.…} passes on: the file less one trailing newline ($(...) would
+          # drop them all, and the Cloudflare plugin prints a token with a newline left in).
           v="$(head -c 513 "$dnsdir/$f"; echo x)"; v="${v%x}"; v="${v%$'\n'}"
           if ! dns_value_ok "$p" "$f" "$v" > /dev/null; then
-            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' isn't in the shape $p uses: sudo halosctl https letsencrypt $p <name>... to give it again"
+            rm -f "$tmp"; die "HTTPS is set to letsencrypt, but the $p credential '$f' isn't in the shape $p uses: sudo halos https letsencrypt $p <name>... to give it again"
           fi
-          # Caddy gets it as a systemd credential (LoadCredential= in halos-proxy.service): systemd
-          # reads the folder again for Caddy's own start, after this check.
+          # Caddy gets it as a systemd credential, which systemd reads again for Caddy's start.
         done
         email="$(value HALOS_ACME_EMAIL)"
         if [ -n "$email" ] && ! valid_email "$email"; then rm -f "$tmp"; die "HALOS_ACME_EMAIL in $conf isn't an email address"; fi
         ca=$acme_prod; [ "$(value HALOS_ACME_STAGING)" = 1 ] && ca=$acme_staging
         { echo "HALOS_PROXY_CONFIG=$share/Caddyfile.letsencrypt"
           echo "HALOS_API_SITES=\"$(sites 8731)\""
-          echo "HALOS_DASH_SITES=\"$(sites 8732 v4)\""
           echo "HALOS_SEARCH_SITES=\"$(sites 8730 v4)\""
           echo "HALOS_ACME_API_SITES=\"$api\""
-          echo "HALOS_ACME_DASH_SITES=\"$(acme_sites 8732)\""
           echo "HALOS_ACME_SEARCH_SITES=\"$(acme_sites 8730)\""
           echo "HALOS_ACME_DNS=$p"
           echo "HALOS_ACME_CA=$ca"
@@ -230,13 +216,12 @@ case "${1:-}" in
         { echo "HALOS_PROXY_CONFIG=$share/Caddyfile.https"
           echo "HALOS_TLS=internal"
           echo "HALOS_API_SITES=\"$(sites 8731)\""
-          echo "HALOS_DASH_SITES=\"$(sites 8732 v4)\""
           echo "HALOS_SEARCH_SITES=\"$(sites 8730 v4)\""; } > "$tmp" ;;
       custom)
-        # Fail closed: without its certificate, Caddy doesn't start, rather than serve the key in clear.
+        # Fail closed: without its certificate Caddy doesn't start, rather than serve the key in clear.
         for f in cert.pem key.pem; do
           if [ ! -f "$certdir/$f" ] || [ -L "$certdir/$f" ]; then
-            rm -f "$tmp"; die "HTTPS is set to custom, but $certdir/$f is missing: sudo halosctl https custom <cert> <key>, or sudo halosctl https off"
+            rm -f "$tmp"; die "HTTPS is set to custom, but $certdir/$f is missing: sudo halos https custom <cert> <key>, or sudo halos https off"
           fi
           c="$(mktemp "$dir/.$f.XXXXXX")"
           cat "$certdir/$f" > "$c"
@@ -246,14 +231,13 @@ case "${1:-}" in
         { echo "HALOS_PROXY_CONFIG=$share/Caddyfile.https"
           echo "HALOS_TLS=custom"
           echo "HALOS_API_SITES=https://:8731"
-          echo "HALOS_DASH_SITES=https://:8732"
           echo "HALOS_SEARCH_SITES=https://:8730"; } > "$tmp" ;;
     esac
     chmod 0644 "$tmp"
     mv -fT "$tmp" "$run/proxy.env"
     ;;
   set)
-    # set --check ...: only checks what set would refuse (halosctl, before asking for any secret).
+    # set --check ...: only checks what set would refuse (halos, before asking for any secret).
     check=0; if [ "${2:-}" = --check ]; then check=1; shift; fi
     m="${2:-}"; shift 2 || true
     p="" email="" staging=0
@@ -291,7 +275,7 @@ case "${1:-}" in
     fi
     mkdir -p "$etc"; umask 022
     tmp="$(mktemp "$etc/.https.env.XXXXXX")"
-    { echo "# halOS HTTPS for 8731 and 8732: off, self-signed, custom or letsencrypt. Change with sudo halosctl https."
+    { echo "# halOS HTTPS for 8731 and 8730: off, self-signed, custom or letsencrypt. Change with sudo halos https."
       echo "HALOS_HTTPS=$m"
       echo "HALOS_HTTPS_NAMES=$*"
       if [ "$m" = letsencrypt ]; then
@@ -306,8 +290,8 @@ case "${1:-}" in
     pending="$certdir/.pending"
     mkdir -p "$certdir"; chmod 0700 "$certdir"; rm -rf "$pending"; mkdir -m 0700 "$pending"
     umask 077
-    # Each file read once, at most 1 MiB, then checked and re-encoded from that copy: what Caddy
-    # gets is only certificates and one key, never whatever else the file held.
+    # Each file is read once (1 MiB at most), then checked and re-encoded from that copy, so Caddy gets
+    # only certificates and one key.
     head -c 1048576 -- "$cert" > "$pending/in-cert" 2> /dev/null || { rm -rf "$pending"; die "can't read $cert"; }
     head -c 1048576 -- "$key" > "$pending/in-key" 2> /dev/null || { rm -rf "$pending"; die "can't read $key"; }
     fail() { rm -rf "$pending"; die "$1"; }
@@ -323,6 +307,8 @@ case "${1:-}" in
   commit)
     pending="$certdir/.pending"
     if [ ! -f "$pending/cert.pem" ] || [ ! -f "$pending/key.pem" ]; then die "nothing staged"; fi
+    # Runs to its end: a certificate moved in without its key would fail Caddy's next start.
+    trap '' INT TERM HUP
     for f in cert.pem key.pem; do
       if [ -f "$certdir/$f" ]; then cp -p "$certdir/$f" "$certdir/.prev-$f"; else rm -f "$certdir/.prev-$f"; fi
       mv -fT "$pending/$f" "$certdir/$f"
@@ -341,13 +327,12 @@ case "${1:-}" in
     mkdir -p "$dnsdir"; chmod 0700 "$certdir" "$dnsdir"; rm -rf "$pending"; mkdir -m 0700 "$pending"
     umask 077
     fail() { rm -rf "$pending"; die "$1"; }
-    # field=value, one per line, at most 4 KiB in all; values are one printable word (tokens, keys,
-    # a user name, an address), and never printed back.
+    # field=value lines, 4 KiB at most; each value one printable word, never printed back.
     i=0
     while IFS= read -r line || [ -n "$line" ]; do
       i=$((i + 1))
       [ -n "$line" ] || continue
-      # A line without field= (a token pasted alone) is never echoed back: it may be the secret.
+      # A line without field= (a token pasted alone) may be the secret, so it is never echoed.
       [[ "$line" == *=* && "${line%%=*}" =~ ^[a-z_]{1,32}$ ]] || fail "line $i isn't field=value (fields for $p: $fields)"
       f="${line%%=*}"; v="${line#*=}"
       [[ " $fields " == *" $f "* ]] || fail "$p has no credential field '$f' (it takes: $fields)"
@@ -361,6 +346,7 @@ case "${1:-}" in
   dns-commit)
     pending="$dnsdir/.pending"
     [ -s "$pending/provider" ] || die "no DNS credentials staged"
+    trap '' INT TERM HUP   # runs to its end: credentials split between two folders work for nobody
     rm -rf "$dnsdir/.prev"; mkdir -m 0700 "$dnsdir/.prev"
     set +f   # the folders' own files (root's), nothing from a setting
     for f in "$dnsdir"/*; do if [ -f "$f" ]; then mv -fT "$f" "$dnsdir/.prev/${f##*/}"; fi; done
@@ -371,9 +357,8 @@ case "${1:-}" in
   dns-discard) rm -rf "$dnsdir/.pending" ;;
   dns-forget-prev) rm -rf "$dnsdir/.prev" ;;   # once the new credentials work
   dns-forget)   # all saved DNS credentials, when Let's Encrypt isn't in use
-    [ "$(mode)" != letsencrypt ] || die "Let's Encrypt is in use: sudo halosctl https off (or self-signed) first"
-    # Emptied, not removed: halos-proxy loads this folder at every start, and systemd refuses
-    # the start without it (243/CREDENTIALS, seen in the VM test).
+    [ "$(mode)" != letsencrypt ] || die "Let's Encrypt is in use: sudo halos https off (or self-signed) first"
+    # Emptied, not removed: systemd refuses halos-proxy's start without this folder (243/CREDENTIALS).
     if [ -d "$dnsdir" ]; then find "$dnsdir" -mindepth 1 -delete; fi ;;
   dns-restore)
     [ -d "$dnsdir/.prev" ] || exit 0
@@ -385,7 +370,7 @@ case "${1:-}" in
     ;;
   ca)
     t="$(mktemp)"; trap 'rm -f "$t"' EXIT
-    read_ca "$t" || die "no self-signed authority yet, or it can't be read (sudo halosctl https self-signed makes one)"
+    read_ca "$t" || die "no self-signed authority yet, or it can't be read (sudo halos https self-signed makes one)"
     pem_cert "$t"
     ;;
   describe)

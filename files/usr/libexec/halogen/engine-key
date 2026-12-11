@@ -1,0 +1,17 @@
+#!/bin/bash
+# halos-engine.service's ExecStartPre (root, "+"): hands the collector Halogen's API key.
+# The key is read as halogen (setpriv), never by root, so a link planted there can't make root read
+# another file. Only the first key's printable characters go to the collector's runtime folder.
+set -euo pipefail
+configs="${HALOGEN_CONFIGS_DIR:-/srv/configs}"
+dir="${RUNTIME_DIRECTORY:?run by halos-engine.service}"
+uid="$(id -u halogen)"; gid="$(id -g halogen)"
+key="$(setpriv --reuid="$uid" --regid="$gid" --clear-groups -- head -c 1024 "$configs/api-key" 2> /dev/null \
+  | head -n 1 | cut -d, -f1 | tr -cd '[:graph:]')" || true
+[ -n "$key" ] || { echo "engine-key: no API key in $configs/api-key yet (made at first boot); trying again later" >&2; exit 1; }
+# The folder is the collector's: write a new file of our own and follow no link.
+umask 077
+tmp="$(mktemp "$dir/.api-key.XXXXXX")"
+printf '%s' "$key" > "$tmp"
+chown -h --reference="$dir" "$tmp"
+mv -fT "$tmp" "$dir/api-key"

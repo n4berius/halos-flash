@@ -1,0 +1,27 @@
+[Unit]
+Description=halOS daemon: carries out the console's changes, one at a time
+Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
+Requires=halosd.socket
+After=halosd.socket
+
+[Service]
+# Started by halosd.socket at the first connection; exits after 10 minutes with nothing to do.
+# It runs a fixed list of actions: halos's own commands with fixed arguments and --yes
+# (bootc, systemctl, firewalld, Halogen's user manager), and halogen.env edits as the halogen
+# user. Those need a full root, so the sandbox is light; the socket is root's alone.
+ExecStart=/usr/bin/halos daemon
+UMask=0077
+LimitCORE=0
+PrivateTmp=yes
+# What it can do without: kernel logs, realtime scheduling, other architectures' system calls,
+# socket kinds other than local, IP and netlink. Not here, since an action needs it: ProtectSystem (bootc,
+# /etc), NoNewPrivileges (SELinux domain changes), ProtectClock (its device list would stop
+# block devices), PrivateDevices, ProtectKernelModules, RestrictSUIDSGID (bootc deploys
+# images that carry setuid programs), ProtectHome (/root: bootc and skopeo keep state there).
+ProtectKernelLogs=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# switch and upgrade download a whole image; halosd stops an action after 45 minutes.
+TimeoutStopSec=60
+KillMode=control-group

@@ -16,13 +16,13 @@ sums="${HALOGEN_WEIGHTS_SUMS:-/usr/share/halogen/weights.sha256}"
 # shellcheck disable=SC1090
 . "$release"
 
-# On a new install, wait for first-boot setup (sudo halosctl setup), so the Hugging Face token
+# On a new install, wait for first-boot setup (sudo halos setup), so the Hugging Face token
 # and settings chosen there count. After the time limit, start with the defaults anyway.
 state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 pending="$state/setup-pending"
 setup_wait="${HALOGEN_SETUP_WAIT_S:-1800}"
 if [ -e "$pending" ]; then
-  echo "halogen-fetch: waiting for first-boot setup: sudo halosctl setup (or --skip). Without it, the download starts in $((setup_wait / 60)) minutes"
+  echo "halogen-fetch: waiting for first-boot setup: sudo halos setup (or --skip). Without it, the download starts in $((setup_wait / 60)) minutes"
   # Counted from now on the shell's own clock, not the marker's time: the wall clock can jump
   # at first boot when it is set from the network.
   waited_from=$SECONDS
@@ -36,6 +36,8 @@ if [ -e "$pending" ]; then
 fi
 flash_tool="${HALOGEN_FLASH_TOOL:-/usr/libexec/halogen/flash-checkpoint}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
+drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-/srv/configs/flash-drafter}"
+unchecked="$state/weights-unchecked"
 # The settings for the official checkpoint: what is fetched doesn't depend on which checkpoint
 # is chosen (the official vision tower stays, so going back downloads nothing).
 # (No choice now means auto, which goes by memory: an unreadable size means official.)
@@ -87,10 +89,108 @@ write_new() { rm -f -- "$1" && ( set -C; cat > "$1" ); }
 # Halogen's start refuses them: preflight).
 for f in npu decider LFM custom flash; do
   if [ -L "$models/$f" ]; then
-    echo "halogen-fetch: $models/$f is a link, not a folder: sudo systemctl restart halogen-prepare.service, then sudo halogenctl restart" >&2; exit 1
+    echo "halogen-fetch: $models/$f is a link, not a folder: sudo systemctl restart halogen-prepare.service, then sudo halos restart" >&2; exit 1
   fi
 done
 mkdir -p "$npu_dir" || exit 1
+
+# The official Flash files live in a folder of their own under flash, beside your own checkpoints
+# (flash/qwen3.8-flash-next: the checkpoint, its lookup table, its draft head, the vision tower and
+# the tokenizer, all of which Halogen reads beside the checkpoint). Before, they lay at the top of
+# /srv/models: they are moved once, a rename on the same volume, so nothing is downloaded or copied
+# again. The stamp and the check marker (in $state) name no path, so they stay as they are: a
+# machine whose files were checked needs no new check, and one with a check still owed gets it here.
+official_dir="$models/flash/qwen3.8-flash-next"
+official_names=(qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn qwen38-flash-next-vision.hgn tokenizer)
+declare -A keep_names=([.cache]=1)
+for f in "${official_names[@]}"; do keep_names["$f"]=1; done
+if [ -L "$official_dir" ]; then
+  rm -f -- "$official_dir" || exit 1; echo "halogen-fetch: removed a link at $official_dir"
+fi
+[ -d "$models/flash" ] || mkdir -m 0750 "$models/flash" || exit 1
+# Before this release qwen3.8-flash-next was a name your own checkpoint could have (flash pull
+# names a folder after its repository). Until the marker says the folder is halOS's, one with
+# halos.info is yours: it is renamed aside, kept whole, and your choice follows it.
+managed="$state/flash-official"
+at_top=0
+for f in "${official_names[@]}"; do if [ -e "$models/$f" ] && [ ! -L "$models/$f" ]; then at_top=1; fi; done
+if [ -d "$official_dir" ] && { [ ! -e "$managed" ] || [ "$at_top" = 1 ]; } &&
+   { [ -e "$official_dir/halos.info" ] || [ -L "$official_dir/halos.info" ]; }; then
+  n=1; aside="$official_dir-own"
+  while [ -e "$aside" ] || [ -L "$aside" ]; do n=$((n + 1)); aside="$official_dir-own$n"; done
+  mv -T -n -- "$official_dir" "$aside" || exit 1
+  [ ! -e "$official_dir" ] || { echo "halogen-fetch: couldn't rename $official_dir aside" >&2; exit 1; }
+  new="${aside##*/}"
+  echo "halogen-fetch: your checkpoint in $official_dir is now $new (that name is the official files' folder now); sudo halos flash use $new serves it"
+  if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -cd 'A-Za-z0-9._-')" = qwen3.8-flash-next ]; then
+    if printf '%s\n' "$new" | ( umask 027; write_new "$flash_choice.new" ) && mv -T -f -- "$flash_choice.new" "$flash_choice"; then
+      echo "halogen-fetch: your choice of checkpoint now names $new"
+    else
+      rm -f -- "$flash_choice.new"
+      echo "halogen-fetch: couldn't save $new as your choice; until you run sudo halos flash use $new, Halogen serves the official checkpoint" >&2
+    fi
+  fi
+  # Its draft head line (name=value) follows it too, under flash-checkpoint's lock for that list.
+  if grep -q '^qwen3\.8-flash-next=' "$drafter_choice" 2>/dev/null; then
+    if ! ( flock -w 30 7 || exit 1
+           list="$(grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' -- "$drafter_choice" | N="$new" awk -F= '$1 == "qwen3.8-flash-next" { $1 = ENVIRON["N"] } $1 != "" { print $1 "=" $2 }' | sort -u)"
+           printf '%s\n' "$list" | ( umask 027; write_new "$drafter_choice.new" ) && mv -T -f -- "$drafter_choice.new" "$drafter_choice"
+         ) 7>> "$state/flash-drafter.lock"; then
+      rm -f -- "$drafter_choice.new"
+      echo "halogen-fetch: couldn't move its draft head choice; set it again: sudo halos flash drafter $new <choice>" >&2
+    fi
+  fi
+elif [ -d "$official_dir" ] && [ ! -e "$managed" ]; then
+  # A folder of unknown origin: every file in it is hashed before it is served (the check below).
+  : | write_new "$unchecked" || exit 1
+fi
+[ -d "$official_dir" ] || mkdir -m 0750 "$official_dir" || exit 1
+[ -e "$managed" ] || : | write_new "$managed" || exit 1
+moved=0
+for f in "${official_names[@]}"; do
+  old="$models/$f"
+  if [ -L "$old" ]; then
+    rm -f -- "$old" || exit 1; echo "halogen-fetch: removed a link at $old"; continue
+  fi
+  [ -e "$old" ] || continue
+  # A link at the new name is nobody's file: it goes (the fetch would remove it anyway), and the
+  # real file is moved in.
+  if [ -L "$official_dir/$f" ]; then rm -f -- "$official_dir/$f" || exit 1; fi
+  if [ -e "$official_dir/$f" ]; then
+    echo "halogen-fetch: $old is still there, but Halogen now uses $official_dir/$f. To free its space: sudo runuser -u halogen -- rm -r -- $old" >&2
+    continue
+  fi
+  mv -T -n -- "$old" "$official_dir/$f" || exit 1
+  moved=1
+  echo "halogen-fetch: moved $old to $official_dir/$f"
+done
+# On one volume the move is a rename, and the files are the ones checked before. With flash on a
+# disk of its own, mv copies: a copy cut short would look complete, so everything is checked once.
+if [ "$moved" = 1 ] && [ "$(stat -c %d "$models")" != "$(stat -c %d "$official_dir")" ]; then
+  : | write_new "$state/weights-unchecked" || exit 1
+fi
+# hf's download records of those files (the selftest's weights line reads the commit there) go
+# with them, each one whose name isn't there yet; the rest of that folder held only the official
+# files' records.
+if [ -d "$models/.cache" ] && [ ! -L "$models/.cache" ]; then
+  old_meta="$models/.cache/huggingface/download" new_meta="$official_dir/.cache/huggingface/download"
+  if [ -d "$old_meta" ] && [ ! -L "$models/.cache/huggingface" ] && [ ! -L "$old_meta" ] &&
+     [ ! -L "$official_dir/.cache" ] && [ ! -L "$official_dir/.cache/huggingface" ] && [ ! -L "$new_meta" ]; then
+    mkdir -p -- "$new_meta" || exit 1
+    for f in "${official_names[@]}"; do
+      if [ -f "$old_meta/$f.metadata" ] && [ ! -L "$old_meta/$f.metadata" ] && [ ! -e "$new_meta/$f.metadata" ] && [ ! -L "$new_meta/$f.metadata" ]; then
+        mv -T -n -- "$old_meta/$f.metadata" "$new_meta/$f.metadata" || exit 1
+      fi
+    done
+  fi
+  # Only once no official file is left at the top (a copy named above keeps its record).
+  left=0
+  for f in "${official_names[@]}"; do if [ -e "$models/$f" ]; then left=1; fi; done
+  if [ "$left" = 0 ]; then
+    chmod -R u+rwX -- "$models/.cache" || exit 1
+    rm -rf -- "$models/.cache" || exit 1
+  fi
+fi
 
 # Before 0.19, NPU models were kept per Halogen version (npu/0.18.23/<model>). Move them into
 # the one folder, the current version's first. The fetch below checks every file against this
@@ -118,7 +218,7 @@ done
 
 # Your own Flash checkpoint was checked by the Halogen it was pulled with. After a Halogen
 # update, check it again with this one before it is served; if it fails, render-config serves
-# the official checkpoint and halogenctl status says why.
+# the official checkpoint and halos status says why.
 choice="$(head -n 1 "$flash_choice" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
 # No choice (or flash use auto) with less memory than the Flash model needs: render-config
 # serves Qwen3.8-27B (the same rule and name as there), so it is pulled here when it isn't
@@ -131,7 +231,7 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
   if [ "${mem_gib:-0}" -gt 0 ] && [ "$mem_gib" -lt 100 ]; then
     small=1; choice=qwen3.8-27b
     if [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
-      echo "halogen-fetch: the OS sees $mem_gib GiB, less than the 100 GiB the Flash model needs, so Halogen serves Qwen3.8-27B; downloading it (sudo halogenctl flash use official chooses Flash)"
+      echo "halogen-fetch: the OS sees $mem_gib GiB, less than the 100 GiB the Flash model needs, so Halogen serves Qwen3.8-27B; downloading it (sudo halos flash use official chooses Flash)"
       "$flash_tool" pull 27b ||
         echo "halogen-fetch: Qwen3.8-27B didn't download (above), so Halogen serves the official checkpoint this time; the next start tries again" >&2
     fi
@@ -148,7 +248,7 @@ case "$choice" in official|[!A-Za-z0-9]*) ;; *)
       # render-config still serves it on the older check: say so, rather than suggest it was checked.
       echo "halogen-fetch: another command is working on $choice, so this time Halogen serves it as checked by Halogen ${checked_with:-of an earlier release}, not $HALOGEN_VERSION; it is checked again at the next start" >&2
     elif [ "$vrc" != 0 ]; then
-      echo "halogen-fetch: $choice failed the check, so Halogen serves the official checkpoint. Check it again: sudo halogenctl flash verify $choice" >&2
+      echo "halogen-fetch: $choice failed the check, so Halogen serves the official checkpoint. Check it again: sudo halos flash verify $choice" >&2
     fi
   fi ;;
 esac
@@ -161,24 +261,23 @@ esac
 official=(qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn)
 [ -z "$vision" ] || official+=(qwen38-flash-next-vision.hgn)
 # Every .hgn name counts (a vision tower kept while it is off too), and what is in tokenizer/.
-for f in qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn qwen38-flash-next-drafter-r2.hgn qwen38-flash-next-vision.hgn tokenizer; do
-  if [ -L "$models/$f" ]; then
-    rm -f -- "$models/$f" || exit 1; echo "halogen-fetch: removed a link at $models/$f"
+for f in "${official_names[@]}"; do
+  if [ -L "$official_dir/$f" ]; then
+    rm -f -- "$official_dir/$f" || exit 1; echo "halogen-fetch: removed a link at $official_dir/$f"
   fi
 done
 # What stood there is then missing: tokenizer.json goes too, so this fetch downloads the
 # tokenizer again (and checks it).
-if [ -d "$models/tokenizer" ]; then
+if [ -d "$official_dir/tokenizer" ]; then
   while IFS= read -r -d '' p; do
-    rm -f -- "$p" "$models/tokenizer/tokenizer.json" || exit 1
+    rm -f -- "$p" "$official_dir/tokenizer/tokenizer.json" || exit 1
     echo "halogen-fetch: removed ${p#"$models"/}, a link or not a plain file"
-  done < <(find "$models/tokenizer" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print0 2>/dev/null)
+  done < <(find "$official_dir/tokenizer" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print0 2>/dev/null)
 fi
 # A marker that the official files are still to be checked: set before a download that can write
 # them, and when this machine has no stamp yet (an install from before the check, or one whose
 # stamp is gone); removed only once every file matched. A fetch cut short leaves it, so the
 # next one checks, whichever way it ended.
-unchecked="$state/weights-unchecked"
 [ -e "$stamp" ] || : | write_new "$unchecked" || exit 1
 # Something only files and folders stand in, every folder readable (find stops at one it
 # can't read, and a link behind it would go unseen); 1 when not, or when find fails.
@@ -190,12 +289,13 @@ plain_tree() {
 }
 official_there() {
   local f
-  [ ! -L "$models/tokenizer" ] || return 1
-  [ ! -L "$models/qwen38-flash-next-vision.hgn" ] || return 1
+  [ ! -L "$official_dir" ] || return 1
+  [ ! -L "$official_dir/tokenizer" ] || return 1
+  [ ! -L "$official_dir/qwen38-flash-next-vision.hgn" ] || return 1
   for f in "${official[@]}" tokenizer/tokenizer.json; do
-    if [ ! -f "$models/$f" ] || [ -L "$models/$f" ]; then return 1; fi
+    if [ ! -f "$official_dir/$f" ] || [ -L "$official_dir/$f" ]; then return 1; fi
   done
-  plain_tree "$models/tokenizer"
+  plain_tree "$official_dir/tokenizer"
 }
 # The NPU folder is cleaned after each download (below). A marker says that is still owed: set
 # before the download, removed once the cleanup is done; a fetch cut short in between leaves it,
@@ -209,17 +309,17 @@ npu_clean() { [ ! -e "$npu_unclean" ] && { [ ! -d "$npu_dir" ] || plain_tree "$n
 skip_flash=0
 if [ "$small" = 1 ] && ! official_there; then
   skip_flash=1; needed_gib="${HALOGEN_MODELS_NEEDED_SMALL_GIB:-20}"
-  echo "halogen-fetch: not downloading the Flash model (about 118 GB), which this machine's memory can't run. To download and serve it anyway: sudo halogenctl flash use official"
+  echo "halogen-fetch: not downloading the Flash model (about 118 GB), which this machine's memory can't run. To download and serve it anyway: sudo halos flash use official"
   # Then there is nothing else to serve: Halogen isn't started on files that aren't there.
   if [ "$(sed -n 's/^verified=//p' "$models/flash/qwen3.8-27b/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
-    echo "halogen-fetch: Qwen3.8-27B isn't ready (above), and the Flash model isn't downloaded, so Halogen can't start. Try again: sudo halogenctl restart" >&2
+    echo "halogen-fetch: Qwen3.8-27B isn't ready (above), and the Flash model isn't downloaded, so Halogen can't start. Try again: sudo halos restart" >&2
     exit 1
   fi
   # render-config checks more than that line (the checkpoint file, links): whatever made it fall
   # back would serve official files this fetch neither downloaded nor checked.
   served="$("$render" --show 2> /dev/null | sed -n 's/^HALOGEN_CHECKPOINT=//p' | tail -n 1)"
   if [[ "$served" != /models/flash/qwen3.8-27b/* ]]; then
-    echo "halogen-fetch: Halogen wouldn't serve Qwen3.8-27B ($("$render" --show 2>&1 > /dev/null | grep -m 1 'official one' | tr -cd '[:print:]')), and the Flash model isn't downloaded, so it can't start. See: sudo halogenctl flash list" >&2
+    echo "halogen-fetch: Halogen wouldn't serve Qwen3.8-27B ($("$render" --show 2>&1 > /dev/null | grep -m 1 'official one' | tr -cd '[:print:]')), and the Flash model isn't downloaded, so it can't start. See: sudo halos flash list" >&2
     exit 1
   fi
 fi
@@ -235,8 +335,14 @@ if [ "$(cat "$stamp" 2>/dev/null)" = "$want" ] && [ -e "$bases_note" ] && npu_cl
   exit 0
 fi
 
-# Your own Flash checkpoints don't count as room for this release's models.
-have_gib="$(du -s --block-size=1G --exclude="$models/flash" --exclude="$models/.prompt-cache" "$models" 2>/dev/null | cut -f1)"
+# Your own Flash checkpoints don't count as room for this release's models; the official folder does.
+models_gib() {
+  local a b
+  a="$(du -s --block-size=1G --exclude="$models/flash" --exclude="$models/.prompt-cache" "$models" 2>/dev/null | cut -f1)"
+  b="$(du -s --block-size=1G "$official_dir" 2>/dev/null | cut -f1)"
+  echo "$((${a:-0} + ${b:-0}))"
+}
+have_gib="$(models_gib)"
 free_gib="$(df --output=avail --block-size=1G "$models" | tail -n 1 | tr -d ' ')"
 if [ "$((${free_gib:-0} + ${have_gib:-0}))" -lt "$needed_gib" ]; then
   echo "halogen-fetch: ${free_gib:-0} GiB free in $models; the models need about $needed_gib GiB" >&2
@@ -248,7 +354,7 @@ fi
 if [ "$progress_s" -gt 0 ]; then
   while sleep "$progress_s" > /dev/null 2>&1; do
     # Your own checkpoints count in this too, so past the estimate it reports only the size.
-    now_gib="$(du -s --block-size=1G --exclude="$models/flash" --exclude="$models/.prompt-cache" "$models" 2>/dev/null | cut -f1)"
+    now_gib="$(models_gib)"
     if [ "${now_gib:-0}" -lt "$needed_gib" ]; then
       echo "halogen-fetch: ${now_gib:-0} GiB of about $needed_gib GiB downloaded"
     else
@@ -259,14 +365,14 @@ if [ "$progress_s" -gt 0 ]; then
   trap 'kill "$reporter" 2>/dev/null' EXIT
 fi
 
-# An optional Hugging Face token (halogenctl hf-token) gives faster, less limited downloads.
+# An optional Hugging Face token (halos hf-token) gives faster, less limited downloads.
 # It reaches the downloader as a read-only file, so it never shows in process lists.
 token_args=()
 if [ -s "$hf_token" ]; then
   token_args=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token)
   echo "halogen-fetch: using your Hugging Face token"
 else
-  echo "halogen-fetch: no Hugging Face token; downloads are anonymous. Add one with: sudo halogenctl hf-token"
+  echo "halogen-fetch: no Hugging Face token; downloads are anonymous. Add one with: sudo halos hf-token"
 fi
 
 
@@ -281,14 +387,15 @@ own_bases=""
 # prepare does at boot). A link in its place is refused: the tmpfs would land on whatever it points
 # to, and Halogen's start refuses it anyway (preflight).
 if [ -L "$models/.prompt-cache" ]; then
-  echo "$models/.prompt-cache is a link, not a folder. Remove it, then start again: sudo halogenctl restart" >&2; exit 1
+  echo "$models/.prompt-cache is a link, not a folder. Remove it, then start again: sudo halos restart" >&2; exit 1
 fi
 [ -d "$models/.prompt-cache" ] || mkdir -m 0700 "$models/.prompt-cache" || exit 1
 hide_cache=(--tmpfs "/models/.prompt-cache:ro,size=4k,notmpcopyup")
-# In the download container (network, the token, /models writable) each of those folders is a
-# mount of its own: a mount point can't be renamed, removed or replaced from inside, so the
-# container can't swap one for a link before Halogen's next start. Only npu is written by the
-# download; the others are read-only there.
+# In the download container (network, the token) /models is read-only, and each of those folders
+# is a mount of its own: a mount point can't be renamed, removed or replaced from inside, so the
+# container can't swap one for a link before Halogen's next start. Only npu, and the official
+# Flash folder when something in it is missing, are written by the download; the others are
+# read-only there.
 pin=()
 [ ! -d "$models/npu" ] || [ -L "$models/npu" ] || pin+=(-v "$models/npu:/models/npu")
 for f in decider LFM custom flash; do [ ! -d "$models/$f" ] || [ -L "$models/$f" ] || pin+=(-v "$models/$f:/models/$f:ro"); done
@@ -303,7 +410,7 @@ if [ -n "$need_probe" ]; then
   case "$?" in
     0) ;;
     3) echo "halogen-fetch: the configured models cannot be fetched; fix /srv/configs/halogen.env" >&2; exit 1 ;;
-    *) echo "halogen-fetch: could not check your own NPU checkpoints. Try again with: sudo halogenctl restart" >&2; exit 1 ;;
+    *) echo "halogen-fetch: could not check your own NPU checkpoints. Try again with: sudo halos restart" >&2; exit 1 ;;
   esac
   # The probe read untrusted checkpoints, so its answers are checked here, outside it: only
   # "path=model" lines, with a plain model name, reach the download container.
@@ -312,17 +419,19 @@ if [ -n "$need_probe" ]; then
     exit 1
   fi
 fi
-# Kept for halogenctl model list, which says which NPU model each of your checkpoints runs on.
+# Kept for halos model list, which says which NPU model each of your checkpoints runs on.
 # Only a note: nothing reads it to decide what to fetch or serve.
 if printf '%s\n' "$own_bases" | write_new "$bases_note.new"; then mv -f "$bases_note.new" "$bases_note" || true; fi
 
-# When they are all there, the download only adds NPU programs: the top of /models is then
-# read-only to it, and only npu (its own mount) is writable. Otherwise it downloads the missing
-# official files, and writes them where it likes: each is checked against the hashes this
-# release carries (weights.sha256) once it is done.
-top=":ro"; skip_env=()
+# When they are all there, the download only adds NPU programs: the official folder is then
+# read-only to it, like the rest of /models, and only npu (its own mount) is writable. Otherwise
+# it downloads the missing official files into their folder (its own writable mount, so the
+# folder itself can't be swapped), and writes them there as it likes: each is checked against
+# the hashes this release carries (weights.sha256) once it is done.
+off_mount=":ro"; skip_env=()
 if [ "$skip_flash" = 1 ]; then skip_env=(-e SKIP_FLASH=1)
-elif ! official_there; then top=""; : | write_new "$unchecked" || exit 1; fi
+elif ! official_there; then off_mount=""; : | write_new "$unchecked" || exit 1; fi
+pin+=(-v "$official_dir:/models/flash/qwen3.8-flash-next$off_mount")
 : | write_new "$npu_unclean" || exit 1
 
 wait_s=15
@@ -334,7 +443,7 @@ while :; do
     -e HF_HOME=/tmp/hf -e HF_HUB_OFFLINE=0 -e HF_HUB_DISABLE_TELEMETRY=1 -e HF_HUB_DISABLE_PROGRESS_BARS=1 \
     -e "WEIGHTS_REPO=$HALOGEN_WEIGHTS_REPO" -e "WEIGHTS_REVISION=$HALOGEN_WEIGHTS_REVISION" \
     -e "NPU_MODELS=$npu_models" -e "OWN_BASES=$own_bases" -e "VISION=$vision" "${skip_env[@]}" "${token_args[@]}" \
-    -v "$models:/models$top" "${hide_cache[@]}" "${pin[@]}" -v "$helper:/fetch.sh:ro" \
+    -v "$models:/models:ro" "${hide_cache[@]}" "${pin[@]}" -v "$helper:/fetch.sh:ro" \
     "$HALOGEN_IMAGE" /fetch.sh
   rc=$?
   case "$rc" in
@@ -393,27 +502,27 @@ if [ -e "$unchecked" ] && [ "$skip_flash" = 0 ]; then
   # The download could also make the folders read-only to keep a link it planted (a failed rm
   # would then leave it, and what follows would go through it): they are opened up first, and
   # any removal that fails stops the fetch. chmod -R doesn't follow links.
-  chmod u+rwx -- "$models" || exit 1
-  if [ -L "$models/tokenizer" ]; then rm -f -- "$models/tokenizer" || exit 1; bad=" tokenizer"; fi
-  [ ! -L "$models/tokenizer" ] || exit 1
-  if [ -d "$models/tokenizer" ]; then chmod -R u+rwX -- "$models/tokenizer" || exit 1; fi
+  chmod -R u+rwX -- "$official_dir" || exit 1
+  if [ -L "$official_dir/tokenizer" ]; then rm -f -- "$official_dir/tokenizer" || exit 1; bad=" tokenizer"; fi
+  [ ! -L "$official_dir/tokenizer" ] || exit 1
   # The vision tower too when it is kept but not wanted now: turned on later, it would be there
   # and never checked.
   # So is 0.20.6's draft head when kept: a rollback to 0.20.6 reads it.
   check=("${official[@]}")
-  if [ -z "$vision" ] && { [ -e "$models/qwen38-flash-next-vision.hgn" ] || [ -L "$models/qwen38-flash-next-vision.hgn" ]; }; then
+  if [ -z "$vision" ] && { [ -e "$official_dir/qwen38-flash-next-vision.hgn" ] || [ -L "$official_dir/qwen38-flash-next-vision.hgn" ]; }; then
     check+=(qwen38-flash-next-vision.hgn)
   fi
-  if [ -e "$models/qwen38-flash-next-drafter-r2.hgn" ] || [ -L "$models/qwen38-flash-next-drafter-r2.hgn" ]; then
+  if [ -e "$official_dir/qwen38-flash-next-drafter-r2.hgn" ] || [ -L "$official_dir/qwen38-flash-next-drafter-r2.hgn" ]; then
     check+=(qwen38-flash-next-drafter-r2.hgn)
   fi
   for f in "${check[@]}" $(sed -n 's#^[0-9a-f]\{64\}  \(tokenizer/[A-Za-z0-9._-]*\)$#\1#p' "$sums"); do
     want_sum="$(awk -v f="$f" '$2 == f { print $1; exit }' "$sums")"
     if [ -z "$want_sum" ]; then echo "halogen-fetch: $sums has no hash for $f" >&2; exit 1; fi
-    if [ -L "$models/$f" ] || [ ! -f "$models/$f" ] || [ "$(sha256sum < "$models/$f" | cut -d' ' -f1)" != "$want_sum" ]; then
-      rm -f -- "$models/$f" || exit 1
+    if [ -L "$official_dir/$f" ] || [ ! -f "$official_dir/$f" ] || [ "$(sha256sum < "$official_dir/$f" | cut -d' ' -f1)" != "$want_sum" ]; then
+      # A folder standing at a file's name goes too, or the next download would fail on it forever.
+      rm -rf -- "${official_dir:?}/$f" || exit 1
       case "$f" in
-        tokenizer/*) rm -f -- "$models/tokenizer/tokenizer.json" || exit 1; bad="$bad $f" ;;
+        tokenizer/*) rm -f -- "$official_dir/tokenizer/tokenizer.json" || exit 1; bad="$bad $f" ;;
         # 0.20.6's draft head is only kept for a rollback: this release doesn't read it, so it
         # goes without failing the start (a rollback to 0.20.6 downloads it again).
         qwen38-flash-next-drafter-r2.hgn) echo "halogen-fetch: removed 0.20.6's draft head ($f), which didn't match; a rollback to 0.20.6 downloads it again" ;;
@@ -421,19 +530,34 @@ if [ -e "$unchecked" ] && [ "$skip_flash" = 0 ]; then
       esac
     fi
   done
+  # Anything else beside them isn't official either: Halogen reads more than the checkpoint from
+  # this folder (a quality sidecar <checkpoint>.overlay.hgn, adapters/), so it goes. hf's own
+  # .cache (its download records) stays, unless it is a link.
+  while IFS= read -r -d '' p; do
+    n="${p##*/}"
+    if [ -n "${keep_names["$n"]+x}" ] && { [ "$n" != .cache ] || [ ! -L "$p" ]; }; then continue; fi
+    rm -rf -- "$p" || exit 1; echo "halogen-fetch: removed flash/qwen3.8-flash-next/${n//[^[:print:]]/?}, which isn't one of the official files"
+  done < <(find "$official_dir" -mindepth 1 -maxdepth 1 -print0)
+  # Under hf's .cache only plain files and folders: the selftest reads a record there as halogen,
+  # and a link would hand it whatever halogen can read.
+  if [ -d "$official_dir/.cache" ]; then
+    while IFS= read -r -d '' p; do
+      rm -f -- "$p" || exit 1
+    done < <(find "$official_dir/.cache" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print0)
+  fi
   # Anything else in tokenizer/ isn't this release's (Halogen reads the folder whole): it goes.
   # Exact names: one holding a newline must not pass for a listed one.
   declare -A sum_names=()
   while read -r _ n; do sum_names["$n"]=1; done < <(awk '/^[0-9a-f]{64}  /{print}' "$sums")
-  for f in "$models"/tokenizer/* "$models"/tokenizer/.[!.]*; do
-    if [ ! -d "$models/tokenizer" ] || [ -L "$models/tokenizer" ]; then break; fi
-    [ -e "$f" ] || [ -L "$f" ] || continue
-    if [ -z "${sum_names["tokenizer/${f##*/}"]+x}" ] || [ -L "$f" ] || [ ! -f "$f" ]; then
-      rm -rf -- "$f" || exit 1; echo "halogen-fetch: removed tokenizer/${f##*/}, which isn't one of this release's files"
-    fi
-  done
+  if [ -d "$official_dir/tokenizer" ] && [ ! -L "$official_dir/tokenizer" ]; then
+    while IFS= read -r -d '' f; do
+      if [ -z "${sum_names["tokenizer/${f##*/}"]+x}" ] || [ -L "$f" ] || [ ! -f "$f" ]; then
+        rm -rf -- "$f" || exit 1; echo "halogen-fetch: removed tokenizer/${f##*/}, which isn't one of this release's files"
+      fi
+    done < <(find "$official_dir/tokenizer" -mindepth 1 -maxdepth 1 -print0)
+  fi
   if [ -n "$bad" ]; then
-    echo "halogen-fetch: these files didn't match this release's hashes and were removed:$bad. Download them again: sudo halogenctl restart" >&2
+    echo "halogen-fetch: these files didn't match this release's hashes and were removed:$bad. Download them again: sudo halos restart" >&2
     exit 1
   fi
   rm -f -- "$unchecked"
@@ -444,7 +568,8 @@ fi
 if [ "$skip_flash" = 0 ] && ! podman run --rm --pull=never --device /dev/kfd --device /dev/dri --group-add keep-groups \
     --ipc=host --ulimit memlock=-1:-1 -v "$models:/models:ro" "${hide_cache[@]}" \
     --network=none --cap-drop=all --security-opt no-new-privileges \
-    "$HALOGEN_IMAGE" verify /models/qwen38-flash-next-v2.hgn; then
+    -e HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn \
+    "$HALOGEN_IMAGE" verify /models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn; then
   echo "halogen-fetch: the checkpoint failed verification; remove it and restart" >&2
   exit 1
 fi

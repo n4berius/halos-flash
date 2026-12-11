@@ -28,7 +28,8 @@ first stable release, with first-boot setup (#43), the guided installer (#42), a
 - Disk unlock over SSH (#13, done in #93 and #94).
 - `halogenctl flash convert` (#97) and the tokenizer fix for checkpoints that have no
   vocabulary (#88).
-- The dashboard on port 8732, next to the API (#98, #99, #101, #103).
+- The dashboard on port 8732, next to the API (#98, #99, #101, #103). Replaced on `linux-next` by
+  halOS's own engine collector and the console.
 - HTTPS for the API and the dashboard (#102), with Caddy in front of both (#104): a self-signed
   certificate or your own (#105), Let's Encrypt through DNS-01 (#108), and the offer in
   `halosctl setup` on new installs (#145).
@@ -57,18 +58,28 @@ Simplified Technical English (#152).
    then without the server.
 5. Try `flash pull` of a GGUF on the test machine (#61): the conversion's time and memory while
    Halogen serves, and `flash check` of the result.
-6. Try web search on the test machine (#184): `halogenctl web-search bundled`, then Claude Code's
+6. Try web search on the test machine (#184): `halos web-search bundled`, then Claude Code's
    WebSearch through Halogen, SearXNG's page on port 8730, and `external` with a SearXNG on the
    network. Podman 6 reads Halogen's drop-in there for the first time. With #186: the search
    container's own user IDs, IPv6 off on its links, and `isolate=strict` on its network.
-7. Try the settings screen (`halogenctl settings`) on the test machine over SSH. Then extend it:
-   the `:fast` and `:qad` forms of own NPU checkpoints. (Pick lists and value checks for every
-   setting: #179.)
-8. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
-   with `halosctl npu off` and back.
+7. Try the settings screen (`halos settings`, now the console's Settings screen) on the test
+   machine over SSH, with a background download (Enter on a listed checkpoint, `halos pulls`).
+   Then extend it: the `:fast` and `:qad` forms of own NPU checkpoints.
+8. On the `linux-next` branch (#205): try the console on the test machine (the display on
+   tty1, Settings that apply through halosd), then a laptop over remote access (`halos remote`,
+   mTLS on port 8733), then the recovery boot and lockdown (`halos recovery`, `halos do lockdown
+   on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
+   SSH, only the console and an API. Also try the host settings (#244) and the first-boot setup
+   on the display (#245), and the installer that asks only which disk to erase and if it
+   encrypts it (TPM key at install, recovery passphrase at setup). Then accounts: add an admin
+   and a read-only account in Settings, invite a laptop for each, and check that removing an
+   account stops its laptop. Next on this branch: a metrics endpoint for Grafana over a read
+   account's certificate, saved console settings, SELinux for halOS's services, trusted boot.
+9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
+   with `sudo halos npu off` and back.
 
-Later: a first real `flash convert` on the test machine (time and quality). Then its GPU (HIP)
-build and the Qwen4 models.
+`flash convert` and bf16-to-hgn are gone (owner's choice, December 2026): GGUF builds still
+convert with Halogen's own tool through `flash pull`.
 
 ## Always
 

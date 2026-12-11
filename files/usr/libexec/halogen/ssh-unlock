@@ -1,30 +1,29 @@
 #!/bin/bash
-# Unlock the disk over SSH at boot (#13): the keys and the early-boot server's own host key live
-# on the EFI system partition, in /halos/ssh-unlock/, because every machine boots the same
-# initramfs from the image. The initramfs module 90halos-ssh-unlock reads them. Run by halosctl.
+# Unlock the disk over SSH at boot (#13). Every machine boots the same initramfs, so the keys and
+# the early-boot host key live on the EFI partition in /halos/ssh-unlock/, read by the module
+# 90halos-ssh-unlock. Run by halos ssh-unlock and setup.
 #   ssh-unlock fetch github|gitlab|codeberg <user>   that account's public keys, checked
 #   ssh-unlock check        public keys on stdin, checked (bad lines are named on stderr)
 #   ssh-unlock describe     public keys on stdin, one line each: type, size, fingerprint, comment
 #   ssh-unlock install      public keys on stdin become the ones allowed to unlock
 #   ssh-unlock remove       turn it off
-#   ssh-unlock install-choice   the installer's: HALOS_UNLOCK_CHOICE (both, tpm, ssh, none) kept for
-#                           halosctl setup, and the keys on stdin installed when there are any
+#   ssh-unlock install-choice   the installer's: keeps HALOS_UNLOCK_CHOICE for setup, installs
+#                           any keys on stdin
 #   ssh-unlock choice       the choice made at install, or nothing
-#   ssh-unlock record       keep the fingerprints of the keys and the host key on the encrypted disk
-#   ssh-unlock verify       0: the EFI partition still matches that record, 1: it doesn't, 2: no record
+#   ssh-unlock record       keep the keys' and host key's hashes on the encrypted disk
+#   ssh-unlock verify       0: the EFI partition matches that record, 1: it doesn't, 2: no record
 #   ssh-unlock status [--short]
-# The EFI partition is readable by anyone holding the disk, so it holds only public keys and the
-# early-boot host key, which is not the system's own.
+# Anyone holding the disk can read the EFI partition, so it holds only public keys and an early-boot
+# host key that is not the system's own.
 set -euo pipefail
-# Bytes, not characters: [[:print:]] is plain ASCII, so a key comment can't carry look-alike or
-# direction-changing characters onto root's terminal.
+# Bytes, not characters: a key comment can't carry look-alike or direction-changing characters onto
+# root's terminal.
 export LC_ALL=C
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 die() { echo "ssh-unlock: $*" >&2; exit 1; }
 
-# One public key per line, as GitHub, GitLab and Codeberg serve them: no options, a known type, a
-# size OpenSSH accepts. Prints the key (type, blob, and its comment cut to plain characters);
-# fails otherwise.
+# One public key per line: no options, a known type, a size OpenSSH accepts. Prints the key with
+# its comment cut to plain characters; fails otherwise.
 check_line() {
   local line="$1" bits key comment
   [[ "$line" =~ ^((ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa)\ [A-Za-z0-9+/]+={0,3})(\ (.*))?$ ]] || return 1
@@ -35,7 +34,7 @@ check_line() {
   if [ "${key%% *}" = ssh-rsa ] && [ "$bits" -lt 2048 ]; then return 1; fi
   printf '%s%s\n' "$key" "${comment:+ $comment}"
 }
-# What is shown on root's terminal: no control characters, even from a file someone changed.
+# What is shown on root's terminal: no control characters.
 clean() { tr -d '\000-\010\013-\037\177-\377'; }
 check() {
   local line n=0 seen=" " blob good=0
@@ -59,10 +58,10 @@ describe() {
 
 # The EFI partition, mounted read-write: where it is mounted already, or for this run in /run.
 esp=""; mounted_here=""; remounted=""
-# The EFI partition can be changed by anyone holding the disk; the record lives on the encrypted
-# root, so a swapped key or host key is noticed (security audit, #13).
+# Anyone holding the disk can change the EFI partition; the record on the encrypted root notices a
+# swapped key or host key.
 record="${HALOS_UNLOCK_RECORD:-/var/lib/halos/ssh-unlock.sums}"
-# The private host key is what boot serves (the .pub is never read there), so it is hashed too.
+# Boot serves the private host key, so it is hashed too.
 sums() { (cd "$esp/halos/ssh-unlock" && sha256sum authorized_keys ssh_host_ed25519_key ssh_host_ed25519_key.pub); }
 # 0: matches the record, 1: differs (or is gone), 2: no record.
 compare() {
@@ -79,8 +78,8 @@ find_esp() { # [ro]: only to read (status), so nothing is remounted or written
   local ro="${1:-}"
   if [ -n "${HALOS_ESP:-}" ]; then esp="$HALOS_ESP"; return; fi
   local p t rm m tr devs=() mnt=()
-  # The machine's own disks, as the initramfs looks (not a USB stick's EFI partition). lsblk
-  # gives a partition no transport, so the devices under it (-s) are asked too.
+  # The machine's own disks, as the initramfs looks (not a USB stick's). lsblk gives a partition no
+  # transport, so the devices under it (-s) are asked too.
   while read -r p t rm m; do
     if [ "$t" != "$esp_type" ] || [ "$rm" != 0 ]; then continue; fi
     tr="$(lsblk -rsno TRAN "$p" 2> /dev/null)" || continue   # can't tell: not taken
@@ -96,7 +95,7 @@ find_esp() { # [ro]: only to read (status), so nothing is remounted or written
   fi
   if [ -n "${mnt[$pick]}" ]; then
     esp="${mnt[$pick]}"
-    # Read-only mounts happen (bootupd mounts it only when it needs to); write anyway.
+    # It may be mounted read-only (bootupd mounts it only when needed); write anyway.
     if [ -z "$ro" ] && ! findmnt -rno OPTIONS "$esp" | tr , '\n' | grep -qx rw; then
       mount -o remount,rw "$esp" || die "can't write to $esp"
       remounted=1
@@ -130,8 +129,8 @@ case "$cmd" in
     keys="$(check)" || die "no usable public keys given"
     find_esp
     dir="$esp/halos/ssh-unlock"; mkdir -p "$dir"
-    # Changed since it was recorded: whoever changed it had the disk, and could have copied the
-    # private host key, so a new one is made (the known_hosts line changes with it).
+    # Changed since recorded: whoever changed it could have copied the private host key, so a new one
+    # is made.
     rc=0; [ ! -s "$dir/authorized_keys" ] || compare || rc=$?
     if [ "$rc" = 1 ]; then
       echo "The keys on the EFI partition changed since they were recorded, so the early-boot host key is replaced." >&2
@@ -147,7 +146,7 @@ case "$cmd" in
     # The EFI partition's mount options decide who can read the private host key.
     mode="$(stat -c %a "$dir/ssh_host_ed25519_key")"
     case "$mode" in 600|700|400|500) ;; *) echo "warning: $dir/ssh_host_ed25519_key is readable by other users (mode $mode); mount the EFI partition with umask=0077" >&2 ;; esac
-    # Each key may only answer the passphrase prompt (sshd's ForceCommand does the rest).
+    # Each key may only answer the passphrase prompt (sshd's ForceCommand).
     while IFS= read -r k; do printf 'restrict,pty %s\n' "$k"; done <<< "$keys" > "$dir/authorized_keys.new"
     mv -f "$dir/authorized_keys.new" "$dir/authorized_keys"
     sync -f "$dir/authorized_keys" 2> /dev/null || sync
@@ -171,11 +170,10 @@ case "$cmd" in
   record)
     find_esp ro
     [ -s "$esp/halos/ssh-unlock/authorized_keys" ] || die "unlocking over SSH isn't set up"
-    # Only a first record: one that no longer matches is evidence, never overwritten here
-    # (install, after sudo halosctl ssh-unlock on, records the new state itself).
+    # Only a first record: one that no longer matches is evidence, never overwritten here.
     rc=0; compare || rc=$?
     [ "$rc" != 0 ] || exit 0
-    [ "$rc" = 2 ] || [ -n "${HALOS_RECORD_REPLACE:-}" ] || die "the keys on the EFI partition differ from the record; set them up afresh with sudo halosctl ssh-unlock off, then on (that also makes a new host key)"
+    [ "$rc" = 2 ] || [ -n "${HALOS_RECORD_REPLACE:-}" ] || die "the keys on the EFI partition differ from the record; set them up afresh with sudo halos ssh-unlock off, then on (that also makes a new host key)"
     mkdir -p "$(dirname "$record")"
     umask 077
     sums > "$record.new" && mv -f "$record.new" "$record"
@@ -201,14 +199,14 @@ case "$cmd" in
     echo "on, $n key(s) may unlock:"
     sed 's/^restrict,pty //' "$dir/authorized_keys" | describe
     echo "Early-boot host key: $(ssh-keygen -l -f "$dir/ssh_host_ed25519_key.pub" | awk '{print $2}')"
-    if [ ! -s "$record" ]; then echo "Record: none on the encrypted disk yet (sudo halosctl ssh-unlock record)"
+    if [ ! -s "$record" ]; then echo "Record: none on the encrypted disk yet (sudo halos ssh-unlock record)"
     elif [ "$(sums 2> /dev/null)" = "$(cat "$record")" ]; then echo "Record: the keys and host key match the one on the encrypted disk"
     else echo "WARNING: the keys or host key on the EFI partition differ from the record on the encrypted disk."
       echo "Someone with the disk may have changed them, and could have copied the host key. Set them up"
-      echo "afresh: sudo halosctl ssh-unlock off, then on. That makes a new early-boot host key: replace its"
+      echo "afresh: sudo halos ssh-unlock off, then on. That makes a new early-boot host key: replace its"
       echo "known_hosts line on your computer."; fi
-    # Its own name in ssh (HostKeyAlias): the early-boot key is then trusted only for unlocking,
-    # never for the running system, and ssh's UpdateHostKeys doesn't remove it.
+    # Its own name (HostKeyAlias): the early-boot key is trusted only for unlocking, never for the
+    # running system, and ssh's UpdateHostKeys doesn't remove it.
     echo "ssh config entry (in ~/.ssh/config on your computer; HostName: how you reach this machine):"
     printf '  Host %s-unlock\n      HostName %s\n      User root\n      HostKeyAlias %s-unlock\n' "$host" "$host" "$host"
     echo "known_hosts line: $host-unlock $(cut -d' ' -f1,2 "$dir/ssh_host_ed25519_key.pub" | clean)"

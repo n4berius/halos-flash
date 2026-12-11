@@ -1,6 +1,6 @@
 #!/bin/bash
-# First-boot setup: halosctl setup, the marker prepare leaves on a new install, and the fetch
-# waiting for it. Fake runuser, lsblk, cryptsetup, halogen-enroll-tpm and halogenctl.
+# First-boot setup: halos setup, the marker prepare leaves on a new install, and the fetch
+# waiting for it. Fake runuser, lsblk, cryptsetup, halogen-enroll-tpm and halos's own other commands.
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
 set -euo pipefail
 # script(1) runs its command through $SHELL, else the user's login shell, which a service
@@ -21,7 +21,8 @@ mkdir -p "$work/home/owner/.ssh" "$work/sshd.d"; chmod 755 "$work/home/owner" "$
 f lsblk 'printf "%s\n" "${FAKE_LSBLK-/dev/nvme0n1p3 crypto_LUKS}"'
 f cryptsetup 'printf "Tokens:\n%s" "${FAKE_TOKENS:-}"'
 f halogen-enroll-tpm 'echo "enroll-tpm" >> "$FAKE/log"'
-f halogenctl 'echo "halogenctl $*" >> "$FAKE/log"'
+# halos itself for setup's steps: https runs the real command, the rest are logged.
+f halos-ctl 'case "$1" in https) exec "$HALOS_BIN" "$@" ;; esac; echo "halos $*" >> "$FAKE/log"'
 # Unlock over SSH (#13): off until installed; codeberg user alice has one key.
 f ssh-unlock 'case "$1" in
   status) if [ -s "$FAKE/installed" ]; then echo "on 1"; else echo off; fi ;;
@@ -33,7 +34,7 @@ f ssh-unlock 'case "$1" in
   install) cat > "$FAKE/installed"; echo "ssh-unlock install" >> "$FAKE/log" ;;
 esac'
 # HTTPS (#102): the helper keeps its mode in a file (FAKE_HTTPS before any switch), and setup's
-# switch runs halosctl's own https self-signed against it, with Caddy always answering.
+# switch runs halos's own https self-signed against it, with Caddy always answering.
 f https 'm="$(cat "$FAKE/mode" 2>/dev/null || echo "${FAKE_HTTPS:-off}")"
 case "$1" in
   mode) echo "$m" ;;
@@ -55,7 +56,9 @@ printf 'HALOGEN_VARIANT=no-npu\n' > "$work/release.env"
 export PATH="$work/bin:$PATH" HALOS_SSH_UNLOCK="$work/bin/ssh-unlock" HALOS_TANG_UNLOCK="$work/bin/tang-unlock" HALOS_HISTORY="$work/history" \
   HALOS_HTTPS_HELPER="$work/bin/https" HALOS_HTTPS_ETC="$work/etc" \
   SUDO_USER=owner HALOS_SSHD_DROPIN="$work/sshd.d/20-halos-keys-only.conf" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_STATE_DIR="$work/state" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_DEV="$work/dev"
-ctl="$repo/files/usr/bin/halosctl"
+source "$repo/tests/halos-bin.sh"; halos_bin || exit 0
+ctl="$HALOS_BIN"
+export HALOS_CTL="$work/bin/halos-ctl"
 ok() { echo "ok: $*"; }
 # Answers the questions through a terminal, one line each.
 # Two closing "n" lines answer the questions a test doesn't name (HTTPS, then the restart), since
@@ -72,7 +75,7 @@ grep -q 'Please answer y or n' "$work/out" || { cat "$work/out" >&2; echo "a wro
 touch "$work/state/setup-pending"
 answer y n n n n
 grep -qx 'enroll-tpm' "$work/log" || { cat "$work/out" >&2; echo "TPM not enrolled" >&2; exit 1; }
-if grep -q 'halogenctl hf-token\|halogenctl settings' "$work/log"; then echo "a declined step ran" >&2; exit 1; fi
+if grep -q 'halos hf-token\|halos settings' "$work/log"; then echo "a declined step ran" >&2; exit 1; fi
 [ ! -e "$work/state/setup-pending" ] || { echo "setup didn't release the download" >&2; exit 1; }
 grep -q "runuser -u halogen -- rm -f $work/state/setup-pending" "$work/log" || { echo "the marker was removed as root" >&2; exit 1; }
 grep -q 'first download' "$work/out" || exit 1
@@ -82,13 +85,13 @@ touch "$work/state/setup-pending"
 FAKE_TOKENS='  0: systemd-tpm2' answer n n y y
 grep -q 'unlocks with the TPM already' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if grep -q enroll-tpm "$work/log"; then echo "enrolled again" >&2; exit 1; fi
-grep -qx 'halogenctl hf-token' "$work/log" || { echo "no token step" >&2; exit 1; }
+grep -qx 'halos hf-token' "$work/log" || { echo "no token step" >&2; exit 1; }
 echo 'HALOGEN_FLASH_CTX=1' > "$work/configs/halogen.env"
 touch "$work/state/setup-pending"; : > "$work/log"
 FAKE_TOKENS='  0: systemd-tpm2' answer n n n y
-# The settings screen (halogenctl settings, tested in tests/halogenctl.sh) saves without its own
-# restart: setup asks once, at its end.
-grep -qx 'halogenctl settings --no-restart' "$work/log" || { cat "$work/log" >&2; echo "the settings screen wasn't opened" >&2; exit 1; }
+# The console's Settings screen (halos settings, tested in tests/settings.sh); setup asks about
+# the restart once, at its end.
+grep -qx 'halos settings' "$work/log" || { cat "$work/log" >&2; echo "the settings screen wasn't opened" >&2; exit 1; }
 FAKE_LSBLK='' answer n n
 grep -q "isn't encrypted" "$work/out" || exit 1
 ok "setup knows an existing TPM binding and an unencrypted disk, and opens the settings screen"
@@ -121,7 +124,7 @@ echo "ssh-ed25519 AAAAkey owner@laptop" > "$work/home/owner/.ssh/authorized_keys
 FAKE_TOKENS='  0: systemd-tpm2' answer n n '' n n
 grep -q 'Allow only keys for SSH logins' "$work/out" || { cat "$work/out" >&2; echo "keys-only wasn't offered" >&2; exit 1; }
 [ ! -e "$work/sshd.d/20-halos-keys-only.conf" ] || { echo "Enter turned passwords off" >&2; exit 1; }
-grep -qx 'halogenctl hf-token' "$work/log" && { echo "an answer shifted onto the token step" >&2; exit 1; }
+grep -qx 'halos hf-token' "$work/log" && { echo "an answer shifted onto the token step" >&2; exit 1; }
 FAKE_TOKENS='  0: systemd-tpm2' answer n n y n n
 grep -qx 'PasswordAuthentication no' "$work/sshd.d/20-halos-keys-only.conf" || { cat "$work/out" >&2; echo "y didn't turn passwords off" >&2; exit 1; }
 rm -f "$work/home/owner/.ssh/authorized_keys" "$work/sshd.d/20-halos-keys-only.conf"
@@ -133,7 +136,7 @@ touch "$work/state/setup-pending"
 answer n y http://10.0.0.5:7500 n n n n
 grep -q 'thpS256' "$work/out" || { cat "$work/out" >&2; echo "the server's key wasn't shown" >&2; exit 1; }
 if grep -q 'tang-unlock bind' "$work/log"; then echo "a key not confirmed was trusted" >&2; exit 1; fi
-grep -q 'Skipped. Later: sudo halosctl tang-unlock on' "$work/out" || { cat "$work/out" >&2; exit 1; }
+grep -q 'Skipped. Later: sudo halos tang-unlock on' "$work/out" || { cat "$work/out" >&2; exit 1; }
 touch "$work/state/setup-pending"
 answer n y http://10.0.0.5:7500 y '' n n n
 grep -qx 'tang-unlock bind and http://10.0.0.5:7500 thpS256' "$work/log" || { cat "$work/out" "$work/log" >&2; echo "setup didn't bind with TPM and tang" >&2; exit 1; }
@@ -142,7 +145,7 @@ grep -q 'first download' "$work/out" || { cat "$work/out" >&2; echo "setup stopp
 touch "$work/state/setup-pending"
 answer n n n
 grep -q 'no TPM-only unlock is added' "$work/out" || { cat "$work/out" >&2; exit 1; }
-grep -q 'set up already (sudo halosctl tang-unlock' "$work/out" || { cat "$work/out" >&2; exit 1; }
+grep -q 'set up already (sudo halos tang-unlock' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if grep -q enroll-tpm "$work/log"; then echo "a TPM-only unlock was offered beside TPM and tang" >&2; exit 1; fi
 rm -f "$work/tang"; : > "$work/log"
 # Several signing keys: the one pasted is pinned, never the first listed; "y" is not a key.
@@ -163,12 +166,12 @@ rm -f "$work/tang"
 ok "setup offers unlocking from a tang server, trusts only a key the person confirms, binds TPM and tang (tang alone with Secure Boot off), and then offers no TPM-only unlock"
 
 # HTTPS: a new install (root's own marker, which prepare leaves) is offered it with Enter for yes,
-# and setup runs halosctl's own https self-signed; a failure doesn't stop setup; on when it is on
+# and setup runs halos's own https self-signed; a failure doesn't stop setup; on when it is on
 # already, never asked. The marker goes once the step is answered.
 touch "$work/state/setup-pending" "$work/new-install"
 FAKE_TOKENS='  0: systemd-tpm2' answer n n n n ''
 grep -qx 'https set self-signed' "$work/log" || { cat "$work/out" >&2; echo "Enter didn't turn HTTPS on for a new install" >&2; exit 1; }
-grep -q 'sudo halosctl https ca' "$work/out" || { cat "$work/out" >&2; echo "no word on trusting the authority" >&2; exit 1; }
+grep -q 'sudo halos https ca' "$work/out" || { cat "$work/out" >&2; echo "no word on trusting the authority" >&2; exit 1; }
 grep -q 'https  *off -> self-signed' "$work/history" || { cat "$work/history" >&2; echo "the switch wasn't recorded" >&2; exit 1; }
 [ ! -e "$work/new-install" ] || { echo "the new-install marker outlived the answer" >&2; exit 1; }
 # The default follows root's marker, not halogen's setup-pending (gone after 30 minutes or --skip).
@@ -195,7 +198,7 @@ ok "setup offers HTTPS to a new install (Enter for yes), goes on when it fails, 
 # its owner says so), and it offers a restart instead.
 answer n n n n n '' y
 if grep -q '^https set' "$work/log"; then echo "Enter turned HTTPS on for a machine that isn't new" >&2; exit 1; fi
-grep -qx 'halogenctl restart' "$work/log" || { cat "$work/out" >&2; echo "no restart offered" >&2; exit 1; }
+grep -qx 'halos restart' "$work/log" || { cat "$work/out" >&2; echo "no restart offered" >&2; exit 1; }
 touch "$work/state/setup-pending"; : > "$work/log"
 "$ctl" setup --skip < /dev/null > "$work/out" 2>&1
 [ ! -e "$work/state/setup-pending" ] || { echo "--skip kept the marker" >&2; exit 1; }

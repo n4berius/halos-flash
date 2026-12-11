@@ -1,12 +1,10 @@
 #!/bin/bash
-# halogenctl bench: measure the running server with Halogen's own sweep tool (the one its
-# published numbers come from), and save a report with what the numbers depend on.
-# Runs as halogen. Usage: bench [--quick]
-# The sweep is an HTTP client, so it needs no GPU, no restart and no models mounted: it runs in
-# the pinned Halogen image with host networking only, to reach Halogen itself at 127.0.0.1:18731
-# (behind halos-proxy: the numbers are Halogen's own, and the proxy's access log stays quiet).
+# halos bench: measure the running server with Halogen's own sweep tool and save a report with
+# what the numbers depend on. Runs as halogen. Usage: bench [--quick]
+# The sweep is an HTTP client: it runs in the pinned Halogen image with host networking only and
+# asks Halogen at 127.0.0.1:18731 directly, so the numbers are Halogen's own, not the proxy's.
 set -euo pipefail
-die() { echo "halogenctl bench: $*" >&2; exit 1; }
+die() { echo "halos bench: $*" >&2; exit 1; }
 unset HALOS_RELEASE HALOGEN_VERSION HALOGEN_VARIANT HALOGEN_IMAGE
 # shellcheck source=/dev/null
 . "${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
@@ -21,12 +19,12 @@ pp=512,2048,8192,32768; tg=128; reps=3; kind=full
 case "${1:-}" in
   '') ;;
   --quick) pp=2048; reps=1; kind=quick ;;
-  *) die "usage: halogenctl bench [--quick]" ;;
+  *) die "usage: halos bench [--quick]" ;;
 esac
 
 [ -n "${HALOGEN_IMAGE:-}" ] || die "no Halogen image named in the release file"
-podman image exists "$HALOGEN_IMAGE" || die "Halogen's image isn't here yet; let the first download finish (sudo halogenctl fetch-logs)"
-curl -sf -m 5 -o /dev/null "$api/health" || die "Halogen isn't answering on $api. Check: sudo halogenctl status"
+podman image exists "$HALOGEN_IMAGE" || die "Halogen's image isn't here yet; let the first download finish (sudo halos fetch-logs)"
+curl -sf -m 5 -o /dev/null "$api/health" || die "Halogen isn't answering on $api. Check: sudo halos status"
 [ -r "$configs/api-key" ] || die "cannot read $configs/api-key"
 
 # What the numbers depend on. Printable characters only: some of it comes from firmware.
@@ -35,7 +33,7 @@ dmi() { { clean < "$sys/class/dmi/id/$1"; } 2>/dev/null || true; }
 karg() { tr ' ' '\n' < "$cmdline" | grep -E "^$1(=|$)" | clean || true; }
 settings="$("$render" --show 2>/dev/null | grep -E '^HALOGEN_[A-Z0-9_]+=' | grep -vE '_(KEY|TOKEN)[A-Z_]*=' | tr -cd '[:print:]\n' || true)"
 checkpoint="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' <<< "$settings" | tail -n 1)"
-case "$checkpoint" in /models/flash/*/*) flash="${checkpoint#/models/flash/}"; flash="${flash%%/*} (your own)" ;; *) flash=official ;; esac
+case "$checkpoint" in /models/flash/qwen3.8-flash-next/*) flash=official ;; /models/flash/*/*) flash="${checkpoint#/models/flash/}"; flash="${flash%%/*} (your own)" ;; *) flash=official ;; esac
 # The clock unit runs once at boot and exits, so ask the clock script, as the selftest does.
 if "${HALOGEN_CLOCK:-/usr/libexec/halogen/halogen-fabric-clock}" status > /dev/null 2>&1; then fabric=yes; else fabric=no; fi
 profile="$({ clean < "$sys/firmware/acpi/platform_profile"; } 2>/dev/null || true)"
@@ -50,31 +48,27 @@ trap 'rm -f "$raw" "$raw.json"' EXIT
 
 echo "Measuring Halogen ($kind run: prefill $pp tokens, generation $tg tokens over Halogen's ten"
 echo "prompt shapes, $reps time(s) each). Other requests are slower meanwhile."
-# The key goes in through the environment, not the command line, so ps never shows it.
-# The tool runs through bench-cold.py, which gives this run's prompts a new first word: the tool
-# sends the same prompts every time, and Halogen's prompt cache (kept on disk) would otherwise
-# answer them from the second run on, in a fraction of a second at any length.
+# The key goes in through the environment, so ps never shows it. bench-cold.py gives this run's
+# prompts a new first word: otherwise the prompt cache on disk answers repeat runs.
 cold="$(cat "${HALOGEN_BENCH_COLD:-/usr/share/halogen/bench-cold.py}")" || die "cannot read bench-cold.py"
 HALOGEN_API_KEY="$(head -n 1 "$configs/api-key")" podman run --rm --pull=never --network=host \
   --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges -e HALOGEN_API_KEY \
   --entrypoint python3 "$HALOGEN_IMAGE" -I -c "$cold" /halogen/tools/halogen-bench.py \
   --api "$api" -p "$pp" -n "$tg" -r "$reps" --json > "$raw" \
-  || die "the measurement failed; see above, and sudo halogenctl logs"
-# The tool prints two header lines before its JSON. Keep the JSON, with every control character
-# taken out of its text: it came from the server, and ends up on root's terminal.
+  || die "the measurement failed; see above, and sudo halos logs"
+# Keep only the JSON (the tool prints two header lines first), without control characters: it
+# came from the server and ends up on root's terminal.
 if ! sed -n '/^{/,$p' "$raw" | jq 'walk(if type == "string" then gsub("[[:cntrl:]]"; "") else . end)' > "$raw.json" 2>/dev/null ||
    ! jq -e '.rows | length > 0' "$raw.json" > /dev/null 2>&1; then
   die "the measurement returned no results it could read; its output was: $(head -c 300 "$raw" | tr -cd '[:print:]\n')"
 fi
 
-# The newest earlier report of the same kind (full or quick), to compare with. Reports are
-# halogen's own files, but one may have been edited, so only a readable one with rows counts.
-# Reports from before bench-cold.py (no halos_cold), and runs the cache mostly answered, are
-# skipped: their prompt reading came from the prompt cache.
+# The newest earlier report of the same kind to compare with: a readable one with rows, made
+# with bench-cold.py, and not mostly answered from the prompt cache.
 prev=/dev/null
 while IFS= read -r f; do
   if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
-  # One JSON value, of the shape this script writes (a hand-edited one is skipped, not trusted).
+  # Only the shape this script writes: a hand-edited report is skipped, not trusted.
   if jq -e -s --arg run "$kind" 'length == 1 and (.[0] | type == "object" and .run == $run
        and (.bench | type == "object") and (.bench.rows | type == "array" and length > 0 and all(type == "object"))
        and (.bench.halos_cold | type == "object")
@@ -101,8 +95,8 @@ jq --arg date "$(date -u '+%Y-%m-%d %H:%M UTC')" --arg kind "$kind" \
    compared_with: (if $prev == "" then null else $prev end),
    bench: .}' "$raw.json" > "$dir/$stamp.json"
 
-# The report: results first, in plain units, then what changed since the last run. The details
-# (board, kernel, every setting) go only into the saved text file.
+# The report: results in plain units, then what changed since the last run. The details go
+# only into the saved text file.
 # shellcheck disable=SC2016 # jq's own variables
 report='
 def th: if length > 3 then (.[0:length-3] | th) + "," + .[length-3:] else . end;

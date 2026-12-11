@@ -29,8 +29,12 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 - The staged CI pipeline (#206) and releases from `main` without promotion (#207) are merged.
 - The console (`halos`, phases 1 to 4) is merged into `linux-next`; phase 5 (recovery boot,
   lockdown) and its hardening are open pull requests against it. None of it has run on freyja yet.
-- Next: rewrite `halosctl` and `halogenctl` in Go inside `halos`, then remove them; a one-question
-  installer with first-boot setup on the console; host settings (name, network) from the console.
+- The old bash tools `halosctl` and `halogenctl` are rewritten in Go inside `halos` and removed
+  (on `linux-next`). Host settings (name, time zone, wired network) are in `halos` and the
+  console. First-boot setup on the display makes the admin account when none exists (#245).
+  The guided installer asks only which disk to erase and, with a TPM, if it encrypts it
+  (optional; a TPM key), and first-boot setup adds the recovery passphrase. Accounts (admins with a password, read-only
+  accounts whose devices only read, devices tied to an account) are next in review.
 - Open issues (labels `priority: high/medium/low`) and `ROADMAP.md` hold the order of the work.
 
 ## Branches and releases (owner's decisions, #206 and #207)
@@ -95,8 +99,8 @@ owner's order (December 2026):
 5. A check of each image: its edition and kernel labels and the kernel arguments that turn the
    NPU on or off. Each image is tested once.
 6. The USB installer of the NPU edition.
-7. Its VM install test with Secure Boot: LUKS with TPM unlock, the tang server, and the UPS's
-   forced shutdown. About 15 to 20 minutes. The no-NPU image gets no VM install (owner's choice).
+7. Its VM install test with Secure Boot: the one-question install (LUKS held by the TPM),
+   first-boot setup on the display, TPM unlock, the tang server, and the UPS's forced shutdown. About 15 to 20 minutes. The no-NPU image gets no VM install (owner's choice).
    A new push cancels the previous run: don't push mid-run unless you mean to.
 
 Then, on `main` and the long-lived branches only, on GitHub's runners: `push` (to a `-pending`
@@ -134,18 +138,23 @@ is one binary, `halos`, that is to become the only interface:
   (`halos-kiosk.service`); changes need an admin's sign-in (PAM through `halos-auth`).
 - `halosd` (`halos daemon`): root service on `/run/halosd/api.sock`. It runs only a fixed list of
   checked actions, one at a time. The console's Settings screen sends changes through it.
+- `sudo halos settings` opens the console's Settings screen (the old curses screen is gone).
+  Downloads (`flash pull`, `model pull`, the Settings screen's download rows) run as background
+  jobs in halogen's service manager; `sudo halos pulls` lists, follows and stops them.
+- Laptop client: the same `halos`, run as yourself. `scripts/build-client.sh` builds it for
+  Linux (x86-64, ARM64); every `build and test` run keeps it as the `halos-client` artifact and
+  releases attach it. Install to `~/.local/bin` or `/usr/local/bin`.
 - Remote access: `halosd-remote.socket` on TCP 8733 with mTLS that halosd ends itself. Laptops
   enrol with a one-time invitation code (`halos remote enroll`), roles `admin` and `read`.
 - `halos api …` (read-only JSON) and `halos mcp` (stdio MCP server, read-only tools).
 - Recovery boot (password-protected GRUB entry) and lockdown (off by default for now) are
   phase 5, PR #209, with hardening in PR #211.
 
-**Plan: `halos` replaces `halosctl` and `halogenctl`** (owner's decision, 2026-12-07). Each part
-of the two bash tools (about 2,900 lines) is rewritten in Go inside `halos`, a group per branch and
-pull request; only after the rewrite are both tools and every reference to them deleted. Until
-then, don't add new features to `halosctl` or `halogenctl` without asking: add them to `halos`.
-New console code must not add calls to either tool. halosd's actions still run them until each
-group is rewritten, and the console's screens call only `halogenctl selftest --json`.
+**`halos` is the only command** (owner's decision, 2026-12-07). The two bash tools `halosctl` and
+`halogenctl` were rewritten in Go inside `halos`, a group per pull request, then deleted with every
+reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo halos status`,
+`sudo halos flash use`. New commands go into `halos` (`src/console`); halosd's actions run
+`/usr/bin/halos`, and the console's screens run only `halos selftest --json`.
 
 ## Testing
 

@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 scripts=(scripts/*.sh tests/*.sh files/usr/bin/* installer/guided/plan-install)
-# halOS's helpers are shell scripts, but for the settings screen (Python's curses) and the
-# tool-eval-bench launcher, which are compiled instead of read as shell.
+# halOS's helpers are shell scripts, but for the tool-eval-bench launcher, which is compiled
+# instead of read as shell.
 for f in files/usr/libexec/halogen/*; do
-  if [ "$f" = files/usr/libexec/halogen/settings-tui ] || [ "$f" = files/usr/libexec/halogen/tool-eval-bench ]; then
+  if [ "$f" = files/usr/libexec/halogen/tool-eval-bench ]; then
     [ "$(head -n 1 "$f")" = '#!/usr/bin/python3 -I' ] || { echo "$f must start #!/usr/bin/python3 -I" >&2; exit 1; }
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
     [ -x "$f" ] || { echo "$f is not executable" >&2; exit 1; }
@@ -91,8 +91,8 @@ for m in ("27B", "35B"):
 # Older Halogen images have no XRT of their own and need the host's.
 assert tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", pins["HALOGEN_VERSION"]).groups())) >= (0, 19, 1), "Halogen before 0.19.1 needs the host's XRT"
 assert "DEBIAN_IMAGE" not in pins and "XRT_MIN_VERSION" not in pins
-# bf16-to-hgn is built from an exact commit, and its licenses ship (halogenctl flash convert).
-assert re.fullmatch(r"[0-9a-f]{40}", pins["BF16_TO_HGN_COMMIT"]), "BF16_TO_HGN_COMMIT must be a full commit"
+# bf16-to-hgn (the old flash convert) is gone, owner's choice: GGUF pulls convert with Halogen's own tool.
+assert "BF16_TO_HGN_COMMIT" not in pins, "versions.env still pins bf16-to-hgn"
 cf = open("Containerfile").read()
 # The helper programs are built in Containerfile.helpers, once per CI run, and reach the OS image
 # through the "helpers" build context on the same base by digest (#122).
@@ -100,21 +100,32 @@ hf = open("Containerfile.helpers").read()
 bs = open("scripts/build.sh").read()
 assert '--build-context "helpers=$HALOS_HELPERS/tree"' in bs and 'scripts/build-helpers.sh --check "$HALOS_HELPERS"' in bs \
   and '--build-arg "FEDORA_BOOTC_IMAGE=$BASE_IMAGE"' in bs, "build.sh doesn't build on the helpers' base, or doesn't check them"
-for stage in ("bf16-to-hgn", "dashboard", "caddy"):
+for stage in ("caddy", "console"):
     assert f"FROM ${{FEDORA_BOOTC_IMAGE}} AS {stage}\n" in hf, f"Containerfile.helpers has no {stage} stage"
     assert f" AS {stage}\n" not in cf and f"--from={stage} " not in cf, f"the Containerfile builds {stage} itself again"
-assert 'git checkout -q "$BF16_TO_HGN_COMMIT"' in hf and "cargo build --release --locked" in hf, "bf16-to-hgn isn't built from its pin"
-assert "COPY --from=helpers bf16-to-hgn/licenses/ /usr/share/licenses/bf16-to-hgn/" in cf and "native/NOTICE" in hf, "bf16-to-hgn's licenses aren't shipped"
-assert "bf16-to-hgn" in open("THIRD-PARTY-NOTICES.md").read(), "THIRD-PARTY-NOTICES doesn't name bf16-to-hgn"
-assert '--build-arg "BF16_TO_HGN_COMMIT=$BF16_TO_HGN_COMMIT"' in open("scripts/build.sh").read(), "build.sh doesn't pass the pin"
-# halogen-dashboard (Quaternion's) is built from an exact commit, and its and its parts' licences ship.
-assert re.fullmatch(r"[0-9a-f]{40}", pins["HALOGEN_DASHBOARD_COMMIT"]), "HALOGEN_DASHBOARD_COMMIT must be a full commit"
-assert 'git checkout -q "$HALOGEN_DASHBOARD_COMMIT"' in hf and "pnpm install --frozen-lockfile" in hf \
-  and "cargo build --release --locked --bin halogen-dashboard" in hf and "pnpm install --frozen-lockfile --ignore-scripts && pnpm build" in hf, "halogen-dashboard isn't built from its pin"
-assert "COPY src/dashboard-nodump.c" in hf and "COPY --from=helpers dashboard/dashboard-nodump.so /usr/lib64/halos/dashboard-nodump.so" in cf \
-  and "PR_SET_DUMPABLE, 0" in open("src/dashboard-nodump.c").read(), "the dashboard's not-dumpable library isn't built or shipped"
-assert "/usr/share/licenses/halogen-dashboard/" in cf and "ibm-plex-sans" in hf and "crates.txt" in hf, "halogen-dashboard's licences aren't shipped"
+assert "bf16-to-hgn" not in hf and "bf16-to-hgn" not in cf, "bf16-to-hgn is still built or copied"
+# halogen-dashboard and its web page are gone (December 2026, linux-next): halOS's own collector
+# (halos collect-engine) is Halogen's only /metrics reader now (one reader: its rates reset per read).
+assert "HALOGEN_DASHBOARD_COMMIT" not in pins and "Quat3rnion/halogen-dashboard" not in hf and "AS dashboard" not in hf and "dashboard" not in cf.lower().replace("halos-dashboard.xml", ""), \
+  "halogen-dashboard is still pinned, built or shipped"
+assert not os.path.exists("files/usr/lib/systemd/system/halos-dashboard.service"), "the dashboard's unit is still shipped"
+eng = open("files/usr/lib/systemd/system/halos-engine.service").read()
+for line in ("DynamicUser=yes", "IPAddressDeny=any", "IPAddressAllow=localhost", "SocketBindDeny=any", "LimitCORE=0",
+             "ExecStart=/usr/bin/halos collect-engine", "ExecStartPre=+/usr/libexec/halogen/engine-key"):
+    assert line + "\n" in eng, f"halos-engine.service lacks {line}"
+assert "systemctl enable halos-engine.service" in cf, "the engine collector isn't enabled"
+# The firewalld service file stays, so a zone changed by hand that still names it keeps loading.
+assert os.path.exists("files/usr/lib/firewalld/services/halos-dashboard.xml"), "a zone naming halos-dashboard would fail to load"
+# It opens nothing: on an upgraded machine whose zone was changed by hand it still names this
+# service, and anything that bound 8732 would otherwise be open to the whole network.
+assert "<port" not in open("files/usr/lib/firewalld/services/halos-dashboard.xml").read(), "the retired dashboard service still opens a port"
 notices = open("THIRD-PARTY-NOTICES.md").read()
+# halOS's own sources hold no compiled program (a local go build once left one beside the console).
+import subprocess
+for f in subprocess.run(["git", "ls-files", "-z", "src"], capture_output=True, check=True).stdout.decode().split("\0"):
+    if f and os.path.isfile(f):
+        with open(f, "rb") as fh:
+            assert fh.read(4) != b"\x7fELF", f"{f} is a compiled program: only sources belong in src/"
 # Caddy (halos-proxy) is built from src/caddy's pinned modules, with its four DNS providers, and its
 # licences ship.
 gomod = open("src/caddy/go.mod").read()
@@ -173,25 +184,24 @@ assert "(HALT|SINGLE)" in cf and "disk_full_action = SUSPEND" in cf, "auditd.con
 assert "'max_log_file = 50' 'num_logs = 20'" in cf, "the audit log may outgrow a 2 GiB volume, where auditd then stops recording"
 # set -e ignores failures inside "a && b" and "! cmd": the build's rule checks are plain statements.
 assert "augenrules &&" not in cf and "&& ! grep" not in cf, "the build's audit rule check can't fail"
-assert len(re.findall(r"^-a always,exit -F path=\S+ -F perm=x -F auid!=unset -k \S+$", rules, re.M)) == 6 and not re.search(r"^-w .* -p x ", rules, re.M), "program rules must leave out the system's own runs (the status timer)"
+assert len(re.findall(r"^-a always,exit -F path=\S+ -F perm=x -F auid!=unset (-F euid=0 )?-k \S+$", rules, re.M)) == 5 and "-F path=/usr/bin/halos -F perm=x -F auid!=unset -F euid=0 -k halos\n" in rules and not re.search(r"^-w .* -p x ", rules, re.M), "program rules must leave out the system's own runs (the status timer)"
 # Hardening: the paths that decide how Halogen and the machine start are watched, the specific
 # signature-policy rules come before the wider /etc/containers one, and the rules are locked.
 for w in ("/etc/environment", "/etc/fstab", "/etc/nsswitch.conf", "/etc/authselect", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.cache", "/etc/sysctl.conf", "/etc/containers/systemd", "/etc/audit", "/etc/systemd", "/etc/ssh", "/etc/pam.d", "/etc/crypttab", "/etc/ld.so.preload"):
     assert re.search(rf"^-w {re.escape(w)} -p wa -k ", rules, re.M), f"no audit watch on {w}"
 assert rules.index("-w /etc/containers/policy.json") < rules.index("-w /etc/containers/systemd") < rules.index("-w /etc/containers -p"), "the wider /etc/containers watch must come last"
 assert "\n-a always,exit -F path=/usr/bin/kmod -F perm=x -k modules\n" in rules, "runs of modprobe/insmod aren't recorded"
-ctl = open("files/usr/bin/halogenctl").read()
-for tool in ("files/usr/bin/halosctl", "files/usr/bin/halogen-enroll-tpm"):
+for tool in ("files/usr/bin/halogen-enroll-tpm",):
     assert open(tool).read().startswith("#!/bin/bash -p\n"), f"{tool} reads BASH_ENV or imported functions (needs #!/bin/bash -p)"
-assert ctl.startswith("#!/bin/bash -p\n") and "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin LANG=C.UTF-8 /usr/libexec/halogen/selftest" in ctl, "the selftest's test variables work for root in production"
+eng = open("src/console/enginecmd.go").read()
+assert not glob.glob("files/usr/bin/halo*ctl"), "the old bash tools are halos now (src/console)"
+assert '"/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8", r.eng.selftest}' in eng and 'selftest:   "/usr/libexec/halogen/selftest", // never a hook' in eng, "the selftest's test variables work for root in production"
 # Cache hardening: the cache mount lives in a drop-in (so cache off can replace it), and every
 # container that mounts all of /srv/models hides the cache folder behind an empty tmpfs.
 assert ".prompt-cache" not in "\n".join(l for l in open("files/etc/containers/systemd/users/970/halogen.container").read().splitlines() if not l.startswith("#")), "the cache mount is back in halogen.container: cache off can't make it read-only"
 assert "\nVolume=/srv/models/.prompt-cache:/models/.prompt-cache:noexec,nosuid,nodev\n" in open("files/etc/containers/systemd/users/970/halogen.container.d/15-prompt-cache.conf").read()
 for path in glob.glob("files/usr/libexec/halogen/*"):
     body = open(path).read()
-    if path.endswith("/settings-tui"):
-        continue
     for line in body.splitlines():
         # Any spelling of a mount whose destination is all of /models (-v, --volume, ${models}, :rw, dst=).
         # GGUF's convert mounts only its own work folder at /models (flash-checkpoint's gguf_convert).
@@ -203,13 +213,21 @@ for path in glob.glob("files/usr/libexec/halogen/*"):
 # session of its own: halogen's podman and systemd settings decide what those run, and code that
 # shares root's terminal could read keystrokes or fake a prompt (security audit of #137). In the
 # selftest through run_alone (setsid before timeout, so the time limit reaches what it starts).
-for path, ok in (("files/usr/libexec/halogen/selftest", r"\brun_alone\s+(\S+\s+)*setpriv\b"),
-                 ("files/usr/bin/halogenctl", r"\bsetpriv\b.*\benv\b.*\bsetsid\s+-w\s+(podman|systemctl)\b")):
+for path, ok in (("files/usr/libexec/halogen/selftest", r"\brun_alone\s+(\S+\s+)*setpriv\b"),):
     text = open(path).read().replace("\\\n", " ")
     for line in text.splitlines():
         code = line.split(" #", 1)[0]
         if re.search(r"\bsetpriv\b", code) and re.search(r"\b(podman|systemctl|container-check)\b", code) and not code.lstrip().startswith("#"):
             assert re.search(ok, code), f"{path} runs something as halogen outside a session of its own: {code.strip()[:120]}"
+# The console reaches halogen's service manager only through asUserManager (setpriv, a clean
+# environment, setsid), and nothing goes through --machine=halogen@.host, which failed every
+# console save under halosd on freyja (#267).
+um = re.search(r"func asUserManager\(.*?\n}\n", open("src/console/enginecmd.go").read(), re.S).group(0)
+assert all(w in um for w in ('"--clear-groups"', '"env", "-i"', '"setsid", "-w"')), "asUserManager must drop root's environment and terminal"
+for path in [*glob.glob("src/console/*.go"), "files/usr/libexec/halogen/selftest"]:
+    for line in open(path).read().splitlines():
+        code = line.split("//", 1)[0] if path.endswith(".go") else line.split("#", 1)[0]
+        assert "--machine=halogen@.host" not in code and "machine=halogen@" not in code, f"{path} reaches halogen's manager through --machine: {line.strip()[:120]}"
 # A container set up like Halogen's is started by the selftest (and so by the VM test), since the
 # VM never starts Halogen: crun 1.31 broke every start of it unseen by CI.
 assert re.fullmatch(r"[0-9a-f]{64}", pins["CRUN_PIN_SHA256"]) and pins["CRUN_PIN_URL"].startswith("https://kojipkgs.fedoraproject.org/packages/crun/") and "/data/signed/" in pins["CRUN_PIN_URL"] and "rpmkeys -K /tmp/crun.rpm" in cf, "crun's hold needs an exact package and its sha256"
@@ -234,6 +252,35 @@ for want in ('echo "HALOS_BASE_IMAGE=${FEDORA_BOOTC_IMAGE}"', "/usr/share/haloge
 assert 'io.github.n4berius.halos.base' in open("scripts/build-iso.sh").read(), "the installer must use the OS image's base"
 rel = open(".github/workflows/release.yml").read()
 assert "git show origin/main:scripts/build-info.sh" in rel and "pattern: info-*" in rel, "releases must attach each edition's build record"
+# The laptop client (halos for Linux, as a plain user): every build and test run keeps it as an
+# artifact, and a release builds it with no write token and attaches it before any channel moves.
+bw_client = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]["build-and-test"]["steps"]
+assert any(st.get("name") == "Build the laptop client" and "scripts/build-client.sh" in st.get("run", "") for st in bw_client), "build and test doesn't build the laptop client"
+# It is the client-only build: no machine command can be reached in it.
+bc = open("scripts/build-client.sh").read()
+assert "go build -tags halosclient" in bc and "go list -tags halosclient" in bc, "build-client.sh must build (and list licences of) the client-only build"
+cm = open("src/console/client_main.go").read()
+assert cm.startswith("//go:build halosclient\n") and open("src/console/main.go").read().startswith("//go:build !halosclient\n"), "main.go and client_main.go must exclude each other"
+for f in ("osMain", "engineMain", "doMain", "apiMain", "mcpServe", "daemonMain", "recoveryMain", "readStep", "writeStep", "asLoginMain", "bootMain", "newModel"):
+    assert f + "(" not in cm, f"the laptop client must not reach {f}"
+rj = yaml.safe_load(rel)["jobs"]
+cj = rj["client"]
+assert cj["permissions"] == {"contents": "read"} and "environment" not in cj and "secrets." not in str(cj) and "client" in rj["channels"]["needs"] and "client" in rj["publish"]["needs"], "releases must build the laptop client without write rights or secrets, before any channel moves"
+assert cj["steps"][0]["if"] == "runner.environment == 'self-hosted'" and "exit 1" in cj["steps"][0]["run"], "the release's laptop client must refuse a self-hosted runner"
+assert any(st.get("with", {}).get("persist-credentials") is False for st in cj["steps"] if "checkout" in st.get("uses", "")), "the client job's checkout keeps no token"
+assert any(st.get("with", {}).get("name") == "client" for st in cj["steps"]) and any(st.get("with", {}).get("name") == "client" and st.get("if") == "needs.client.outputs.built == 'true'" for st in rj["publish"]["steps"]), "releases must attach the laptop client"
+# Its provenance: a job of its own holds id-token (never the build), runs no checkout, attests
+# only the built archives after checking their sums, and gates the channels.
+ca = rj["client-attest"]
+assert ca["permissions"] == {"contents": "read", "id-token": "write", "attestations": "write"} and "id-token" not in str(cj.get("permissions")), "only client-attest may hold id-token for the laptop client"
+assert ca["needs"] == ["client"] and "client-attest" in rj["channels"]["needs"] and "client-attest" in rj["publish"]["needs"], "no channel moves before the laptop client's provenance"
+assert ca["steps"][0]["if"] == "runner.environment == 'self-hosted'" and not any("checkout" in st.get("uses", "") for st in ca["steps"]), "client-attest must refuse a self-hosted runner and check out nothing"
+att = [st for st in ca["steps"] if st.get("uses", "").startswith("actions/attest@")]
+assert len(att) == 1 and att[0]["with"]["subject-path"].endswith("/halos-client-*.tar.gz") and att[0].get("if") == "needs.client.outputs.built == 'true'", "client-attest must attest the client archives"
+chk = [st for st in ca["steps"][:ca["steps"].index(att[0])] if "sha256sum -c --strict" in st.get("run", "")]
+assert chk and chk[0].get("env", {}).get("SUMS") == "${{ needs.client.outputs.sums }}", "client-attest must check the archives against the client job's sums output before attesting"
+assert "sums<<" in str(cj["steps"]) and "steps.build.outputs.sums" in str(cj.get("outputs")), "the client job must hand its sums on as a job output"
+assert any(st.get("env", {}).get("SUMS") == "${{ needs.client.outputs.sums }}" and "sha256sum -c --strict" in st.get("run", "") for st in rj["publish"]["steps"]), "publish must check the laptop client against the client job's sums"
 # kernel-next: exact Fedora packages, each with a sha256, from Koji's signed copies, checked in the
 # build (sha256, signature, one kernel left, not a debug build, signed for Secure Boot); only
 # builds asked for with KERNEL_TRACK=next get it, and only main pushes them, as kernel-next.
@@ -289,19 +336,17 @@ assert "container-check" in open("files/usr/libexec/halogen/selftest").read() an
 fc = open("files/usr/libexec/halogen/flash-checkpoint").read()
 # Download path: the shared lookup table is a reflink copy first (a hard link lets the next pull's
 # container write the official file), and no folder is mounted through a link.
-assert 'cp --reflink=auto -- "$models/$table" "$dir/$table"' in fc and 'ln "$models/$table"' not in fc, "the shared lookup table is hard-linked, not copied"
+assert 'cp --reflink=auto -- "$official_dir/$table" "$dir/$table"' in fc and 'ln "$official_dir/$table"' not in fc and 'ln "$models/$table"' not in fc, "the shared lookup table is hard-linked, not copied"
 for script in ("flash-checkpoint", "model-pull"):
     assert "plain_dir() {" in open(f"files/usr/libexec/halogen/{script}").read(), f"{script} mounts folders without checking for links in their path"
 fm = open("files/usr/libexec/halogen/fetch-models").read()
 assert '"${pin[@]}"' in fm and "--name halogen-fetch-download --replace" in fm and "for f in npu decider LFM custom flash; do\n  if [ -L" in fm
-assert "-$m/.prompt-cache -$l -/dev/shm -/sysroot -/var/log\"" in fc and "-p PrivateUsers=yes -p PrivateDevices=yes" in fc and "-p RestrictAddressFamilies=none" not in fc and '-p "SystemCallFilter=~socket socketpair io_uring_setup io_uring_enter io_uring_register"' in fc and "-p SystemCallArchitectures=native" in fc, "the convert sandbox can read the prompt cache, the request records, devices, shared memory or the journal"
 # The folders Halogen's container can write and find again hold no programs; halogen never logs in.
 npuconf = open("variants/npu/etc/containers/systemd/users/970/halogen.container.d/10-npu.conf").read()
 for f in ("decider", "LFM", "custom"):
     assert f"\nVolume=/srv/models/{f}:/models/{f}:noexec,nosuid,nodev\n" in npuconf, f"{f} is mounted without noexec,nosuid,nodev"
 assert "\nVolume=/srv/models/npu:/models/npu:ro,noexec,nosuid,nodev\n" in npuconf
 assert re.search(r"^DenyUsers halogen$", open("files/etc/ssh/sshd_config.d/00-halos.conf").read(), re.M), "the halogen service user could log in over SSH"
-assert "-$m/.prompt-cache" in open("files/usr/libexec/halogen/flash-checkpoint").read(), "the convert sandbox can read the prompt cache"
 # fail2ban (#92): installed with its nftables action, both jails on and reading the journal, this
 # machine and private networks never shut out, checked at build, sandboxed, and its folder watched.
 jail = open("files/etc/fail2ban/jail.d/50-halos.conf").read()
@@ -338,8 +383,7 @@ assert "caddy adapt --config /usr/share/halos/proxy/Caddyfile.https" in cf and "
 assert "caddy adapt --config /usr/share/halos/proxy/Caddyfile.letsencrypt" in cf and "for dns in cloudflare duckdns porkbun namecheap" in cf, "the Let's Encrypt Caddyfile isn't checked at build for every DNS provider"
 assert "caddy validate --config /usr/share/halos/proxy/Caddyfile" in cf and "systemctl enable halos-proxy.service" in cf, "the proxy isn't checked or enabled"
 assert "caddyserver/caddy" in notices and "halos-caddy/modules.txt" in notices, "THIRD-PARTY-NOTICES doesn't credit Caddy"
-assert "Quat3rnion/halogen-dashboard" in notices and "IBM Plex" in notices, "THIRD-PARTY-NOTICES doesn't credit halogen-dashboard and its font"
-assert '--build-arg "HALOGEN_DASHBOARD_COMMIT=$HALOGEN_DASHBOARD_COMMIT"' in open("scripts/build.sh").read(), "build.sh doesn't pass the dashboard pin"
+assert "Quat3rnion/halogen-dashboard" in notices, "THIRD-PARTY-NOTICES doesn't credit the collector code ported from halogen-dashboard"
 # tool-eval-bench (MIT) comes from an exact commit, with its licence, and build.sh passes the pin.
 assert re.fullmatch(r"[0-9a-f]{40}", pins["TOOL_EVAL_BENCH_COMMIT"]), "TOOL_EVAL_BENCH_COMMIT must be a full commit"
 assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pins["TOOL_EVAL_BENCH_VERSION"]), "TOOL_EVAL_BENCH_VERSION must be a release number"
@@ -347,7 +391,6 @@ assert 'git checkout -q "$TOOL_EVAL_BENCH_COMMIT"' in hf and "grep -qx 'license 
 assert "COPY --from=helpers tool-eval-bench/licenses/ /usr/share/licenses/tool-eval-bench/" in cf, "tool-eval-bench's licence isn't shipped"
 assert "SeraphimSerapis/tool-eval-bench" in notices, "THIRD-PARTY-NOTICES doesn't credit tool-eval-bench"
 assert '--build-arg "TOOL_EVAL_BENCH_COMMIT=$TOOL_EVAL_BENCH_COMMIT"' in open("scripts/build.sh").read(), "build.sh doesn't pass the tool-eval-bench pin"
-assert "--add-service=halos-dashboard" in cf and "halos-dashboard.service" in cf, "the dashboard isn't enabled with its port"
 # The public key machines get is the one the signing script checks with (#46).
 sign = open("scripts/sign-image.sh").read()
 embedded = re.search(r"PUBLIC_KEY='(-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----)'", sign, re.S).group(1)
@@ -483,10 +526,14 @@ if grep -rhE '^\s*-?\s*uses:' .github/workflows | grep -vE 'uses: [^@ ]+@[0-9a-f
 fi
 echo "ok: actions are pinned to commits"
 grep -qx 'dev.tty.legacy_tiocsti = 0' files/usr/lib/sysctl.d/60-halos.conf || { echo "60-halos.conf lost dev.tty.legacy_tiocsti = 0" >&2; exit 1; }
-# journalctl escapes control characters unless told not to; halogenctl must never tell it so.
-if grep -nE 'journalctl.*( -a\b| --all\b| -o +cat| --output[= ]cat)' files/usr/bin/halogenctl; then echo "halogenctl runs journalctl in a mode that prints control characters" >&2; exit 1; fi
+# The display is the console's: kernel notices and systemd's status lines stay off it (#256).
+grep -qx 'kernel.printk = 3 4 1 3' files/usr/lib/sysctl.d/60-halos.conf || { echo "60-halos.conf lost kernel.printk = 3 4 1 3" >&2; exit 1; }
+grep -qx 'ShowStatus=error' files/usr/lib/systemd/system.conf.d/60-halos.conf || { echo "system.conf.d/60-halos.conf lost ShowStatus=error" >&2; exit 1; }
+grep -q '^ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x1022", ATTR{class}=="0x0c0330", ATTR{power/control}="on"$' files/usr/lib/udev/rules.d/70-halos-usb-power.rules \
+  || { echo "70-halos-usb-power.rules changed: it must run at add and bind (the xhci driver turns power management on when it binds)" >&2; exit 1; }
+echo "ok: the display stays the console's"
 # shellcheck disable=SC2016 # the literal text in build.sh
-grep -q -- '--label "io.github.n4berius.halos.edition=$VARIANT"' scripts/build.sh || { echo "build.sh lost the edition label halosctl reads" >&2; exit 1; }
+grep -q -- '--label "io.github.n4berius.halos.edition=$VARIANT"' scripts/build.sh || { echo "build.sh lost the edition label halos reads" >&2; exit 1; }
 # Every system unit halOS installs to start on its own is enabled in the image.
 for unit in files/usr/lib/systemd/system/*.service; do
   grep -q '^\[Install\]' "$unit" || continue
@@ -494,7 +541,51 @@ for unit in files/usr/lib/systemd/system/*.service; do
     || { echo "$unit has an [Install] section but the Containerfile doesn't enable it" >&2; exit 1; }
 done
 # Every root unit halOS ships keeps its sandbox: a read-only system and no new privileges.
+# Except halosd: it runs halos's commands for the console (bootc writes /sysroot and /etc,
+# power writes /sys, the engine commands /etc/containers/systemd), and NoNewPrivileges would stop
+# SELinux's domain changes for the programs they run. Its socket is root's alone (0600).
+u=files/usr/lib/systemd/system/halosd.service
+if ! grep -qx 'UMask=0077' "$u" || ! grep -qx 'LimitCORE=0' "$u" \
+  || ! grep -qx 'SocketMode=0600' files/usr/lib/systemd/system/halosd.socket \
+  || grep -qE '^(SocketMode|SocketUser|SocketGroup)=' <(grep -v -e '^SocketMode=0600$' -e '^SocketUser=root$' -e '^SocketGroup=root$' files/usr/lib/systemd/system/halosd.socket); then
+  echo "halosd lost its UMask, LimitCORE or its root-only socket" >&2; exit 1
+fi
+for l in ProtectKernelLogs=yes RestrictRealtime=yes SystemCallArchitectures=native \
+  'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK'; do
+  grep -qxF "$l" "$u" || { echo "halosd lost $l" >&2; exit 1; }
+done
+# And the console on the display (halos-kiosk): it runs the selftest, whose podman as halogen
+# needs newuidmap (setuid), and bootc; changes still need a sign-in and halosd.
+k=files/usr/lib/systemd/system/halos-kiosk.service
+if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx 'ExecStart=/usr/bin/halos console --kiosk' "$k" \
+  || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service' Containerfile; then
+  echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
+fi
+# And the recovery boot's root shell (phase 5): only on a boot whose kernel line says
+# halos.recovery, which only the password-protected boot menu entry puts there.
+r=files/usr/lib/systemd/system/halos-recovery.service
+# shellcheck disable=SC2016 # GRUB's and the toml's own $ text
+if ! grep -qx 'ConditionKernelCommandLine=halos.recovery' "$r" || grep -q '^Conflicts=.*halos-kiosk' "$r" || ! grep -qx 'TTYPath=/dev/tty1' "$r" \
+  || ! grep -qx 'ConditionKernelCommandLine=!halos.recovery' "$k" || grep -q -- '--unrestricted' files/usr/share/halos/grub/custom.cfg \
+  || ! grep -q 'if \[ -n "${superusers}" \]; then' files/usr/share/halos/grub/custom.cfg; then
+  echo "the recovery shell lost its kernel-line condition, or its GRUB entry its password" >&2; exit 1
+fi
+# The recovery shell sets its audit login id itself (no PAM to break) and ends when idle.
+if grep -q '^PAMName=' files/usr/lib/systemd/system/halos-recovery.service \
+  || ! grep -qx 'TMOUT=900' files/usr/share/halos/recovery.bashrc \
+  || ! grep -q '"/proc/self/loginuid", \[\]byte("0")' src/console/recovery.go; then
+  echo "the recovery shell lost its login id or idle end, or depends on PAM" >&2; exit 1
+fi
+# Lockdown: sshd and every login prompt skip their start while /etc/halos/lockdown exists.
+for d in sshd.service sshd.socket sshd@.service getty@.service kmsconvt@.service serial-getty@.service \
+  sshd-unix-local.socket sshd-vsock.socket sshd-unix-export.socket; do
+  grep -qx 'ConditionPathExists=!/etc/halos/lockdown' "files/usr/lib/systemd/system/$d.d/50-halos-lockdown.conf" \
+    || { echo "$d lost its lockdown condition" >&2; exit 1; }
+done
+# shellcheck disable=SC2016 # the toml's own $ text
+grep -qx 'kargs = \["\$halos_recovery"\]' files/usr/lib/bootc/kargs.d/20-halos-recovery.toml || { echo "the boot entries lost \$halos_recovery" >&2; exit 1; }
 for unit in files/usr/lib/systemd/system/*.service; do
+  if [ "$unit" = "$u" ] || [ "$unit" = "$k" ] || [ "$unit" = "$r" ]; then continue; fi
   # systemd takes the last line of a setting, so each appears exactly once.
   if ! grep -qx 'ProtectSystem=strict' "$unit" || ! grep -qx 'NoNewPrivileges=yes' "$unit" \
     || [ "$(grep -cE '^(ProtectSystem|NoNewPrivileges)=' "$unit")" != 2 ]; then
@@ -511,13 +602,13 @@ if ! grep -qx 'ProtectKernelTunables=yes' "$u" || ! grep -qx 'CapabilityBounding
   || grep -qE '^(AmbientCapabilities|BindPaths|ReadWriteDirectories|PrivilegedExecStart)=' "$u"; then
   echo "$u may write more than the platform profile" >&2; exit 1
 fi
-# Every bootc switch halosctl runs asks bootc to check the signature (#46).
-switches="$(grep -E '\bbootc switch\b' files/usr/bin/halosctl | grep -v '^ *#')"
-# shellcheck disable=SC2016 # the literal text in halosctl
-unflagged="$(grep -cvF 'bootc switch "$sig_flag"' <<< "$switches" || true)"
+# Every bootc switch halOS runs asks bootc to check the signature (#46): halos's release commands
+# (src/console/oscmd.go) do the switching.
+switches="$(grep -hE '"bootc", "switch"' src/console/*.go | grep -v '^\s*//' || true)"
+unflagged="$(grep -cvF '"bootc", "switch", sigFlag,' <<< "$switches" || true)"
 if [ -z "$switches" ] || [ "$unflagged" != 0 ] \
-  || ! grep -qx 'sig_flag=--enforce-container-sigpolicy' files/usr/bin/halosctl; then
-  echo "halosctl has a bootc switch without --enforce-container-sigpolicy" >&2; exit 1
+  || ! grep -qE '^\s*sigFlag\s+= "--enforce-container-sigpolicy"$' src/console/oscmd.go; then
+  echo "halos has a bootc switch without --enforce-container-sigpolicy" >&2; exit 1
 fi
 # halOS's list of Flash checkpoints: ten tab-separated fields, plain unique names that aren't
 # flash use's own words, known families, an exact commit for every third party's repository, and

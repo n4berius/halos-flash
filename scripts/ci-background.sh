@@ -1,9 +1,8 @@
 #!/bin/bash
-# Run a slow CI step in the background while later steps go on, then wait for it where its
-# result is needed (build.yml's install test: freeing disk space, the VM tools, the ISO builder, the installer image).
+# Run a slow CI step in the background, then wait for it where its result is needed.
 # Usage: scripts/ci-background.sh start <name> <command> [args...]
-#        scripts/ci-background.sh wait <name> [seconds]   print its output, exit with its status
-# The state lives in $RUNNER_TEMP/background (or $TMPDIR): <name>.log and, once done, <name>.rc.
+#       scripts/ci-background.sh wait <name> [seconds]   print its output, exit with its status
+# State: $RUNNER_TEMP/background (or $TMPDIR): <name>.log and, once done, <name>.rc.
 set -euo pipefail
 dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/background"
 mkdir -p "$dir"
@@ -20,8 +19,8 @@ case "$cmd" in
     # shellcheck disable=SC2016
     nohup setsid bash -c '"$@" > "$0.log" 2>&1; echo $? > "$0.rc.new"; mv "$0.rc.new" "$0.rc"' \
       "$dir/$name" "$@" < /dev/null > /dev/null 2>&1 &
-    # Its session (setsid made it the leader): scripts/ci-runner.sh cleanup stops what is left of
-    # it on a self-hosted runner, sudo'd children included.
+    # Its session id, so ci-runner.sh cleanup can stop what is left on a self-hosted runner, sudo'd
+    # children included.
     echo "$!" > "$dir/$name.sid"
     echo "started $name in the background"
     ;;

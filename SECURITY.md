@@ -22,7 +22,7 @@ aren't encrypted, so a person who can open the case can still change them. INSTA
 
 ## Checkpoints you download
 
-`halogenctl model pull` (NPU checkpoints) and `halogenctl flash pull` (Flash checkpoints)
+`halos model pull` (NPU checkpoints) and `halos flash pull` (Flash checkpoints)
 download weights from Hugging Face repositories. halOS and Peonist do not check these
 repositories. Treat these weights as untrusted input to Halogen. halOS limits what such a file
 can reach:

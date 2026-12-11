@@ -1,15 +1,12 @@
 #!/bin/bash
-# Move the third parties' pins in halOS's list of Flash checkpoints
-# (files/usr/share/halogen/flash-catalog) to each repository's newest commit, and say which new
+# Move the third parties' pins in flash-catalog to each repository's newest commit, and name new
 # Halogen checkpoints the same authors published. A pin moves only when the newest commit still has
-# the listed checkpoint file; a repository that is gone or lost its file keeps its pin and is named
-# in the description. Whether a repository is gated is updated too. Peonist's lines are pinned
-# elsewhere (versions.env) and stay as they are. A new repository of the same authors with a
-# Halogen checkpoint is added when its file's header names a family halOS knows and its model card
-# names a licence (the pull request asks a person to read both before merging); any other is only
-# named.
-# Writes a pull request description to the given file. Exit 0 with nothing changed when every pin
-# is already the newest and nothing can be added.
+# the listed file; otherwise it stays and is named in the description. Gated status is updated too.
+# Peonist's lines are pinned in versions.env and stay. A new repository is added when its file's
+# header names a known family and its model card a licence (a person reads both before merging);
+# any other is only named.
+# Writes a pull request description to the given file. Exit 0 with nothing changed when nothing
+# moved or can be added.
 # Usage: scripts/flash-catalog-update.sh pr-body.md
 # FLASH_CATALOG_API replaces https://huggingface.co/api (for tests).
 set -euo pipefail
@@ -23,8 +20,7 @@ hex40='^[0-9a-f]{40}$'
 plain='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-# Each third party's repositories, in one listing per author: id, newest commit, gated, and the
-# top-level files.
+# One listing per author: id, newest commit, gated, and the top-level files.
 authors="$(awk -F '\t' '!/^#/ && NF == 10 && $3 != "Peonist" && $4 ~ /\// { split($4, a, "/"); print a[1] }' "$catalog" | sort -u)"
 for a in $authors; do
   [[ "$a" =~ $plain ]] || { echo "odd author in the list: $a" >&2; exit 1; }
@@ -63,17 +59,15 @@ while IFS= read -r line; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$fam" "$by" "$repo" "$new_rev" "$file" "$lic" "$new_access" "$gib" "$about"
 done < "$catalog" > "$work/catalog"
 
-# Repositories of the same authors with a Halogen checkpoint (.hgn at the top, not a companion
-# file) that the list doesn't have. Each checkpoint file's family comes from its header (bytes
-# 40..103 name the model, as Halogen's entrypoint reads them; only those 104 bytes are fetched),
-# the licence from the model card. A repository with one checkpoint is listed under its own name,
-# one with several under each file's name.
+# The authors' repositories with a Halogen checkpoint the list doesn't have. Family from the file's
+# header (bytes 40..103; only those 104 bytes are fetched), licence from the model card. One
+# checkpoint: listed under the repository's name; several: under each file's name.
 family_of_id() { case "$1" in qwen3.8-27b-*) echo 27b ;; qwen4-35b-a3b*) echo 35b-a3b ;; qwen3.8-flash-next*) echo flash-next ;; esac; }
 reserved='^(off|official-r2|auto|flash-next|27b|35b-a3b)$'
 new=(); added=()
 while IFS=$'\t' read -r id sha gated files; do
   awk -F '\t' -v r="$id" '!/^#/ && $4 == r { f = 1 } END { exit !f }' "$catalog" && continue
-  hgn="$(tr ' ' '\n' <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|mtp|overlay|drafter' | tr '\n' ' ' || true)"
+  hgn="$(tr ' ' '\n' <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|overlay|drafter|mtp\.hgn$' | tr '\n' ' ' || true)"
   [ -n "$hgn" ] || continue
   access=open; [ "$gated" = false ] || access=gated
   why=""
@@ -102,6 +96,12 @@ while IFS=$'\t' read -r id sha gated files; do
       why="$f doesn't start like a Halogen checkpoint"; break
     fi
     fam="$(family_of_id "$mid")"
+    # Companions by header, as flash-checkpoint does: "mtp" in a name may be a checkpoint or a head.
+    case "$mid" in
+      qwen3.8-flash-next-mtp*|qwen3.8-flash-next-ngram*|qwen3.8-flash-next-vision*|qwen3.8-flash-next-drafter*|qwen3.8-27b-vision*|\
+      qwen4-35b-a3b*ngram*|qwen4-35b-a3b*mtp*|qwen4-35b-a3b*vision*|qwen4-35b-a3b*drafter*)
+        why="$f's header names a companion file ($mid), not a checkpoint"; break ;;
+    esac
     if ! [[ "$mid" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || [ -z "$fam" ]; then
       why="$f's header names a model halOS doesn't know"; break
     fi
@@ -125,8 +125,7 @@ if cmp -s "$work/catalog" "$catalog"; then
   exit 0
 fi
 cp "$work/catalog" "$catalog"
-# The file hashes of every moved or added checkpoint, from Hugging Face's listing at its new commit
-# (flash-catalog.sums), and which of its files changed.
+# The file hashes of every moved or added checkpoint at its new commit, and which files changed.
 sums="$catalog.sums"
 cp "$sums" "$work/sums.old" 2>/dev/null || : > "$work/sums.old"
 changes=()
@@ -144,7 +143,7 @@ fi
 {
   echo "Moves the pins in halOS's list of Flash checkpoints (\`files/usr/share/halogen/flash-catalog\`) to each repository's newest commit, adds the same authors' new Halogen checkpoints, and writes the hash of each of their files (\`flash-catalog.sums\`)."
   echo
-  echo "A pull of a listed checkpoint (\`sudo halogenctl flash pull <name>\`, the settings screen) takes exactly the pinned commit, so a new commit reaches machines only through this list. Look at what changed in each repository before merging. A checkpoint already downloaded stays as it is; pulling it again takes the new commit."
+  echo "A pull of a listed checkpoint (\`sudo halos flash pull <name>\`, the settings screen) takes exactly the pinned commit, so a new commit reaches machines only through this list. Look at what changed in each repository before merging. A checkpoint already downloaded stays as it is; pulling it again takes the new commit."
   if [ "${#moved[@]}" -gt 0 ]; then
     echo; echo "| Checkpoint | Repository | Commit |"; echo "|---|---|---|"; printf '%s\n' "${moved[@]}"
   fi

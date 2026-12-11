@@ -10,6 +10,156 @@ it promotes.
 
 ## Unreleased
 
+- Saving a change in the console's Settings (such as another Flash model) and restarting Halogen
+  from the console work again: they failed with "Failed to start transient service unit:
+  Connection reset by peer". halOS now talks to Halogen's service manager directly instead of
+  opening a login session for each step, which also removes the `pam_selinux` lines from the log (#267).
+- A restart of Halogen now frees up large blocks of memory between stopping and starting it, as
+  Halogen's documentation advises, so the "only N contiguous 2 MiB blocks" warning and slow starts
+  after a model switch are less likely (#267).
+- fail2ban no longer reports "a log entry 5h after the current time" after the time zone is set
+  (a fail2ban 1.1.0 bug); in some zones it could miss failed logins (#267).
+- Bundled web search: Wikipedia, Wikidata and OpenStreetMap results work (SearXNG needed a
+  contact link, now halOS's project page) (#267).
+- Your own Flash checkpoint saved under the name `qwen3.8-flash-next` is no longer deleted when
+  the official files move into that folder (#262): it is renamed `qwen3.8-flash-next-own` with all
+  its files, and your choice of checkpoint and its draft head go with it. A folder of unknown
+  origin at that name is hash-checked before Halogen uses it.
+- First-boot setup (#264): if the machine stops during setup (a power failure), setup continues
+  at the next start after you sign in, so the recovery passphrase is never left unset. The
+  installer asks "Encrypt the disk?" also without a TPM (then the disk asks for its passphrase
+  at each boot). The boot menu password is now a recommended step that you can skip, and setup
+  does not ask for it on a disk that isn't encrypted.
+- Accounts (#265, linux-next): admins sign in with a password; read-only accounts have none and
+  never sign in, and their devices (a laptop, or a dashboard such as Grafana) only read. Each
+  device belongs to an account and follows it: remove the account, or make the admin read-only,
+  and its devices change at once. Console Settings "Accounts", `sudo halos accounts`. Read-only
+  devices no longer see the list of devices or accounts.
+- One settings screen, and downloads that never hold it (#266): `sudo halos settings` now opens
+  the console's Settings screen instead of the old screen of its own (`--editor` stays). There,
+  Enter on a checkpoint that isn't downloaded yet downloads it, and NPU models can download your
+  own NPU checkpoint by its Hugging Face repository. Every download (also `halos flash pull` and
+  `halos model pull`) runs in the background as a service of the `halogen` user: Halogen keeps
+  serving, Ctrl-C only stops watching, `--detach` returns at once, and the console and the
+  command can be closed. `sudo halos pulls` lists the downloads, `pulls follow` watches one again
+  and `pulls stop` stops one (what it downloaded is kept for the next try); the Settings screen
+  shows them under Downloads, with the size so far, and `x` stops one.
+- Console fixes from the linux-next review (#261): a long word of wide characters (such as
+  Chinese) in a setting no longer crashes the console; values of `halogen.env` lines that halOS
+  ignores are hidden, since they may hold a key; `r` on Overview no longer adds a background
+  read each time; and a Settings save that fails part way no longer restarts Halogen, and says
+  what was saved.
+- The console's Settings screen can change the model again, as the old settings screen did
+  (#258): the Flash checkpoint in a list by family (Qwen3.8-Flash-Next, Qwen4-35B-A3B,
+  Qwen3.8-27B) and by who made it, the draft heads of your own checkpoints, the NPU model
+  checklist and saved settings, with `?` for help and examples on every line. Changes to the
+  model and to Halogen's options now wait until `S` shows them all and saves them together, with
+  one Halogen restart (`n` saves without one). A checkpoint that isn't downloaded yet can't be
+  chosen there; its line says how to download it.
+- The official Flash checkpoint moved into the flash folder beside your own (#259): its files
+  (checkpoint, lookup table, draft head, vision tower, tokenizer) are now in
+  `/srv/models/flash/qwen3.8-flash-next`, not loose at the top of `/srv/models`. The first start
+  after the update moves them there (a rename: nothing is downloaded, copied or checked again).
+  The download can now write only that folder, and anything in it that isn't official is removed
+  after a download. A rollback to an older image would download them again; docs/GUIDE.md shows
+  how to move them back first.
+- Two more Qwen4-35B-A3B checkpoints in the list (#257): Quat3rnion's
+  `qwen4-35b-a3b-ht4-abliterated-mtp1207` (the abliterated model with Qwen's newer built-in draft
+  layer, about 11% faster replies by the author's measurement) and johnlockejrr's
+  `ThinkingCap-Qwen4-35B-A3B-ht4-HGN`. `Qwen4-35B-A3B-abliterated-Halogen` moves to the
+  repository's newest commit, so a new pull also takes its vision tower. Get one with
+  `sudo halos flash use <name>`.
+- First-boot setup on the display is readable on real hardware (#256): kernel notices and
+  systemd's "Starting …" lines no longer print over it (only critical kernel messages and failed
+  units reach the display; everything is still in the journal), and the display redraws itself
+  when a step changes and every 30 seconds. AMD USB controllers stay powered, which stops a
+  "Refused to change power state from D0 to D3hot" message about once a second on Strix Halo.
+  The host name and time zone steps work again where hostnamed or timedated refuse the change
+  ("Not allowed to update /etc/hostname", "Access denied"): halos then writes `/etc/hostname` or
+  the `/etc/localtime` link itself and says so. The selected tab and the gauges are readable on
+  the machine's own display (reverse video, plain lines instead of a dot pattern). irqbalance stays,
+  but no longer fills the warnings log with "Cannot change IRQ N affinity: Permission denied" at
+  every boot: those are interrupts the kernel places itself (their setting is read-only), and
+  irqbalance now skips them. A new selftest line `irqbalance` says how many it balances.
+- Live-test fixes for the console and the laptop client (#256): `halos remote <host> api-key`
+  with no `on`/`off` no longer crashes, and a word an action doesn't take (`api-key status`) is
+  refused before anything is asked. The Logs screen no longer shows Halogen's `INFO:` lines and
+  notes in red (its whole log reaches the journal as errors), and they leave the Warnings view.
+  "Halogen is ready" is no longer broadcast with wall over every terminal: the console shows a box
+  for 20 seconds. The Update channel list offers alpha, stable, edge, kernel-next and linux-next
+  (no rc any more). The engine collector's own polls of Halogen (`GET /cache`, `/metrics`,
+  `/health` with a 2xx answer, every few seconds) no longer fill the console's Halogen log or
+  `halos api logs`; the journal still keeps them, and a failed poll still shows.
+- The laptop client's downloads have build provenance (#251): `gh attestation verify <file>
+  -R n4berius/halos-flash --signer-workflow n4berius/halos-flash/.github/workflows/release.yml`
+  shows they were built by the release workflow from the commit the release's tag names.
+- The laptop download is a client-only build (#250): it has `halos remote` and `halos version`
+  and none of the machine's commands, and is about a quarter smaller.
+- The laptop client is built for you (#247): each release has `halos` for Linux (x86-64 and
+  ARM64) as a download. Copy it to `~/.local/bin` or `/usr/local/bin`; it needs no root.
+  docs/CLI.md says how.
+- `halos remote enroll <address>` now asks for the invitation code (or reads it from standard
+  input) instead of taking it as an argument, so `ps` and the shell history never show it
+  (#249).
+- The guided installer asks only which disk to erase and, on a machine with a TPM 2.0, if it
+  encrypts the disk (#252; Enter = yes, encryption is optional). An encrypted disk gets a key that
+  only the TPM holds, so the machine boots without a passphrase; first-boot setup on the display
+  then asks for a recovery passphrase. The admin
+  account, boot menu password, name, time zone and network are set on the display at first boot.
+  `sudo halos disk-passphrase set` adds the recovery passphrase from a terminal.
+- First-boot setup on the machine's display: if the installer made no admin account, the display asks for
+  one, then for the boot menu password, the host name, the time zone and the network, before it
+  shows the console (#245).
+
+- Set the machine's name, time zone and wired network from the console's Settings screen, or with
+  `sudo halos hostname`, `sudo halos timezone` and `sudo halos network dhcp|static` (#244). If the
+  gateway does not answer within 30 seconds after a network change, the old settings come back.
+  The name and the network can be changed only at the machine, not from a laptop.
+- Safer host settings (#248): `halos hostname` refuses the names of the UPS's, tang's and
+  your SearXNG's servers, and `wpad` and `isatap`. A fixed address is checked for a conflict
+  with another device first, and the gateway must answer after the change. The address that
+  halOS shows uses a full name only when the network's DNS gives this machine for it. LLMNR is
+  off: give the UPS's, tang's and SearXNG's servers by a name your DNS knows, or by address. The audit log records changes to the name, the time zone and the network settings.
+- The image is about 120 MB smaller (#243): no package manager (bootc does updates), no kernel
+  drivers for Wi-Fi, Bluetooth, sound, TV cards or other GPUs and no firmware for them, and a
+  smaller start-up image (initramfs).
+- `halosctl` and `halogenctl` are gone: `halos` is the only command (#241). Every command keeps
+  its name, so `sudo halosctl upgrade` is now `sudo halos upgrade` and `sudo halogenctl status` is
+  now `sudo halos status`. Tab completion covers all of `halos`. The audit log records each
+  `sudo halos` command under the key `halos`, also the changes the console makes for you.
+- Your own NPU checkpoints are managed by `halos` too: `sudo halos model pull|list|remove`
+  (#240). They work as before.
+- Your own Flash checkpoints are managed by `halos` too: `sudo halos flash list|pull|use|...`
+  (#239). They work as before.
+- The settings screen is part of `halos` too: `sudo halos settings` (#238). It works as before.
+- Request records, the prompt cache, web search and the benchmarks are part of `halos` too:
+  `sudo halos records`, `cache`, `web-search` and `bench` (#231). They work as before, but each one
+  now needs `sudo`.
+- Halogen's everyday commands are part of `halos` now, with the same names: `sudo halos status`,
+  `start`, `stop`, `restart`, `logs`, `fetch-logs`, `doctor`, `config`, `options`, `selftest`,
+  `api-key` and `hf-token` (#229). They work as before, but each one now needs `sudo` (as the guide
+  always wrote them).
+- `sudo halos https` is safer: one HTTPS change at a time, no crash dump while it holds a DNS
+  token, and nothing stays staged after Ctrl-C at its question (#226).
+- The audit log now records each `sudo halos` command run by someone logged in, under the key
+  `halos` (#223).
+- The release commands are part of `halos` now: `sudo halos version`, `upgrade`, `switch`,
+  `rollback`, `npu`, `power` and `history` (#218). They work as before.
+- `fail2ban` and the UPS watch are part of `halos` now too: `sudo halos fail2ban` and
+  `sudo halos ups` (#220). They work as before.
+- First-boot setup and the disk unlock and SSH commands are part of `halos` now: `sudo halos setup`,
+  `ssh-unlock`, `tang-unlock` and `ssh-passwords` (#221). They work as before. Messages on the machine now name
+  `sudo halos …` for them.
+- HTTPS is part of `halos` now too: `sudo halos https` (#222). It works as before.
+- The web dashboard on port 8732 (halogen-dashboard) is gone, and its on/off command with it.
+  halOS's own engine collector (`halos-engine.service`) now reads Halogen's numbers and keeps 30 days
+  of history; `sudo halos console` (Engine and Health screens) and `sudo halos api engine` show them.
+  Only one program may read Halogen's metrics, so the two can't run side by side. Port 8732 closes.
+  The dashboard's old history stays on upgraded machines until you delete it:
+  `sudo rm -rf /var/lib/private/halos-dashboard /var/lib/halos-dashboard` (#215).
+- `flash convert` is gone, and with it the bf16-to-hgn converter in the image (owner's
+  choice; it was never used on a real machine). `flash pull` still converts a GGUF with Halogen's own
+  tool, and `flash convert-stop <name>` still deletes what a failed GGUF pull left (#214).
 - One installer ISO: each release now ships a single ISO, `halos-flash-<release>.iso`, which
   installs the NPU edition. For the edition without NPU, install with the same ISO and run
   `sudo halosctl npu off`. The boot menu no longer names an edition (#234).
@@ -24,6 +174,14 @@ it promotes.
   New setting `HALOGEN_THINK_PRESENCE_PENALTY` (35B only, off by default; `1.5` is Qwen's value) for
   agent sessions that loop while thinking. Flash-Next and the 27B are unchanged, and no model
   downloads again.
+- A smaller image: about 355 MB less on disk and 160 MB less to download. Gone: Qualcomm and
+  Realtek Wi-Fi and Bluetooth firmware (the image has no Wi-Fi software; MediaTek's stays for
+  freyja's card, whose driver asks for it at boot), programs nothing in halOS uses (among
+  them `rpm-ostree`, NFS, crash-dump and cloud tools), the admin tools `btop`, `nvtop`, `htop`,
+  `amd-smi`, `rocm-smi`, `tmux` and `vim` (the console shows the same data; `nano` stays), man
+  pages, package documentation and translations. The AMD GPU and NPU drivers and firmware stay.
+  The selftest now checks the GPU through its driver (`gpu-sysfs`) instead of `amd-smi`, and the
+  idle `systemd-oomd` and RAID watchers are off (#213).
 - Releases are now cut from `main`, alpha or stable, and never promoted: each release builds
   `main` under the next number. There are no more RC releases. A machine on `rc` (or `beta`) gets the
   stable releases. `halosctl switch` no longer offers `rc`, but still accepts it (#207).
@@ -34,6 +192,47 @@ it promotes.
 - New channel `linux-next` (`sudo halosctl switch linux-next`): every change to the `linux-next`
   branch, where larger work such as the console lands before `main`. `kernel-next` now comes from
   its own `kernel-next` branch instead of every change to `main` (#206).
+- New: `sudo halos console`, a full-screen view of the machine in the style of Talos's
+  dashboard. It shows Halogen (service, checkpoint, model id and live speed), the system (CPU,
+  memory, GPU, temperatures, power), the release and the next boot, every mounted disk, the
+  journal and the selftest. Its Engine screen shows what halogen-dashboard's page shows: live
+  numbers with their last minutes, a grid of the slots and the KV pool, the prompt cache, the
+  NPU models loaded now and the event log. Its Settings screen lists halOS's switches and every
+  Halogen option with its value, default and the command that changes it; Enter tries a new
+  value and checks it, as a preview only. Its Health screen draws 1 hour to 30 days of history:
+  CPU, memory, disk and network traffic, GPU, temperatures and power (from the new
+  `halos-history.service`, which saves them every 10 seconds), and Halogen's speeds, requests,
+  KV pool and cache hits (from the dashboard). It reads the machine itself, not through
+  `halosctl` or `halogenctl` (only the selftest still runs through `halogenctl`). On the
+  Settings screen it can also apply a change, after it asks: the new root service `halosd`
+  (started on demand, root only) makes it with a fixed list of changes (#205).
+- `sudo halosctl switch linux-next` follows the console's development line (#205).
+- `sudo halos api` prints the console's facts as JSON, and `sudo halos mcp` is a read-only MCP
+  server for coding agents: status, engine, settings, history, logs and the selftest (#205).
+- Remote access from a laptop, with no SSH: invite the laptop on the console (Settings,
+  "Remote access") to get a one-time code, then `halos remote enroll <address>` on the
+  laptop (it asks for the code). The laptop then reads the machine and makes the console's changes over mTLS on port
+  8733, from private networks only, as an admin or read-only. Remote access is off until the
+  first invitation. `sudo halos do` sends the same changes from a shell on the machine (#205).
+- A recovery boot, the way back in when nothing else works: the guided installer asks for a
+  boot menu password (or `sudo halos recovery password` sets one), and the boot menu's "halOS
+  recovery" entry then asks for user `root` and that password and restarts into a root shell
+  on the screen. A normal boot never asks. Lockdown (`sudo halos do lockdown on` or the console's
+  Settings) turns SSH and the other screens' login prompts off and needs the
+  recovery boot; it is off by default for now (#209).
+- Security hardening of the console (#211): `halosd` makes changes only for a person who
+  logged in (for the record, not a wall against root), and the audit log names that admin or
+  laptop. `halosd` runs in a tighter sandbox.
+  A setting whose value opens a quote is refused. Only the machine itself can turn lockdown on
+  or off, never a laptop. Lockdown also closes systemd's own SSH sockets. The recovery shell
+  gets an audit login id and a new screen after 15 idle minutes. The boot menu password can not be the
+  same as the disk passphrase or the admin password. The selftest checks GRUB's saved recovery
+  switch and warns when systemd's debug shell is on.
+- A display connected to the machine shows the console instead of a login prompt. Changes
+  there need an admin's name and password (press `L`). Ctrl-Alt-F2 still gives a login prompt
+  while lockdown is off (#205, #209).
+- `halosctl version`, `halogenctl status` and `halogenctl selftest` take `--json`, which gives
+  the same facts as JSON, for scripts (#205).
 - `btop` is now on the machine: one screen with live CPU, memory, disk, network, process and
   GPU use. It reads the GPU through ROCm SMI (`rocm-smi`, also new). It doesn't show the NPU (#203).
 - Halogen 0.22.2 (#201, #204): Qwen4-35B-A3B now reads images. `sudo halogenctl flash pull

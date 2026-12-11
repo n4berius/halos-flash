@@ -53,8 +53,8 @@ is newer than the newest alpha. A channel never moves backwards: if you run an o
 again, it moves no channel. `scripts/channels.sh` calculates this from the git tags, for the
 release and for the Monday rebuild.
 
-To pick a channel on a machine, run `sudo halosctl switch alpha|release|edge|kernel-next|linux-next`.
-Then `sudo halosctl upgrade` gets the newest release of that channel.
+To pick a channel on a machine, run `sudo halos switch alpha|release|edge|kernel-next|linux-next`.
+Then `sudo halos upgrade` gets the newest release of that channel.
 
 `edge`, `kernel-next` and `linux-next` each come from their own branch: `main`, `kernel-next` and
 `linux-next`. The two long-lived branches take the changes of `main` regularly (a merge). An image
@@ -63,7 +63,7 @@ moves its channel only after its install test in a VM passes and its signatures 
 The `kernel-next` branch builds `main`'s code with the kernel that `versions.env` pins (`KERNEL_NEXT_*`) in place of the Fedora 45 kernel. These are
 exact Fedora packages. The build checks their sha256 and Fedora's signature. It also checks the
 kernel's Secure Boot signature against the image's own shim. Releases never use `kernel-next`. It
-is for tests of a newer kernel on the test machine. To go back, run `sudo halosctl
+is for tests of a newer kernel on the test machine. To go back, run `sudo halos
 switch edge`. `rollback` also goes back, before any upgrade on `kernel-next`.
 
 The kernel-next update workflow runs every Tuesday. When Fedora has a newer plain build, the
@@ -101,7 +101,7 @@ In the two cases, the workflow does these steps:
 - It pushes the exact image tags (for example `0.20.7-3-alpha`) before the ISO tests, because the
   tests install them.
 - It builds one ISO, which installs the NPU edition, and runs a full VM install of it. The
-  edition without NPU is a setting after the installation (`sudo halosctl npu off`), so it has no
+  edition without NPU is a setting after the installation (`sudo halos npu off`), so it has no
   ISO of its own.
 - It moves the channel tags (`alpha`, `beta`, `rc`, `stable`, `latest`) of the two editions only
   after the install passes.
@@ -144,7 +144,7 @@ policy on each machine manually, or reinstall it, to move to a new key.
 If the key **leaked**, do not make a bridge release: an attacker can forge a release signed with
 that key. Make a new key pair. Replace the two secrets at the same time. Put the new public key
 in the image. Before the next upgrade, put the new public key in place on each machine manually:
-`sudo cp halos-flash.pub /etc/pki/containers/halos-flash.pub`. Then run `sudo halosctl upgrade`.
+`sudo cp halos-flash.pub /etc/pki/containers/halos-flash.pub`. Then run `sudo halos upgrade`.
 
 To check an image yourself with the key, install cosign, then run:
 

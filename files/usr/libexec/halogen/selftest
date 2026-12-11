@@ -1,5 +1,5 @@
 #!/bin/bash
-# The hardware checklist in one command. Run as root by: halogenctl selftest
+# The hardware checklist in one command. Run as root by: halos selftest
 # It only reads: it changes nothing, restarts nothing and prints no secret, serial number or
 # network address, so its output can be shared as it is.
 set -uo pipefail
@@ -24,6 +24,14 @@ api_key_off="${HALOS_API_KEY_OFF_FILE:-/etc/halos/api-key-off}"
 . "$release"
 npu=0; [ "${HALOGEN_VARIANT:-}" = npu ] && npu=1
 fails=0; warns=0; passes=0; skips=0
+# --json: one JSON object per line (a header, each check as it runs, a summary) on standard
+# output, for halOS's console; everything else the checks would print goes nowhere.
+json=0
+case "${1:-}" in
+  '') ;;
+  --json) json=1 ;;
+  *) echo "usage: selftest [--json]" >&2; exit 2 ;;
+esac
 
 say() {
   case "$1" in
@@ -32,31 +40,54 @@ say() {
   esac
   # Some of what is reported comes from scripts run as halogen: no control characters (but tab
   # and line breaks) reach root's terminal.
-  printf '%-4s %s: %s\n' "$1" "$2" "$(printf '%s' "$3" | tr -d '\000-\010\013-\037\177')"
+  local m; m="$(printf '%s' "$3" | tr -d '\000-\010\013-\037\177')"
+  if [ "$json" = 1 ]; then
+    jq -nc --arg s "$1" --arg n "$2" --arg m "$m" '{type: "check", status: $s, name: $n, message: $m}' >&3
+  else printf '%-4s %s: %s\n' "$1" "$2" "$m"; fi
 }
 have() { command -v "$1" > /dev/null 2>&1; }
 # Every outside command gets a time limit, so one stuck tool can't stop the report.
 # Files the halogen user owns are read as halogen, never as root (see prepare).
-as_owner() { runuser -u halogen -- "$@" 2>/dev/null; }
+# 3>&-: with --json, fd 3 carries the report; nothing run as halogen may write to it or hold it open.
+as_owner() { runuser -u halogen -- "$@" 2>/dev/null 3>&-; }
 # No input: some of these run as halogen, and must not get root's terminal.
-run() { timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1; }
+run() { timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1 3>&-; }
 # For what runs as halogen: in a session of its own, so nothing it starts can reach the terminal
 # root runs the selftest on (halogen's podman and systemd settings decide what those programs
 # run). setsid goes before timeout, so the time limit still reaches everything started inside.
-run_alone() { setsid -w timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1; }
+run_alone() { setsid -w timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" "$@" < /dev/null 2>&1 3>&-; }
+# systemctl or systemd-run (first word) in halogen's own service manager, as halogen: systemctl over
+# its private socket, systemd-run over its user bus. Never --machine=halogen@.host, which opens a
+# PAM login each time and failed on freyja ("Transport endpoint is not connected").
+as_mgr() {
+  local u; u="$(id -u halogen 2> /dev/null || echo 970)"
+  local t="$1"; shift
+  run_alone setpriv --reuid="$u" --regid="$u" --clear-groups env -i -C / PATH="$PATH" LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" "$t" --user "$@"
+}
 
-echo "halOS self-check, $(date -u '+%Y-%m-%d %H:%M UTC')"
-echo "Edition: ${HALOGEN_VARIANT:-unknown}, Halogen ${HALOGEN_VERSION:-unknown}"
-echo "Board: $(cat "$sys/class/dmi/id/board_vendor" "$sys/class/dmi/id/board_name" 2>/dev/null | paste -sd' ' -), BIOS $(cat "$sys/class/dmi/id/bios_version" 2>/dev/null)"
-echo "Kernel: $(uname -r)"
-[ -z "${HALOS_BASE_IMAGE:-}" ] || echo "Fedora base: ${HALOS_BASE_VERSION:-unknown} (${HALOS_BASE_IMAGE})"
-[ "${HALOS_KERNEL:-fedora}" != next ] || echo "Kernel track: kernel-next, a test kernel (not Fedora 45's own)"
+board="$(cat "$sys/class/dmi/id/board_vendor" "$sys/class/dmi/id/board_name" 2>/dev/null | paste -sd' ' - | tr -cd '[:print:]')"
+bios="$(tr -cd '[:print:]' 2>/dev/null < "$sys/class/dmi/id/bios_version")"
 images=""
-if have bootc; then
-  images="$(run bootc status --format=humanreadable)"
-  echo "Images:"; printf '%s\n' "$images" | grep -iE 'booted|rollback|staged|image|version' | sed 's/^/  /' | head -n 8
+if [ "$json" = 1 ]; then
+  exec 3>&1 > /dev/null
+  jq -nc --arg t "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" --arg e "${HALOGEN_VARIANT:-unknown}" --arg h "${HALOGEN_VERSION:-unknown}" \
+    --arg b "$board" --arg bios "$bios" --arg k "$(uname -r)" --arg base "${HALOS_BASE_VERSION:-}" --arg kt "${HALOS_KERNEL:-fedora}" \
+    '{type: "header", time: $t, edition: $e, halogen: $h, board: $b, bios: $bios, kernel: $k, fedora_base: $base, kernel_track: $kt}' >&3
+  have bootc && images="$(run bootc status --format=humanreadable)"
+else
+  echo "halOS self-check, $(date -u '+%Y-%m-%d %H:%M UTC')"
+  echo "Edition: ${HALOGEN_VARIANT:-unknown}, Halogen ${HALOGEN_VERSION:-unknown}"
+  echo "Board: $board, BIOS $bios"
+  echo "Kernel: $(uname -r)"
+  [ -z "${HALOS_BASE_IMAGE:-}" ] || echo "Fedora base: ${HALOS_BASE_VERSION:-unknown} (${HALOS_BASE_IMAGE})"
+  [ "${HALOS_KERNEL:-fedora}" != next ] || echo "Kernel track: kernel-next, a test kernel (not Fedora 45's own)"
+  if have bootc; then
+    images="$(run bootc status --format=humanreadable)"
+    echo "Images:"; printf '%s\n' "$images" | grep -iE 'booted|rollback|staged|image|version' | sed 's/^/  /' | head -n 8
+  fi
+  echo
 fi
-echo
 
 # --- Boot and kernel
 # kernel-next's test kernel (a Fedora Rawhide release candidate) gets no security fixes until
@@ -67,7 +98,7 @@ if [ "${HALOS_KERNEL:-fedora}" = next ]; then
     ''|*[!0-9]*) say INFO kernel-next "this image doesn't record when its test kernel was built" ;;
     *) age=$(( ($(date +%s) - built) / 86400 ))
        if [ "$age" -gt 21 ]; then
-         say WARN kernel-next "the test kernel was built $age days ago and gets no security fixes on its own; sudo halosctl upgrade fetches a newer one when halOS has moved to it, and sudo halosctl switch edge goes back to Fedora 45's"
+         say WARN kernel-next "the test kernel was built $age days ago and gets no security fixes on its own; sudo halos upgrade fetches a newer one when halOS has moved to it, and sudo halos switch edge goes back to Fedora 45's"
        else say INFO kernel-next "the test kernel was built $age days ago"; fi ;;
   esac
 fi
@@ -80,7 +111,7 @@ if have mokutil; then
 else say SKIP secure-boot "mokutil is not installed"; fi
 
 # halOS images are signed (#46): bootc checks them only when the image spec asks it to and the
-# policy requires halOS's key. Installs from before turn it on with their next halosctl upgrade.
+# policy requires halOS's key. Installs from before turn it on with their next halos upgrade.
 policy="${HALOS_POLICY:-/etc/containers/policy.json}"
 if have bootc && have jq; then
   # stderr apart: a bootc warning would break the JSON.
@@ -93,7 +124,7 @@ if have bootc && have jq; then
     say PASS image-signatures "updates are taken only when signed with halOS's key"
   elif [ "$sig" = containerPolicy ]; then
     say WARN image-signatures "this machine follows an image that isn't halOS's ($(printf '%s' "$followed" | head -c 80)), so no signature is checked"
-  else say WARN image-signatures "updates aren't checked for halOS's signature yet (bootc: ${sig:-unknown}); the next sudo halosctl upgrade turns it on"; fi
+  else say WARN image-signatures "updates aren't checked for halOS's signature yet (bootc: ${sig:-unknown}); the next sudo halos upgrade turns it on"; fi
 else say SKIP image-signatures "bootc or jq is not installed"; fi
 # The files the check depends on are halOS's own: /etc is changeable, /usr/etc holds the image's
 # copies. A policy in root's home would take the place of the system one for bootc's pulls.
@@ -110,25 +141,25 @@ while IFS= read -r f; do
   cmp -s "$etc/$f" "$usretc/$f" || cchanged+=" /etc/$f"
 done < <(cd "$usretc" 2>/dev/null && find audit containers/systemd ! -type d 2>/dev/null | head -n 200)
 # Anything halOS's image doesn't have, in /etc/audit or among the Quadlet files, changes them too.
-# Excused by full path, not by name: only the one drop-in "halogenctl records on" writes, and it
+# Excused by full path, not by name: only the one drop-in "halos records on" writes, and it
 # must hold exactly that mount.
 rec="containers/systemd/users/970/halogen.container.d/20-records.conf"
-# The same for the drop-in "halogenctl cache off" writes, which mounts the cache folder read-only.
+# The same for the drop-in "halos cache off" writes, which mounts the cache folder read-only.
 pcoff="containers/systemd/users/halogen.container.d/15-prompt-cache.conf"
-# And the one "halogenctl web-search" writes, which puts Halogen on the search network.
+# And the one "halos web-search" writes, which puts Halogen on the search network.
 wsd="containers/systemd/users/970/halogen.container.d/30-web-search.conf"
 extra=""
 while IFS= read -r f; do
   [ -e "$usretc/$f" ] || [ "$f" = "$rec" ] || [ "$f" = "$pcoff" ] || [ "$f" = "$wsd" ] || extra+="/etc/$f "
 done < <(cd "$etc" 2>/dev/null && find audit containers/systemd ! -type d 2>/dev/null | head -n 200 | tr -cd '[:print:]\n')
-if [ -e "$etc/$rec" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$rec")" != 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' ]; then extra+="/etc/$rec (not what halogenctl records on writes now; if an older version wrote it: sudo halogenctl records off, then sudo halogenctl records on) "; fi
-if [ -e "$etc/$pcoff" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$pcoff")" != 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' ]; then extra+="/etc/$pcoff (not what halogenctl cache off writes) "; fi
+if [ -e "$etc/$rec" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$rec")" != 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' ]; then extra+="/etc/$rec (not what halos records on writes now; if an older version wrote it: sudo halos records off, then sudo halos records on) "; fi
+if [ -e "$etc/$pcoff" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$pcoff")" != 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' ]; then extra+="/etc/$pcoff (not what halos cache off writes) "; fi
 if [ -e "$etc/$wsd" ]; then
   wsl="$(grep -v -e '^#' -e '^$' "$etc/$wsd" | tr '\n' '|')"
   case "$wsl" in
     '[Unit]|Wants=halos-search.service|After=halos-search.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|') ;;
     '[Unit]|Wants=halos-search-relay.service|After=halos-search-relay.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|') ;;
-    *) extra+="/etc/$wsd (not what halogenctl web-search writes: sudo halogenctl web-search off, then on again) " ;;
+    *) extra+="/etc/$wsd (not what halos web-search writes: sudo halos web-search off, then on again) " ;;
   esac
 fi
 if [ ! -e "$usretc/audit/rules.d/50-halos.rules" ]; then
@@ -175,7 +206,7 @@ else
   [[ ! "$mem_choice" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || mem_model="$(as_owner sed -n 's/^model=//p' "$models/flash/$mem_choice/halos.info" | tail -n 1 | tr -cd 'a-z0-9.-')"
   case "$mem_model" in
     qwen3.8-27b|qwen4-35b-a3b) say WARN memory "the OS sees ${mem_gib:-0} GiB, too little for the Flash model; you chose $mem_choice, which fits. On a 128 GB machine, set the BIOS UMA frame buffer to its minimum, not Auto" ;;
-    *) say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halogenctl flash use auto, or Qwen4-35B-A3B: sudo halogenctl flash use 35b-a3b)" ;;
+    *) say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halos flash use auto, or Qwen4-35B-A3B: sudo halos flash use 35b-a3b)" ;;
   esac
 fi
 
@@ -195,7 +226,7 @@ if have journalctl; then
   # copies. Only the denial, the program and the SELinux types are shown, never paths or
   # addresses, and a denial logged twice counts once.
   out="$(run journalctl -b --no-pager -o cat _TRANSPORT=audit + _TRANSPORT=kernel)"
-  # bootc tests its own SELinux rights at every run (halosctl version, the login status): it runs
+  # bootc tests its own SELinux rights at every run (halos version, the login status): it runs
   # chcon with a label no policy has, invalid_bootcinstall_testlabel_t, expecting the refusal
   # (bootc's lsm.rs). That denial is followed within a few records by the SELINUX_ERR naming the
   # label, so a chcon mac_admin denial is dropped only when that line follows it within 4 records;
@@ -236,7 +267,7 @@ if [ -z "$crypt" ]; then
   # start the network and an SSH server before the system, with nothing to unlock.
   st="$(run "${HALOS_SSH_UNLOCK:-/usr/libexec/halogen/ssh-unlock}" status --short | head -n 1)"
   case "$st" in
-    "on "*) say WARN ssh-unlock "the disk isn't encrypted, yet SSH unlock keys are on the EFI partition, so every boot starts an SSH server for nothing. Remove them: sudo halosctl ssh-unlock off" ;;
+    "on "*) say WARN ssh-unlock "the disk isn't encrypted, yet SSH unlock keys are on the EFI partition, so every boot starts an SSH server for nothing. Remove them: sudo halos ssh-unlock off" ;;
   esac
 else
   say PASS luks "encrypted: $(printf '%s' "$crypt" | paste -sd' ' -)"
@@ -254,6 +285,18 @@ else
          esac ;;
       *) say WARN luks-tpm "$d has $tokens TPM bindings; run sudo halogen-enroll-tpm to keep one" ;;
     esac
+    # The one-question installer leaves a TPM key bound to no PCRs and no passphrase, until
+    # first-boot setup (halos disk-passphrase set) adds one and binds the key to Secure Boot.
+    # No PCRs: any system booted on this machine can unseal it (code review, security audit).
+    hdr="$(run cryptsetup luksDump --dump-json-metadata "$d")"
+    if [ -n "$hdr" ]; then
+      if jq -e '[.tokens[] | select(.type == "systemd-tpm2") | select(((."tpm2-pcrs" // []) | length) == 0 and ((."tpm2_pubkey_pcrs" // []) | length) == 0)] | length > 0' <<< "$hdr" > /dev/null 2>&1; then
+        say WARN luks-tpm-pcrs "$d has a TPM key that checks nothing at boot (no PCRs): any system started on this machine can unlock the disk. With Secure Boot on: sudo halos disk-passphrase set (if the disk has no passphrase yet), else sudo halogen-enroll-tpm"
+      fi
+      if jq -e '([.tokens[].keyslots[]?] | unique) as $t | [.keyslots | keys[] | select(. as $k | $t | index($k) | not)] | length == 0' <<< "$hdr" > /dev/null 2>&1; then
+        say WARN luks-passphrase "$d has no recovery passphrase: when the TPM can't unlock it, its data is lost. Set one: sudo halos disk-passphrase set"
+      fi
+    fi
   done
   case "${ts[0]:-}" in
     on)
@@ -267,12 +310,12 @@ else
         k="$(awk -v u="$u" '$1 == u { print $2; exit }' <<< "$bound_keys")"
         [ -z "$k" ] || grep -qxF -- "$k" <<< "$now" || rekeyed+=("$u")
       done
-      if [ "${#rekeyed[@]}" -gt 0 ]; then say WARN luks-tang "unlocks at boot $how, but ${rekeyed[*]} no longer signs with the key bound to it, so it can't unlock the disk; if the key was changed on purpose: sudo halosctl tang-unlock on <server> --tpm ${ts[1]} --thp <new key>"
+      if [ "${#rekeyed[@]}" -gt 0 ]; then say WARN luks-tang "unlocks at boot $how, but ${rekeyed[*]} no longer signs with the key bound to it, so it can't unlock the disk; if the key was changed on purpose: sudo halos tang-unlock on <server> --tpm ${ts[1]} --thp <new key>"
       elif [ "${#down[@]}" = 0 ]; then say PASS luks-tang "unlocks at boot $how (${ts[*]:2}); every server answers now"
       elif [ "${#down[@]}" -lt "$((${#ts[@]} - 2))" ]; then say WARN luks-tang "unlocks at boot $how; not answering now: ${down[*]}"
       elif [ "${ts[1]:-}" = or ]; then say WARN luks-tang "unlocks at boot $how, but no tang server answers now (${down[*]}): only the TPM would unlock the next boot"
       else say WARN luks-tang "unlocks at boot $how, but no tang server answers now (${down[*]}), so the next boot would ask for the passphrase"; fi ;;
-    off) say INFO luks-tang "not set up; to unlock at boot from a tang server on your network: sudo halosctl tang-unlock on <address>" ;;
+    off) say INFO luks-tang "not set up; to unlock at boot from a tang server on your network: sudo halos tang-unlock on <address>" ;;
     *) say WARN luks-tang "its state couldn't be read: ${ts[*]:-}" ;;
   esac
   # Unlock over SSH at boot (#13), the way when the TPM can't.
@@ -281,12 +324,12 @@ else
     "on "*)
       rc=0; run "${HALOS_SSH_UNLOCK:-/usr/libexec/halogen/ssh-unlock}" verify > /dev/null || rc=$?
       case "$rc" in
-        0) say PASS ssh-unlock "the disk can also be unlocked over SSH at boot (${st#on } key(s), as recorded); details: sudo halosctl ssh-unlock" ;;
+        0) say PASS ssh-unlock "the disk can also be unlocked over SSH at boot (${st#on } key(s), as recorded); details: sudo halos ssh-unlock" ;;
         124) say WARN ssh-unlock "reading the EFI partition took too long; run it again" ;;
-        2) say INFO ssh-unlock "unlocks over SSH at boot (${st#on } key(s)); keep their fingerprints to notice a change: sudo halosctl ssh-unlock record" ;;
-        *) say WARN ssh-unlock "the SSH unlock keys or host key on the EFI partition differ from the record on the encrypted disk; check: sudo halosctl ssh-unlock" ;;
+        2) say INFO ssh-unlock "unlocks over SSH at boot (${st#on } key(s)); keep their fingerprints to notice a change: sudo halos ssh-unlock record" ;;
+        *) say WARN ssh-unlock "the SSH unlock keys or host key on the EFI partition differ from the record on the encrypted disk; check: sudo halos ssh-unlock" ;;
       esac ;;
-    off) say INFO ssh-unlock "not set up; to type the passphrase from another computer at boot: sudo halosctl ssh-unlock on" ;;
+    off) say INFO ssh-unlock "not set up; to type the passphrase from another computer at boot: sudo halos ssh-unlock on" ;;
     *) say WARN ssh-unlock "its state couldn't be read: $st" ;;
   esac
 fi
@@ -307,11 +350,16 @@ if [ -n "$render" ]; then
   if [ "$g" = halogen ]; then say PASS gpu-render "$render belongs to the halogen group"
   else say FAIL gpu-render "$render belongs to group $g, not halogen"; fi
 else say FAIL gpu-render "no GPU render node in $dev/dri"; fi
-if have amd-smi; then
-  out="$(run amd-smi list)"; rc=$?
-  if [ "$rc" = 0 ] && [[ $'\n'"$out" == *$'\n'"GPU: "[0-9]* ]]; then say PASS amd-smi "amd-smi sees the GPU"
-  else say WARN amd-smi "amd-smi sees no GPU: $(printf '%s\n' "$out" | tail -n 1 | cut -c1-120)"; fi
-fi
+# The GPU as the amdgpu driver reports it in sysfs, where the console reads its use (amd-smi is no
+# longer in the image).
+gpu_busy=""
+for c in "$sys"/class/drm/card*/device; do
+  [ "$(head -c 16 "$c/vendor" 2> /dev/null)" = 0x1002 ] || continue
+  gpu_busy="$(head -c 16 "$c/gpu_busy_percent" 2> /dev/null | tr -cd '0-9')"
+  [ -n "$gpu_busy" ] && break
+done
+if [ -n "$gpu_busy" ]; then say PASS gpu-sysfs "the amdgpu driver reports the GPU, ${gpu_busy}% busy"
+else say WARN gpu-sysfs "no AMD GPU reports its use under $sys/class/drm, so the console can't show it"; fi
 if [ "$npu" = 1 ]; then
   if [ -e "$dev/accel/accel0" ]; then
     g="$(group_of "$dev/accel/accel0")"
@@ -324,13 +372,13 @@ if [ "$npu" = 1 ]; then
   if "$clock" status > /dev/null 2>&1; then say PASS fabric-clock "the GPU fabric clock is held"
   else say FAIL fabric-clock "the GPU fabric clock is not held: systemctl status halogen-fabric-clock"; fi
 fi
-# The firmware's power profile, as chosen with halosctl power (performance when none is chosen).
+# The firmware's power profile, as chosen with halos power (performance when none is chosen).
 if [ -r "$sys/firmware/acpi/platform_profile" ]; then
   pnow="$(tr -cd 'a-z-' < "$sys/firmware/acpi/platform_profile")"; pwant=""
   [ ! -r "${HALOS_PROFILE_FILE:-/etc/halos/platform-profile}" ] || pwant="$(tr -cd 'a-z-' < "${HALOS_PROFILE_FILE:-/etc/halos/platform-profile}")"
   pwant="${pwant:-performance}"
   if [ "$pnow" = "$pwant" ]; then say PASS power-profile "the firmware power profile is $pnow, as chosen"
-  else say WARN power-profile "the firmware power profile is $pnow, not $pwant as chosen: sudo halosctl power $pwant"; fi
+  else say WARN power-profile "the firmware power profile is $pnow, not $pwant as chosen: sudo halos power $pwant"; fi
 else say SKIP power-profile "the firmware offers no power profile"; fi
 
 # --- Halogen
@@ -338,44 +386,44 @@ if have systemctl; then
   state="$(run systemctl is-active halogen-prepare.service)"
   if [ "$state" = active ]; then say PASS prepare "halogen-prepare ran"
   else say FAIL prepare "halogen-prepare is $state"; fi
-  user() { run systemctl --user --machine=halogen@.host "$@"; }
+  user() { as_mgr systemctl "$@"; }
   state="$(user is-active halogen.service)"
   running=0; [ "$state" = active ] && running=1
   case "$state" in
     active) say PASS server "Halogen is running" ;;
-    activating|deactivating) say WARN server "Halogen is $state; follow it with sudo halogenctl fetch-logs or logs" ;;
+    activating|deactivating) say WARN server "Halogen is $state; follow it with sudo halos fetch-logs or logs" ;;
     # Just after boot Halogen waits, inactive, with a start queued until the fetch step is done.
     inactive)
       job="$(user show -p Job --value halogen.service)"; fetch="$(user is-active halogen-fetch.service)"
       case "$job" in ''|*[!0-9]*) job="" ;; esac
       if as_owner test -e "${HALOGEN_STATE_DIR:-/var/lib/halogen}/setup-pending"; then
-        say WARN server "Halogen waits for first-boot setup: sudo halosctl setup (or --skip). Without it, it starts by itself within 30 minutes"
+        say WARN server "Halogen waits for first-boot setup: sudo halos setup (or --skip). Without it, it starts by itself within 30 minutes"
       elif [ "$fetch" = failed ]; then
-        say FAIL server "the download and check step failed, so Halogen did not start; see sudo halogenctl fetch-logs"
+        say FAIL server "the download and check step failed, so Halogen did not start; see sudo halos fetch-logs"
       elif [ -n "$job" ] || [ "$fetch" = activating ]; then
-        say WARN server "Halogen is waiting for the download and check step; follow it with sudo halogenctl fetch-logs and run this again when it is done"
-      else say FAIL server "Halogen is stopped; start it with sudo halogenctl start, see sudo halogenctl logs"; fi ;;
-    *) say FAIL server "Halogen is $state; see sudo halogenctl logs" ;;
+        say WARN server "Halogen is waiting for the download and check step; follow it with sudo halos fetch-logs and run this again when it is done"
+      else say FAIL server "Halogen is stopped; start it with sudo halos start, see sudo halos logs"; fi ;;
+    *) say FAIL server "Halogen is $state; see sudo halos logs" ;;
   esac
 fi
 if as_owner test -f "${HALOGEN_STATE_DIR:-/var/lib/halogen}/fetch-stamp"; then say PASS models "the models for this release are downloaded and checked"
-else say WARN models "the models are not all downloaded yet; see sudo halogenctl fetch-logs"; fi
+else say WARN models "the models are not all downloaded yet; see sudo halos fetch-logs"; fi
 if have systemd-run; then
-  out="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet --setenv=HALOGEN_SERVER_RUNNING="${running:-0}" /usr/libexec/halogen/preflight)"
+  out="$(as_mgr systemd-run --pipe --wait --quiet --setenv=HALOGEN_SERVER_RUNNING="${running:-0}" /usr/libexec/halogen/preflight)"
   case "$out" in *"preflight: ok"*) say PASS preflight "Halogen's own host checks pass" ;;
     *) why="$(printf '%s\n' "$out" | grep -E 'FAIL|warning' | paste -sd';' -)"
        say FAIL preflight "$(printf '%s' "${why:-$(printf '%s\n' "$out" | tail -n 1)}" | cut -c1-200)" ;; esac
 fi
 
-# halos-proxy (Caddy) answers the network on 8731 and 8732; the API checks below go through it.
+# halos-proxy (Caddy) answers the network on 8731 (and 8730 with web search); the API checks below go through it.
 if have systemctl; then
   # Any HTTP answer counts (Halogen may still be starting): it is Caddy that must answer.
   pcode="$(curl -q -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)"
   if [ "$(run systemctl is-active halos-proxy.service)" = active ] && [ -n "$pcode" ] && [ "$pcode" != 000 ]; then
-    say PASS proxy "Caddy answers on 8731 (API) and 8732 (dashboard)"
-  else say FAIL proxy "halos-proxy.service isn't running, so nothing answers on 8731 or 8732: sudo systemctl status halos-proxy"; fi
+    say PASS proxy "Caddy answers on 8731 (API)"
+  else say FAIL proxy "halos-proxy.service isn't running, so nothing answers on 8731: sudo systemctl status halos-proxy"; fi
 fi
-# HTTPS (sudo halosctl https): which mode, whether Caddy answers in it, and its certificate.
+# HTTPS (sudo halos https): which mode, whether Caddy answers in it, and its certificate.
 front=http; insecure=()
 https="${HALOS_HTTPS_HELPER:-/usr/libexec/halogen/https}"
 if [ -x "$https" ] && have curl; then
@@ -388,7 +436,7 @@ if [ -x "$https" ] && have curl; then
       if [ "$(fact ca)" = none ] || ! run "$https" ca > "$cafile"; then
         say WARN https "on (self-signed), but Caddy hasn't made its authority yet: sudo systemctl status halos-proxy"
       elif code="$(curl -q -sS -m 5 --cacert "$cafile" -o /dev/null -w '%{http_code}' "https://127.0.0.1:$port/health" 2>/dev/null)" && [ "$code" != 000 ]; then
-        say PASS https "on, self-signed; authority's fingerprint $(fact ca | cut -c1-23)… (sudo halosctl https)"
+        say PASS https "on, self-signed; authority's fingerprint $(fact ca | cut -c1-23)… (sudo halos https)"
       else say WARN https "on (self-signed), but 127.0.0.1:$port doesn't answer with halOS's authority: sudo journalctl -u halos-proxy"; fi
       rm -f "$cafile"
       # The certificate covers the addresses Caddy saw when it started; halos-https-refresh.timer
@@ -398,9 +446,9 @@ if [ -x "$https" ] && have curl; then
     custom)
       front=https; insecure=(-k)
       if [ "$(fact expires)" = ended ]; then
-        say FAIL https "your certificate ($(fact subject)) ended $(fact until), so apps refuse it: sudo halosctl https custom <new certificate> <key>"
+        say FAIL https "your certificate ($(fact subject)) ended $(fact until), so apps refuse it: sudo halos https custom <new certificate> <key>"
       elif [ "$(fact expires)" != later ]; then
-        say WARN https "your certificate ($(fact subject)) expires $(fact until), within 14 days: sudo halosctl https custom <new certificate> <key>"
+        say WARN https "your certificate ($(fact subject)) expires $(fact until), within 14 days: sudo halos https custom <new certificate> <key>"
       elif code="$(curl -q -sS -k -m 5 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$port/health" 2>/dev/null)" && [ "$code" != 000 ]; then
         say PASS https "on, with your certificate for $(fact subject), until $(fact until)"
       else say WARN https "on (your certificate), but 127.0.0.1:$port doesn't answer over HTTPS: sudo journalctl -u halos-proxy"; fi ;;
@@ -414,15 +462,15 @@ if [ -x "$https" ] && have curl; then
       elif [ "$(fact expires)" != later ]; then
         say WARN https "the Let's Encrypt certificate for $first ends $(fact until), within 10 days, so renewing is failing: sudo journalctl -u halos-proxy"
       elif [ "$(fact staging)" = yes ]; then
-        say WARN https "on, with Let's Encrypt's staging (test) certificate for $first, which apps don't trust: sudo halosctl https letsencrypt $(fact provider) $(fact public)"
+        say WARN https "on, with Let's Encrypt's staging (test) certificate for $first, which apps don't trust: sudo halos https letsencrypt $(fact provider) $(fact public)"
       # Checked as an app would: the system's trust store, the name, the chain.
       elif code="$(curl -q -sS -m 5 --resolve "$first:$port:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$first:$port/health" 2>/dev/null)" && [ "$code" != 000 ]; then
         say PASS https "on, Let's Encrypt for $(fact public) (DNS: $(fact provider)), until $(fact until)"
       else say WARN https "on (Let's Encrypt), but $first:$port doesn't answer with a certificate this machine trusts: sudo journalctl -u halos-proxy"; fi
       missing="$(run "$https" uncovered | paste -sd' ' -) "
       if [ -n "${missing% }" ]; then say WARN https-names "local addresses not covered by halOS's authority yet: ${missing% } (halos-https-refresh.timer restarts Caddy within a minute)"; fi ;;
-    invalid) say FAIL https "HALOS_HTTPS in /etc/halos/https.env isn't off, self-signed, custom or letsencrypt, so Caddy won't start: sudo halosctl https off, or self-signed" ;;
-    *) say INFO https "off: apps use plain http:// (sudo halosctl https self-signed turns it on)" ;;
+    invalid) say FAIL https "HALOS_HTTPS in /etc/halos/https.env isn't off, self-signed, custom or letsencrypt, so Caddy won't start: sudo halos https off, or self-signed" ;;
+    *) say INFO https "off: apps use plain http:// (sudo halos https self-signed turns it on)" ;;
   esac
 fi
 # Halogen directly on 127.0.0.1, and IPv6 through Caddy (Halogen itself is published on IPv4 only).
@@ -447,44 +495,158 @@ if have curl; then
     if [ -n "$ids" ]; then say PASS api-models "serving: $ids"
     else say "$miss" api-models "the API key was not accepted, or no models are served"; fi
   fi
-  # Whether Halogen asks for the key as chosen (sudo halogenctl api-key on|off). Asked only of a
+  # Whether Halogen asks for the key as chosen (sudo halos api-key on|off). Asked only of a
   # running Halogen: a request with no key gets 401 while the key is on.
   if [ "${running:-0}" = 1 ]; then
     code="$(curl -q -sS -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$local_port/v1/models" 2>/dev/null)"
     if [ -f "$api_key_off" ] && [ -f "$search_dropin" ]; then
-      if [ "$code" = 200 ]; then say FAIL api-key "off while web search is on: its container reaches the API with no key. sudo halogenctl web-search off, or sudo halogenctl api-key on"
-      else say WARN api-key "off was asked, but web search is on, so the key stays on: sudo halogenctl api-key on (or web search off, then api-key off)"; fi
+      if [ "$code" = 200 ]; then say FAIL api-key "off while web search is on: its container reaches the API with no key. sudo halos web-search off, or sudo halos api-key on"
+      else say WARN api-key "off was asked, but web search is on, so the key stays on: sudo halos api-key on (or web search off, then api-key off)"; fi
     elif [ -f "$api_key_off" ]; then
-      if [ "$code" = 401 ]; then say WARN api-key "off, but Halogen still asks for the key: sudo halogenctl restart"
-      else say WARN api-key "off: anyone who can reach port $port can use the API (sudo halogenctl api-key on)"; fi
+      if [ "$code" = 401 ]; then say WARN api-key "off, but Halogen still asks for the key: sudo halos restart"
+      else say WARN api-key "off: anyone who can reach port $port can use the API (sudo halos api-key on)"; fi
     elif [ "$code" = 401 ]; then say PASS api-key "on: a request without the key is refused"
-    elif [ "$code" = 200 ]; then say FAIL api-key "on, but Halogen answers without the key: sudo halogenctl restart; if it stays, look for HALOGEN_API_KEY in halogen's manager (sudo -u halogen XDG_RUNTIME_DIR=/run/user/970 systemctl --user show-environment) and at the halogen-autostart line"
+    elif [ "$code" = 200 ]; then say FAIL api-key "on, but Halogen answers without the key: sudo halos restart; if it stays, look for HALOGEN_API_KEY in halogen's manager (sudo -u halogen XDG_RUNTIME_DIR=/run/user/970 systemctl --user show-environment) and at the halogen-autostart line"
     else say WARN api-key "on, but a request without the key got ${code:-no answer}, not 401"; fi
-  elif [ -f "$api_key_off" ]; then say WARN api-key "off: anyone who can reach port $port can use the API once Halogen runs (sudo halogenctl api-key on)"
+  elif [ -f "$api_key_off" ]; then say WARN api-key "off: anyone who can reach port $port can use the API once Halogen runs (sudo halos api-key on)"
   fi
 fi
 
-# --- Dashboard (halos-dashboard.service, Quaternion's halogen-dashboard on port 8732)
-if have systemctl && have curl; then
-  if [ "$(run systemctl is-enabled halos-dashboard.service)" != enabled ]; then
-    say INFO dashboard "off; a live page of Halogen's load on port 8732: sudo halosctl dashboard on"
-  elif [ "$(curl -q -sS -m 5 "${insecure[@]}" -o /dev/null -w '%{http_code}' "$front://127.0.0.1:8732/healthz" 2>/dev/null)" = 200 ]; then
-    say PASS dashboard "answers on port 8732 (state and address: sudo halosctl dashboard)"
+# --- Engine collector (halos-engine.service, halos collect-engine): Halogen's only /metrics reader.
+# It writes /run/halos-engine/snapshot.json every second; only the file's age and type are read here.
+if have systemctl; then
+  if [ "$(run systemctl is-active halos-engine.service)" != active ]; then
+    say WARN engine "halos-engine.service isn't running, so the console has no engine numbers or history: sudo journalctl -u halos-engine"
+  else
+    snap="${HALOS_ENGINE_SNAPSHOT:-/run/halos-engine/snapshot.json}"
+    age=""
+    if [ -f "$snap" ] && [ ! -L "$snap" ]; then age=$(( $(date +%s) - $(stat -c %Y "$snap" 2>/dev/null || echo 0) )); fi
+    if [ -n "$age" ] && [ "$age" -le 15 ]; then say PASS engine "reads Halogen's numbers and keeps 30 days of history (sudo halos console, Engine)"
+    else say WARN engine "running, but its snapshot isn't fresh: sudo journalctl -u halos-engine"; fi
     # The address filter and the IP counters are the same BPF program on its cgroup, which systemd
-    # skips quietly when it can't load or attach it. The curl above went through that cgroup, so an
-    # attached program has counted more than 0 bytes.
-    ipin="$(run systemctl show -p IPIngressBytes --value halos-dashboard.service)"
-    deny="$(run systemctl show -p IPAddressDeny --value halos-dashboard.service)"
-    allow="$(run systemctl show -p IPAddressAllow --value halos-dashboard.service)"
+    # skips quietly when it can't load or attach it. Answers from Halogen count as ingress bytes, so
+    # with Halogen up an attached program has counted more than 0; with none, nothing is proven.
+    ipin="$(run systemctl show -p IPIngressBytes --value halos-engine.service)"
+    deny="$(run systemctl show -p IPAddressDeny --value halos-engine.service)"
     if [[ "$ipin" =~ ^[0-9]+$ ]] && [ "$ipin" != 0 ] && [ "$ipin" != 18446744073709551615 ] && [[ " $deny " == *" 0.0.0.0/0 "* ]]; then
-      say PASS dashboard-filter "the address filter is on; the dashboard takes connections only from: ${allow:-nothing}"
-    else say WARN dashboard-filter "the address filter isn't active, so the dashboard takes connections from anywhere; check the kernel's BPF support and any drop-in: systemctl cat halos-dashboard"; fi
-    # Not dumpable (dashboard-nodump.so): the kernel then gives the process's /proc files to root.
-    pid="$(run systemctl show -p MainPID --value halos-dashboard.service)"
+      say PASS engine-filter "the address filter is on; the collector reaches only this machine"
+    elif [ "$ipin" = 0 ]; then say INFO engine-filter "no answer from Halogen counted yet, so the address filter isn't proven"
+    else say WARN engine-filter "the address filter isn't active; check the kernel's BPF support and any drop-in: systemctl cat halos-engine"; fi
+    # Not dumpable (the collector calls prctl itself): the kernel then gives its /proc files to root.
+    pid="$(run systemctl show -p MainPID --value halos-engine.service)"
     if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ "$(stat -c %u "/proc/$pid/environ" 2>/dev/null)" = 0 ]; then
-      say PASS dashboard-nodump "a crash can't put the API key in the journal"
-    else say WARN dashboard-nodump "the dashboard is dumpable, so a crash would put the API key in the journal: sudo systemctl restart halos-dashboard; if it stays, see systemctl cat halos-dashboard and journalctl -u halos-dashboard"; fi
-  else say WARN dashboard "halos-dashboard.service doesn't answer on port 8732: sudo journalctl -u halos-dashboard"; fi
+      say PASS engine-nodump "a crash can't put the API key in the journal"
+    else say WARN engine-nodump "the collector is dumpable, so a crash would put the API key in the journal: sudo systemctl restart halos-engine"; fi
+  fi
+fi
+# The console's history (halos-history.service, halos collect): its own user writes the machine's
+# numbers to a file a day, every 10 s. Only the file's name and type are looked at here.
+if have systemctl; then
+  hstate="$(run systemctl is-active halos-history.service)"
+  hfile="${HALOS_HISTORY_DIR:-/var/lib/private/halos-history}/raw-$(date -u +%F).csv"
+  if [ "$hstate" = active ] && [ -f "$hfile" ] && [ ! -L "$hfile" ]; then
+    say PASS history "halos-history.service saves the machine's numbers for sudo halos console (30 days)"
+  elif [ "$hstate" = active ]; then
+    say WARN history "halos-history.service runs but has saved nothing today: sudo journalctl -u halos-history"
+  else say WARN history "halos-history.service is ${hstate:-unknown}, so sudo halos console shows no history: sudo systemctl enable --now halos-history"; fi
+fi
+# The console on the display's tty1 (halos-kiosk.service): no login prompt there.
+if have systemctl; then
+  kstate="$(run systemctl is-active halos-kiosk.service)"
+  if grep -qw halos.recovery "$cmdline" 2> /dev/null; then say INFO kiosk "a recovery boot: tty1 shows a root shell (halos-recovery.service), not the console"
+  elif [ "$kstate" = active ]; then say PASS kiosk "the display shows the console (tty1); changes need an admin's sign-in, Ctrl-Alt-F2 gives a login prompt"
+  else say WARN kiosk "halos-kiosk.service is ${kstate:-unknown}, so the display's tty1 shows nothing: sudo systemctl restart halos-kiosk"; fi
+fi
+# halosd (the console's changes): its socket waits for root; the service starts on demand.
+if have systemctl; then
+  dstate="$(run systemctl is-active halosd.socket)"
+  dsock="${HALOS_API_SOCK:-/run/halosd/api.sock}"
+  if [ "$dstate" = active ] && [ -S "$dsock" ] && [ ! -L "$dsock" ] && [ "$(stat -c '%u %a' "$dsock" 2> /dev/null)" = "$(id -u) 600" ]; then
+    say PASS halosd "halosd.socket waits for the console's changes (root only)"
+  elif [ "$dstate" = active ]; then
+    say WARN halosd "halosd.socket is active but $dsock isn't a socket only root can use: sudo systemctl restart halosd.socket"
+  else say WARN halosd "halosd.socket is ${dstate:-unknown}, so sudo halos console can't apply changes: sudo systemctl enable --now halosd.socket"; fi
+fi
+# Remote access for laptops (phase 4, halosd-remote.socket, mTLS on 8733): off until the first
+# invitation (root's /etc/halos/remote-access). Its certificates and the enrolled laptops are
+# root's alone.
+if have systemctl; then
+  rflag="${HALOS_REMOTE_FLAG:-/etc/halos/remote-access}"
+  apidir="${HALOS_API_DIR:-/var/lib/halos/api}"
+  rstate="$(run systemctl is-active halosd-remote.socket)"
+  if [ ! -f "$rflag" ] || [ -L "$rflag" ]; then
+    say INFO remote-access "off: no laptop can reach halosd (to enrol one: the console's Settings, or sudo halos do client-invite <name> admin)"
+  elif [ "$rstate" != active ]; then
+    say WARN remote-access "on, but halosd-remote.socket is ${rstate:-unknown}, so laptops can't connect: sudo systemctl enable --now halosd-remote.socket"
+  elif [ -L "$apidir" ] || { [ -e "$apidir" ] && [ "$(stat -c '%u %a' "$apidir" 2> /dev/null)" != "$(id -u) 700" ]; }; then
+    say WARN remote-access "on, but $apidir isn't a folder only root can open (0700): it holds the authority's key"
+  elif [ ! -d "$apidir" ]; then
+    say INFO remote-access "on (port 8733, mTLS, private networks); halosd makes its certificates at the first laptop's connection"
+  else
+    n="$(jq -r 'if type == "array" then length else "?" end' "$apidir/clients.json" 2> /dev/null || true)"
+    [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    say PASS remote-access "on (port 8733, mTLS, private networks only); ${n:-0} laptop(s) enrolled"
+  fi
+fi
+# The recovery boot (phase 5): a boot menu password (GRUB's user.cfg), halOS's entry that only
+# it opens (custom.cfg), and boot entries that carry $halos_recovery (kargs.d). Lockdown (root's
+# /etc/halos/lockdown) turns SSH and the login prompts off, so it needs the recovery boot.
+boot="${HALOS_BOOT:-/boot}"
+lflag="${HALOS_LOCKDOWN_FLAG:-/etc/halos/lockdown}"
+rpw=0 rentry=0 rcarry=0 rall=0
+grep -Eq '^[[:space:]]*GRUB2_PASSWORD=grub\.pbkdf2\.' "$boot/grub2/user.cfg" 2> /dev/null && [ ! -L "$boot/grub2/user.cfg" ] && rpw=1
+head -c 21 "$boot/grub2/custom.cfg" 2> /dev/null | grep -qx '# halOS recovery boot' && [ ! -L "$boot/grub2/custom.cfg" ] && rentry=1
+for e in "$boot"/loader/entries/*.conf; do
+  [ -f "$e" ] || continue
+  rall=$((rall + 1))
+  # shellcheck disable=SC2016 # the boot entry's own $ text
+  grep -Eq '^options([[:space:]].*)?[[:space:]]\$halos_recovery([[:space:]]|$)' "$e" 2> /dev/null && rcarry=$((rcarry + 1))
+done
+rready=0; [ "$rpw$rentry" = 11 ] && [ "$rcarry" -gt 0 ] && rready=1
+if [ "$rready" = 1 ]; then
+  say PASS recovery "the boot menu's halOS recovery entry, behind its password, restarts into a root shell ($rcarry of $rall boot entries carry it)"
+elif [ "$rpw$rentry" = 11 ]; then
+  say WARN recovery "password and entry set, but no boot entry carries \$halos_recovery yet: it comes with the next upgrade (sudo halos upgrade)"
+elif [ "$rpw" = 1 ]; then
+  say WARN recovery "a boot menu password, but no recovery entry: sudo halos recovery password"
+else
+  say INFO recovery "off: no boot menu password and no recovery boot (sudo halos recovery password; lockdown needs it)"
+fi
+# GRUB's saved switch: every boot entry expands $halos_recovery onto the kernel's command line,
+# so anything but halOS's own value (or nothing) would add other kernel arguments to a boot.
+# grubenv is root's, on /boot; this catches a hand edit or a tool gone wrong.
+if [ -f "$boot/grub2/grubenv" ] && [ ! -L "$boot/grub2/grubenv" ]; then
+  rnext="$(grep -a '^halos_recovery=' "$boot/grub2/grubenv" 2> /dev/null | head -n 1 | cut -d= -f2- || true)"
+  if [ "$(grep -ac '^halos_recovery=' "$boot/grub2/grubenv" 2> /dev/null || true)" -gt 1 ]; then
+    say FAIL recovery-switch "GRUB's saved settings name halos_recovery more than once: sudo halos recovery clear"
+  elif [ -z "$rnext" ]; then
+    say PASS recovery-switch "not set: the next boot is a normal one"
+  elif [ "$rnext" = "halos.recovery systemd.setenv=SYSTEMD_SULOGIN_FORCE=1" ]; then
+    say WARN recovery-switch "set: the next boot is a recovery boot (sudo halos recovery clear undoes it)"
+  else
+    say FAIL recovery-switch "GRUB's saved halos_recovery holds other kernel arguments, which every boot would take: sudo halos recovery clear"
+  fi
+fi
+if [ ! -f "$lflag" ] || [ -L "$lflag" ]; then
+  say INFO lockdown "off: SSH and the login prompts on tty2-6 work (sudo halos do lockdown on turns them off)"
+elif [ "$rready" != 1 ]; then
+  say FAIL lockdown "on, but the recovery boot isn't set up: if the console and laptops fail there is no way in. Set it now: sudo halos recovery password"
+elif have systemctl && [ "$(run systemctl is-active sshd.service)" = active ]; then
+  say WARN lockdown "on, but sshd still runs: sudo systemctl stop sshd (it won't start again while lockdown is on)"
+else
+  say PASS lockdown "on: no SSH, no login prompts; the console, enrolled laptops and the recovery boot are the ways in"
+fi
+# systemd's debug shell: a root shell on tty9 with no password. Fine to find a fault, never to
+# leave on (it is a way past lockdown and the console's sign-in).
+# Any value but an explicit no turns it on (systemd takes a boolean or a tty).
+dbg="$(tr ' ' '\n' < "$cmdline" 2> /dev/null | grep -E '^(rd\.)?systemd\.debug[-_]shell(=|$)' | tail -n 1 || true)"
+if { [ -n "$dbg" ] && ! [[ "${dbg#*=}" =~ ^(0|no|n|false|f|off)$ && "$dbg" == *=* ]]; } \
+  || { have systemctl && [ "$(run systemctl is-active debug-shell.service)" = active ]; }; then
+  say WARN debug-shell "systemd's debug shell (a root shell on tty9, no password) is on: remove systemd.debug_shell from the kernel arguments, or sudo systemctl disable --now debug-shell"
+elif have systemctl && [ "$(run systemctl is-enabled debug-shell.service)" = enabled ]; then
+  say WARN debug-shell "enabled for the next boot: sudo systemctl disable debug-shell"
+else
+  say PASS debug-shell "off"
 fi
 # fail2ban (#92): shuts out addresses that keep failing SSH logins or API keys. Both jails must
 # be loaded; what it has shut out is said as a number only (addresses stay out of this report).
@@ -495,22 +657,41 @@ if have fail2ban-client && have systemctl; then
     f2bmiss=""; for j in sshd halos-api; do tr ' ' '\n' <<< "$f2bjails" | grep -qx -- "$j" || f2bmiss+=" $j"; done
     f2bout="$(run fail2ban-client banned | grep -oE '[0-9A-Fa-f:.]{7,45}' | sort -u | wc -l)"
     if [ -n "$f2bmiss" ]; then say WARN fail2ban "running, but without its jail(s):$f2bmiss (sudo journalctl -u fail2ban says why)"
-    else say PASS fail2ban "on for SSH logins and API keys; ${f2bout:-0} address(es) shut out now (sudo halosctl fail2ban)"; fi
+    else say PASS fail2ban "on for SSH logins and API keys; ${f2bout:-0} address(es) shut out now (sudo halos fail2ban)"; fi
   elif [ "$(run systemctl is-enabled fail2ban.service)" = enabled ]; then
     say WARN fail2ban "turned on, but $f2bstate: sudo journalctl -u fail2ban"
-  else say INFO fail2ban "off: nobody is shut out for failed logins (sudo halosctl fail2ban on)"; fi
+  else say INFO fail2ban "off: nobody is shut out for failed logins (sudo halos fail2ban on)"; fi
 fi
-# UPS (halosctl ups): upsmon watching a UPS a NUT server shares. Off is a choice (INFO); on, it must
+# irqbalance (owner: kept, #256): spreads the interrupts it may move over the CPUs. Interrupts the
+# kernel manages itself have a read-only smp_affinity; halOS's drop-in bans those at start, so a
+# "Cannot change IRQ" since it started means one it should have moved failed.
+if have irqbalance && have systemctl; then
+  irqst="$(run systemctl is-active irqbalance.service)"
+  if [ "$irqst" = active ]; then
+    irqmv=0; irqkern=0
+    for a in "${HALOS_PROC_IRQ:-/proc/irq}"/[0-9]*/smp_affinity; do
+      [ -e "$a" ] || continue
+      case "$(stat -L -c %a "$a" 2>/dev/null)" in [2367]??) irqmv=$((irqmv + 1)) ;; *) irqkern=$((irqkern + 1)) ;; esac
+    done
+    irqsince="$(run systemctl show --timestamp=unix -P ActiveEnterTimestamp irqbalance.service | head -n 1 | tr -cd '@0-9')"
+    irqfail=""
+    [ -z "$irqsince" ] || irqfail="$(run journalctl -u irqbalance.service --since "$irqsince" --no-pager -o cat \
+      --grep 'Cannot change IRQ' | tail -n 1 | tr -cd '[:print:]' | head -c 200)"
+    if [ -n "$irqfail" ]; then say WARN irqbalance "running, but it failed to move an interrupt ($irqfail): sudo journalctl -u irqbalance"
+    else say PASS irqbalance "balances $irqmv interrupt(s); $irqkern the kernel places itself"; fi
+  else say WARN irqbalance "$irqst: interrupts stay where they started (sudo journalctl -u irqbalance)"; fi
+fi
+# UPS (halos ups): upsmon watching a UPS a NUT server shares. Off is a choice (INFO); on, it must
 # run and the server must answer for the UPS. On battery or low battery WARNs.
 ups_helper="${HALOS_UPS_HELPER:-/usr/libexec/halogen/ups}"
 if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
   upsen="$(run systemctl is-enabled nut-monitor.service)"; upsst="$(run systemctl is-active nut-monitor.service)"
   upst="$(run "$ups_helper" target)" || upst=""
   if [ "$upsen" != enabled ] && [ "$upsst" != active ]; then
-    say INFO ups "off: a power cut stops this machine without warning (sudo halosctl ups on <ups>@<server>)"
+    say INFO ups "off: a power cut stops this machine without warning (sudo halos ups on <ups>@<server>)"
   elif [ "$upsst" != active ]; then say WARN ups "turned on, but upsmon is $upsst: sudo journalctl -u nut-monitor"
   elif [ "$upsen" != enabled ] || [ "$(run systemctl is-enabled nut.target)" != enabled ]; then
-    say WARN ups "upsmon runs now, but won't start at the next boot: sudo halosctl ups on <ups>@<server> again"
+    say WARN ups "upsmon runs now, but won't start at the next boot: sudo halos ups on <ups>@<server> again"
   elif [ -z "$upst" ]; then say INFO ups "upsmon runs with settings halOS didn't write (/etc/ups/upsmon.conf)"
   else
     upsf="$(run "$ups_helper" status "$upst")" || upsf=""
@@ -530,7 +711,7 @@ if have upsmon && have systemctl && [ -x "$ups_helper" ]; then
     case "$upslg" in
       in) say PASS ups-login "upsmon is logged in on the NUT server" ;;
       *) if [ -n "$upsfail" ]; then
-           say WARN ups-login "upsmon can't log in ($upsfail): set the user and password again with sudo halosctl ups on"
+           say WARN ups-login "upsmon can't log in ($upsfail): set the user and password again with sudo halos ups on"
          elif [ "$upslg" = none ]; then
            say WARN ups-login "upsmon has no connection to the NUT server now; it may reach private addresses only (docs/GUIDE.md, UPS): sudo journalctl -u nut-monitor"
          elif [ "$upslg" = "connected nolist" ]; then
@@ -570,7 +751,7 @@ fi
 # --- Model folders
 old="$(find "$models/npu" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+\.[0-9]+\.[0-9]+' -printf '%f ' 2>/dev/null)"
 if [ "$npu" = 1 ] && as_owner test -L "$models/npu"; then say FAIL npu-folder "$models/npu is a link, not a folder (it is mounted into Halogen's container): sudo systemctl restart halogen-prepare.service removes it and makes the folder"
-elif [ "$npu" = 1 ] && [ -e "$models/npu" ] && { [ ! -d "$models/npu" ] || ! as_owner test -O "$models/npu"; }; then say FAIL npu-folder "$models/npu isn't a folder of halogen's (it is mounted into Halogen's container): sudo halogenctl doctor says more"
+elif [ "$npu" = 1 ] && [ -e "$models/npu" ] && { [ ! -d "$models/npu" ] || ! as_owner test -O "$models/npu"; }; then say FAIL npu-folder "$models/npu isn't a folder of halogen's (it is mounted into Halogen's container): sudo halos doctor says more"
 elif [ "$npu" != 1 ] || [ ! -d "$models/npu" ]; then :
 elif [ -z "$old" ]; then say PASS npu-folder "NPU models are in one folder"
 else say WARN npu-folder "old version folders remain in $models/npu: $old(restart Halogen to move them)"; fi
@@ -594,40 +775,47 @@ else
   case "$label" in *container_file_t*|'') say PASS folder-flash "$d is ready for your own Flash checkpoints" ;;
     *) say FAIL folder-flash "$d has SELinux label $label, not container_file_t" ;; esac
 fi
-# Which Flash checkpoint Halogen serves (halogenctl flash use), read as halogen like the rest.
+# Which Flash checkpoint Halogen serves (halos flash use), read as halogen like the rest.
 flash="$(as_owner head -n 1 "$configs/flash-checkpoint" | tr -cd 'A-Za-z0-9._-')"
 if [ "$flash" = official ]; then say INFO flash "serving the official Flash checkpoint"
 elif [ -z "$flash" ] || [ "$flash" = auto ]; then
   # No choice: render-config goes by memory (Qwen3.8-27B under 100 GiB, once it is downloaded).
-  rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+  rendered="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
   ck="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' <<< "$rendered" | tail -n 1 | tr -cd 'A-Za-z0-9._/-')"
   why="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*Flash model needs' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
+  # The official checkpoint (its own folder since #259): memory may have wanted the 27B and
+  # render-config fell back; its last reason says why.
+  official_ck() {
+    last="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
+    if [ -n "$last" ]; then say WARN flash "chosen by memory, but Halogen serves the official one: $last"
+    elif [ -n "$why" ]; then say WARN flash "chosen by memory: $why"
+    else say INFO flash "serving the official Flash checkpoint"; fi
+  }
   case "$ck" in
+    /models/flash/qwen3.8-flash-next/*) official_ck ;;
     /models/flash/*/*) ck="${ck#/models/flash/}"; say INFO flash "chosen by memory: serving ${ck%%/*}${why:+ ($why)}" ;;
-    *) # Memory wanted the 27B but render-config fell back: its last reason says why.
-       last="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
-       if [ -n "$last" ]; then say WARN flash "chosen by memory, but Halogen serves the official one: $last"
-       elif [ -n "$why" ]; then say WARN flash "chosen by memory: $why"
-       else say INFO flash "serving the official Flash checkpoint"; fi ;;
+    *) official_ck ;;
   esac
 else
   from="$(as_owner sed -n 's/^repo=//p' "$models/flash/$flash/halos.info" | tail -n 1 | tr -cd '[:print:]' | cut -c1-100)"
   # What Halogen gets: render-config serves the official checkpoint if yours is missing or failed.
-  rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+  rendered="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
   why="$(printf '%s\n' "$rendered" | grep '^halogen-config: .*official one' | tail -n 1 | sed 's/^halogen-config: //' | tr -cd '[:print:]')"
   if grep -q "^HALOGEN_CHECKPOINT=/models/flash/$flash/" <<< "$rendered"; then why=""
-  elif [ -z "$why" ]; then why="see sudo halogenctl config"; fi
+  elif [ -z "$why" ]; then why="see sudo halos config"; fi
   if [ -n "$why" ]; then say WARN flash "you chose your own Flash checkpoint $flash, but Halogen serves the official one: $why"
   elif [ "${running:-1}" = 1 ]; then say INFO flash "serving your own Flash checkpoint $flash${from:+ ($from)}"
-  else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halogenctl logs), go back: sudo halogenctl flash use official"; fi
+  else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halos logs), go back: sudo halos flash use official"; fi
 fi
 # The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
 # models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
-[ -n "${rendered:-}" ] || rendered="$(run systemd-run --machine=halogen@.host --user --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
+[ -n "${rendered:-}" ] || rendered="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --show)"
 model_id="$(sed -n 's/^HALOGEN_MODEL_ID=//p' <<< "$rendered" | tail -n 1 | tr -cd '[:print:]' | cut -c1-128)"
 say INFO model-id "apps name the model ${model_id:-halogen-qwen3.8-flash-next}"
 # The family of your own checkpoint served (what its verify recorded), for the draft head line.
 served_dir="$(sed -n 's|^HALOGEN_CHECKPOINT=/models/flash/\([A-Za-z0-9._-]*\)/.*|\1|p' <<< "$rendered" | tail -n 1)"
+# The official files' folder has no halos.info: it isn't one of yours.
+[ "$served_dir" != qwen3.8-flash-next ] || served_dir=""
 served_model=""
 [ -z "$served_dir" ] || served_model="$(as_owner sed -n 's/^model=//p' "$models/flash/$served_dir/halos.info" | tail -n 1 | tr -cd 'a-z0-9.-')"
 # Which draft head Halogen drafts with, as its start this time printed it (Halogen 0.20.7's
@@ -636,37 +824,38 @@ served_model=""
 # checkpoint: the official one by default, or one its repository ships). Only lines since the
 # container's start, so an earlier start's line never stands in.
 if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
-  since="$(run systemctl --user --machine=halogen@.host show --timestamp=unix -p ExecMainStartTimestamp --value halogen.service | head -n 1)"
+  since="$(as_mgr systemctl show --timestamp=unix -p ExecMainStartTimestamp --value halogen.service | head -n 1)"
   dh=""
   if [[ "$since" =~ ^@[0-9]+$ ]]; then
     dh="$(run journalctl -q --no-pager -o cat --since "$since" --grep '^halogen: (draft head|overlay /models/)' _UID=970 _SYSTEMD_USER_UNIT=halogen.service \
       | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)"
   fi
   case "$dh" in
-    "halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn"*|"halogen: overlay /models/qwen38-flash-next-drafter-r2-ht4.hgn")
+    "halogen: draft head qwen38-flash-next-drafter-r2-ht4.hgn"*|"halogen: overlay /models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2-ht4.hgn")
       say PASS draft-head "Halogen drafts with the official draft head (qwen38-flash-next-drafter-r2-ht4.hgn)" ;;
     "halogen: draft head qwen4-35b-a3b-drafter-v2.hgn"*)
       say PASS draft-head "Halogen drafts with Qwen4-35B-A3B's own draft head (qwen4-35b-a3b-drafter-v2.hgn)" ;;
     "halogen: draft head qwen4-35b-a3b-drafter-v1.hgn"*)
-      say INFO draft-head "Halogen drafts with Qwen4-35B-A3B's older draft head (qwen4-35b-a3b-drafter-v1.hgn); Halogen 0.22.4's -v2 is about 4% faster: switch to another checkpoint and pull this one again, if its repository has -v2 (Peonist's: sudo halogenctl flash pull 35b-a3b)" ;;
-    "halogen: overlay /models/qwen38-flash-next-drafter-r2.hgn")
-      say INFO draft-head "Halogen drafts with Halogen 0.20.6's official draft head (qwen38-flash-next-drafter-r2.hgn, flash drafter official-r2; sudo halogenctl flash drafter <name> official goes back)" ;;
+      say INFO draft-head "Halogen drafts with Qwen4-35B-A3B's older draft head (qwen4-35b-a3b-drafter-v1.hgn); Halogen 0.22.4's -v2 is about 4% faster: switch to another checkpoint and pull this one again, if its repository has -v2 (Peonist's: sudo halos flash pull 35b-a3b)" ;;
+    "halogen: overlay /models/flash/qwen3.8-flash-next/qwen38-flash-next-drafter-r2.hgn")
+      say INFO draft-head "Halogen drafts with Halogen 0.20.6's official draft head (qwen38-flash-next-drafter-r2.hgn, flash drafter official-r2; sudo halos flash drafter <name> official goes back)" ;;
     "halogen: overlay /models/flash/"*)
-      say INFO draft-head "Halogen drafts with ${dh#halogen: overlay /models/flash/}, a draft head shipped with your checkpoint (sudo halogenctl flash drafter <name> official goes back)" ;;
+      say INFO draft-head "Halogen drafts with ${dh#halogen: overlay /models/flash/}, a draft head shipped with your checkpoint (sudo halos flash drafter <name> official goes back)" ;;
     *"is not in"*)
-      if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halogenctl restart fetches it"; fi ;;
+      if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halos restart fetches it"; fi ;;
     "") if [ "$served_model" = qwen3.8-27b ]; then
           say INFO draft-head "Qwen3.8-27B is served, which takes no draft head file"
-        else say INFO draft-head "the checkpoint's built-in draft head (Halogen names no draft head file at its start: sudo halogenctl config says why)" ; fi ;;
+        else say INFO draft-head "the checkpoint's built-in draft head (Halogen names no draft head file at its start: sudo halos config says why)" ; fi ;;
     *) say INFO draft-head "${dh#halogen: }" ;;
   esac
 fi
 # The newest official file's download record names the commit it came from: the draft head (its
 # -ht4 form since Halogen 0.20.7, else 0.20.6's) when there, which an upgraded machine fetches at the
 # new pin while the older files stay.
-meta="$models/.cache/huggingface/download/qwen38-flash-next-drafter-r2-ht4.hgn.metadata"
-[ -r "$meta" ] || meta="$models/.cache/huggingface/download/qwen38-flash-next-drafter-r2.hgn.metadata"
-[ -r "$meta" ] || meta="$models/.cache/huggingface/download/qwen38-flash-next-v2.hgn.metadata"
+# They live in the official files' own folder (hf's records moved there with them).
+meta="$models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-drafter-r2-ht4.hgn.metadata"
+[ -r "$meta" ] || meta="$models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-drafter-r2.hgn.metadata"
+[ -r "$meta" ] || meta="$models/flash/qwen3.8-flash-next/.cache/huggingface/download/qwen38-flash-next-v2.hgn.metadata"
 # Read as halogen: the fetch container writes this folder, so a link there must not reach root's files.
 [ ! -r "$meta" ] || say INFO weights "last downloaded from weights commit $(as_owner head -n 1 "$meta" | cut -c1-12); pinned: ${HALOGEN_WEIGHTS_REVISION:-unknown} (every file is checked against this release's hashes)"
 free="$(df --output=avail --block-size=1G "$models" 2>/dev/null | tail -n 1 | tr -d ' ')"
@@ -731,7 +920,7 @@ print(" ".join(r))'
     podman inspect halogen --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | tr -cd '[:print:]\n' | tail -n 1)
 $(run_alone setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR="/run/user/$huid" \
     podman network inspect halogen-internal --format '{{.Internal}} {{.DNSEnabled}} {{.IPv6Enabled}} {{len .Routes}} gw:{{range .Subnets}}{{.Gateway}}{{end}}' | tr -cd '[:print:]\n' | tail -n 1)"
-  # With web search on (halogenctl web-search), also on halos-search, made the same way.
+  # With web search on (halos web-search), also on halos-search, made the same way.
   want_nets="halogen-internal "; [ ! -f "$search_dropin" ] || want_nets="halogen-internal halos-search "
   [ ! -f "$search_dropin" ] || netcfg+=$'\n'"$(run_alone setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / HOME=/var/lib/halogen XDG_RUNTIME_DIR="/run/user/$huid" \
     podman network inspect halos-search --format '{{.Internal}} {{.DNSEnabled}} {{.IPv6Enabled}} {{len .Routes}} gw:{{range .Subnets}}{{.Gateway}}{{end}}' | tr -cd '[:print:]\n' | tail -n 1)"
@@ -778,27 +967,27 @@ fi
 # Halogen's own counts (written, dropped, size), when it answers; nothing when it doesn't record.
 rr="$(curl -q -sS -m 5 "http://127.0.0.1:$local_port/health" 2>/dev/null | jq -c '.request_records // empty' 2>/dev/null | tr -cd '[:print:]' | cut -c1-200)"
 if [ ! -f "$records_dropin" ]; then
-  if [ -n "$rr" ]; then say WARN records "off, but Halogen still keeps records (an off cut short?): sudo halogenctl records off"
-  else say INFO records "off (sudo halogenctl records on keeps a line per request, counts only)"; fi
+  if [ -n "$rr" ]; then say WARN records "off, but Halogen still keeps records (an off cut short?): sudo halos records off"
+  else say INFO records "off (sudo halos records on keeps a line per request, counts only)"; fi
 else
   used="$(as_owner timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" du -sh "$d" | cut -f1 | tr -cd '[:print:]')"
   # The mount must be in halogen's generated unit; without it Halogen would write inside its container.
-  # Asked over halogen's own socket, as halogenctl records does: systemctl cat refuses
+  # Asked over halogen's own socket, as halos records does: systemctl cat refuses
   # --machine=halogen@.host ("Cannot remotely cat units"), so that reading always came back empty
   # and the line warned about a mount that was there (freyja).
   huid="$(id -u halogen 2> /dev/null || echo 970)"
   unit_text="$(run_alone setpriv --reuid="$huid" --regid="$huid" --clear-groups env -C / XDG_RUNTIME_DIR="/run/user/$huid" systemctl --user cat halogen.service)"
   mounted="$(grep -c -F 'srv/logs/halogen:/records' <<< "$unit_text")"
-  if [ "${mounted:-0}" = 0 ]; then say WARN records "on, but Halogen's service doesn't mount $d: sudo halogenctl records off, then on"
+  if [ "${mounted:-0}" = 0 ]; then say WARN records "on, but Halogen's service doesn't mount $d: sudo halos records off, then on"
   elif [ -n "$rr" ]; then say PASS records "on, ${used:-?} in $d; Halogen reports $rr"
-  elif [ "${running:-0}" = 1 ]; then say WARN records "on, but Halogen's /health has no request_records: is the mount in place? sudo halogenctl restart"
+  elif [ "${running:-0}" = 1 ]; then say WARN records "on, but Halogen's /health has no request_records: is the mount in place? sudo halos restart"
   else say INFO records "on, ${used:-?} in $d (Halogen isn't running)"; fi
 fi
-# Web search (sudo halogenctl web-search, Halogen's HALOGEN_WEB_SEARCH_URL): off, or the search
+# Web search (sudo halos web-search, Halogen's HALOGEN_WEB_SEARCH_URL): off, or the search
 # container (bundled SearXNG or the relay to yours), its health page from here, Halogen's service
 # on the search network, and the search as Halogen's own container reaches it. No address printed.
 if [ ! -f "$search_dropin" ]; then
-  say INFO web-search "off (sudo halogenctl web-search bundled runs SearXNG for Claude Code's WebSearch)"
+  say INFO web-search "off (sudo halos web-search bundled runs SearXNG for Claude Code's WebSearch)"
 else
   huid="$(id -u halogen 2> /dev/null || echo 970)"
   smode="$(sed -n 's/^HALOS_WEB_SEARCH=//p' "$search_conf" 2>/dev/null | tail -n 1 | tr -cd '[:lower:]')"
@@ -831,24 +1020,24 @@ except Exception as e:
       podman exec halogen python3 -I -c "$sprobe" | tr -cd '[:alnum:]\n' | tail -n 1)"
   fi
   if [ "$smode" != bundled ] && [ "$smode" != external ]; then
-    say WARN web-search "Halogen's drop-in is there, but $search_conf names no mode, so Halogen isn't told: sudo halogenctl web-search off, then on again"
+    say WARN web-search "Halogen's drop-in is there, but $search_conf names no mode, so Halogen isn't told: sudo halos web-search off, then on again"
   elif ! grep -qE -- ' --network[= ]halos-search:ip=10\.89\.250\.3( |$)' <<< "$sunit_text"; then
-    say WARN web-search "on ($swhat), but Halogen's service isn't on the search network: sudo halogenctl web-search $smode again"
+    say WARN web-search "on ($swhat), but Halogen's service isn't on the search network: sudo halos web-search $smode again"
   elif [ "$sstate" != active ]; then
-    say WARN web-search "on ($swhat), but $sunit is ${sstate:-unknown}: sudo halogenctl web-search restart (log: sudo journalctl _SYSTEMD_USER_UNIT=$sunit)"
+    say WARN web-search "on ($swhat), but $sunit is ${sstate:-unknown}: sudo halos web-search restart (log: sudo journalctl _SYSTEMD_USER_UNIT=$sunit)"
   elif [ "$siso" != strict ]; then
-    say WARN web-search "on ($swhat), but its network halos-search-out isn't isolate=strict (${siso:-no answer}): sudo halogenctl web-search off; sudo -u halogen env -C / XDG_RUNTIME_DIR=/run/user/$huid podman network rm halos-search-out; then turn web search on again"
+    say WARN web-search "on ($swhat), but its network halos-search-out isn't isolate=strict (${siso:-no answer}): sudo halos web-search off; sudo -u halogen env -C / XDG_RUNTIME_DIR=/run/user/$huid podman network rm halos-search-out; then turn web search on again"
   elif [ -n "$sv6" ] && [ "$sv6" != 11 ]; then
-    say WARN web-search "on ($swhat), but SearXNG's container keeps IPv6 on a network link ($sv6): sudo halogenctl web-search restart"
+    say WARN web-search "on ($swhat), but SearXNG's container keeps IPv6 on a network link ($sv6): sudo halos web-search restart"
   elif [ "$shealth" != OK ]; then
-    say WARN web-search "on ($swhat), but SearXNG doesn't answer its health page: sudo halogenctl web-search status"
+    say WARN web-search "on ($swhat), but SearXNG doesn't answer its health page: sudo halos web-search status"
   elif [ "${running:-0}" = 1 ] && [ "$sinside" != 200 ]; then
-    say WARN web-search "on ($swhat) and answering, but not from Halogen's container (${sinside:-no answer}): sudo halogenctl restart"
+    say WARN web-search "on ($swhat) and answering, but not from Halogen's container (${sinside:-no answer}): sudo halos restart"
   elif [ "${running:-0}" = 1 ]; then
     say PASS web-search "on ($swhat): it answers, also from Halogen's container"
   else say INFO web-search "on ($swhat) and answering (Halogen isn't running)"; fi
 fi
-# The prompt cache on disk (Halogen's HALOGEN_CACHE_DIR): on unless sudo halogenctl cache off.
+# The prompt cache on disk (Halogen's HALOGEN_CACHE_DIR): on unless sudo halos cache off.
 # Halogen refuses a folder on tmpfs or an overlay and then keeps the cache in memory only.
 pc="$models/.prompt-cache"
 pcchoice="$(as_owner head -n 1 "$configs/prompt-cache" | tr -cd '[:lower:]')"
@@ -870,13 +1059,13 @@ elif ! as_owner test -O "$pc"; then
 elif [ "$(as_owner stat -c %a "$pc")" != 700 ]; then
   say WARN prompt-cache "$pc has mode $(as_owner stat -c %a "$pc" | tr -cd '0-9'), not 700, so others may read saved conversation state (the next boot resets it)"
 elif [ "${pcn:-0}" -gt 1 ]; then
-  say FAIL prompt-cache "Halogen's service has $pcn mounts for the cache folder, and podman refuses two at one place: look for a copy of the .prompt-cache line (sudo halogenctl selftest's config-files line, and halogen's own Quadlet folders)"
+  say FAIL prompt-cache "Halogen's service has $pcn mounts for the cache folder, and podman refuses two at one place: look for a copy of the .prompt-cache line (sudo halos selftest's config-files line, and halogen's own Quadlet folders)"
 elif [ "$pcro" = 1 ] && [ -n "$pcunit" ] && ! { [ "${pcn:-0}" = 1 ] && grep -q -E -- '-v /srv/models/\.prompt-cache:/models/\.prompt-cache:ro,' <<< "$pcunit"; }; then
-  say WARN prompt-cache "off, but Halogen's service doesn't mount the cache folder read-only (it has ${pcn:-0} mount(s) there, writable or from elsewhere): sudo halogenctl cache off, and look at the halogen-autostart line"
+  say WARN prompt-cache "off, but Halogen's service doesn't mount the cache folder read-only (it has ${pcn:-0} mount(s) there, writable or from elsewhere): sudo halos cache off, and look at the halogen-autostart line"
 elif [ "$pcchoice" = off ] && [ "$pcro" = 1 ]; then
-  say INFO prompt-cache "off, and Halogen can only read the folder: conversations are read again in full after a restart (sudo halogenctl cache on)"
+  say INFO prompt-cache "off, and Halogen can only read the folder: conversations are read again in full after a restart (sudo halos cache on)"
 elif [ "$pcchoice" = off ] || [ "$pcro" = 1 ]; then
-  say WARN prompt-cache "off, but only half: Halogen isn't told about the folder yet can still write it, or the reverse (turned off before this version, or a switch cut short). Finish it with sudo halogenctl cache off, or sudo halogenctl cache on"
+  say WARN prompt-cache "off, but only half: Halogen isn't told about the folder yet can still write it, or the reverse (turned off before this version, or a switch cut short). Finish it with sudo halos cache off, or sudo halos cache on"
 else
   pcfs="$(as_owner stat -f -c %T "$pc" | tr -cd '[:alnum:]')"; pcused="$(run runuser -u halogen -- du -sh "$pc" 2>/dev/null | cut -f1 | tr -cd '[:alnum:].,')"
   case "$pcfs" in
@@ -953,6 +1142,10 @@ for n in "$sys"/class/net/*; do
   else say INFO "net-$name" "$state, driver $driver"; fi
 done
 
+if [ "$json" = 1 ]; then
+  jq -nc --argjson p "$passes" --argjson w "$warns" --argjson f "$fails" --argjson s "$skips" \
+    '{type: "summary", passed: $p, warnings: $w, failed: $f, skipped: $s}' >&3
+fi
 echo
 echo "Summary: $passes passed, $warns warnings, $fails failed, $skips skipped"
 echo "Still to do by hand: a soak test (several hours of real load), and bootc switch, upgrade"

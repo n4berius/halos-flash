@@ -19,12 +19,11 @@ for a in "$@"; do
   case "$a" in type=local,dest=*) dest="${a#type=local,dest=}" ;; esac
   [ "$prev" != --target ] || target="$a"; prev="$a"
 done
-for f in bf16-to-hgn/bf16-to-hgn bf16-to-hgn/licenses/LICENSE-MIT bf16-to-hgn/licenses/LICENSE-APACHE \
-  bf16-to-hgn/licenses/native/LICENSE bf16-to-hgn/licenses/native/NOTICE dashboard/halogen-dashboard \
-  dashboard/dashboard-nodump.so dashboard/licenses/crates.txt caddy/caddy caddy/licenses/modules.txt \
-  caddy/licenses/go-LICENSE bf16-to-hgn/toolchain.txt dashboard/toolchain.txt caddy/toolchain.txt \
+for f in caddy/caddy caddy/licenses/modules.txt \
+  caddy/licenses/go-LICENSE caddy/toolchain.txt \
   tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py \
-  tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt; do
+  tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt \
+  console/licenses/go-LICENSE console/licenses/halogen-dashboard-LICENSE-MIT console/toolchain.txt; do
   case "$target" in helpers) ;; out-*) [ "${f%%/*}" = "${target#out-}" ] || continue ;; *) exit 9 ;; esac
   mkdir -p "$dest/$(dirname "$f")"; echo x > "$dest/$f"
 done
@@ -40,7 +39,7 @@ if ! grep -qx "image=$FEDORA_BOOTC_IMAGE" "$t/h/inputs" || ! grep -qx "base=$bas
   echo "inputs don't name the base by tag and digest" >&2; exit 1
 fi
 grep -qx "FEDORA_BOOTC_IMAGE=$base" "$t/podman.log" || { echo "the helpers aren't built on the base by digest" >&2; exit 1; }
-if ! grep -qx "BF16_TO_HGN_COMMIT=$BF16_TO_HGN_COMMIT" "$t/podman.log" || ! grep -qx "Containerfile.helpers" "$t/podman.log"; then
+if ! grep -qx "TOOL_EVAL_BENCH_COMMIT=$TOOL_EVAL_BENCH_COMMIT" "$t/podman.log" || ! grep -qx "Containerfile.helpers" "$t/podman.log"; then
   echo "podman wasn't given the pins or Containerfile.helpers" >&2; exit 1
 fi
 scripts/build-helpers.sh --check "$t/h"
@@ -50,12 +49,13 @@ refused() { # $1: what was changed; the folder must now be refused
   if scripts/build-helpers.sh --check "$t/c" > /dev/null 2>&1; then echo "--check passed a folder with $1" >&2; exit 1; fi
 }
 reset() { rm -rf "$t/c"; cp -a "$t/h" "$t/c"; }
-reset; sed -i "s/^bf16_to_hgn=.*/bf16_to_hgn=$(printf '%040d' 1)/" "$t/c/inputs"; refused "another bf16-to-hgn commit"
+reset; sed -i "s/^tool_eval_bench=.*/tool_eval_bench=$(printf '%040d' 1) $TOOL_EVAL_BENCH_VERSION/" "$t/c/inputs"; refused "another tool-eval-bench commit"
 reset; sed -i "s/^sources=.*/sources=$(printf '%064d' 1)/" "$t/c/inputs"; refused "other sources"
 reset; sed -i "s|^base=.*|base=quay.io/evil/fedora-bootc@$digest|" "$t/c/inputs"; refused "another base repository"
 reset; sed -i "s|^base=.*|base=${FEDORA_BOOTC_IMAGE%:*}@sha256:1|" "$t/c/inputs"; refused "a short digest"
 reset; rm "$t/c/tree/caddy/caddy"; refused "no Caddy"
-reset; rm "$t/c/tree/dashboard/dashboard-nodump.so"; ln -s /bin/true "$t/c/tree/dashboard/dashboard-nodump.so"; refused "a link"
+reset; rm "$t/c/tree/console/halos"; refused "no console"
+reset; rm "$t/c/tree/caddy/licenses/go-LICENSE"; ln -s /etc/passwd "$t/c/tree/caddy/licenses/go-LICENSE"; refused "a link"
 reset; rm "$t/c/inputs"; refused "no inputs file"
 reset; sed -i "s|^base_version=.*|base_version=a b|" "$t/c/inputs"; refused "a bad base version"
 reset; sed -i "s|^image=.*|image=${FEDORA_BOOTC_IMAGE%:*}:other|" "$t/c/inputs"; refused "another base tag"
@@ -109,7 +109,7 @@ merge_refused "a missing part" "${all[@]:1}"
 merge_refused "a part twice" "${all[@]}" "$t/p-caddy"
 cp -a "$t/p-caddy" "$t/x"; sed -i "s/^sources=.*/sources=$(printf '%064d' 1)/" "$t/x/inputs"
 merge_refused "a part from other inputs" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
-rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; mkdir "$t/x/tree/dashboard"
+rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; mkdir "$t/x/tree/console"
 merge_refused "a part with two folders" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
 rm -rf "$t/x"; cp -a "$t/p-caddy" "$t/x"; ln -s /etc/passwd "$t/x/tree/caddy/extra"
 merge_refused "a part holding a link" "${all[@]:0:2}" "$t/x" "$t/p-tool-eval-bench"
@@ -129,8 +129,8 @@ mkdir "$t/art"
 for p in $(scripts/build-helpers.sh --parts); do tar -C "$t" -cf "$t/art/helper-$p.tar" --transform "s|^p-$p|$p|" "p-$p"; done
 scripts/ci-unpack-helpers.sh "$t/art" "$t/u" > /dev/null
 diff -r "$t/u/tree" "$t/h/tree" > /dev/null || { echo "the unpacked and merged tree differs from a whole build's" >&2; exit 1; }
-mkdir -p "$t/evil/caddy" "$t/evil/dashboard"; echo x > "$t/evil/dashboard/halogen-dashboard"
-tar -C "$t/evil" -cf "$t/art/helper-caddy.tar" caddy dashboard
+mkdir -p "$t/evil/caddy" "$t/evil/console"; echo x > "$t/evil/console/halos"
+tar -C "$t/evil" -cf "$t/art/helper-caddy.tar" caddy console
 rm -rf "$t/u"
 if scripts/ci-unpack-helpers.sh "$t/art" "$t/u" > /dev/null 2>&1; then echo "a tar writing another helper's folder was unpacked" >&2; exit 1; fi
 echo "ok: CI unpacks each helper's tar into its own folder and refuses one that reaches outside it"

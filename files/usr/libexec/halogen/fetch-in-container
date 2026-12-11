@@ -1,10 +1,9 @@
 #!/bin/bash
-# Runs inside the pinned Halogen image, which records each NPU model's repo,
-# revision, sizes and hashes. Exit 3 means retrying will not help.
-# FETCH_MODE=probe: only ask Halogen which model each of your own checkpoints was tuned from, and
-# print "path=base" lines. fetch-models runs that in an offline container with the models
-# read-only and no token (a checkpoint is untrusted input to Halogen's parser), then passes the
-# lines to the download container as OWN_BASES, which never probes.
+# Runs inside the pinned Halogen image, which records each NPU model's repo, revision, sizes and
+# hashes. Exit 3 means retrying will not help.
+# FETCH_MODE=probe: only print "path=base" lines for your own checkpoints. fetch-models runs it
+# offline, models read-only, no token (a checkpoint is untrusted input to Halogen's parser), and
+# passes the lines to the download container as OWN_BASES, which never probes.
 set -uo pipefail
 pins="${HALOGEN_PINS:-/opt/halogen/npu/models.txt}"
 root="${HALOGEN_MODELS_ROOT:-/models}"
@@ -15,23 +14,21 @@ npu_bin="${HALOGEN_NPU_BIN:-/usr/local/bin/halogen-npu}"
 model_key() { awk -v id="$1" -v k="$2" '$1 == "model" && $2 == id { for (i = 3; i <= NF; i++) if (index($i, k "=") == 1) { print substr($i, length(k) + 2); exit } }' "$pins"; }
 model_files() { awk -v id="$1" '$1 == "file" && $2 == id { print $3, $4, $5 }' "$pins"; }
 
-# hf with its upgrade adverts, lock chatter and anonymous-use warning removed: this
-# image pins its hf version, and fetch-models already says whether a token is in use.
+# hf without its upgrade adverts, lock chatter and anonymous-use warning.
 hf_quiet() {
   hf "$@" 2>&1 | grep --line-buffered -v -e '^Hint: ' -e '^To update, run: hf update' \
     -e 'Still waiting to acquire lock' -e 'sending unauthenticated requests to the HF Hub'
   return "${PIPESTATUS[0]}"
 }
 
-# Which model your own checkpoint (an id that is a path, maybe ending in :fast or :qad) was tuned
-# from. :qad (Halogen 0.20.6) runs Liquid's own 4-bit file in the folder: Halogen's probe is asked
-# for that form, as its start script asks, and answers with the -qad model's programs.
+# The model your own checkpoint (a path, maybe ending in :fast or :qad) was tuned from. For :qad
+# the probe is asked for that form, as Halogen's start script does.
 probe_base() {
   local p="${1%:fast}" form="" info base
   case "$1" in *:qad) p="${1%:qad}"; form=qad ;; esac
   p="$root/${p#/models/}"
   if [ ! -f "$p/config.json" ]; then
-    echo "fetch: $1 is not a checkpoint folder (no config.json). Pull one with: sudo halogenctl model pull <repo>" >&2
+    echo "fetch: $1 is not a checkpoint folder (no config.json). Pull one with: sudo halos model pull <repo>" >&2
     return 1
   fi
   info="$("$npu_bin" probe "$p" ${form:+--form "$form"} 2>&1)" || { echo "fetch: $1: $info" >&2; return 1; }
@@ -50,37 +47,35 @@ if [ "${FETCH_MODE:-}" = probe ]; then
   exit 0
 fi
 
-# The draft head (since Halogen 0.20.6; its -ht4 form since 0.20.7) is read beside the official checkpoint; the server never
-# downloads it here, so the fetch does.
-# SKIP_FLASH=1: a machine with too little memory for the Flash model, which serves Qwen3.8-27B
-# by memory (fetch-models): its files aren't downloaded, only the NPU models.
+# The server never downloads the draft head, so the fetch does.
+# SKIP_FLASH=1: a machine that serves Qwen3.8-27B by memory; only the NPU models are fetched.
+# The official files' folder is the only Flash folder this container can write (its own mount).
+official_dir="$root/flash/qwen3.8-flash-next"
 if [ -z "${SKIP_FLASH:-}" ]; then
+  [ -d "$official_dir" ] || { echo "fetch: $official_dir is missing" >&2; exit 1; }
   flash_files="qwen38-flash-next-v2.hgn qwen38-flash-next-ngram.hgn qwen38-flash-next-drafter-r2-ht4.hgn"
   [ -z "$VISION" ] || flash_files="$flash_files qwen38-flash-next-vision.hgn"
   missing=""
-  for f in $flash_files; do [ -f "$root/$f" ] || missing="$missing $f"; done
+  for f in $flash_files; do [ -f "$official_dir/$f" ] || missing="$missing $f"; done
   if [ -n "$missing" ]; then
     echo "fetch: downloading$missing from $WEIGHTS_REPO"
     # shellcheck disable=SC2086
-    hf_quiet download "$WEIGHTS_REPO" $missing --revision "$WEIGHTS_REVISION" --local-dir "$root" || exit 1
+    hf_quiet download "$WEIGHTS_REPO" $missing --revision "$WEIGHTS_REVISION" --local-dir "$official_dir" || exit 1
   fi
-  if [ ! -f "$root/tokenizer/tokenizer.json" ]; then
-    hf_quiet download "$WEIGHTS_REPO" --include 'tokenizer/*' --revision "$WEIGHTS_REVISION" --local-dir "$root" || exit 1
+  if [ ! -f "$official_dir/tokenizer/tokenizer.json" ]; then
+    hf_quiet download "$WEIGHTS_REPO" --include 'tokenizer/*' --revision "$WEIGHTS_REVISION" --local-dir "$official_dir" || exit 1
   fi
 fi
 
-# Your own checkpoint (a path) runs on the NPU programs of the model it was tuned from.
-# Halogen reads which one from the checkpoint; fetch those programs, never weights.
-# Each entry is id:part, where part is all, devices, vis or aud, as Halogen checks them.
-# The base comes from the offline probe (OWN_BASES); this container never probes.
+# Your own checkpoint runs on the NPU programs of the model it was tuned from: fetch those, never
+# weights. Each entry is id:part (all, devices, vis or aud). The base comes from OWN_BASES.
 own_parts() {
   local fast=0 base own vb ab
   [ "${1%:fast}" != "$1" ] && fast=1
   base="$(printf '%s\n' "${OWN_BASES:-}" | awk -v id="$1" 'index($0, id "=") == 1 { print substr($0, length(id) + 2); exit }')"
   [[ "$base" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "fetch: $1 was not probed before the download" >&2; return 1; }
   [ "$fast" = 0 ] || base="$base-fast"
-  # Some models have no download of their own and reuse others' programs (LFM3-Omni-2B does),
-  # so ask only that the image knows the model.
+  # Some models reuse others' programs (LFM3-Omni-2B), so only check that the image knows the model.
   awk -v id="$base" '$1 == "model" && $2 == id { found = 1 } END { exit !found }' "$pins" \
     || { echo "fetch: $1 is a $base, which this image has no NPU programs for" >&2; return 1; }
   own="$(model_key "$base" devices)"; own="${own:-$base}"

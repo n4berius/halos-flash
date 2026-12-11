@@ -4,11 +4,13 @@
 # It takes the guided installer's unattended boot entry, with its answers on a volume labelled
 # HALOS_ANSWERS instead of typed. The NPU edition installs on LUKS to a 512 GB disk, no-NPU without
 # LUKS to a 2 TB one, so both encrypted and plain installs and both ends of the sizing are tested.
-# The VM has an emulated TPM: the LUKS install is bound to it with halogen-enroll-tpm, then
-# rebooted to prove the disk unlocks with no passphrase. Before that, the stale binding's boot
+# The VM has an emulated TPM: the one-question install gives the disk to it (save-tpm), so the
+# first boot must unlock with no passphrase and open first-boot setup on the display. Later the
+# disk is bound again with halogen-enroll-tpm, then rebooted to prove the TPM unlocks it; before that, the stale binding's boot
 # asks for the passphrase, which this test answers over SSH (unlock over SSH, #13). Then it binds
 # the disk to the TPM and a tang server (#44), proves the next boot unlocks with the server there
-# and no passphrase typed, and that the one after asks for the passphrase with the server gone.
+# and no passphrase typed, and that the one after asks for the passphrase with the server gone; that
+# last boot is also a recovery boot (phase 5: a root shell on tty1, lockdown on and off).
 set -euo pipefail
 iso="$1"; target="$2"; out="$3"; variant="$4"; mkdir -p "$out/answers"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -19,32 +21,23 @@ ovmf_setup "$out/vars.fd"
 if [ "$variant" = npu ]; then disk_bytes=512110190592; else disk_bytes=2000398934016; fi
 qemu-img create -f qcow2 "$out/disk.qcow2" "$disk_bytes" >/dev/null
 
-# Test-only passwords, in a throwaway VM. Each is different, so a leak can be told apart.
+# The one-question install, as a person gets it: disk, encryption (NPU run only), nothing else.
+# First-boot setup on the display (vm-login.py) then makes the admin, the disk's recovery
+# passphrase and the boot menu password, and sets the host name and time zone. Test-only secrets,
+# each different, so a leak can be told apart.
 luks=""
 [ "$variant" != npu ] || luks=halogentest
-# Unlock over SSH (#13): the installer takes this key (TPM and SSH), and the admin user gets it too.
-unlock=none; key=""
-if [ -n "$luks" ]; then
-  ssh-keygen -q -t ed25519 -N '' -C halostest -f "$out/unlock-key"
-  unlock=both; key="$(cat "$out/unlock-key.pub")"
-fi
+# Unlock over SSH (#13): turned on after setup with this key (halos ssh-unlock on --key).
+if [ -n "$luks" ]; then ssh-keygen -q -t ed25519 -N '' -C halostest -f "$out/unlock-key"; fi
 cat > "$out/answers/answers" <<S
 disk=vda
-hostname=halostest
-luks_passphrase=$luks
-root_password=rootsecret
-admin_user=admin
-admin_password=adminsecret
 finish=poweroff
-allow_root_ssh=yes
-unlock=$unlock
-ssh_key=$key
-admin_ssh=yes
+encrypt=$([ -n "$luks" ] && echo yes || echo no)
 S
 genisoimage -quiet -V HALOS_ANSWERS -o "$out/answers.iso" "$out/answers/answers"
 # The tang server for the LUKS install (#44): Debian's tangd, run by QEMU for each connection the
 # VM makes to 10.0.2.100:80 (guestfwd), with keys made here. Its signing key's thumbprint is what
-# halosctl is given, as a person would read it with tang-show-keys.
+# halos is given, as a person would read it with tang-show-keys.
 tang_nic=""
 if [ -n "$luks" ]; then
   # Debian and Ubuntu put the programs in tang-common (tang itself holds the systemd units).
@@ -69,6 +62,7 @@ fi
 # The test's long command lines, as scripts on a read-only disk for every boot from the installed
 # disk: vm-login.py types only "bash <script>" instead of each line key by key.
 python3 "$here/vm-login.py" --scripts "$out/probe"
+[ -z "$luks" ] || cp "$out/unlock-key.pub" "$out/probe/unlock-key.pub"
 # SearXNG's pinned image for the web search check: the first boot has no network, so the VM copies
 # it from this disk into halogen's storage (as `web-search bundled` would download it). Its image
 # index is kept, so the image is found by the same digest; only the amd64 image's files are kept.
@@ -128,12 +122,41 @@ echo "install finished"
 # vm-login.py reads the unlock state on the first boot.
 [ -z "$luks" ] || export HALOS_TEST_SSH_UNLOCK=1
 
+# The recovery boot's report (phase 5): the plain-disk run's second boot, the NPU run's fifth.
+recovery_checks() {
+  cat "$out/recovery.txt"
+  rec_has() { grep -qE "$1" "$out/recovery.txt" || { echo "recovery boot: expected '$1'" >&2; exit 1; }; }
+  rec_has ' halos\.recovery systemd\.setenv=SYSTEMD_SULOGIN_FORCE=1'
+  rec_has '^RECBOOT active inactive 0$'
+  rec_has '^Recovery boot: this is a recovery boot$'
+  rec_has '^RECLOGIN 0 900$' # the shell has an audit login id (root), and it ends when idle
+  rec_has '^ASLOGIN 0 [1-9][0-9]* [1-9][0-9]*$' # halosd's audit record, and the action's halos run with that login id
+  rec_has '^PASS recovery-switch: not set'; rec_has '^PASS debug-shell: off'
+  rec_has '^LOCKON-RC=0$'; rec_has '^LOCKDOWN inactive inactive inactive inactive on$'
+  rec_has '^PASS recovery: '; rec_has '^PASS lockdown: on'; rec_has '^INFO kiosk: a recovery boot'
+  rec_has '^LOCKOFF-RC=0$'; rec_has '^UNLOCK active noflag$'
+}
+
 echo "=== first boot from disk ==="
 # No network: the fetch must not start a 125 GB download in CI.
 vm "${probe[@]}" -nic none -serial "file:$out/firstboot.log" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-python3 "$here/vm-login.py" "$out/monitor.sock" "$out/firstboot.log" "$out" "$([ -n "$luks" ] && echo luks-stale)"
+python3 "$here/vm-login.py" "$out/monitor.sock" "$out/firstboot.log" "$out" "$([ -n "$luks" ] && echo setup-luks || echo setup)"
+# First-boot setup on the display: the admin, the boot menu password, host name and time zone
+# took effect (also through halos hostname/timezone afterwards), with no SELinux refusal.
+cat "$out/setup-check.txt"
+setup_has() { grep -qxE "$1" "$out/setup-check.txt" || { echo "first-boot setup: expected '$1'" >&2; exit 1; }; }
+setup_has 'SETUPHOST halostest halostest halostest'
+setup_has 'SETUPZONE Europe/Berlin .*zoneinfo/Europe/Berlin'
+setup_has 'SETUPMARK 1 .*wheel.*'
+setup_has 'CLIZONE-RC=0 America/New_York'
+setup_has 'CLIHOST-RC=0 halostest-cli'
+setup_has 'CLIBACK-RC=0 halostest halostest'
+setup_has 'SETUPAVC 0'
+# The disk only the TPM unlocked now has the recovery passphrase, and the TPM's one key is bound to PCR 7.
+[ -z "$luks" ] || setup_has 'SETUPDISK set 0 \[\[7\]\]'
+grep -q '^SETUPNOTE 0 0$' "$out/setup-check.txt" || echo "note: halos wrote the host name or time zone itself (the daemon refused; see above)"
 cat "$out/report.txt"
 grep -q 'amdgpu.gttsize=126976' "$out/report.txt"
 if [ "$variant" = npu ]; then grep -q 'iommu=pt' "$out/report.txt"; else grep -q 'amd_iommu=off' "$out/report.txt"; fi
@@ -159,9 +182,9 @@ if [ "$variant" = npu ]; then want=290; else want=1650; fi
 grep -qF "$target" "$out/report.txt" || { echo "the installed system doesn't follow $target" >&2; exit 1; }
 grep -qx halostest "$out/report.txt" || { echo "the hostname was not set" >&2; exit 1; }
 # Logs (#107): auditd with halOS's watches (Fedora's default turns them off), a change in /etc/halos
-# and a run of halosctl found by their keys, the rule that leaves Halogen out, and the journal's cap.
-for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'CONVSB 0' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1'; do
-  grep -qxE "$l" "$out/report.txt" || { echo "logs: expected '$l'" >&2; grep -E '^(AUDIT|JOURNAL|HLOGIN|HCONF|STENV|SSHDENY|CONVSB|HNET|NPUMNT|F2B|FWSTRICT|HDRCAP|-a never)' "$out/report.txt" >&2; exit 1; }
+# and a run of halos found by their keys, the rule that leaves Halogen out, and the journal's cap.
+for l in 'AUDIT active [3-9][0-9] 1 1' 'AUDITHIT [1-9][0-9]* [1-9][0-9]*' 'STENV 0' 'HLOGIN 970' 'AUDITRAN 2' 'AUDITEX 0 [1-9][0-9]* [1-9][0-9]*' 'AUDITLOCK [1-9][0-9]* 1' 'SSHDENY 1' 'HNET 1 0 true-false-false-0-(<nil>)?' 'JOURNALCAP 1' 'F2B active 1' 'F2BDOM [1-9][0-9]*' 'F2BBAN 1 2' 'F2BRELOAD 1' 'F2BUN 0' 'F2BV6 1 1' 'F2BSSH 1 1' 'F2BUN2 0 0' 'FWSTRICT [1-9][0-9]* active' 'F2BSEC 1 1' 'HDRCAP 431 1' 'F2BRE 1' 'IRQB active [0-9]+ [0-9]+ 0'; do
+  grep -qxE "$l" "$out/report.txt" || { echo "logs: expected '$l'" >&2; grep -E '^(AUDIT|JOURNAL|HLOGIN|HCONF|STENV|SSHDENY|HNET|NPUMNT|F2B|FWSTRICT|HDRCAP|IRQB|-a never)' "$out/report.txt" >&2; exit 1; }
 done
 # Request records (#107): on mounts /srv/logs/halogen and sends counts only; off removes the mount.
 # (The generated unit names the mount twice: podman's -v and Quadlet's copy of the drop-in.)
@@ -174,6 +197,12 @@ done
 for l in 'WSIMG 0 0' 'WSON 1 1 [1-9][0-9]*' 'WSJSON 1 [1-9]' 'WSOFF 0 0 inactive'; do
   grep -qxE "$l" "$out/report.txt" || { echo "web search: expected '$l'" >&2; grep -E '^WS|web-search|SearXNG|network-config' "$out/report.txt" >&2; exit 1; }
 done
+# The recovery boot (phase 5): first-boot setup saved the boot menu password (as GRUB's hash, 0600)
+# and halOS's entry; the boot entries carry $halos_recovery, and this boot reached the login with
+# no password asked (the entries stay unrestricted) and nothing of it on the kernel line.
+# A plain disk may have no boot menu password (setup offers it on encrypted disks only).
+if [ -n "$luks" ]; then recov='RECOV 1 1 [1-9][0-9]* 0 600'; else recov='RECOV .*'; fi
+grep -qxE "$recov" "$out/report.txt" || { echo "recovery boot: expected 'RECOV 1 1 <entries> 0 600'" >&2; grep '^RECOV' "$out/report.txt" >&2; exit 1; }
 grep -qE '^uid=[0-9]+\(admin\).*\(wheel\)' "$out/report.txt" || { echo "the admin user is missing or not in wheel" >&2; exit 1; }
 # No password or passphrase in a file or the journal on the installed system.
 if grep -q '^PWLEAK ' "$out/report.txt"; then grep '^PWLEAK ' "$out/report.txt" >&2; echo "a password was written to disk" >&2; exit 1; fi
@@ -199,14 +228,16 @@ grep -qE '^UDBUSADMIN [1-9]' "$out/report.txt" || { echo "the control call to ud
 # The serial login prompt has the port check and still starts where the port answers (ttyS0).
 grep -qx 'SERIALGETTY active 1' "$out/report.txt" \
   || { grep SERIALGETTY "$out/report.txt" >&2; echo "the serial getty check is wrong" >&2; exit 1; }
+# The console owns the display's tty1 (halos-kiosk.service), with getty@tty1 masked.
+grep -qx 'KIOSK active masked 1' "$out/report.txt" \
+  || { grep KIOSK "$out/report.txt" >&2; echo "the console isn't on the display's tty1" >&2; exit 1; }
 if [ -n "$luks" ]; then grep -q 'crypto_LUKS' "$out/report.txt"; fi
 grep -q 'halogen-fetch:' "$out/report.txt"
-# halosctl reads bootc's status and the image's release file on a real install.
-grep -qE "^halOS [0-9]+\.[0-9]+\.[0-9]+.*, $variant edition" "$out/report.txt" || { echo "halosctl version failed" >&2; exit 1; }
-grep -qE '^Image: +[a-z]' "$out/report.txt" || { echo "halosctl did not read bootc status" >&2; exit 1; }
+# halos version reads bootc's status and the image's release file on a real install.
+grep -qE "^halOS [0-9]+\.[0-9]+\.[0-9]+.*, $variant edition" "$out/report.txt" || { echo "halos version failed" >&2; exit 1; }
+grep -qE '^Image: +[a-z]' "$out/report.txt" || { echo "halos version did not read bootc status" >&2; exit 1; }
 # Root never logs in over SSH (files/etc/ssh/sshd_config.d/00-halos.conf), as sshd itself reports,
-# even with the installer's "allow root SSH" (rootpw --allow-ssh above) also written.
-grep -q '01-permitrootlogin.conf' "$out/report.txt" || { echo "the installer did not write its allow-root file" >&2; exit 1; }
+# also with the file Anaconda's "Allow root SSH login" writes (the report plants it for the check).
 grep -qix 'permitrootlogin no' "$out/report.txt" || { echo "sshd allows root logins" >&2; exit 1; }
 # Security audit P1: root's prepare must not chown or chmod a root folder through a planted link.
 grep -qE '^drwxr-xr-x\.? +[0-9]+ root +root .*/var/tmp/victim' "$out/report.txt" \
@@ -218,7 +249,7 @@ done
 grep -qix 'x11forwarding no' "$out/report.txt" || { echo "sshd still allows X11 forwarding" >&2; exit 1; }
 echo "installed system verified"
 
-# halogenctl selftest, as people run it on hardware. Only what a VM can pass is required.
+# halos selftest, as people run it on hardware. Only what a VM can pass is required.
 cat "$out/selftest.txt"
 selftest_has() { grep -qE "^$1" "$out/selftest.txt" || { echo "selftest: expected '$1'" >&2; exit 1; }; }
 selftest_has 'Summary: '
@@ -232,8 +263,6 @@ selftest_has 'PASS image-signatures:'   # the installer's %post turned bootc's s
 selftest_has 'PASS kernel-amdgpu.gttsize:'
 selftest_has 'PASS kernel-iommu:'
 selftest_has 'PASS firewall:'
-# The dashboard (halos-dashboard.service) runs sandboxed, its start found a key to hand over, and it
-# answers on 8732, though Halogen itself isn't up in the VM (so the key itself isn't tried).
 selftest_has 'PASS proxy:'
 selftest_has 'PASS folder-logs: .* on its own volume'
 selftest_has 'PASS audit: auditd keeps .* loaded and locked'
@@ -246,16 +275,21 @@ selftest_has 'PASS network-port:'
 selftest_has 'PASS firewall-ports:'
 selftest_has 'INFO records: off'
 selftest_has 'PASS prompt-cache: on'
-selftest_has 'PASS dashboard:'
-selftest_has 'PASS dashboard-filter:'
-selftest_has 'PASS dashboard-nodump:'
+# The engine collector (halos-engine.service) runs sandboxed, its start found a key to hand over,
+# and it writes its snapshot, though Halogen itself isn't up in the VM (so the filter may be unproven).
+selftest_has 'PASS engine:'
+selftest_has '(PASS|INFO) engine-filter:'
+selftest_has 'PASS engine-nodump:'
+selftest_has 'PASS history:'   # halos-history.service (the console's 30 days) runs sandboxed and writes
+selftest_has 'PASS kiosk:'     # the console runs on the display's tty1
+selftest_has 'PASS halosd:'   # halosd.socket (the console's changes) waits, root's, 0600
 selftest_has 'PASS prepare:'
 # HTTPS (#102): switched on with halOS's own authority, a client trusting it got an answer
 # (Caddy's 503 note, since Halogen isn't up), plain http:// was redirected, the selftest passed
 # it, and off went back to plain HTTP.
 https_has() { grep -qE "$1" "$out/https.txt" || { echo "https: expected '$1'" >&2; cat "$out/https.txt" >&2; exit 1; }; }
 https_has '^HTTPS-RC=0'; https_has '^CURL 503'; https_has '^REDIRECT 308'; https_has '^PASS https: on, self-signed'
-https_has '^PASS proxy:'; https_has '^PASS dashboard:'; https_has '^OFF-RC=0'; https_has '^BACK 503'
+https_has '^PASS proxy:'; https_has '^PASS engine:'; https_has '^OFF-RC=0'; https_has '^BACK 503'
 # The DNS credential: loaded by systemd (root's file, read-only, Caddy's user by ACL: no "other"
 # bits), none in Caddy's runtime folder, readable by Caddy's own user, gone after forget-dns (which empties the folder and restarts Caddy),
 # and Caddy starts again with the folder empty (systemd 262 refuses it with the folder gone).
@@ -272,8 +306,8 @@ if [ "$variant" = npu ]; then
 fi
 if grep -qE 'SELFTEST-LEAK|Bearer' "$out/selftest.txt"; then echo "selftest printed the API key" >&2; exit 1; fi
 # The login status (halos-status.timer): the console line and the SSH message's version lines.
-# A new install first waits for setup; halosctl setup --skip then starts the download.
-grep -q 'waiting for setup: sudo halosctl setup' "$out/setup.txt" || { cat "$out/setup.txt" >&2; echo "the line didn't say setup is pending" >&2; exit 1; }
+# A new install first waits for setup; halos setup --skip then starts the download.
+grep -q 'waiting for setup: sudo halos setup' "$out/setup.txt" || { cat "$out/setup.txt" >&2; echo "the line didn't say setup is pending" >&2; exit 1; }
 # --skip's own message is saved in the VM and printed later, with the selftest: the login prompt
 # on the serial console is redrawn when the status changes (agetty --reload), which can swallow
 # output written at that moment.
@@ -287,7 +321,7 @@ grep -qE '^halOS [^ ]+ \((npu|no-npu) edition\) - downloading models [0-9]+%' "$
 grep -qE '^  Halogen: ' "$out/selftest.txt" || { echo "no version lines in the SSH message" >&2; exit 1; }
 echo "selftest verified"
 
-# UPS (halosctl ups): upsmon started in its own SELinux domain, under the unit's sandbox and its
+# UPS (halos ups): upsmon started in its own SELinux domain, under the unit's sandbox and its
 # system call filter (Seccomp 2), logged in to the stand-in NUT server inside the VM, with no
 # refused call or restart, and the selftest's three lines passed.
 cat "$out/ups.txt"
@@ -300,7 +334,7 @@ grep -q '^UPSAVC 0$' "$out/ups.txt" || echo "note: SELinux refused upsmon someth
 if [ -n "$luks" ]; then
   cat "$out/ups-off.txt"
   if ! grep -q '^UPSOFF-RC=0' "$out/ups-off.txt" || ! grep -qx 'UPSOFFST inactive disabled disabled 0' "$out/ups-off.txt"; then
-    echo "halosctl ups off didn't stop upsmon and remove the password" >&2; exit 1
+    echo "halos ups off didn't stop upsmon and remove the password" >&2; exit 1
   fi
   echo "UPS verified"
 else
@@ -311,20 +345,31 @@ else
   # upsmon's own words, which UPSFSD sends to the serial console: it, not something else, did it.
   grep -a 'Executing automatic power-fail shutdown' "$out/firstboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
   echo "UPS verified: a real forced shutdown"
+
+  # Before that, halos recovery next-boot set GRUB's switch, as the boot menu's recovery entry
+  # does: this boot must give tty1 a root shell (no login), clear the switch, and turn lockdown on
+  # and off.
+  echo "=== second boot: a recovery boot ==="
+  vm "${probe[@]}" -nic none -serial "file:$out/recoveryboot.log" &
+  pid=$!
+  python3 "$here/vm-login.py" "$out/monitor.sock" "$out/recoveryboot.log" "$out" recovery
+  recovery_checks
+  timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }
+  echo "recovery boot and lockdown verified"
 fi
 
 if [ -n "$luks" ]; then
   # First boot left a TPM binding for a Secure Boot state this machine no longer has.
   cat "$out/ssh-unlock.txt"
-  grep -q '^SSHU-RC=0' "$out/ssh-unlock.txt" || { echo "halosctl ssh-unlock failed" >&2; exit 1; }
-  grep -q '^on, 1 key' "$out/ssh-unlock.txt" || { echo "the installer didn't set up unlocking over SSH" >&2; exit 1; }
-  grep -q '^CHOICE both$' "$out/ssh-unlock.txt" || { echo "the installer's unlock choice wasn't kept" >&2; exit 1; }
-  grep -q '^ADMINKEYS 1$' "$out/ssh-unlock.txt" || { echo "the admin user didn't get the key" >&2; exit 1; }
-  # A new install has no record of the keys on the encrypted disk yet, so the selftest says so
-  # rather than PASS (sudo halosctl ssh-unlock record makes one).
-  grep -q '^INFO ssh-unlock: unlocks over SSH at boot (1 key' "$out/ssh-unlock.txt" || { echo "the selftest doesn't see unlocking over SSH" >&2; exit 1; }
-  grep -q '^Record: none on the encrypted disk yet' "$out/ssh-unlock.txt" || { echo "status doesn't say there is no record yet" >&2; exit 1; }
-  # The known_hosts line halosctl prints, as people add it: under the unlock name (HostKeyAlias).
+  grep -q '^SSHU-RC=0' "$out/ssh-unlock.txt" || { echo "halos ssh-unlock failed" >&2; exit 1; }
+  grep -q '^on, 1 key' "$out/ssh-unlock.txt" || { echo "halos ssh-unlock on didn't set up unlocking over SSH" >&2; exit 1; }
+  # The one-question install asks nothing about SSH, and save-tpm gave the disk to the TPM.
+  grep -q '^CHOICE$' "$out/ssh-unlock.txt" || { echo "the installer left an unlock choice" >&2; exit 1; }
+  grep -q 'halOS: the TPM unlocks the disk' "$out/ssh-unlock.txt" || { echo "save-tpm's log line is missing" >&2; exit 1; }
+  # on keeps the keys' fingerprints on the encrypted disk, so the selftest passes it.
+  grep -q '^PASS ssh-unlock: the disk can also be unlocked over SSH at boot (1 key' "$out/ssh-unlock.txt" || { echo "the selftest doesn't see unlocking over SSH" >&2; exit 1; }
+  grep -q '^Record: the keys and host key match' "$out/ssh-unlock.txt" || { echo "status doesn't show the record" >&2; exit 1; }
+  # The known_hosts line halos ssh-unlock prints, as people add it: under the unlock name (HostKeyAlias).
   sed -n 's/^ *known_hosts line: //p' "$out/ssh-unlock.txt" | tr -d '\r' | head -n 1 > "$out/known_hosts"
   grep -q '^halostest-unlock ssh-ed25519 ' "$out/known_hosts" || { echo "no known_hosts line for halostest-unlock" >&2; exit 1; }
 
@@ -386,7 +431,7 @@ if [ -n "$luks" ]; then
   for l in 'TANGBIND-RC=0' 'RENEW-RC=0' 'TANGSLOTS 1 1 0' 'ENROLLGUARD 1'; do
     grep -qx "$l" "$out/tang-bind.txt" || { echo "tang binding: expected '$l'" >&2; cat "$out/tang.log" >&2 || true; exit 1; }
   done
-  grep -q "^On: .* when this machine's TPM agrees and a tang server answers" "$out/tang-bind.txt" || { echo "halosctl tang-unlock doesn't show TPM and tang" >&2; exit 1; }
+  grep -q "^On: .* when this machine's TPM agrees and a tang server answers" "$out/tang-bind.txt" || { echo "halos tang-unlock doesn't show TPM and tang" >&2; exit 1; }
 
   echo "=== fourth boot: the TPM and the tang server unlock the disk, no passphrase typed ==="
   timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after binding to tang" >&2; exit 1; }
@@ -405,9 +450,9 @@ if [ -n "$luks" ]; then
   # upsmon, as a secondary, runs its shutdown command. Nothing else powers this VM off.
   echo "=== the UPS runs low: upsmon must power the VM off ==="
   if ! timeout 180 tail --pid="$pid" -f /dev/null; then
-    # halosctl ups on's exit code and, when it failed, its words, from the serial console.
+    # halos ups on's exit code and, when it failed, its words, from the serial console.
     if ! grep -aq '^UPSON-RC=0' "$out/fourthboot.log"; then
-      echo "halosctl ups on failed, so nothing watched the UPS:" >&2; grep -a '^UPSON' "$out/fourthboot.log" >&2 || true
+      echo "halos ups on failed, so nothing watched the UPS:" >&2; grep -a '^UPSON' "$out/fourthboot.log" >&2 || true
     else
       echo "upsmon did not power the VM off" >&2; tail -n 40 "$out/fourthboot.log" >&2
     fi
@@ -417,9 +462,16 @@ if [ -n "$luks" ]; then
   grep -aq 'Executing automatic power-fail shutdown' "$out/fourthboot.log" || { echo "the VM powered off, but upsmon's log doesn't say it did" >&2; exit 1; }
   echo "UPS verified: a real forced shutdown"
 
-  echo "=== fifth boot: the tang server is gone, so the passphrase is asked for ==="
+  # The fourth boot also ran halos recovery next-boot (as the boot menu's recovery entry does), so
+  # this boot is a recovery boot too: tty1 gets a root shell (no login), the switch is cleared,
+  # lockdown goes on and off. Since December 2026 CI installs only the NPU edition, so the
+  # recovery boot is checked here (owner's choice), not on the plain-disk run.
+  echo "=== fifth boot: the tang server is gone, so the passphrase is asked for; a recovery boot ==="
   vm "${probe[@]}" -nic "user,restrict=on" -serial "file:$out/fifthboot.log" &
   pid=$!
-  python3 "$here/vm-login.py" "$out/monitor.sock" "$out/fifthboot.log" "$out" tang-down
+  python3 "$here/vm-login.py" "$out/monitor.sock" "$out/fifthboot.log" "$out" recovery-luks
   echo "without the tang server the disk asked for its passphrase"
+  recovery_checks
+  timeout 180 tail --pid="$pid" -f /dev/null || { echo "the VM did not power off after the recovery boot" >&2; exit 1; }
+  echo "recovery boot and lockdown verified"
 fi

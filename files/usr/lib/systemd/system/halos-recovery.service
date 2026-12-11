@@ -1,0 +1,36 @@
+[Unit]
+Description=halOS recovery boot: a root shell on the display (tty1)
+Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#recovery-boot
+# Only on the boot after someone opened the boot menu's password-protected recovery entry.
+ConditionKernelCommandLine=halos.recovery
+After=systemd-user-sessions.service plymouth-quit-wait.service
+# Not Conflicts=halos-kiosk.service: both are wanted by multi-user.target, and a conflict would
+# turn the console's start into a stop at every boot (the conditions are checked later). The two
+# kernel-line conditions keep them apart.
+Conflicts=getty@tty1.service autovt@tty1.service kmsconvt@tty1.service
+Before=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+# A root shell, on purpose: no sandbox (tests/static.sh exempts it only with the condition above).
+# Clear the switch first, so the boot after this one is normal whatever happens here.
+ExecStartPre=-/usr/bin/halos recovery clear
+ExecStart=/usr/bin/halos recovery shell
+# No PAMName: the recovery boot must not depend on the PAM stack. halos recovery shell sets
+# the audit login id (root's) itself. No password: GRUB's boot menu password was it.
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+UtmpIdentifier=tty1
+Restart=always
+RestartSec=1
+UMask=0077
+LimitCORE=0
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

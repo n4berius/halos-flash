@@ -40,11 +40,9 @@ set_pin HALOGEN_SOURCE_COMMIT "$commit"
 set_pin HALOGEN_CLOCK_SHA256 "$clock"
 set_pin HALOGEN_LICENSE_SHA256 "$license"
 set_pin HALOGEN_NOTICES_SHA256 "$notices"
-# Peonist's other models, Qwen3.8-27B (flash pull 27b) and Qwen4-35B-A3B (flash pull 35b-a3b),
-# move to their repositories' newest commits with every Halogen update, with fresh hashes of their
-# files (scripts/pin-model.sh 27B and scripts/pin-model.sh 35B, which need the network). A failure (Hugging Face down, the
-# repository gone) keeps that model's old pin (pin-model.sh writes versions.env only at its end)
-# and doesn't stop the Halogen update: the description says so.
+# Peonist's 27B and 35B-A3B pins move to their repositories' newest commits with every Halogen
+# update (pin-model.sh, which needs the network). A failure keeps that model's old pin and doesn't
+# stop the update: the description says so.
 pin_row() {
   local m="$1" what="$2" repo old new work
   repo="$(sed -n "s/^HALOGEN_${m}_REPO=//p" versions.env)"
@@ -71,8 +69,7 @@ for e in npu no-npu; do cp "variants/$e/usr/share/halogen/options.allowed" "$wor
 show docs/FLAGS.md > "$work/FLAGS.md"
 python3 scripts/gen-options.py "$work/FLAGS.md"
 
-# The changelog sections newer than the old version, as upstream wrote them.
-# Headings move down a level so they sit under this description's own.
+# The changelog sections newer than the old version, headings one level down.
 # Read from a file: awk stops at the old version, which would cut off a pipe from git show.
 show CHANGELOG.md > "$work/CHANGELOG.md"
 awk -v old="$old_version" '

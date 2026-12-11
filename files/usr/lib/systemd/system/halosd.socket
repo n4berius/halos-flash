@@ -1,0 +1,16 @@
+[Unit]
+Description=halOS daemon's socket: the console's changes, for root only
+Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
+
+[Socket]
+# Only root can connect (0600); halosd also checks the caller is uid 0 (SO_PEERCRED).
+ListenStream=/run/halosd/api.sock
+FileDescriptorName=local
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+DirectoryMode=0700
+Accept=no
+
+[Install]
+WantedBy=sockets.target
