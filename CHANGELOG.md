@@ -13,10 +13,11 @@ it promotes.
 - Halogen 0.23.1 (#272): Qwen4-35B-A3B reads long prompts and writes replies faster, and serves
   8 requests at the same time by default (before, 4), with the same memory; set
   `HALOGEN_KV_SLOTS` for another number. The console's Engine screen now shows prompt reading
-  while it happens (Halogen counted a prompt only when its request ended). A JSON schema with an
+  while it happens (Halogen counted a prompt only when its request ended), and counts its time
+  once. A JSON schema with an
   enum of more than 128 values no longer gets a 400, and Qwen4-35B-A3B tool calls with a small
   `max_tokens` no longer leak the thinking budget's text. Flash-Next and Qwen3.8-27B answer as
-  before. Halogen can now also run Loom programs; halOS doesn't serve them yet. No NPU program
+  before, but a thinking budget now ends one token earlier. Halogen can now also run Loom programs; halOS doesn't serve them yet. No NPU program
   and no model file downloads again.
 - Saving a change in the console's Settings (such as another Flash model) and restarting Halogen
   from the console work again: they failed with "Failed to start transient service unit:

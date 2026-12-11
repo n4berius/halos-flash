@@ -2373,9 +2373,14 @@ pipeline, console); the notes below are the history per Halogen version. When th
   by accident; serving one is a separate feature (pull, checks, model id), not done. `models.txt`
   and `halogen-bench.py` are 0.22.4's layers (read anonymously from ghcr.io), so no NPU program
   downloads and bench needs nothing. `/metrics`' prompt counters now move during prefill and
-  `llamacpp:prompt_tokens_seconds` is live: the engine collector's exact-seconds rule (`dt / gauge`)
-  needs no change; `/health` `busy` now means any request in flight (nothing in halOS reads it);
-  new `halogen:schema_enums_degraded_total` and `/slots` fields aren't read. The 27B and 35B pins
+  `llamacpp:prompt_tokens_seconds` is live (generated tokens since 0.23.0): the engine collector's
+  exact seconds come from `dt / gauge` while tokens move, and a read with the gauge present but no new
+  tokens now adds no time (before, it fell back to the seconds total, which, if it still jumps at a
+  request's end, counted a prefill twice; `TestEngineLiveCounters`). The Engine screen's "Service"
+  (engine seconds in 30 s over the requests that ended in it) reads low for long requests if
+  `requests_total` still counts only at the end: to check with a `/metrics` capture on freyja; `/health` `busy` now means any request in flight (nothing in halOS reads it);
+  new `halogen:schema_enums_degraded_total` and `/slots` fields aren't read. A thinking budget now
+  ends one token earlier on Flash-Next and the 27B (upstream's fix; their kernels are unchanged). The 27B and 35B pins
   moved to README-only commits (every pinned file's hash unchanged). Not checked: the 35B with 8 slots
   beside the NPU models, its speed (freyja).
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at

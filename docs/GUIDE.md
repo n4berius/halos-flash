@@ -1217,7 +1217,7 @@ The settings screen shows the same list, and Enter on a line downloads it (see
     fewer words), with its own lookup table and vision tower, and Peonist's draft head.
 
   Neither author has a Qwen3.8-27B checkpoint in `.hgn` format yet (their other repositories hold
-  GGUF, loom, basalt, strata or HipFire files, which halOS does not load).
+  GGUF, loom, basalt, strata or HipFire files: halOS can convert GGUF, and does not load the others).
 - **Loom programs.** Since 0.23.0, Halogen can also run a compiled Loom text program (a folder
   with a `model.json`, see Halogen's
   [Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
