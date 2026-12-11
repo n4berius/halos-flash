@@ -12,9 +12,9 @@ f curl 'echo "curl $*" >> "$FAKE/log"; printf "%s" "${FAKE_HEALTH:-000}"'
 f setpriv 'echo "setpriv $*" >> "$FAKE/log"; [ "$1 $2 $3 $4" = "--reuid=970 --regid=970 --clear-groups --" ] || exit 9; shift 4; FAKE_AS=halogen exec "$@"'
 f runuser 'echo "runuser $*" >> "$FAKE/log"; exit 9'
 # The official files' folder under flash is counted on its own (FAKE_HAVE_OFF).
-f du 'case "$*" in *flash/qwen3.8-flash-next*) printf "%s\t%s\n" "${FAKE_HAVE_OFF:-0}" "$*" ;; *) printf "%s\t%s\n" "${FAKE_HAVE:-0}" "$*" ;; esac'
+f du 'case "$*" in *flash/qwen3.8-flash-next*) printf "%s\t%s\n" "${FAKE_HAVE_OFF:-0}" "$*" ;; *flash/qwen3.8-27b*) printf "%s\t%s\n" "${FAKE_HAVE_27:-0}" "$*" ;; *) printf "%s\t%s\n" "${FAKE_HAVE:-0}" "$*" ;; esac'
 f df 'printf "Avail\n 900\n"'
-f halos 'echo "halos $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\n"'
+f halos 'echo "halos $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\nOld image: built 40 days ago; security fixes arrive only with an update (sudo halos upgrade)\n"'
 f agetty 'echo "agetty $*" >> "$FAKE/log"'
 f wall 'echo "wall $*" >> "$FAKE/log"'
 # A bare host name (as freyja's): the address shown is the IPv4 one; FAKE_FQDN gives a full name.
@@ -22,6 +22,8 @@ f hostname 'case "${1:-}" in -I) echo "192.0.2.7 fd00::7 " ;; -f) echo "${FAKE_F
 # The network's DNS knows this machine by its full name (endpoint shows a full name only then).
 f resolvectl 'echo "${*: -1}: 192.0.2.7 -- link: enp1s0"'
 printf 'HALOS_RELEASE=0.19.1-beta.1\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
+echo 'MemTotal:       131072000 kB' > "$work/meminfo"; echo 'MemTotal:       65536000 kB' > "$work/meminfo-small"
+export HALOGEN_MEMINFO="$work/meminfo"
 mkdir -p "$work/hstate"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$work/bin:$PATH" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_MODELS_DIR="$work/models" HALOS_RUN_DIR="$work/run"
 HALOS_NAMES_GROUP="$(id -gn)"
@@ -50,6 +52,9 @@ expect "$issue" 'downloading models 40%'
 if grep -q 'flash qwen3.8-flash-next' "$work/run/halos/model-names"; then echo "the official folder was offered as a checkpoint name" >&2; exit 1; fi
 FAKE_FETCH=activating FAKE_HAVE=50 run
 if grep -q agetty "$work/log"; then echo "redrawn though nothing changed" >&2; exit 1; fi
+# A machine under 100 GiB downloads Qwen3.8-27B (about 20 GiB), not the Flash model.
+HALOGEN_MEMINFO="$work/meminfo-small" FAKE_FETCH=activating FAKE_HAVE=2 FAKE_HAVE_27=8 run
+expect "$issue" 'downloading models 50%'
 touch "$work/hstate/fetch-stamp"; FAKE_FETCH=activating run
 expect "$issue" '- checking models'
 FAKE_FETCH=failed run
@@ -64,6 +69,7 @@ FAKE_SERVER=active FAKE_HEALTH=200 run
 expect "$issue" '- ready: http://\4:8731/v1'
 expect "$motd" 'ready: http://192.0.2.7:8731/v1'
 expect "$motd" 'Channel:   edge'
+expect "$motd" 'Old image: built 40 days ago'
 expect "$motd" '900 GiB free'
 if grep -qE 'Image:' "$motd"; then echo "the SSH message shows more than it should" >&2; exit 1; fi
 if grep -q wall "$work/log"; then echo "login-status broadcast with wall (the console shows its own box)" >&2; exit 1; fi

@@ -839,7 +839,9 @@ func parseJournal(line []byte) (LogLine, bool) {
 
 // pollLine: one of the collector's own polls in Halogen's access log, which the log views leave
 // out. All clients share one bridge address, so only the path and a 2xx tell them apart.
-var pollLine = regexp.MustCompile(`"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`)
+const pollPattern = `"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`
+
+var pollLine = regexp.MustCompile(pollPattern)
 
 func isPoll(l LogLine) bool {
 	return strings.HasPrefix(l.Unit, "970/") && pollLine.MatchString(l.Text)

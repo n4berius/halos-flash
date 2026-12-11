@@ -64,7 +64,7 @@ f cryptsetup 'case "$*" in *--dump-json-metadata*) printf "%s\n" "${FAKE_LUKS_JS
 # Unlock from a tang server (#44): FAKE_TANG is its short state; a server named down... doesn't answer.
 f tang-unlock 'case "$1" in status) echo "${FAKE_TANG:-off}" ;; thumbprints) case "$2" in *down*) echo "tang-unlock: no answer" >&2; exit 1 ;; esac; echo abc ;; bound) [ -z "${FAKE_TANG_BOUND:-}" ] || echo "$FAKE_TANG_BOUND" ;; *) exit 1 ;; esac'
 f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
-f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOLLOWS:-ghcr.io/n4berius/halos-flash:stable}\",\"signature\":\"${FAKE_SIG:-containerPolicy}\"}}}" ;; *) echo "Booted image: ghcr.io/n4berius/halos-flash:9.9.9" ;; esac'
+f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOLLOWS:-ghcr.io/n4berius/halos-flash:stable}\",\"signature\":\"${FAKE_SIG:-containerPolicy}\"}},\"status\":{\"booted\":{\"image\":{\"timestamp\":\"${FAKE_BUILT:-}\"}}}}" ;; *) echo "Booted image: ghcr.io/n4berius/halos-flash:9.9.9" ;; esac'
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
   *"is-active irqbalance"*) echo "${FAKE_IRQ_ST:-active}" ;; *"ActiveEnterTimestamp irqbalance"*) echo "@1700000600" ;;
   *"is-active firewalld"*) echo active ;; *"is-active fail2ban"*) echo "${FAKE_F2B_STATE:-active}" ;; *"is-enabled fail2ban"*) echo "${FAKE_F2B_ENABLED:-enabled}" ;;
@@ -536,6 +536,14 @@ refuse 'SECRET-KEY-MARKER|SECRET-TOKEN-MARKER'
 if grep -q 'SECRET-KEY-MARKER' "$work/curl.log"; then echo "the API key was on a command line" >&2; exit 1; fi
 ok "the API key and HF token never appear in the report or on a command line"
 
+FAKE_BUILT=2020-01-01T00:00:00Z "$selftest" > "$work/out" 2>&1 || true
+expect '^WARN image-age: this image was built [0-9]+ days ago; .*sudo halos upgrade'
+FAKE_BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$selftest" > "$work/out" 2>&1 || true
+expect '^PASS image-age: this image was built 0 days ago'
+FAKE_BUILT=2020-01-01T00:00:00Z FAKE_FOLLOWS=ghcr.io/n4berius/halos-flash:v0.22.2-2-alpha "$selftest" > "$work/out" 2>&1 || true
+expect '^INFO image-age: .*pinned to it; .*sudo halos switch release'
+FAKE_FOLLOWS=ghcr.io/n4berius/halos-flash:linux-next "$selftest" > "$work/out" 2>&1 || true
+expect '^WARN channel: linux-next has merged'
 FAKE_SIG=insecure "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN image-signatures: updates aren't checked.*halos upgrade"
 FAKE_FOLLOWS=ghcr.io/someone/halos-flash:stable "$selftest" > "$work/out" 2>&1 || true

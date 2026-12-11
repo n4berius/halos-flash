@@ -705,6 +705,8 @@ func (r *osRun) logsCmd(cmd string, words []string) {
 	}
 	args = append(args, "-n", n)
 	if cmd == "logs" {
+		// Leave out the engine collector's polls (twice a second), as the console's log views do.
+		args = append(args, "--case-sensitive=yes", "--grep", "^(?!.*"+pollPattern+")")
 		args = append(args, "_SYSTEMD_USER_UNIT=halogen.service", "+")
 	}
 	args = append(args, "_SYSTEMD_USER_UNIT=halogen-fetch.service")

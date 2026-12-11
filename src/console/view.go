@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -413,7 +414,22 @@ func (m *model) osBody(w int) string {
 		ed += ", " + sWarn.Render("test kernel")
 	}
 	b = append(b, row("Release", lw, sBold.Render(clean(o.Release))+sDim.Render("  ")+ed))
+	if o.Channel != nil && *o.Channel == "linux-next" {
+		ch = sWarn.Render("linux-next (ended: sudo halos switch edge)")
+	}
 	b = append(b, row("Channel", lw, ch)+sDim.Render("  Halogen ")+clean(o.Halogen.Version))
+	if d := imageAgeDays(o.Booted, time.Now()); d >= 0 {
+		age := fmt.Sprintf("%d days ago", d)
+		if d > oldImageDays && o.Staged == nil {
+			fix := "sudo halos upgrade"
+			if o.Channel == nil {
+				fix = "pinned: sudo halos switch release"
+			}
+			b = append(b, row("Built", lw, sWarn.Render(age+": no security fixes since; "+fix)))
+		} else {
+			b = append(b, row("Built", lw, sDim.Render(age)))
+		}
+	}
 	switch {
 	case o.RollbackQueued && o.Rollback != nil:
 		b = append(b, row("Next boot", lw, dep(o.Rollback)+sWarn.Render(" rollback queued")))
@@ -431,6 +447,21 @@ func (m *model) osBody(w int) string {
 	}
 	b = append(b, row("Signatures", lw, sig))
 	return strings.Join(b, "\n")
+}
+
+// oldImageDays: past this, Overview, the selftest and the login screen say the image is old.
+const oldImageDays = 30
+
+// imageAgeDays is how many days ago the booted image was built (bootc's image timestamp), or -1.
+func imageAgeDays(d *Deployment, now time.Time) int {
+	if d == nil {
+		return -1
+	}
+	t, err := time.Parse(time.RFC3339, d.Built)
+	if err != nil || t.After(now) {
+		return -1
+	}
+	return int(now.Sub(t).Hours() / 24)
 }
 
 // dep names a deployment by its release, and by its channel tag when that differs.

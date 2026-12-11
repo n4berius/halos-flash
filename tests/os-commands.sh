@@ -68,6 +68,15 @@ hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; 
 has '^halOS 0\.19\.0, npu edition' "$work/out"; has '^Channel: +none, pinned' "$work/out"
 has '^Rollback: +ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 \(0.18.23\)' "$work/out"
 has '^Next boot: +no change staged' "$work/out"
+# Built 2026-11-05 and pinned: old, and the fix is following a channel, not an upgrade.
+has '^Old image: built [0-9]+ days ago; pinned releases get no fixes: .*sudo halos switch release' "$work/out"
+cp "$work/status.json" "$work/status.keep"
+host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" > "$work/status.json"
+"$ctl" version > "$work/out"
+has '^Channel ended: linux-next .*sudo halos switch edge' "$work/out"; has '^Old image: .*sudo halos upgrade' "$work/out"
+host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" "$(dep ghcr.io/n4berius/halos-flash:edge 0.19.1 sha256:bbb)" > "$work/status.json"
+"$ctl" version > "$work/out"; hasnt '^Channel ended|^Old image' "$work/out"
+mv "$work/status.keep" "$work/status.json"
 # --json: the same facts for the console; a control character in a label doesn't reach it.
 host "$(dep 'ghcr.io/n4berius/halos-flash:0.19.0-alpha.1' '0.19.0\u001b]52;c;x\u0007' sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
@@ -151,12 +160,10 @@ if grep -q $'\e' "$work/out" "$work/history"; then echo "an escape code from a l
 sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"
 ok "switch beta stages the beta image, records it, and waits for a reboot; a moved tag is reported"
 
-"$ctl" switch linux-next --yes > "$work/out"
-has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:linux-next$' "$work/log"
-has 'development line' "$work/out"
-"$ctl" version > "$work/out"; has '^Next boot: +ghcr.io/n4berius/halos-flash:linux-next' "$work/out"
-sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"; : > "$work/log"
-ok "switch linux-next stages the console's development line"
+if "$ctl" switch linux-next --yes > "$work/out" 2>&1; then echo "switched to the ended linux-next" >&2; exit 1; fi
+has 'merged into main.*use edge' "$work/out"
+if grep -q 'halos-flash:linux-next' "$work/log"; then echo "bootc was asked for linux-next" >&2; exit 1; fi
+ok "switch linux-next is refused: the line has ended"
 
 "$ctl" switch kernel-next --yes > "$work/out"
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:kernel-next$' "$work/log"

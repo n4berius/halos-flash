@@ -366,9 +366,9 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	if o.Channel != nil {
 		ch = *o.Channel
 	}
-	add(g, "Update channel", ch, "bootc", "", "Which releases upgrade follows. Releases are alpha or stable (no rc or beta any more); edge, kernel-next and linux-next follow branches.",
+	add(g, "Update channel", ch, "bootc", "", "Which releases upgrade follows. Releases are alpha or stable (no rc or beta any more); edge and kernel-next follow branches.",
 		"sudo halos switch <channel>", &Kind{Kind: "choice", Choices: []Choice{{"alpha", "newest releases, least tested"},
-			{"stable", "tested releases"}, {"edge", "every change on main"}, {"kernel-next", "edge with Fedora's test kernel"}, {"linux-next", "the new console's development line"}}})
+			{"stable", "tested releases"}, {"edge", "every change on main"}, {"kernel-next", "edge with Fedora's test kernel"}}})
 	add(g, "Edition", orDash(o.Edition), "the image", "", "npu uses the NPU (and keeps the IOMMU on); no-npu turns the IOMMU off for faster prefill, which lets plugged-in devices read memory.",
 		"sudo halos npu on|off", &Kind{Kind: "choice", Choices: []Choice{{"npu", ""}, {"no-npu", ""}}})
 

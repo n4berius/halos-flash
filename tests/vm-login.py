@@ -463,7 +463,7 @@ SETUP = [("admin account", ["welcome", "adminaccount", "makeonenow"], "admin\nad
          ("host name", ["hostname", "othermachinessee"], CLEAR + "halostest\n"),
          ("time zone", ["timezone", "forthelogs"], CLEAR + "Europe/Berlin\n"),
          ("network", ["network", "typedhcp", "staysasitis"], "\n"),   # Enter keeps it (no NIC here)
-         ("done", ["setupisdone", "opensthe", "stilltodo"], "\n")]
+         ("done", ["setupisdone", "openthe", "laterasanadmin"], "\n")]
 
 def setup_step(i, name, words, seconds, or_next=()):
     """Waits for a step's words; True, or False when the next step's words (or_next) came first."""
@@ -603,7 +603,7 @@ report = log.split("RESULT-START")[-1].split("RESULT-END")[0]
 # The same self-check people run on hardware. A VM has no GPU, so some checks fail here;
 # iso-install.sh checks the ones a VM can pass.
 # The real API key is compared inside the VM (grep -f never prints it); only a marker leaves.
-# A new install waits for first-boot setup: the login line says so, then --skip starts the download.
+# The display's setup released the download already: the login line no longer waits, and --skip says so.
 typed("cat /run/issue.d/50-halos.issue > /dev/ttyS0; echo SETUP-WAIT-END > /dev/ttyS0; "
       "halos setup --skip > /tmp/skip 2>&1; sleep 45; echo SETUP-SKIPPED > /dev/ttyS0\n")
 log = wait_serial("SETUP-SKIPPED", 180)
