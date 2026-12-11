@@ -83,8 +83,10 @@ grep -q 'runuser -u halogen -- env -C / sh -c' "$work/log" || { echo "halogen.en
 grep -q 'systemctl --user restart halogen.service' "$work/log" \
   || { echo "model pull did not restart Halogen; its output and calls:" >&2; cat "$work/out" "$work/log" >&2; exit 1; }
 # A restart is a stop, a memory compaction (Halogen's FLAGS.md, HALOGEN_FRAG_WARN_BLOCKS), then the start.
-grep -A1 'stop halogen.service' "$work/log" | grep -q 'restart halogen.service' && [ "$(cat "$work/compact")" = 1 ] \
-  || { echo "the restart didn't stop Halogen and compact memory first" >&2; cat "$work/log" >&2; exit 1; }
+grep -A1 'stop halogen.service' "$work/log" > "$work/after-stop" || true
+if ! grep -q 'restart halogen.service' "$work/after-stop" || [ "$(cat "$work/compact")" != 1 ]; then
+  echo "the restart didn't stop Halogen and compact memory first" >&2; cat "$work/log" >&2; exit 1
+fi
 # A start or restart you ask for clears the crash-loop limit first, so it always runs.
 cleared_then() { grep -A2 'reset-failed halogen.service' "$work/log" > "$work/after-reset" || true
   grep -q "$1 halogen.service" "$work/after-reset" || { cat "$work/log" >&2; echo "$1 didn't clear the start limit first" >&2; exit 1; }; }
@@ -94,7 +96,9 @@ for cmd in restart start; do : > "$work/log"; "$ctl" "$cmd" > /dev/null; cleared
 # start job (the fetch) can still be left with Ctrl-C, as before (code review of #267).
 FAKE_SLOW=1 "$ctl" start > /dev/null 2>&1 & slow=$!
 sleep 2; kill -INT "$slow"; t0=$SECONDS; rc=0; wait "$slow" || rc=$?
-[ "$rc" = 130 ] && [ $((SECONDS - t0)) -lt 10 ] || { echo "Ctrl-C didn't end a waiting halos start (exit $rc)" >&2; exit 1; }
+if [ "$rc" != 130 ] || [ $((SECONDS - t0)) -ge 10 ]; then
+  echo "Ctrl-C didn't end a waiting halos start (exit $rc)" >&2; exit 1
+fi
 ok "model pull edits halogen.env as halogen, and a crafted value stays plain text"
 
 printf 'HALOGEN_FLASH_CTX=1\n' > "$work/configs/halogen.env"
