@@ -603,7 +603,7 @@ report = log.split("RESULT-START")[-1].split("RESULT-END")[0]
 # The same self-check people run on hardware. A VM has no GPU, so some checks fail here;
 # iso-install.sh checks the ones a VM can pass.
 # The real API key is compared inside the VM (grep -f never prints it); only a marker leaves.
-# A new install waits for first-boot setup: the login line says so, then --skip starts the download.
+# The display's setup released the download already: the login line no longer waits, and --skip says so.
 typed("cat /run/issue.d/50-halos.issue > /dev/ttyS0; echo SETUP-WAIT-END > /dev/ttyS0; "
       "halos setup --skip > /tmp/skip 2>&1; sleep 45; echo SETUP-SKIPPED > /dev/ttyS0\n")
 log = wait_serial("SETUP-SKIPPED", 180)

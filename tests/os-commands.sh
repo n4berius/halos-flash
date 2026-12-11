@@ -151,12 +151,10 @@ if grep -q $'\e' "$work/out" "$work/history"; then echo "an escape code from a l
 sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"
 ok "switch beta stages the beta image, records it, and waits for a reboot; a moved tag is reported"
 
-"$ctl" switch linux-next --yes > "$work/out"
-has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:linux-next$' "$work/log"
-has 'development line' "$work/out"
-"$ctl" version > "$work/out"; has '^Next boot: +ghcr.io/n4berius/halos-flash:linux-next' "$work/out"
-sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"; : > "$work/log"
-ok "switch linux-next stages the console's development line"
+if "$ctl" switch linux-next --yes > "$work/out" 2>&1; then echo "switched to the ended linux-next" >&2; exit 1; fi
+has 'merged into main.*use edge' "$work/out"
+if grep -q 'halos-flash:linux-next' "$work/log"; then echo "bootc was asked for linux-next" >&2; exit 1; fi
+ok "switch linux-next is refused: the line has ended"
 
 "$ctl" switch kernel-next --yes > "$work/out"
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:kernel-next$' "$work/log"

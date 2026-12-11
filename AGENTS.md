@@ -20,7 +20,7 @@ owner's NPU-edition machine) was involved.
 Long-term goal (owner, December 2026): a Talos-style appliance built on Fedora. Immutable and
 API-driven, with no login shell, no SSH and no package manager in the end; the display shows only
 the console; changes need a signed-in admin; a read-only API and a built-in MCP server; mTLS,
-SELinux and trusted boot. That work lives on `linux-next` and merges into `main` when finished.
+SELinux and trusted boot. It merged into `main` with `linux-next` (#268) and goes on there.
 
 ## Where it stands (December 2026)
 
@@ -44,16 +44,11 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
   into `main`. Never push to `main`, force-push it, or move release tags.
 - **`main` publishes `:edge`**, and only after the VM install test and the signature checks
   pass for that exact image digest.
-- **Two long-lived branches** merge `main` regularly and publish their own channel.
-  `linux-next` has merged into `main` (#268) and its branch is gone; removing its channel
-  (`halos switch linux-next`, build.yml's conditions) is queued work:
-  - `linux-next`: larger work before `main`. Today that is the console (`halos`), the single
-    install ISO with settings chosen after install, recovery boot and lockdown. Images
-    `:linux-next[-no-npu]`. (The single ISO itself came to `main` early, in #234: releases ship
-    one ISO, the NPU edition's.) Console pull requests target `linux-next`, and may be stacked
-    (`claude/*` branches, one PR each).
-  - `kernel-next`: `main` plus Fedora's newer test kernel. Images `:kernel-next[-no-npu]`.
-    `kernel-next-update` pull requests target it.
+- **One long-lived branch**, `kernel-next`: `main` plus Fedora's newer test kernel. It merges
+  `main` regularly and publishes `:kernel-next[-no-npu]`; `kernel-next-update` pull requests
+  target it. `linux-next` merged into `main` (#268); its branch and channel are gone (`halos
+  switch linux-next` is refused). Larger work goes in stacked `claude/*` pull requests into
+  `main`, one each.
 - **Releases** are cut by the owner from `main` only: Actions > Release > Run workflow (alpha or
   stable), or a new-style tag pushed by hand on a `main` commit. Tags look like
   `v0.22.2-1-stable` (`v<Halogen version>-<halOS number>-<stage>`; `scripts/next-tag.sh` numbers
@@ -64,7 +59,7 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 - **Keep open pull requests current.** After any pull request merges, update every other open
   pull request from its base branch (merge, never rebase or force-push) and fix its conflicts
   right away, without being asked. `CHANGELOG.md` (Unreleased) and `CLAUDE.md` are the usual
-  conflicts. The long-lived branches follow the same rule: merge `main` into `linux-next` and
+  conflicts. The long-lived branches follow the same rule: merge `main` into
   `kernel-next` after `main` moves. The `merge-conflict-resolver` subagent does this.
 - **Never commit secrets.** The API key and the HF token live only on the machine, under
   `/srv/configs`. Never open or print them, also not on a test machine.
@@ -87,12 +82,12 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 
 ## The CI pipeline (`.github/workflows/build.yml`)
 
-One job, **`build and test`** (`main`'s only required check), for pushes to `main`,
-`linux-next` and `kernel-next`, pull requests into those three (not stacked pull requests into
+One job, **`build and test`** (`main`'s only required check), for pushes to `main`
+and `kernel-next`, pull requests into those two (not stacked pull requests into
 other branches; the update bots start their own run), and a weekly run. Its steps run in the
 owner's order (December 2026):
 
-1. See what changed: the line (`edge`, `linux-next`, `kernel-next`) from the branch or the pull
+1. See what changed: the line (`edge` or `kernel-next`) from the branch or the pull
    request's target, and what to build (`scripts/needs-build.sh`).
 2. Checks: `tests/run.sh` (with shellcheck) and the Go tests.
 3. The helpers: the whole of `Containerfile.helpers` in one build, on the Fedora base resolved
@@ -113,7 +108,7 @@ the channel and kernel from the branch, and only the digests from the job.
 
 `build and test` runs on the owner's self-hosted runner (`vars.HALOS_RUNNER`, default labels
 `self-hosted`, `linux`, `x64`; Dependabot's and forks' pull requests on GitHub's), except the runs
-that publish (`main`, `linux-next`, `kernel-next`): those build on `vars.HALOS_PUBLISH_RUNNER`
+that publish (`main`, `kernel-next`): those build on `vars.HALOS_PUBLISH_RUNNER`
 (default `ubuntu-24.04`), so a signed image is never built where pull request code ran as root.
 `publish` itself checks the NPU digest is the tested one, and the job checks the installed image
 is the archive's (config digest). Every job that
@@ -187,7 +182,7 @@ report; the session that called them makes fixes.
 | `security-auditor` | Security audit and no-cost hardening ideas | No |
 | `ci-triage` | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
 | `install-test-debugger` | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
-| `merge-conflict-resolver` | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `linux-next`/`kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
+| `merge-conflict-resolver` | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
 | `halogen-bump` | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
 
 ## Where to find things

@@ -446,12 +446,13 @@ func (m *model) viewSetup(h int) string {
 			b = append(b, "  "+sDim.Render("•")+" "+cut(d, w-4))
 		}
 		b = append(b, "")
-		add("Still to do from an admin's SSH session (they move to this display next): the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
+		add("Enter ends setup and the model download (about 130 GB) starts; Overview says when it runs.")
+		add("Later, as an admin: the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
 		if s.err != "" {
 			b = append(b, "")
 			b = append(b, wrapStyled(sBad, s.err, w)...)
 		}
-		b = append(b, "", sDim.Render(cut("Enter ends setup and opens the console.", w)))
+		b = append(b, "", sDim.Render(cut("Enter: end setup and open the console.", w)))
 		return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel("Setup", strings.Join(b, "\n"), w+4, 0))
 	}
 	b = append(b, "")

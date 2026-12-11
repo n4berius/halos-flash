@@ -29,7 +29,7 @@ import (
 
 const osUsage = `usage: sudo halos version [--json]
        sudo halos upgrade [--check] [--reboot] [--yes]
-       sudo halos switch alpha|release|edge|kernel-next|linux-next [--reboot] [--yes]
+       sudo halos switch alpha|release|edge|kernel-next [--reboot] [--yes]
        sudo halos rollback [--to <release>] [--reboot] [--yes]
        sudo halos npu on|off [--reboot] [--yes]
        sudo halos power [low-power|balanced|performance]
@@ -51,7 +51,6 @@ Channels: alpha is test releases; release (stable) is for production; edge is ev
 main. Each channel also gets newer releases of the more stable ones. rc and beta (no longer
 released) still work and get the same releases as release.
 kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's; switch edge goes back.
-linux-next is the development line of the new console (sudo halos console); switch edge goes back.
 npu off moves to the no-NPU edition (IOMMU off, faster prefill); npu on moves back. Both keep
 the channel or release, and /srv: the NPU models stay on disk.
 Changes apply at the next reboot, which stops Halogen. --reboot does it at once.
@@ -165,6 +164,7 @@ func osHooks() osEnv {
 		configs:   hook("HALOGEN_CONFIGS_DIR", "/srv/configs"),
 		https:     hook("HALOS_HTTPS_HELPER", "/usr/libexec/halogen/https"),
 		ctl:       hook("HALOS_CTL", "/usr/bin/halos"),
+		diskPass:  hook("HALOS_DISKPASS_STATE", ""),
 	}
 	e.nap = time.Second
 	if v := hook("HALOS_UPS_NAP_MS", ""); v != "" { // the tests don't wait
@@ -1040,6 +1040,14 @@ func (r *osRun) versionCmd() {
 	r.say("Image:     %s", r.field("booted", "ref"))
 	r.say("Digest:    %s", r.field("booted", "digest"))
 	r.say("Built:     %s", r.field("booted", "timestamp"))
+	if ch == "linux-next" {
+		r.say("Channel ended: linux-next has merged into main and gets no more updates; sudo halos switch edge")
+	}
+	if t, err := time.Parse(time.RFC3339, r.field("booted", "timestamp")); err == nil && r.field("staged", "ref") == "" {
+		if d := int(time.Since(t).Hours() / 24); d > oldImageDays {
+			r.say("Old image: built %d days ago; security fixes arrive only with an update (sudo halos upgrade)", d)
+		}
+	}
 	if r.queued() {
 		r.say("Next boot: %s (rollback queued)", r.describe("rollback"))
 	} else {
@@ -1121,16 +1129,18 @@ func (r *osRun) upgradeCmd() {
 
 func (r *osRun) switchCmd(words []string) {
 	if len(words) != 1 {
-		r.die("which channel? alpha, release, edge, kernel-next or linux-next")
+		r.die("which channel? alpha, release, edge or kernel-next")
 	}
 	var ch string
 	switch words[0] {
-	case "alpha", "beta", "rc", "edge", "kernel-next", "linux-next":
+	case "alpha", "beta", "rc", "edge", "kernel-next":
 		ch = words[0]
 	case "release", "stable", "latest":
 		ch = "stable"
+	case "linux-next":
+		r.die("linux-next has merged into main and gets no more updates: use edge")
 	default:
-		r.die("unknown channel %s: use alpha, release, edge, kernel-next or linux-next", clean(words[0]))
+		r.die("unknown channel %s: use alpha, release, edge or kernel-next", clean(words[0]))
 	}
 	// Machines that followed beta or rc keep working: stable releases move both tags too.
 	if ch == "beta" || ch == "rc" {
@@ -1138,9 +1148,6 @@ func (r *osRun) switchCmd(words []string) {
 	}
 	if ch == "kernel-next" {
 		r.say("Note: kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")
-	}
-	if ch == "linux-next" {
-		r.say("Note: linux-next is the development line of the new console (sudo halos console). To go back: sudo halos switch edge (or rollback, before any upgrade on linux-next).")
 	}
 	// Compared with what boots next: a staged switch to another channel can be undone this way.
 	if ch == channelName(r.field(r.nextDep(), "ref")) {

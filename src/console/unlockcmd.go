@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +21,19 @@ import (
 // unlockEnv is where these commands look; test hooks as in osHooks.
 type unlockEnv struct {
 	sshUnlock, tang, dev, keysOnly, state, configs, https, ctl string
+	diskPass                                                   string // test hook: diskPassState's answer
 }
+
+// noPassphraseYet: a TPM-only disk from the one-question installer has no passphrase until
+// first-boot setup's step adds one; tang and SSH unlock both need it.
+func (r *osRun) noPassphraseYet() bool {
+	if r.u.diskPass != "" {
+		return r.u.diskPass == "needed"
+	}
+	return diskPassState(context.Background(), defaultConfig()) == "needed"
+}
+
+const needPassphrase = "the disk has no passphrase yet (first-boot setup adds one): sudo halos disk-passphrase set, then try again"
 
 // keySource is one --github/--gitlab/--codeberg <user> or --key '<public key>'.
 type keySource struct{ site, value string }
@@ -275,6 +288,9 @@ func (r *osRun) sshUnlockCmd(words []string) {
 		if !r.encrypted() {
 			r.die("the disk isn't encrypted, so there is nothing to unlock")
 		}
+		if r.noPassphraseYet() {
+			r.die("%s", needPassphrase)
+		}
 		var keys string
 		if len(r.src) > 0 {
 			keys = r.keysFromArgs()
@@ -444,6 +460,9 @@ func (r *osRun) tangUnlockCmd(words []string) {
 	case "on", "renew":
 		if !r.encrypted() {
 			r.die("the disk isn't encrypted, so there is nothing to unlock")
+		}
+		if r.noPassphraseYet() {
+			r.die("%s", needPassphrase)
 		}
 		mode, thps := r.tpmMode, append([]string(nil), r.thps...)
 		var urls []string
@@ -754,6 +773,8 @@ func (r *osRun) setupCmd() {
 	switch {
 	case len(crypt) == 0:
 		r.say("   The disk isn't encrypted, so there is nothing to unlock.")
+	case r.noPassphraseYet():
+		r.say("   The disk has no passphrase yet, which tang and SSH unlock need. Add one first: sudo halos disk-passphrase set")
 	case !secureBoot():
 		r.say("   Secure Boot is off, so a TPM unlock would protect nothing (the TPM checks the Secure Boot state). Turn it on in the firmware settings, then: sudo halogen-enroll-tpm")
 	case tmode == "and" || tmode == "off":

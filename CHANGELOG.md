@@ -10,6 +10,13 @@ it promotes.
 
 ## Unreleased
 
+- Polish (#275): finishing first-boot setup on the display starts the model download at once
+  (it waited up to 30 minutes); the console's Overview, `halos version`, the login message and
+  the selftest warn when the running image is over 30 days old; `sudo halos logs` leaves out the
+  engine collector's polls; `tang-unlock on` and `ssh-unlock on` say to add the disk passphrase
+  first when it doesn't exist yet; the login screen's download percentage is right on a machine
+  that downloads Qwen3.8-27B; the `linux-next` channel is gone (it merged into main): `halos
+  switch linux-next` is refused, and a machine still on it is told to switch to edge.
 - The console, `halos api status` and the MCP server show the right model id for a Peonist
   checkpoint saved under another name, and `halos upgrade` no longer says the machine is pinned
   right after a switch to a channel; texts that named old installer questions and commands are

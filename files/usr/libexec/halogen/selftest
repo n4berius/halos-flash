@@ -115,8 +115,8 @@ else say SKIP secure-boot "mokutil is not installed"; fi
 policy="${HALOS_POLICY:-/etc/containers/policy.json}"
 if have bootc && have jq; then
   # stderr apart: a bootc warning would break the JSON.
-  spec="$(timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" bootc status --format=json --format-version=1 2>/dev/null < /dev/null |
-    jq -r '.spec.image // {} | "\(.signature // "" | if type == "string" then . else "other" end) \(.image // "")"' 2>/dev/null)"
+  bst="$(timeout "${HALOGEN_SELFTEST_TIMEOUT:-20}" bootc status --format=json --format-version=1 2>/dev/null < /dev/null)"
+  spec="$(jq -r '.spec.image // {} | "\(.signature // "" | if type == "string" then . else "other" end) \(.image // "")"' <<< "$bst" 2>/dev/null)"
   sig="${spec%% *}"; followed="${spec#* }"
   if ! jq -e '.default == [{"type": "reject"}] and any(.transports.docker["ghcr.io/n4berius/halos-flash"][]?; .type == "sigstoreSigned")' "$policy" > /dev/null 2>&1; then
     say WARN image-signatures "$policy doesn't require halOS's signature; restore it: sudo cp /usr/etc/containers/policy.json /etc/containers/policy.json"
@@ -125,6 +125,18 @@ if have bootc && have jq; then
   elif [ "$sig" = containerPolicy ]; then
     say WARN image-signatures "this machine follows an image that isn't halOS's ($(printf '%s' "$followed" | head -c 80)), so no signature is checked"
   else say WARN image-signatures "updates aren't checked for halOS's signature yet (bootc: ${sig:-unknown}); the next sudo halos upgrade turns it on"; fi
+  # Updates are manual: Fedora's fixes (base, crun, kernel) arrive only with sudo halos upgrade.
+  built="$(jq -r '.status.booted.image.timestamp // ""' <<< "$bst" 2>/dev/null)"
+  staged="$(jq -r '.status.staged.image.image.image // ""' <<< "$bst" 2>/dev/null)"
+  if b="$(date -d "$built" +%s 2>/dev/null)" && [ -n "$built" ]; then
+    age=$(( ($(date +%s) - b) / 86400 ))
+    if [ "$age" -gt 30 ] && [ -z "$staged" ]; then
+      say WARN image-age "this image was built $age days ago; security fixes arrive only with an update: sudo halos upgrade"
+    else say PASS image-age "this image was built $age days ago${staged:+, an update is staged}"; fi
+  else say INFO image-age "bootc doesn't say when this image was built"; fi
+  case "$followed" in
+    *:linux-next|*:linux-next-no-npu) say WARN channel "linux-next has merged into main and gets no more updates; sudo halos switch edge" ;;
+  esac
 else say SKIP image-signatures "bootc or jq is not installed"; fi
 # The files the check depends on are halOS's own: /etc is changeable, /usr/etc holds the image's
 # copies. A policy in root's home would take the place of the system one for bootc's pulls.

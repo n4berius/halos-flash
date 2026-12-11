@@ -139,6 +139,18 @@ func setupDone(ctx context.Context, c Config, a []string) (string, error) {
 			return "", fmt.Errorf("couldn't remove %s (%v)", p, err)
 		}
 	}
+	// The first download waits for setup-pending (halogen's, up to 30 minutes): setup on the
+	// display is done, so let it start now, as sudo halos setup --skip does.
+	if c.HalogenUID >= 0 && c.Halos != "" {
+		ctx, stop := context.WithTimeout(ctx, 30*time.Second)
+		defer stop()
+		cmd := command(ctx, c.Halos, "setup", "--skip")
+		cmd.Dir, cmd.Env = "/", []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}
+		if err := cmd.Run(); err != nil {
+			return "First-boot setup is done. The model download starts within 30 minutes.", nil
+		}
+		return "First-boot setup is done. The model download starts now.", nil
+	}
 	return "First-boot setup is done.", nil
 }
 
