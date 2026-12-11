@@ -2,7 +2,7 @@
 # shellcheck disable=SC2154 # dracut sets moddir, initdir and systemdsystemunitdir.
 # halOS: an SSH server in the initramfs to unlock the disk (#13). Every machine boots the same
 # initramfs from the image, so nothing machine-specific is built in: the keys are read at boot
-# from the EFI system partition (/halos/ssh-unlock/), where halosctl ssh-unlock puts them. A
+# from the EFI system partition (/halos/ssh-unlock/), where halos ssh-unlock puts them. A
 # machine without them starts no network and no server.
 
 check() {

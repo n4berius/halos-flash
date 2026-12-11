@@ -28,11 +28,12 @@ desktop after the installation.
 
 - 🔒 **Secure from the start:** Secure Boot, optional disk encryption (LUKS) that unlocks with the TPM,
   a tang server or SSH, and signed images that the machine checks before each update.
-- 🔁 **Safe updates:** `sudo halosctl upgrade` installs a new image, and
-  `sudo halosctl rollback` goes back to the previous one.
+- 🔁 **Safe updates:** `sudo halos upgrade` installs a new image, and
+  `sudo halos rollback` goes back to the previous one.
 - 🧠 **Flash and NPU models:** the pinned Halogen release, its models, and your own checkpoints.
 - 🌐 **Ready for clients:** an OpenAI-compatible API on port 8731, with HTTPS when you want it.
-- 📊 **Live dashboard** on port 8732, and a `halogenctl selftest` for the hardware.
+- 📊 **Live numbers and 30 days of history** in `sudo halos console`, and a `halos selftest` for
+  the hardware.
 - 🛡️ **Hardened:** fail2ban, audit logs, and Halogen in a rootless container with no network
   access out.
 
@@ -67,19 +68,19 @@ See **[INSTALL.md](INSTALL.md)**. In short:
 2. Start the machine from the USB drive.
 3. Answer the guided installer's few questions: the disk, LUKS or not, root or not, and your
    admin account.
-4. Run `sudo halosctl setup`.
+4. Run `sudo halos setup`.
 5. Let the first boot download the models.
 
 After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) with the key that
-`sudo halogenctl api-key` prints. A live dashboard is at `http://<host>:8732`.
+`sudo halos api-key` prints. Live numbers are in `sudo halos console`.
 
 ## Documentation
 
 | Guide | What's in it |
 |---|---|
 | [INSTALL.md](INSTALL.md) | The installation, the first boot and the disk unlock |
-| [docs/GUIDE.md](docs/GUIDE.md) | How to use the machine: settings, updates, HTTPS, the dashboard, benchmarks, your own checkpoints, logs, and the reasons for each feature |
-| [docs/CLI.md](docs/CLI.md) | Every `halosctl`, `halogenctl` and `halogen-enroll-tpm` command |
+| [docs/GUIDE.md](docs/GUIDE.md) | How to use the machine: settings, updates, HTTPS, the console, benchmarks, your own checkpoints, logs, and the reasons for each feature |
+| [docs/CLI.md](docs/CLI.md) | Every `halos` and `halogen-enroll-tpm` command |
 | [docs/CLIENTS.md](docs/CLIENTS.md) | How to connect apps and coding agents, and how to trust halOS's certificate |
 | [BUILDING.md](BUILDING.md), [RELEASING.md](RELEASING.md), [CONTRIBUTING.md](CONTRIBUTING.md) | How to build halOS yourself, publish a release, and contribute |
 | [CHANGELOG.md](CHANGELOG.md), [ROADMAP.md](ROADMAP.md) | What each release changed, and what comes next |
@@ -93,7 +94,7 @@ After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) wi
 | Serves | Flash and NPU models | Flash only |
 | IOMMU | On (`iommu=pt`), which the NPU needs | Off (`amd_iommu=off`), for 13-16% more prefill (Halogen's measurement) |
 
-One ISO installs the NPU edition. `sudo halosctl npu off` and `npu on` change the edition after
+One ISO installs the NPU edition. `sudo halos npu off` and `npu on` change the edition after
 the installation, without a new install.
 [Choose an edition](INSTALL.md#1-choose-an-edition) tells the other differences, and the security
 trade-off of the IOMMU.
@@ -112,7 +113,7 @@ the `v`.
 | Newest `main` build with a test kernel (a Linux 7.4 release candidate) | `kernel-next` |
 
 For the edition without the NPU, add `-no-npu`. A machine follows a channel with
-`sudo halosctl switch` and updates with `sudo halosctl upgrade`
+`sudo halos switch` and updates with `sudo halos upgrade`
 ([details](docs/GUIDE.md#updates-and-rollback)). Each Monday, a workflow builds the newest stable
 release again with the Fedora updates.
 
@@ -182,9 +183,8 @@ halOS. The policy lets halOS say that it runs Halogen.
 
 This project's own files are under the [MIT license](LICENSE). That license does not cover
 Halogen, model weights, or the other components in the images. They keep their own terms,
-listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). halOS builds in two tools by
-Quaternion ([Quat3rnion](https://github.com/Quat3rnion)):
-[halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) and
-[bf16-to-hgn](https://github.com/Quat3rnion/bf16-to-hgn), both MIT or Apache-2.0. Thank you.
+listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). halOS's engine collector is a port
+of the collector of [halogen-dashboard](https://github.com/Quat3rnion/halogen-dashboard) by
+Quaternion ([Quat3rnion](https://github.com/Quat3rnion)), MIT or Apache-2.0. Thank you.
 Halogen's [EULA](https://github.com/peonist-ai/halogen-flash-server/blob/main/LICENSE.md)
 applies to Halogen.

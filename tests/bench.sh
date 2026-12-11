@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # The fake commands expand their variables when they run.
-# halogenctl bench's script against fake podman, curl and render-config.
+# halos bench's script against fake podman, curl and render-config.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -20,7 +20,7 @@ f podman 'case "$1" in
 esac'
 f curl '[ -z "${FAKE_DOWN:-}" ]'
 f clock '[ -z "${FAKE_CLOCK_LOOSE:-}" ]'
-f render 'printf "HALOGEN_CHECKPOINT=/models/flash/mine/model.hgn\nHALOGEN_KV8=${FAKE_KV8:-1}\nHALOGEN_API_KEY_FILE=/run/secrets/x\n"; echo "halogen-config: noise" >&2'
+f render 'printf "HALOGEN_CHECKPOINT=${FAKE_CK:-/models/flash/mine/model.hgn}\nHALOGEN_KV8=${FAKE_KV8:-1}\nHALOGEN_API_KEY_FILE=/run/secrets/x\n"; echo "halogen-config: noise" >&2'
 printf 'HALOGEN_IMAGE=ghcr.io/peonist-ai/halogen-flash-server@sha256:1\nHALOGEN_VERSION=0.19.1\nHALOGEN_VARIANT=npu\nHALOS_RELEASE=0.19.1-beta.1\n' > "$work/release.env"
 echo 'secret-key-123' > "$work/configs/api-key"
 printf 'Compal\n' > "$work/sys/class/dmi/id/board_vendor"; printf 'Halo\e[2J\n' > "$work/sys/class/dmi/id/board_name"
@@ -56,8 +56,11 @@ if grep -q 'secret-key-123' "$txt" "$json"; then fail "the report holds the API 
 [ "$(jq -r '.bench.rows | length' "$json")" = 2 ] || fail "the JSON lost the rows"
 [ "$(jq -r '.system.halogen' "$json")" = 0.19.1 ] || fail "the JSON lost the system facts"
 sleep 1
-FAKE_CLOCK_LOOSE=1 "$bench" --quick > "$work/out" 2>&1 || fail "the run failed with the clock not held"
+FAKE_CLOCK_LOOSE=1 FAKE_CK=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn "$bench" --quick > "$work/out" 2>&1 || fail "the run failed with the clock not held"
 has 'fabric clock NOT held' "$work/out"
+# The official checkpoint, in its own folder under flash, is reported as official.
+reports=("$work/configs/bench/"*.txt)  # named by time: the last is the newest
+has 'Flash checkpoint official,' "${reports[-1]}"
 has '^No earlier quick run to compare with' "$work/out"
 ok "a full run saves a text and a JSON report with the system facts, and no key or escape codes"
 
@@ -160,7 +163,7 @@ ok "bench-cold.py gives each run new prompts and counts the prompt cache's share
 
 has '--network=host --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges -e HALOGEN_API_KEY ' "$work/podman.log"
 has '-p 512,2048,8192,32768 -n 128 -r 3 --json' "$work/podman.log"
-has 'ghcr\.io/peonist-ai/halogen-flash-server@sha256:1 -I -c # halogenctl bench runs' "$work/podman.log"
+has 'ghcr\.io/peonist-ai/halogen-flash-server@sha256:1 -I -c # halos bench runs' "$work/podman.log"
 has '^sys\.exit\(rc\) /halogen/tools/halogen-bench\.py --api http://127\.0\.0\.1:18731 -p ' "$work/podman.log"
 has '^key=secret-key-123$' "$work/podman.log"
 grep -v '^key=' "$work/podman.log" > "$work/args" || true
@@ -173,7 +176,7 @@ ok "the sweep runs with no mounts, devices or capabilities, gets the key only th
 
 n="$(find "$work/configs/bench" -mindepth 1 | wc -l)"
 if FAKE_DOWN=1 "$bench" > "$work/out" 2>&1; then fail "measured a server that isn't answering"; fi
-has 'halogenctl status' "$work/out"
+has 'halos status' "$work/out"
 if FAKE_NO_IMAGE=1 "$bench" > "$work/out" 2>&1; then fail "ran without Halogen's image"; fi
 if FAKE_BENCH_FAILS=1 "$bench" > "$work/out" 2>&1; then fail "a failed sweep passed"; fi
 has 'measurement failed' "$work/out"

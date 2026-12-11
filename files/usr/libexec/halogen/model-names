@@ -1,16 +1,13 @@
 #!/bin/bash
-# The names of the models and checkpoints on this machine, for tab completion of halogenctl
-# under sudo. sudo runs completion as you, not as root, and /srv/models is the halogen user's
-# (0750), so completion can't look there itself. login-status (root, every 30 s) runs this, and
-# halogenctl starts that service after a pull or a removal. It writes one file:
-#   /run/halos/model-names, root's, mode 0640, group wheel (the admins sudo lets in)
-# one name per line:
-#   flash <name>            your Flash checkpoints (flash use, check, remove, pull --as)
-#   drafter <name> <file>   draft head files in a checkpoint's folder (flash drafter)
-#   convert <name>          conversions in progress (flash convert-stop)
-#   own <kind> <name>       your NPU checkpoints in decider, LFM or custom (model remove, pull --as)
-# Only folder and file names are read, as halogen (setpriv, no login), never a file's contents.
-# The halogen user and its containers can name those folders, so only plain names are kept.
+# The names of the models and checkpoints here, for halos's tab completion under sudo, which runs
+# as you and can't read halogen's /srv/models (0750). login-status runs this every 30 s, and halos
+# after a pull or removal. It writes /run/halos/model-names (root, 0640, group wheel), one a line:
+#   flash <name>            your Flash checkpoints
+#   drafter <name> <file>   draft head files in a checkpoint's folder
+#   convert <name>          GGUF pulls' leftover downloads
+#   own <kind> <name>       your NPU checkpoints in decider, LFM or custom
+# Only names are read, as halogen (setpriv), never contents. halogen and its containers choose
+# those names, so only plain names are kept.
 set -uo pipefail
 out="${1:?usage: model-names <file>}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
@@ -44,6 +41,8 @@ list="$(
     [[ "$rel" != *$'\n'* ]] || continue
     IFS=/ read -r a b c rest <<< "$rel"
     [ -z "${rest:-}" ] || continue
+    # The official files' folder is no checkpoint of yours (flash use official names it).
+    [ "$a/$b" != flash/qwen3.8-flash-next ] || continue
     case "$t/$a" in
       d/flash)
         if [ "$b" = .convert ]; then [[ "${c:-}" =~ $plain ]] && echo "convert $c"
@@ -55,7 +54,7 @@ list="$(
   done | LC_ALL=C sort -u
 )"
 
-# Rewrite only on a change, through a new file, so a reader never sees half of one.
+# Rewrite only on a change, through a new file, so a reader never sees half.
 [ "$(cat "$out" 2>/dev/null)" != "$list" ] || exit 0
 rm -f -- "$out.new"
 ( umask 077; printf '%s\n' "$list" > "$out.new" ) || exit 1

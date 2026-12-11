@@ -1,20 +1,15 @@
 #!/bin/bash
-# Writes files/usr/share/halogen/flash-catalog.sums: for each checkpoint in halOS's list of Flash
-# checkpoints (files/usr/share/halogen/flash-catalog) that a pull takes from a repository at a
-# listed commit, the hash of every file that pull can take, as Hugging Face gave it when the line
-# was written: its LFS sha256 for a large file, its git blob id for a small one. A pull by the
-# listed name then checks every file against these instead of the hashes Hugging Face gives on the
-# day (a changed answer stops it before the download).
-# The files: the listed checkpoint, its own <checkpoint>.overlay.hgn, the top folder's companion
-# files (lookup table, vision tower, draft heads) and the plain files in tokenizer/ (what the pull
-# can take; any other name it never takes is left out). Peonist's
-# 27B and 35B-A3B are pinned in versions.env instead, and the official checkpoint by
-# weights.sha256.
+# Writes files/usr/share/halogen/flash-catalog.sums: for each checkpoint in flash-catalog pulled at a
+# listed commit, the hash of every file the pull can take (LFS sha256 for large files, git blob id
+# for small ones). A pull by the listed name checks against these instead of the day's answer.
+# The files: the checkpoint, its .overlay.hgn, top-level companions (table, tower, draft heads) and
+# the plain files in tokenizer/. Peonist's 27B and 35B-A3B are pinned in versions.env instead, and
+# the official checkpoint in weights.sha256.
 # Format: name, path, sha256 or -, git blob id or -, tab-separated; and per name one line
-# name, @commit, the commit hashed, - (tests/static.sh checks it is the list's commit). Hugging Face's listing gives
+# name, @commit, the commit, - (tests/static.sh checks it is the list's commit). HF's listing gives
 # both for gated repositories too, without a token.
 # Usage: scripts/flash-catalog-sums.sh [<name>...]   (default: every line; other names' lines are
-#        kept as they are, lines of names no longer listed are dropped)
+#       kept, lines of names no longer listed are dropped)
 # FLASH_CATALOG_API replaces https://huggingface.co/api (for tests).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,7 +22,7 @@ fetch() { curl -fsSL -m 120 --proto =https --proto-redir =https --retry 3 "$@"; 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 touch "$sums"
 
-# The lines a pull takes by commit: a repository and a 40-hex commit (or weights, Halogen's own).
+# The lines a pull takes by commit (or weights, Halogen's own).
 awk -F '\t' '!/^#/ && NF == 10 && $4 ~ /\// { print $1 "\t" $4 "\t" $5 "\t" $6 }' "$catalog" > "$work/pulled"
 if [ "$#" -gt 0 ]; then
   for n in "$@"; do

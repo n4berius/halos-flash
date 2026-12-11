@@ -1,12 +1,10 @@
 #!/bin/bash
 # The firmware's power profile (ACPI platform profile): low-power, balanced or performance.
-# halosctl power saves the choice in /etc/halos/platform-profile; with no choice saved it is
-# performance. Halogen's docs/troubleshooting.md: its own numbers were measured at about 85 W of
-# package power, and one owner's machine held about 70 W at balanced against about 127 W at
-# performance. On freyja, performance read prompts about 22% faster than its default, balanced.
-#   platform-profile apply   set the saved choice (at boot and after resume)
+# halos power saves the choice in /etc/halos/platform-profile; the default is performance (Halogen's
+# numbers are measured at about 85 W; balanced holds some machines near 70 W).
+#   platform-profile apply          set the saved choice (at boot and after resume)
 #   platform-profile check <name>   exit 0 when the firmware offers that profile
-# Machines without the file (QEMU, some boards) have nothing to set: apply does nothing there.
+# Without the firmware file (QEMU, some boards) apply does nothing.
 set -euo pipefail
 sys="${HALOGEN_SYS:-/sys}"
 file="$sys/firmware/acpi/platform_profile"
@@ -34,7 +32,7 @@ case "${1:-}" in
     want="$(choice)"
     if ! offered "$want"; then
       offers="$( { tr -cd 'a-z -' < "$choices_file"; } 2>/dev/null || true)"
-      # The default, on firmware without it, is no error: there is no choice to honour.
+      # The default on firmware without it is no error: nothing was chosen.
       if [ ! -e "$saved" ]; then echo "platform-profile: this firmware has no performance profile (it offers: $offers); left as it is"; exit 0; fi
       echo "platform-profile: \"$(printf '%s' "$want" | tr -cd 'a-z-' | head -c 20)\" is not a profile this firmware offers ($offers); left at $(tr -cd 'a-z-' < "$file")" >&2
       exit 1

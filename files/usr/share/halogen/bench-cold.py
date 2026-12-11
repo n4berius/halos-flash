@@ -1,4 +1,4 @@
-# halogenctl bench runs Halogen's sweep tool through this file (python3 -I -c, inside Halogen's
+# halos bench runs Halogen's sweep tool through this file (python3 -I -c, inside Halogen's
 # image, so no mount is needed): bench-cold.py <tool> <tool's arguments>.
 #
 # The tool builds the same prompts on every run, so from the second run on Halogen's prompt cache

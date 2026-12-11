@@ -1,0 +1,56 @@
+[Unit]
+Description=halOS history: the machine's numbers every 10 s, kept 30 days, for sudo halos console
+Documentation=https://github.com/n4berius/halos-flash/blob/main/docs/CLI.md#halos
+
+[Service]
+# Reads /proc and /sys only, and writes day files in its own folder
+# (/var/lib/private/halos-history: raw rows for 2 days, one-minute averages for 30 days, under
+# 10 MB in all). The console reads them as root, as plain numbers.
+ExecStart=/usr/bin/halos collect
+Restart=on-failure
+RestartSec=30
+DynamicUser=yes
+StateDirectory=halos-history
+StateDirectoryMode=0700
+UMask=0077
+MemoryHigh=48M
+MemoryMax=64M
+CPUQuota=10%
+CPUWeight=10
+Nice=10
+IOSchedulingClass=idle
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+# Not ProcSubset=pid: it hides /proc/stat, /proc/meminfo and /proc/diskstats, which it reads.
+# Not PrivateNetwork: /proc/net/dev would then count its own empty namespace, not the machine's.
+ProtectProc=invisible
+# No network at all: it only reads counters.
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SocketBindDeny=any
+LimitCORE=0
+PrivateUsers=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

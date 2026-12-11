@@ -17,8 +17,9 @@ tests/build-helpers.sh
 tests/build-base.sh
 tests/first-boot.sh
 tests/fstab.sh
+tests/irqbalance-bans.sh
 tests/prepare.sh
-tests/halogenctl.sh
+tests/engine-commands.sh
 tests/settings.sh
 tests/preflight.sh
 tests/halogen-update.sh
@@ -34,9 +35,10 @@ tests/bench-tools.sh
 tests/selftest.sh
 tests/endpoint.sh
 tests/login-status.sh
-tests/halosctl.sh
+tests/https-command.sh
+tests/os-commands.sh
+tests/host-commands.sh
 tests/ups.sh
-tests/dashboard.sh
 tests/https.sh
 tests/ssh-unlock.sh
 tests/tang-unlock.sh
