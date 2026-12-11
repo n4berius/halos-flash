@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- The console, `halos api status` and the MCP server show the right model id for a Peonist
+  checkpoint saved under another name, and `halos upgrade` no longer says the machine is pinned
+  right after a switch to a channel; texts that named old installer questions and commands are
+  fixed (#274).
 - Halogen 0.23.1 (#272): Qwen4-35B-A3B reads long prompts and writes replies faster, and serves
   8 requests at the same time by default (before, 4), with the same memory; set
   `HALOGEN_KV_SLOTS` for another number. The console's Engine screen now shows prompt reading
