@@ -149,7 +149,7 @@ name, but allows saying halOS runs Halogen.
   flash=<name>`), written by `--apply` as halogen, refused when `profiles` is a link.
 - Background downloads (`pulljob.go`, owner asked with the settings change): `flash pull`, `model
   pull` and the console's downloads run as a transient unit in halogen's service manager,
-  `systemd-run --machine=halogen@.host --user --unit=halos-pull-<8 hex> --property=RemainAfterExit=yes
+  `setpriv … systemd-run --user --unit=halos-pull-<8 hex> --property=RemainAfterExit=yes
   --property=TimeoutStopSec=90 --property=RuntimeMaxSec=1d <helper> <args>` (the helpers, their
   locks, pins, hashes and verify are unchanged; `RemainAfterExit` keeps the exit status readable).
   Root's record `/run/halos-locks/pulls/<id>.json` (0700 folder; kind, args, by, started, stopped,
@@ -2010,6 +2010,17 @@ name, but allows saying halOS runs Halogen.
 
 ## Lessons already learned
 
+- Nothing in halOS reaches halogen's service manager through `--machine=halogen@.host` any more
+  (`asUserManager` in `enginecmd.go`, `as_mgr` in the selftest): that route starts a PAM `login`
+  session per call (journal noise, `pam_selinux` devpts lines) and, from halosd on freyja, failed
+  every console save and restart with "Failed to start transient service unit: Connection reset
+  by peer" / "Transport endpoint is not connected". systemctl goes as halogen (`setpriv`) over
+  `/run/user/970/systemd/private`; systemd-run, which needs a full bus for `--user`, over
+  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/970/bus`. A restart from halos is `stop`, a write
+  of `1` to `/proc/sys/vm/compact_memory` (`HALOS_COMPACT_FILE` hook; Halogen's FLAGS.md,
+  `HALOGEN_FRAG_WARN_BLOCKS`), then `restart`. fail2ban runs with `TZ=UTC` (1.1.0's `mktime`
+  bug, see its drop-in). The bundled SearXNG gets `SEARXNG_CONTACT_URL` (the project page) from
+  its Quadlet, so Wikipedia, Wikidata and OpenStreetMap load.
 - `setpriv` and `runuser` keep the caller's working folder. Run as halogen from an admin's home
   (`sudo` from `/var/home/<admin>`, 0700), podman stopped with "cannot chdir … Permission denied"
   (selftest `scratch` on freyja) and `find` fails, so every `setpriv … env` and halos's

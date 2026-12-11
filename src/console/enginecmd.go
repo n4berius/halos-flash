@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"regexp"
 	"sort"
 	"strconv"
@@ -58,6 +57,7 @@ const (
 type engineEnv struct {
 	configs, models, state, meminfo, keyOff, searchDrop string
 	allowed, locked, template, selftest                 string
+	compact                                             string
 }
 
 func engineHooks(hook func(string, string) string) engineEnv {
@@ -72,6 +72,7 @@ func engineHooks(hook func(string, string) string) engineEnv {
 		locked:     hook("HALOGEN_LOCKED_FILE", "/usr/share/halogen/locked.env"),
 		template:   hook("HALOGEN_ENV_TEMPLATE", "/usr/share/halogen/halogen.env.default"),
 		selftest:   "/usr/libexec/halogen/selftest", // never a hook: root runs it
+		compact:    hook("HALOS_COMPACT_FILE", "/proc/sys/vm/compact_memory"),
 	}
 }
 
@@ -170,19 +171,60 @@ func (r *osRun) exitWith(err error) {
 
 // --- running things as halogen ----------------------------------------------------------------
 
-// unit is systemctl in halogen's service manager, with this terminal.
+// asUserManager runs systemctl or systemd-run as halogen against halogen's own service manager:
+// systemctl over its private socket, systemd-run over halogen's user bus. Never through
+// --machine=halogen@.host: that route opens a PAM login per call and failed under halosd on
+// freyja ("Failed to start transient service unit: Connection reset by peer", "Transport endpoint
+// is not connected"). alone puts it in a session of its own (no terminal of root's); leave it
+// off where a Ctrl-C must reach the command, which then has no terminal on its own fds.
+func asUserManager(alone bool, name string, args ...string) *exec.Cmd {
+	uid := halogenUID()
+	run := "/run/user/" + uid
+	a := []string{"--reuid=" + uid, "--regid=" + uid, "--clear-groups", "env", "-C", "/",
+		"XDG_RUNTIME_DIR=" + run, "DBUS_SESSION_BUS_ADDRESS=unix:path=" + run + "/bus"}
+	if alone {
+		a = append(a, "setsid", "-w")
+	}
+	a = append(a, name, "--user")
+	return exec.Command("setpriv", append(a, args...)...)
+}
+
+// unit is systemctl in halogen's service manager, its output on this terminal's fds.
 func (r *osRun) unit(args ...string) *exec.Cmd {
-	cmd := exec.Command("systemctl", append([]string{"--user", "--machine=halogen@.host"}, args...)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.inFile, r.out, r.err
+	cmd := asUserManager(true, "systemctl", args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, r.out, r.err
 	return cmd
 }
 
 // startHalogen runs reset-failed first: the unit's start limit is for crash loops, and your own
 // restarts must not lock Halogen out.
+// A restart stops Halogen first and compacts memory before it starts again (Halogen's FLAGS.md,
+// HALOGEN_FRAG_WARN_BLOCKS: free memory is in small pieces for minutes after a large process
+// ends, and the start then stalls compacting it; freyja warned of 259 free 2 MiB blocks).
 func (r *osRun) startHalogen(verb string) {
-	c := exec.Command("systemctl", "--user", "--machine=halogen@.host", "reset-failed", "halogen.service")
-	c.Run()
-	r.exitWith(r.wait(r.unit(verb, "halogen.service")))
+	r.exitWith(r.wait(r.halogenUp(verb)))
+}
+
+// halogenUp is startHalogen's command: reset-failed, for a restart a stop, the compaction, then
+// verb (restart starts a stopped unit, so it stays the word the journal shows).
+func (r *osRun) halogenUp(verb string) *exec.Cmd {
+	asUserManager(true, "systemctl", "reset-failed", "halogen.service").Run()
+	if verb == "restart" {
+		r.wait(r.unit("stop", "halogen.service"))
+	}
+	r.compactMemory()
+	return r.unit(verb, "halogen.service")
+}
+
+// compactMemory asks the kernel to compact free memory; quietly does nothing where it may not.
+func (r *osRun) compactMemory() {
+	if r.eng.compact == "" {
+		return
+	}
+	if f, err := os.OpenFile(r.eng.compact, os.O_WRONLY|os.O_TRUNC, 0); err == nil {
+		f.WriteString("1")
+		f.Close()
+	}
 }
 
 // asOwner runs a plain program as halogen, from / (runuser keeps root's working folder, which
@@ -240,8 +282,7 @@ func printable(s string) string {
 // input /dev/null, output cleaned line by line to w. Otherwise it could write escape codes to
 // root's terminal or push keystrokes into root's shell.
 func (r *osRun) halogenRun(w io.Writer, extra ...string) error {
-	args := append([]string{"--machine=halogen@.host", "--user", "--pipe", "--wait", "--quiet"}, extra...)
-	cmd := exec.Command("systemd-run", args...)
+	cmd := asUserManager(false, "systemd-run", append([]string{"--pipe", "--wait", "--quiet"}, extra...)...)
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
@@ -398,7 +439,7 @@ func (r *osRun) servedFlash() (name, why string) {
 
 // unitState is a unit's state in halogen's service manager, one word.
 func (r *osRun) unitState(u string) string {
-	out, _ := exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", u).Output()
+	out, _ := asUserManager(true, "systemctl", "is-active", u).Output()
 	l, _, _ := strings.Cut(string(out), "\n")
 	s := strings.Map(func(c rune) rune {
 		if (c >= 'a' && c <= 'z') || c == '-' {
@@ -507,7 +548,7 @@ func (r *osRun) statusCmd(words []string) {
 		panic(osExit{2})
 	}
 	// The service descriptions and status lines come from halogen's own service manager.
-	out, _ := exec.Command("systemctl", "--user", "--machine=halogen@.host", "--no-pager", "status",
+	out, _ := asUserManager(true, "systemctl", "--no-pager", "status",
 		"halogen-fetch.service", "halogen.service").CombinedOutput()
 	io.WriteString(r.out, cleanText(string(out)))
 	raw := r.flashRaw()
@@ -636,7 +677,7 @@ func (r *osRun) doctorCmd() {
 	}
 	// While Halogen runs, the GTT it holds is expected, not a leftover from a crash.
 	running := "0"
-	q := exec.Command("systemctl", "--user", "--machine=halogen@.host", "--quiet", "is-active", "halogen.service")
+	q := asUserManager(true, "systemctl", "--quiet", "is-active", "halogen.service")
 	if q.Run() == nil {
 		running = "1"
 	}
@@ -848,12 +889,7 @@ func (r *osRun) apiKeyCmd(words []string) {
 // halogenRunning asks halogen's service manager. Any answer but running or stopped is an error,
 // since "stopped" would skip the restart.
 func (r *osRun) halogenRunning() bool {
-	uid := "970"
-	if u, err := user.Lookup("halogen"); err == nil {
-		uid = u.Uid
-	}
-	cmd := exec.Command("setpriv", "--reuid="+uid, "--regid="+uid, "--clear-groups", "env", "-C", "/",
-		"XDG_RUNTIME_DIR=/run/user/"+uid, "setsid", "-w", "systemctl", "--user", "is-active", "halogen.service")
+	cmd := asUserManager(true, "systemctl", "is-active", "halogen.service")
 	out, _ := cmd.Output()
 	s, _, _ := strings.Cut(string(out), "\n")
 	switch s {

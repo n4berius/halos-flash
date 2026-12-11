@@ -24,6 +24,10 @@ Network=halos-search-out.network
 PublishPort=127.0.0.1:18730:8080
 # IPv4 only: the image listens on :: by default, which fails where a network has no IPv6.
 Environment=GRANIAN_HOST=0.0.0.0
+# Wikipedia, Wikidata and OpenStreetMap ask every tool for a contact link (Wikimedia's User-Agent
+# rules); without one SearXNG leaves those engines out. halOS's project page, here rather than in
+# settings.yml, so machines whose settings were made before get it too (owner's choice).
+Environment=SEARXNG_CONTACT_URL=https://github.com/n4berius/halos-flash
 # As SearXNG's own user (977 in the image; on the host one of halogen's subordinate ids, not
 # halogen itself), with no capabilities, on a read-only image. The settings come in read-only; its
 # cache folder is a volume of its own, removed with the container.

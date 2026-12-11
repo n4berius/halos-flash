@@ -822,7 +822,7 @@ func (r *osRun) finish() {
 		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo systemctl reboot")
 		return
 	}
-	out, _ := exec.Command("systemctl", "--user", "--machine=halogen@.host", "is-active", "halogen-fetch.service").Output()
+	out, _ := asUserManager(true, "systemctl", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.say("Not rebooting: Halogen is downloading models (sudo halos fetch-logs). Reboot when it is done.")
 		return

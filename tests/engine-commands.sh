@@ -34,6 +34,7 @@ esac'
 mkdir -p "$work/hstate" "$work/locks"
 export HALOGEN_STATE_DIR="$work/hstate" PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs"
 # The helpers that run under a checkpoint's lock run for real (#119); root's GPU lock is here.
+export HALOS_COMPACT_FILE="$work/compact"; : > "$work/compact"
 export FAKE_REPO="$repo" HALOS_LOCK_DIR="$work/locks" HALOGEN_RELEASE_FILE="$work/release.env" HALOGEN_RENDER="$work/bin/render-show"
 printf 'HALOGEN_IMAGE=x\nHALOGEN_VERSION=0.19.1\n' > "$work/release.env"
 f render-show 'grep -E "^HALOGEN_NPU_MODELS=" "$FAKE/configs/halogen.env" || true'
@@ -78,10 +79,13 @@ grep -qx 'HALOGEN_NPU_MODELS=a touch .*pwned|e;#,/models/LFM/LFM3-1.7B' "$work/c
 grep -qx 'HALOGEN_FLASH_CTX=1' "$work/configs/halogen.env" || { echo "other settings were lost" >&2; exit 1; }
 [ "$(stat -c %a "$work/configs/halogen.env")" = 640 ] || { echo "halogen.env lost its 0640 mode" >&2; exit 1; }
 grep -q 'runuser -u halogen -- env -C / sh -c' "$work/log" || { echo "halogen.env was not edited as halogen" >&2; exit 1; }
-grep -q 'systemctl --user --machine=halogen@.host restart halogen.service' "$work/log" \
+grep -q 'systemctl --user restart halogen.service' "$work/log" \
   || { echo "model pull did not restart Halogen; its output and calls:" >&2; cat "$work/out" "$work/log" >&2; exit 1; }
+# A restart is a stop, a memory compaction (Halogen's FLAGS.md, HALOGEN_FRAG_WARN_BLOCKS), then the start.
+grep -A1 'stop halogen.service' "$work/log" | grep -q 'restart halogen.service' && [ "$(cat "$work/compact")" = 1 ] \
+  || { echo "the restart didn't stop Halogen and compact memory first" >&2; cat "$work/log" >&2; exit 1; }
 # A start or restart you ask for clears the crash-loop limit first, so it always runs.
-cleared_then() { grep -A1 'reset-failed halogen.service' "$work/log" > "$work/after-reset" || true
+cleared_then() { grep -A2 'reset-failed halogen.service' "$work/log" > "$work/after-reset" || true
   grep -q "$1 halogen.service" "$work/after-reset" || { cat "$work/log" >&2; echo "$1 didn't clear the start limit first" >&2; exit 1; }; }
 cleared_then restart
 for cmd in restart start; do : > "$work/log"; "$ctl" "$cmd" > /dev/null; cleared_then "$cmd"; done
@@ -300,7 +304,7 @@ if "$ctl" flash use ../mine --yes > "$work/out" 2>&1; then echo "a path was acce
 : > "$work/log"
 "$ctl" flash use mine --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 if [ "$(cat "$work/configs/flash-checkpoint")" != mine ] || ! grep -q 'systemd-run .*flash-checkpoint use mine' "$work/log" ||
-   ! grep -q 'systemctl --user --machine=halogen@.host restart halogen.service' "$work/log"; then
+   ! grep -q 'systemctl --user restart halogen.service' "$work/log"; then
   echo "use did not write the choice as halogen and restart" >&2; exit 1
 fi
 "$ctl" flash list > "$work/out"; grep -qE '^  mine +\S+ +yes ' "$work/out" || { echo "list doesn't show the active one" >&2; exit 1; }
