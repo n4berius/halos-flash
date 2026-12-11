@@ -44,7 +44,8 @@ func (r *osRun) defaultModelID(name string) string {
 	}
 	info, _ := r.readAsOwner(r.eng.models+"/flash/"+name+"/halos.info", 1<<20)
 	env, _ := r.halogenEnv()
-	return ownModelID(name, info, readUsr(r.set.npuCatalog), lastIn(env, "HALOGEN_NPU_MODELS"))
+	set, _, _ := envLines(env)
+	return ownModelID(name, info, readUsr(r.set.npuCatalog), set["HALOGEN_NPU_MODELS"])
 }
 
 // restartNow asks before a restart (q: what to say first) unless --yes.

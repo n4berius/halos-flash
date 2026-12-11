@@ -35,11 +35,10 @@ const (
 )
 
 type model struct {
-	freshNotice bool // the notice was set by the key being handled
-	cfg         Config
-	ctx         context.Context
-	cancel      context.CancelFunc
-	now         func() time.Time
+	cfg    Config
+	ctx    context.Context
+	cancel context.CancelFunc
+	now    func() time.Time
 
 	w, h   int
 	screen int
@@ -519,9 +518,7 @@ func (m *model) key(k string) tea.Cmd {
 			}
 			return nil
 		}
-		before := m.notice
 		m.expire()
-		m.freshNotice = m.notice != before // made by this key: a screen change keeps it
 		if m.signedIn != "" {
 			m.lastKey = m.now()
 		}
@@ -686,13 +683,19 @@ func (m *model) key(k string) tea.Cmd {
 func (m *model) goTo(s int) tea.Cmd {
 	was := m.screen
 	m.screen, m.askRestart = s, false
-	if was != s && !m.freshNotice {
+	if was != s && !m.stickyNotice() {
 		m.notice = "" // a note belongs to the screen it was made on
 	}
 	if s == screenSettings && was != s {
 		return m.readAll()
 	}
 	return nil
+}
+
+// stickyNotice: a notice that stays across screens: an invitation code still valid, or a sign-out.
+func (m *model) stickyNotice() bool {
+	return !m.codeUntil.IsZero() || strings.HasPrefix(m.notice, "Signed out") ||
+		strings.HasPrefix(m.notice, "The invitation code is hidden")
 }
 
 func clamp(v, lo, hi int) int {
