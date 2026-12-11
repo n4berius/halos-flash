@@ -175,12 +175,16 @@ func (k *engTracker) sample(t int64, m map[string]float64, status string) (engFr
 		gauge       string
 	}{{0, 1, 7, "llamacpp:prompt_tokens_seconds"}, {1, 2, 8, "llamacpp:predicted_tokens_seconds"}} {
 		dt := k.Adj[x.tok] - before[x.tok]
-		g := m[x.gauge]
+		g, hasG := m[x.gauge]
 		switch {
 		case initial:
 			k.Exact[x.s] = k.Adj[x.sec]
 		case g > 0 && !k.Outage:
 			k.Exact[x.s] += dt / g
+		case hasG && dt == 0 && !k.Outage:
+			// No tokens since the last read, so no time either. Since Halogen 0.23 the token
+			// counters move while a request runs and dt/g above has counted its time already;
+			// a seconds total that still jumps when the request ends would count it twice.
 		default:
 			k.Exact[x.s] += math.Max(k.Adj[x.sec]-before[x.sec], 0)
 		}

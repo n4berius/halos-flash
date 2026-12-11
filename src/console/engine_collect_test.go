@@ -42,6 +42,22 @@ func TestEngineRates(t *testing.T) {
 	}
 }
 
+// Halogen 0.23 counts tokens while a request runs: the time comes from tokens / gauge then, and
+// a seconds total that jumps at the end of the request, with no new tokens, isn't added again.
+func TestEngineLiveCounters(t *testing.T) {
+	var k engTracker
+	var c [11]float64
+	k.sample(1000, parseMetrics(metricsText(c, 0, 0)), "up")
+	c[1] = 2000
+	k.sample(2000, parseMetrics(metricsText(c, 1000, 0)), "up")
+	c[0], c[7] = 1, 2
+	f, _ := k.sample(3000, parseMetrics(metricsText(c, 0, 0)), "up")
+	if f.s.Totals.PromptTokens != 2000 || k.Exact[0] != 2 || !eq(f.s.PrefillSpeed, 1000) {
+		b, _ := json.Marshal(f.s)
+		t.Fatalf("live prefill: exact %v %s", k.Exact[0], b)
+	}
+}
+
 func TestEngineRestartsAndOutages(t *testing.T) {
 	var k engTracker
 	all := func(v float64) (c [11]float64) {
