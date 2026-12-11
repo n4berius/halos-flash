@@ -187,7 +187,8 @@ report; the session that called them makes fixes.
 
 ## Where to find things
 
-`CLAUDE.md` has the full layout table and how each subsystem works. In short: `Containerfile`
+`CLAUDE.md` has the full layout table and how each subsystem works; `.claude/HISTORY.md` holds the
+history moved out of it. In short: `Containerfile`
 (the OS image), `Containerfile.helpers` (helpers built from source), `Containerfile.installer`
 and `installer/` (USB installer), `files/` (everything copied into the image), `variants/`
 (per-edition settings), `scripts/` (build, release and update scripts), `src/` (halOS's own
