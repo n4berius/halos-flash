@@ -14,7 +14,7 @@ f runuser 'echo "runuser $*" >> "$FAKE/log"; exit 9'
 # The official files' folder under flash is counted on its own (FAKE_HAVE_OFF).
 f du 'case "$*" in *flash/qwen3.8-flash-next*) printf "%s\t%s\n" "${FAKE_HAVE_OFF:-0}" "$*" ;; *flash/qwen3.8-27b*) printf "%s\t%s\n" "${FAKE_HAVE_27:-0}" "$*" ;; *) printf "%s\t%s\n" "${FAKE_HAVE:-0}" "$*" ;; esac'
 f df 'printf "Avail\n 900\n"'
-f halos 'echo "halos $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\n"'
+f halos 'echo "halos $*" >> "$FAKE/log"; printf "halOS x\nChannel:   edge\nHalogen:   0.19.1 (img)\nImage:     y\nNext boot: no change staged\nRollback:  z\nOld image: built 40 days ago; security fixes arrive only with an update (sudo halos upgrade)\n"'
 f agetty 'echo "agetty $*" >> "$FAKE/log"'
 f wall 'echo "wall $*" >> "$FAKE/log"'
 # A bare host name (as freyja's): the address shown is the IPv4 one; FAKE_FQDN gives a full name.
@@ -69,6 +69,7 @@ FAKE_SERVER=active FAKE_HEALTH=200 run
 expect "$issue" '- ready: http://\4:8731/v1'
 expect "$motd" 'ready: http://192.0.2.7:8731/v1'
 expect "$motd" 'Channel:   edge'
+expect "$motd" 'Old image: built 40 days ago'
 expect "$motd" '900 GiB free'
 if grep -qE 'Image:' "$motd"; then echo "the SSH message shows more than it should" >&2; exit 1; fi
 if grep -q wall "$work/log"; then echo "login-status broadcast with wall (the console shows its own box)" >&2; exit 1; fi

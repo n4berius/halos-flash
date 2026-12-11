@@ -1040,12 +1040,16 @@ func (r *osRun) versionCmd() {
 	r.say("Image:     %s", r.field("booted", "ref"))
 	r.say("Digest:    %s", r.field("booted", "digest"))
 	r.say("Built:     %s", r.field("booted", "timestamp"))
-	if ch == "linux-next" {
+	if channelName(r.field(r.nextDep(), "ref")) == "linux-next" {
 		r.say("Channel ended: linux-next has merged into main and gets no more updates; sudo halos switch edge")
 	}
 	if t, err := time.Parse(time.RFC3339, r.field("booted", "timestamp")); err == nil && r.field("staged", "ref") == "" {
 		if d := int(time.Since(t).Hours() / 24); d > oldImageDays {
-			r.say("Old image: built %d days ago; security fixes arrive only with an update (sudo halos upgrade)", d)
+			if ch == "" {
+				r.say("Old image: built %d days ago; pinned releases get no fixes: follow a channel (sudo halos switch release)", d)
+			} else {
+				r.say("Old image: built %d days ago; security fixes arrive only with an update (sudo halos upgrade)", d)
+			}
 		}
 	}
 	if r.queued() {
@@ -1240,6 +1244,9 @@ func (r *osRun) npuCmd(words []string) {
 	var target string
 	pin := false
 	if ch := channelName(r.field(next, "ref")); ch != "" {
+		if ch == "linux-next" {
+			ch = "edge" // linux-next merged into main; its tags no longer move.
+		}
 		target = r.repo() + ":" + ch + add
 	} else {
 		tag := r.field(next, "ref")

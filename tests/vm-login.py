@@ -463,7 +463,7 @@ SETUP = [("admin account", ["welcome", "adminaccount", "makeonenow"], "admin\nad
          ("host name", ["hostname", "othermachinessee"], CLEAR + "halostest\n"),
          ("time zone", ["timezone", "forthelogs"], CLEAR + "Europe/Berlin\n"),
          ("network", ["network", "typedhcp", "staysasitis"], "\n"),   # Enter keeps it (no NIC here)
-         ("done", ["setupisdone", "opensthe", "stilltodo"], "\n")]
+         ("done", ["setupisdone", "openthe", "laterasanadmin"], "\n")]
 
 def setup_step(i, name, words, seconds, or_next=()):
     """Waits for a step's words; True, or False when the next step's words (or_next) came first."""

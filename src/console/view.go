@@ -421,7 +421,11 @@ func (m *model) osBody(w int) string {
 	if d := imageAgeDays(o.Booted, time.Now()); d >= 0 {
 		age := fmt.Sprintf("%d days ago", d)
 		if d > oldImageDays && o.Staged == nil {
-			b = append(b, row("Built", lw, sWarn.Render(age+": no security fixes since; sudo halos upgrade")))
+			fix := "sudo halos upgrade"
+			if o.Channel == nil {
+				fix = "pinned: sudo halos switch release"
+			}
+			b = append(b, row("Built", lw, sWarn.Render(age+": no security fixes since; "+fix)))
 		} else {
 			b = append(b, row("Built", lw, sDim.Render(age)))
 		}

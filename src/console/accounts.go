@@ -146,8 +146,12 @@ func setupDone(ctx context.Context, c Config, a []string) (string, error) {
 		defer stop()
 		cmd := command(ctx, c.Halos, "setup", "--skip")
 		cmd.Dir, cmd.Env = "/", []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}
-		if err := cmd.Run(); err != nil {
-			return "First-boot setup is done. The model download starts within 30 minutes.", nil
+		if out, err := cmd.CombinedOutput(); err != nil {
+			msg := strings.TrimSpace(cleanText(string(out)))
+			if len(msg) > 200 {
+				msg = msg[:200]
+			}
+			return fmt.Sprintf("First-boot setup is done. The model download starts within 30 minutes (halos setup --skip: %v %s).", err, msg), nil
 		}
 		return "First-boot setup is done. The model download starts now.", nil
 	}

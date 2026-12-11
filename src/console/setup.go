@@ -446,7 +446,7 @@ func (m *model) viewSetup(h int) string {
 			b = append(b, "  "+sDim.Render("•")+" "+cut(d, w-4))
 		}
 		b = append(b, "")
-		add("Enter ends setup and the model download (about 130 GB) starts; Overview says when it runs.")
+		add("Enter ends setup and the model download starts; Overview says when it runs.")
 		add("Later, as an admin: the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
 		if s.err != "" {
 			b = append(b, "")

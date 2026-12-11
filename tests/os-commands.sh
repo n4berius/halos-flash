@@ -68,6 +68,15 @@ hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; 
 has '^halOS 0\.19\.0, npu edition' "$work/out"; has '^Channel: +none, pinned' "$work/out"
 has '^Rollback: +ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 \(0.18.23\)' "$work/out"
 has '^Next boot: +no change staged' "$work/out"
+# Built 2026-11-05 and pinned: old, and the fix is following a channel, not an upgrade.
+has '^Old image: built [0-9]+ days ago; pinned releases get no fixes: .*sudo halos switch release' "$work/out"
+cp "$work/status.json" "$work/status.keep"
+host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" > "$work/status.json"
+"$ctl" version > "$work/out"
+has '^Channel ended: linux-next .*sudo halos switch edge' "$work/out"; has '^Old image: .*sudo halos upgrade' "$work/out"
+host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" "$(dep ghcr.io/n4berius/halos-flash:edge 0.19.1 sha256:bbb)" > "$work/status.json"
+"$ctl" version > "$work/out"; hasnt '^Channel ended|^Old image' "$work/out"
+mv "$work/status.keep" "$work/status.json"
 # --json: the same facts for the console; a control character in a label doesn't reach it.
 host "$(dep 'ghcr.io/n4berius/halos-flash:0.19.0-alpha.1' '0.19.0\u001b]52;c;x\u0007' sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"

@@ -540,6 +540,8 @@ FAKE_BUILT=2020-01-01T00:00:00Z "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN image-age: this image was built [0-9]+ days ago; .*sudo halos upgrade'
 FAKE_BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$selftest" > "$work/out" 2>&1 || true
 expect '^PASS image-age: this image was built 0 days ago'
+FAKE_BUILT=2020-01-01T00:00:00Z FAKE_FOLLOWS=ghcr.io/n4berius/halos-flash:v0.22.2-2-alpha "$selftest" > "$work/out" 2>&1 || true
+expect '^INFO image-age: .*pinned to it; .*sudo halos switch release'
 FAKE_FOLLOWS=ghcr.io/n4berius/halos-flash:linux-next "$selftest" > "$work/out" 2>&1 || true
 expect '^WARN channel: linux-next has merged'
 FAKE_SIG=insecure "$selftest" > "$work/out" 2>&1 || true

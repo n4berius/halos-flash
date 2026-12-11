@@ -794,7 +794,7 @@ func (r *osRun) setupCmd() {
 			r.say("   Kept: you type the passphrase at each boot.")
 		}
 	}
-	if len(crypt) > 0 {
+	if len(crypt) > 0 && !r.noPassphraseYet() {
 		r.say("   Unlocking from a tang server: a small key server on your own network (on a NAS or another")
 		r.say("   machine) gives the disk its key at boot, so the disk unlocks by itself only while it can")
 		r.say("   reach that server. A disk or a machine taken away asks for the passphrase.")

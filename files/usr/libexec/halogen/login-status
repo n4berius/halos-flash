@@ -54,8 +54,10 @@ elif [ "$fetch" = activating ]; then
     mem_kb="$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1/p' "${HALOGEN_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
     if [[ "$mem_kb" =~ ^[0-9]+$ ]] && [ "$mem_kb" -lt $((100 * 1024 * 1024)) ] && [ "$have_off" -lt 50 ]; then
       have_27="$(as_halogen du -s --block-size=1G "$models/flash/qwen3.8-27b" 2>/dev/null | cut -f1)"
-      [[ "$have_27" =~ ^[0-9]+$ ]] || have_27=0
-      have=$((have + have_27)); needed_gib="${HALOGEN_MODELS_NEEDED_SMALL_GIB:-20}"
+      # No folder (official chosen, or not started): the full download is what's left.
+      if [[ "$have_27" =~ ^[0-9]+$ ]]; then
+        have=$((have + have_27)); needed_gib="${HALOGEN_MODELS_NEEDED_SMALL_GIB:-20}"
+      fi
     fi
     pct=$(( have * 100 / needed_gib )); [ "$pct" -le 99 ] || pct=99
     state="downloading models ${pct}%"
