@@ -178,7 +178,7 @@ func (r *osRun) exitWith(err error) {
 // halogen's user bus. Never through --machine=halogen@.host: that route opens a PAM login per
 // call and failed under halosd on freyja ("Failed to start transient service unit: Connection
 // reset by peer", "Transport endpoint is not connected"). Always in a session of its own, so no
-// process of halogen's has root's terminal (#138; wait passes Ctrl-C and the rest on), and with
+// process of halogen's has root's terminal (wait passes Ctrl-C and the rest on), and with
 // a clean environment: halogen can read the environ of its own processes.
 func asUserManager(name string, args ...string) *exec.Cmd {
 	uid := halogenUID()
@@ -381,7 +381,7 @@ func (r *osRun) halogenOut(extra ...string) (string, error) {
 	return b.String(), err
 }
 
-// gpuLock is root's lock for work that stops or restarts Halogen (#119), held until halos ends.
+// gpuLock is root's lock for work that stops or restarts Halogen, held until halos ends.
 func (r *osRun) gpuLock(extra string) {
 	r.lockFolder()
 	f, err := os.OpenFile(r.lockDir+"/gpu.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)

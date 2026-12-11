@@ -69,7 +69,7 @@ has '^halOS 0\.19\.0, npu edition' "$work/out"; has '^Channel: +none, pinned' "$
 has '^Rollback: +ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 \(0.18.23\)' "$work/out"
 has '^Next boot: +no change staged' "$work/out"
 # Built 2026-11-05 and pinned: old, and the fix is following a channel, not an upgrade.
-has '^Old image: built [0-9]+ days ago; pinned releases get no fixes: .*sudo halos switch release' "$work/out"
+has '^Old image: built [0-9]+ days ago; pinned releases get no fixes: .*sudo halos switch stable' "$work/out"
 cp "$work/status.json" "$work/status.keep"
 host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" > "$work/status.json"
 "$ctl" version > "$work/out"
@@ -179,11 +179,11 @@ sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"
 ok "switch kernel-next stages the test-kernel image with a note, version names the channel, and npu off keeps it"
 
 sed -i 's/=npu/=no-npu/' "$work/release.env"
-"$ctl" switch release --yes --reboot > "$work/out"
+"$ctl" switch stable --yes --reboot > "$work/out"
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:stable-no-npu$' "$work/log"; has '^systemctl reboot$' "$work/log"
 : > "$work/log"
 cp "$work/base.json" "$work/status.json"
-FAKE_FETCH=activating "$ctl" switch release --yes --reboot > "$work/out"
+FAKE_FETCH=activating "$ctl" switch stable --yes --reboot > "$work/out"
 has 'Not rebooting' "$work/out"; hasnt '^systemctl reboot$' "$work/log"
 sed -i 's/=no-npu/=npu/' "$work/release.env"
 cp "$work/base.json" "$work/status.json"
@@ -333,7 +333,7 @@ has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:be
 has 'stay in /srv/models' "$work/out"; has 'npu-off .*:beta \(0.19.0-beta.1\) -> ghcr.io/n4berius/halos-flash:beta-no-npu' "$work/history"
 "$ctl" npu off --yes > "$work/out"; has 'Already the no-npu edition at the next boot' "$work/out"
 # A channel switch while npu off is staged keeps the no-NPU edition.
-: > "$work/log"; "$ctl" switch release --yes > /dev/null
+: > "$work/log"; "$ctl" switch release --yes > /dev/null  # the older name still works
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:stable-no-npu$' "$work/log"
 host "$(dep ghcr.io/n4berius/halos-flash:beta 0.19.0-beta.1 sha256:bbb)" > "$work/status.json"
 "$ctl" npu on --yes > "$work/out"; has 'Already the npu edition\.' "$work/out"

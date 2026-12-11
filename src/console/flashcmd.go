@@ -276,12 +276,12 @@ func (r *osRun) flashList(all bool) {
 		row("NAME", "SIZE", "ACTIVE", "BY", "VERIFIED", "SOURCE")
 		if fam == "flash-next" {
 			size := r.duTotal(m+"/"+officialDir+"/"+officialFlash, m+"/"+officialDir+"/qwen38-flash-next-ngram.hgn", m+"/"+officialDir+"/"+draftHT4, m+"/"+officialDir+"/"+draftR2)
-			if size == "" {
-				size = "?"
-			}
 			ov := "at every start"
 			if !r.ownerTest("-f", m+"/"+officialDir+"/"+officialFlash) {
-				ov = "not downloaded"
+				ov, size = "not downloaded", "-"
+			}
+			if size == "" {
+				size = "?"
 			}
 			row("official", size, mark("official"), "Peonist", ov, printable(r.releaseValue("HALOGEN_WEIGHTS_REPO")))
 		}
@@ -505,7 +505,7 @@ func (r *osRun) flashUse(name string) {
 	// After the answer: the restart below must not come during a flash check's measurement.
 	r.gpuLock("")
 	// As halogen, under the checkpoint's lock, which checks again: things may have changed while
-	// you were asked (#119).
+	// you were asked.
 	if r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "use", name) != nil {
 		r.fail("Nothing changed.")
 	}
@@ -716,7 +716,7 @@ func (r *osRun) flashRemove(name string) {
 		r.fail("%s is in use. Switch first: sudo halos flash use official", name)
 	}
 	r.askDelete(fmt.Sprintf("Delete %s (%s)?", dir, r.duOf(dir, keepSize)), "Nothing changed: add --yes to confirm without a terminal.")
-	// As halogen, under the checkpoint's lock, which checks again (#119); never root, so a
+	// As halogen, under the checkpoint's lock, which checks again; never root, so a
 	// planted link can't make root delete through it.
 	if r.halogenRun(r.out, "/usr/libexec/halogen/flash-checkpoint", "remove", name) != nil {
 		panic(osExit{1})

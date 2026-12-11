@@ -192,7 +192,7 @@ reboot, or immediately with `--reboot`. Each command asks before it changes some
 
 ```bash
 sudo halos version            # release, edition, channel, Halogen version, staged update, rollback image
-sudo halos switch release     # follow a channel: alpha, release (stable), edge or kernel-next
+sudo halos switch stable     # follow a channel: alpha, stable, edge or kernel-next
 sudo halos upgrade            # stage the newest release on your channel (--check only looks)
 sudo halos rollback           # back to the previous image (--to 0.20.5 for an older one)
 sudo halos history            # every change made with halos

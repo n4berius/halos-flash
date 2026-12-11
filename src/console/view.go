@@ -86,15 +86,30 @@ func (m *model) titleBar() string {
 }
 
 func (m *model) footer() string {
+	if m.help != nil {
+		return sDim.Render(cut(" ↑↓ scroll  any other key closes the help", m.w))
+	}
 	keys := map[int]string{
-		screenOverview: "↑↓ PgUp PgDn scroll  r refresh",
-		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
-		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
-		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history",
-		screenSettings: "↑↓ select  Enter change  ? help  S save changes  x drop changes  R restart Halogen  c set only  r reread",
+		screenOverview: "↑↓ PgUp PgDn scroll  r refresh  ? help",
+		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh  ? help",
+		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow  ? help",
+		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history  ? help",
+		screenSettings: "↑↓ select  Enter change  S save changes  x drop changes  R restart Halogen  c set only  r reread  ? help",
 	}[m.screen]
 	if m.screen == screenHealth && !m.stView {
-		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest"
+		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest  ? help"
+	}
+	if m.w < 100 { // an 80-column display: the main keys, the rest in ? help
+		keys = map[int]string{
+			screenOverview: "↑↓ scroll  r refresh  ? help",
+			screenEngine:   "↑↓ scroll  r refresh  ? help",
+			screenLogs:     "s/S source  ↑↓ scroll  End follow  ? help",
+			screenHealth:   "r run  f problems  t history  ? help",
+			screenSettings: "Enter change  S save  R restart  ? help",
+		}[m.screen]
+		if m.screen == screenHealth && !m.stView {
+			keys = "←/→ span  ↑↓ scroll  t selftest  ? help"
+		}
 	}
 	if m.screen == screenSettings && m.hsView != nil && m.edit == nil {
 		k := map[int]string{
@@ -423,7 +438,7 @@ func (m *model) osBody(w int) string {
 		if d > oldImageDays && o.Staged == nil {
 			fix := "sudo halos upgrade"
 			if o.Channel == nil {
-				fix = "pinned: sudo halos switch release"
+				fix = "pinned: sudo halos switch stable"
 			}
 			b = append(b, row("Built", lw, sWarn.Render(age+": no security fixes since; "+fix)))
 		} else {

@@ -52,7 +52,7 @@ is newer than the newest alpha. A channel never moves backwards: if you run an o
 again, it moves no channel. `scripts/channels.sh` calculates this from the git tags, for the
 release and for the Monday rebuild.
 
-To pick a channel on a machine, run `sudo halos switch alpha|release|edge|kernel-next`.
+To pick a channel on a machine, run `sudo halos switch alpha|stable|edge|kernel-next`.
 Then `sudo halos upgrade` gets the newest release of that channel.
 
 `edge` comes from `main` and `kernel-next` from the `kernel-next` branch, which takes the changes

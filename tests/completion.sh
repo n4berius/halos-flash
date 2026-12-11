@@ -125,7 +125,7 @@ expect "off official official-r2" _halos halos flash drafter other ''
 if [ -e "$work/pwned4" ] || [ -e "$work/pwned5" ]; then fail "a listed name ran as a command during completion"; fi
 echo "ok: under sudo the names come from root's list, which keeps only plain names"
 
-expect "alpha edge kernel-next release" _halos halos switch ''
+expect "alpha edge kernel-next stable" _halos halos switch ''
 expect "--reboot --to --yes" _halos halos rollback ''
 expect "" _halos halos rollback --to ''
 expect "--check --reboot --yes" _halos halos upgrade ''

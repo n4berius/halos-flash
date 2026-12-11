@@ -10,6 +10,15 @@ it promotes.
 
 ## Unreleased
 
+- Console and installer polish (#277): `?` on every console screen lists what it shows and all
+  its keys, and the footer keeps to the main keys on an 80-column display; a Settings row says
+  whether Enter changes it here or which command does; the UPS row no longer opens a text field;
+  first-boot setup states the name and password rules first, takes the admin name and the time
+  zone in any case (europe/berlin), and one-field steps no longer mention Tab; `stable` is the
+  channel's name everywhere (`release` still works); `halos foo` says the command is unknown;
+  `flash list` shows `-` for a size not downloaded; the installer says why a passphrase is
+  refused, asks yes/no one way, lists small disks once, tells you to remove the USB drive before
+  the restart, and its third boot entry is labelled "test only".
 - Hardening (#276): a removed or expired device is refused right after the TLS handshake, each
   device certificate holds at most 4 connections, and each address at most 4 without one (handshakes time out after
   3 s); the selftest through halosd (laptops, `halos do`) reuses a result for 10 minutes; the

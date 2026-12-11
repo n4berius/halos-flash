@@ -1,4 +1,4 @@
-// halos https: HTTPS for the API (#102), ported from the old bash tool. The https helper keeps
+// halos https: HTTPS for the API, ported from the old bash tool. The https helper keeps
 // the mode and checks every value; Caddy serves it. A switch Caddy doesn't come up with is put
 // back, so the API never stays down.
 package main

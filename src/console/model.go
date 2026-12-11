@@ -112,6 +112,7 @@ type model struct {
 	sysSeen     bool      // a system reading came in (so a change of healthOK is news)
 	readyUntil  time.Time // the "Halogen is ready" box shows until then (readyBox)
 	kiosk       bool      // on the machine's display (halos-kiosk.service): no quit, changes need a sign-in
+	help        *hsPicker // the screen's ? help, over the screen (Settings uses hsView's)
 	failsPath   string    // the kiosk's wrong tries across restarts (failsFile); "" elsewhere and in tests
 	signedIn    string    // the admin signed in on the display
 	lastKey     time.Time // the last key while signed in
@@ -550,6 +551,10 @@ func (m *model) key(k string) tea.Cmd {
 			}
 		}
 	}
+	if m.help != nil {
+		m.helpKey(k)
+		return nil
+	}
 	if m.screen == screenSettings && m.edit != nil {
 		return m.editKey(k) // typing: every key goes to the editor
 	}
@@ -568,6 +573,12 @@ func (m *model) key(k string) tea.Cmd {
 		return m.goTo((m.screen + screens - 1) % screens)
 	case "ctrl+l":
 		return tea.ClearScreen
+	case "?", "f1":
+		if m.screen != screenSettings { // Settings' ? explains the selected row
+			t, l := m.screenHelp()
+			m.help = &hsPicker{kind: hsHelp, title: t, lines: l}
+			return nil
+		}
 	}
 	switch m.screen {
 	case screenOverview, screenEngine:
@@ -751,6 +762,9 @@ func (m *model) render() string {
 		body = m.viewSetup(bodyH)
 	case m.screen == screenLogs && !m.unlocked():
 		body = m.viewLocked(bodyH, "The journal can hold names and addresses of the machine's clients.")
+	}
+	if body == "" && m.help != nil {
+		body = helpPanel(m.help.title, m.help.lines, m.help.top, m.w, bodyH)
 	}
 	switch {
 	case body != "":

@@ -67,7 +67,7 @@ func lineAfter(text, label string) string {
 	return ""
 }
 
-// fail2ban (#92) bans addresses that keep failing SSH logins or API keys. Only the service is
+// fail2ban bans addresses that keep failing SSH logins or API keys. Only the service is
 // switched; its settings are in /etc/fail2ban/jail.d.
 func (r *osRun) fail2banCmd(words []string) {
 	if r.reboot || r.yes || r.check || r.skip || r.to != "" {
