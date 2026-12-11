@@ -1071,6 +1071,9 @@ func (r *osRun) versionCmd() {
 var noChangesRe = regexp.MustCompile(`(?im)^no changes in`)
 
 func (r *osRun) upgradeCmd() {
+	if r.queued() && !r.check {
+		r.die("a rollback is queued for the next boot, and a staged image would boot instead of it. Restart first (sudo halos reboot), then run this again.")
+	}
 	if !r.verified() {
 		// Once per machine: turn the signature check on with a switch to the same name, which
 		// also fetches the newest image.
@@ -1137,6 +1140,9 @@ func (r *osRun) upgradeCmd() {
 func (r *osRun) switchCmd(words []string) {
 	if len(words) != 1 {
 		r.die("which channel? alpha, stable, edge or kernel-next")
+	}
+	if r.queued() && !r.check {
+		r.die("a rollback is queued for the next boot, and a staged image would boot instead of it. Restart first (sudo halos reboot), then run this again.")
 	}
 	var ch string
 	switch words[0] {
@@ -1217,6 +1223,9 @@ func (r *osRun) rollbackCmd() {
 // rebootCmd restarts the machine into what boots next (a staged update or a queued rollback),
 // recorded in the history; the console's Updates group runs it through halosd.
 func (r *osRun) rebootCmd() {
+	if r.check || r.to != "" || r.reboot {
+		r.die("reboot takes only --yes")
+	}
 	next := ""
 	if r.nextDep() == "staged" {
 		next = r.describe("staged") + " (update staged)"
@@ -1226,16 +1235,20 @@ func (r *osRun) rebootCmd() {
 	}
 	r.say("Now:       %s", r.describe("booted"))
 	r.say("Next boot: %s", or(next, "the same image"))
-	r.say("Halogen stops until the machine is back, a few minutes.")
+	r.say("Halogen stops until the machine is back, a few minutes. Background downloads (sudo halos pulls) end too.")
 	r.confirm("Restart the machine now?")
 	// A refusal is an error here (finish only notes it): the console shows it as one.
 	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.die("not restarting: Halogen is downloading models (sudo halos fetch-logs). Restart when it is done.")
 	}
+	// Recorded first: once systemctl has asked, this process may be stopped at any moment.
 	r.record("reboot", r.describe("booted"), or(next, "same image"))
-	r.reboot = true
-	r.finish()
+	r.say("Restarting now.")
+	if err := r.run("systemctl", "reboot"); err != nil {
+		r.record("reboot", "failed", fmt.Sprint(err))
+		r.die("systemctl reboot failed: %v", err)
+	}
 }
 
 func (r *osRun) npuCmd(words []string) {

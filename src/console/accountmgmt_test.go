@@ -293,12 +293,13 @@ func TestPasswordRow(t *testing.T) {
 	}
 }
 
-// A password or an account change chosen before the display's sign-in is never one key away
+// A password, an account change, a restart or a rollback chosen before the display's sign-in is never one key away
 // after it: a passer-by may have typed it.
 func TestNoQueuedAccountChange(t *testing.T) {
 	c := fakeConfig(t)
 	for _, req := range []Request{{Action: "account-password", Args: []string{"ann", "a passer-by pw"}},
-		{Action: "account-add", Args: []string{"eve", "admin"}}, {Action: "device-invite", Args: []string{"ann", "x"}}} {
+		{Action: "account-add", Args: []string{"eve", "admin"}}, {Action: "device-invite", Args: []string{"ann", "x"}},
+		{Action: "reboot"}, {Action: "rollback"}} {
 		m := newModel(context.Background(), c)
 		r := req
 		m.openLogin(&r, "Set a password")

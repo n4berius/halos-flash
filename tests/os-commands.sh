@@ -202,6 +202,11 @@ has 'downloading models' "$work/out"; hasnt '^systemctl reboot$' "$work/log"; ha
 has '^Next boot: .*:alpha .*(update staged)' "$work/out"; has '^systemctl reboot$' "$work/log"
 has 'reboot .*-> .*update staged' "$work/history"
 if "$ctl" reboot now --yes > "$work/out" 2>&1; then echo "reboot took an extra word" >&2; exit 1; fi
+for extra in "--check" "--to 0.20.7" "--reboot"; do
+  # shellcheck disable=SC2086
+  if "$ctl" reboot $extra --yes > "$work/out" 2>&1; then echo "reboot took $extra" >&2; exit 1; fi
+  has 'takes only --yes' "$work/out"
+done
 sed -i '$d' "$work/history"
 cp "$work/base.json" "$work/status.json"
 ok "reboot names what boots next, records it, and refuses during a download"
@@ -212,6 +217,12 @@ host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null
 : > "$work/log"
 if "$ctl" rollback --yes > "$work/out" 2>&1; then echo "a second rollback undid the first" >&2; exit 1; fi
 has 'already queued' "$work/out"; hasnt '^bootc rollback$' "$work/log"
+# A staged image would boot instead of a queued rollback: upgrade and switch wait for the restart.
+for cmd in "upgrade" "switch stable"; do
+  # shellcheck disable=SC2086
+  if "$ctl" $cmd --yes > "$work/out" 2>&1; then echo "$cmd ignored a queued rollback" >&2; exit 1; fi
+  has 'rollback is queued' "$work/out"; hasnt '^bootc (upgrade|switch)' "$work/log"
+done
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" \
   "$(dep ghcr.io/n4berius/halos-flash:beta 0.19.0-beta.1 sha256:fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe)" \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"

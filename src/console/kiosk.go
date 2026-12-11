@@ -214,10 +214,14 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 			if m.hsView != nil {
 				m.notice = "Signed in as " + msg.user + ". Check the changes below; Enter saves them, Esc doesn't."
 			}
-		} else if l.then != nil && (strings.HasPrefix(l.then.Action, "account-") || l.then.Action == "device-invite") {
-			// An account change (a password too) typed before the sign-in may be a passer-by's:
-			// never one key away from applying it. The admin types it again.
+		} else if l.then != nil && (strings.HasPrefix(l.then.Action, "account-") || l.then.Action == "device-invite" ||
+			l.then.Action == "reboot" || l.then.Action == "rollback") {
+			// An account change (a password too), a restart or a rollback chosen before the sign-in
+			// may be a passer-by's: never one key away from applying it. The admin chooses it again.
 			m.notice = "Signed in as " + msg.user + ". " + l.thenName + " wasn't applied: open it again (Enter) and type it yourself."
+			if l.then.Action == "reboot" || l.then.Action == "rollback" {
+				m.notice = "Signed in as " + msg.user + ". " + l.thenName + " wasn't applied: open it again (Enter) and choose it yourself."
+			}
 		} else if l.then != nil {
 			m.pending = &pendingApply{l.thenName, *l.then}
 			m.notice = "Signed in as " + msg.user + ". Apply " + describe(*l.then) + "? Enter or y applies it, any other key doesn't."

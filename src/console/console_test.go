@@ -601,9 +601,9 @@ func TestSettings(t *testing.T) {
 	for name, want := range map[string]string{"Update channel": "alpha", "Edition": "npu", "Power profile": "balanced (the firmware says performance)",
 		"HTTPS": "self-signed (freyja.lan)", "UPS": "ups@nas.lan:3493 (not started at boot)", "Tang unlock": "on (http://tang.lan)",
 		"API key": "on", "Prompt cache on disk": "on", "Web search": "off",
-		"Update": "staged: 0.22.2-2-alpha[2J (alpha), boots at the next restart",
+		"Update":              "staged: 0.22.2-2-alpha[2J (alpha), boots at the next restart",
 		"Restart the machine": "boots 0.22.2-2-alpha[2J (alpha) (update staged)",
-		"HALOGEN_ACCESS_LOG": "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "(hidden: may be a secret)"} {
+		"HALOGEN_ACCESS_LOG":  "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "(hidden: may be a secret)"} {
 		if got[name].Value != want {
 			t.Fatalf("%s = %q, want %q", name, got[name].Value, want)
 		}

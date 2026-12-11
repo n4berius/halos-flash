@@ -13,7 +13,8 @@ it promotes.
 - Updates from the console (#278): Settings has an "Updates" group that downloads the newest
   release, restarts the machine and goes back to the previous image, so the display needs no
   shell for updates. `sudo halos reboot` is new: it says what starts next, records the restart
-  and refuses while models download.
+  and refuses while models download. Restart and undo work only on the machine itself, not
+  from a laptop; `upgrade` and `switch` wait while a rollback is queued.
 - Console and installer polish (#277): `?` on every console screen lists what it shows and all
   its keys, and the footer keeps to the main keys on an 80-column display; a Settings row says
   whether Enter changes it here or which command does; the UPS row no longer opens a text field;

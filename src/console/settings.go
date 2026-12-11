@@ -384,7 +384,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	case o.Staged != nil:
 		next = plainDep(o.Staged) + " (update staged)"
 	}
-	add(ug, "Restart the machine", "boots "+next, "bootc", "", "Restarts the machine into what boots next. Halogen stops until the machine is back, a few minutes; a model download in progress blocks it.",
+	add(ug, "Restart the machine", "boots "+next, "bootc", "", "Restarts the machine into what boots next. Halogen stops until the machine is back, a few minutes, and background downloads end; it waits while Halogen downloads its models.",
 		"sudo halos reboot", &Kind{Kind: "choice", Choices: []Choice{{"restart", "restart now"}}})
 	undo := "nothing to go back to"
 	switch {
@@ -393,7 +393,7 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	case o.Rollback != nil:
 		undo = "the previous image: " + plainDep(o.Rollback)
 	}
-	add(ug, "Undo the last update", undo, "bootc", "", "Boots the previous image at the next restart (it drops a staged update). Restart the machine afterwards to use it.",
+	add(ug, "Undo the last update", undo, "bootc", "", "Boots the previous image at the next restart. With an update staged, it drops that update and also goes back to the image before the one that runs now. Restart the machine afterwards to use it.",
 		"sudo halos rollback", &Kind{Kind: "choice", Choices: []Choice{{"undo", "boot the previous image at the next restart"}}})
 	add(g, "Edition", orDash(o.Edition), "the image", "", "npu uses the NPU (and keeps the IOMMU on); no-npu turns the IOMMU off for faster prefill, which lets plugged-in devices read memory.",
 		"sudo halos npu on|off", &Kind{Kind: "choice", Choices: []Choice{{"npu", ""}, {"no-npu", ""}}})
