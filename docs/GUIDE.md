@@ -1217,7 +1217,11 @@ The settings screen shows the same list, and Enter on a line downloads it (see
     fewer words), with its own lookup table and vision tower, and Peonist's draft head.
 
   Neither author has a Qwen3.8-27B checkpoint in `.hgn` format yet (their other repositories hold
-  GGUF, loom, basalt, strata or HipFire files, which Halogen does not load).
+  GGUF, loom, basalt, strata or HipFire files, which halOS does not load).
+- **Loom programs.** Since 0.23.0, Halogen can also run a compiled Loom text program (a folder
+  with a `model.json`, see Halogen's
+  [Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
+  halOS does not serve Loom programs yet: it serves only `.hgn` checkpoints.
 - **Gated.** Most of johnlockejrr's checkpoints are gated (the list shows which): the author lets
   each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
@@ -1368,6 +1372,9 @@ sudo halos flash use flash-next     # back to the Flash model
 For the 35B-A3B:
 
 - Apps must ask for the model `halogen-qwen4-35b-a3b` (unless you set `HALOGEN_MODEL_ID`).
+- Since Halogen 0.23.0 it serves 8 requests at the same time by default (before, 4). It uses
+  the same memory as before. To set a different number, set `HALOGEN_KV_SLOTS` in the console's
+  Settings. The other models still serve 4 by default.
 - It reads images since Halogen 0.22.2. `flash pull 35b-a3b` downloads its vision tower
   (`qwen4-35b-a3b-vision.hgn`, 893 MB). Set `HALOGEN_VISION_TOWER=1` to turn images on, as for
   the other models ([Halogen's page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)).

@@ -65,7 +65,7 @@ HALOGEN_KEEPALIVE_TIMEOUT	int	0..	60|300|600	seconds, e.g. 300
 HALOGEN_KV8	onoff	0=off: 16-bit attention cache|1=8-bit attention cache (half the memory)
 HALOGEN_KV_POOL_FIT	onoff	0=allocate exactly what is asked|1=lower the pool when it doesn't fit
 HALOGEN_KV_POOL_POSITIONS	int	1..	262144|524288|786432|1048576|2097152	positions across all conversations, e.g. 524288
-HALOGEN_KV_SLOTS	int	1..64	1|2|4|8|16	conversations generating at once, 1 to 64
+HALOGEN_KV_SLOTS	int	1..64	1|2|4|8|16	conversations generating at once, 1 to 64; unset = 4 (8 for Qwen4-35B-A3B)
 HALOGEN_MAX_THINKING_TOKENS	int	0..	1024|4096|8192|16384	tokens of thinking, e.g. 8192
 HALOGEN_MAX_TOK	int	1..	8192|16384|32768	tokens per prefill call; don't raise it to the full context
 HALOGEN_MAX_TOKENS_CAP	int	1..	32768|65536|131072	tokens; the default must not be above it
