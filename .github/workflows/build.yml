@@ -145,7 +145,7 @@ jobs:
           fi
           scripts/ci-background.sh start builder bash -c '. ./versions.env && sudo podman pull -q "$IMAGE_BUILDER"'
 
-      # 2. Check: the script suite and the Go tests of halOS's Caddy modules (#123).
+      # 2. Check: the script suite and the Go tests (Caddy modules and the console).
       - name: Run checks
         run: tests/run.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

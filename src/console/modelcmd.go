@@ -5,7 +5,6 @@ package main
 // as halogen.
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,7 +12,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 )
 
 const modelUsage = `  model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad] [--detach] | list | remove <name>
@@ -80,23 +78,6 @@ func has(list []string, s string) bool {
 func (r *osRun) inUse(p string) bool {
 	active, _, ok := r.npuModels()
 	return ok && has(active, p)
-}
-
-// statusOf is a child's exit status as bash's $? gave it (128+n for a signal).
-func statusOf(err error) int {
-	if err == nil {
-		return 0
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		if ee.ExitCode() > 0 {
-			return ee.ExitCode()
-		}
-		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return 128 + int(ws.Signal())
-		}
-	}
-	return 1
 }
 
 // asciiPrintable keeps the bytes tr -cd '[:print:]' kept: space to tilde.

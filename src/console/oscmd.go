@@ -47,10 +47,10 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos timezone [<Area/City> | list [<start>]]
        sudo halos network [dhcp | static <address>/<prefix> <gateway> [<dns>,...]] [--device <name>] [--yes]
 
-Channels: alpha and rc are test releases; release (stable) is for production; edge is every
-change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
-released) still works and gets the same releases as rc.
-kernel-next is edge with a test kernel (7.4) instead of Fedora 45's; switch edge goes back.
+Channels: alpha is test releases; release (stable) is for production; edge is every change to
+main. Each channel also gets newer releases of the more stable ones. rc and beta (no longer
+released) still work and get the same releases as release.
+kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's; switch edge goes back.
 linux-next is the development line of the new console (sudo halos console); switch edge goes back.
 npu off moves to the no-NPU edition (IOMMU off, faster prefill); npu on moves back. Both keep
 the channel or release, and /srv: the NPU models stay on disk.
@@ -1078,7 +1078,7 @@ func (r *osRun) upgradeCmd() {
 		return
 	}
 	r.needPolicy()
-	if channelName(r.field("booted", "ref")) == "" {
+	if channelName(r.field(r.nextDep(), "ref")) == "" {
 		r.say("Note: this machine is pinned to one release, so an upgrade finds nothing newer. To follow new releases: sudo halos switch <channel>")
 	}
 	found, err := exec.Command("bootc", "upgrade", "--check").CombinedOutput()
@@ -1137,7 +1137,7 @@ func (r *osRun) switchCmd(words []string) {
 		r.say("Note: %s releases are no longer made; %s gets the same releases as release (stable).", ch, ch)
 	}
 	if ch == "kernel-next" {
-		r.say("Note: kernel-next is edge with a test kernel (Linux 7.4 release candidate) instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")
+		r.say("Note: kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")
 	}
 	if ch == "linux-next" {
 		r.say("Note: linux-next is the development line of the new console (sudo halos console). To go back: sudo halos switch edge (or rollback, before any upgrade on linux-next).")

@@ -395,7 +395,13 @@ func TestInviteScreen(t *testing.T) {
 	if !remoteOn(c) {
 		t.Error("inviting didn't turn remote access on")
 	}
-	// The code leaves the screen after two minutes.
+	// A screen change keeps the code; it leaves the screen after two minutes.
+	back := m.screen
+	m.goTo((m.screen + 1) % screens)
+	if !strings.Contains(m.notice, "Code for mac") {
+		t.Error("a screen change hid the code")
+	}
+	m.goTo(back)
 	m.expire()
 	if !strings.Contains(m.notice, "Code for mac") {
 		t.Error("the code went at once")

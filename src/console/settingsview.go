@@ -461,7 +461,7 @@ func (m *model) settingsDetail(s Setting, w int) string {
 		b = append(b, sBold.Render(cut(s.Name, w)), "")
 		label("Now", s.Value)
 		label("New", shown)
-		label("Runs", "sudo halosd: "+describe(*e.ask))
+		label("Runs", "halosd: "+describe(*e.ask))
 		if ef := effect(*e.ask); ef != "" {
 			label("Then", ef)
 		}

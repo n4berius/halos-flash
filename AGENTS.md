@@ -27,14 +27,15 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
 - `main` pins Halogen 0.23.1 (Flash-Next, Qwen3.8-27B and Qwen4-35B-A3B checkpoints). Newest
   release: `v0.22.2-2-alpha`.
 - The staged CI pipeline (#206) and releases from `main` without promotion (#207) are merged.
-- The console (`halos`, phases 1 to 4) is merged into `linux-next`; phase 5 (recovery boot,
-  lockdown) and its hardening are open pull requests against it. None of it has run on freyja yet.
-- The old bash tools `halosctl` and `halogenctl` are rewritten in Go inside `halos` and removed
-  (on `linux-next`). Host settings (name, time zone, wired network) are in `halos` and the
+- `linux-next` merged into `main` on 2026-12-11 (#268): the console (`halos`, phases 1 to 5:
+  recovery boot and lockdown included), accounts, first-boot setup on the display and the
+  one-question installer are all on `main`. Only parts of it have run on freyja so far.
+- The old bash tools `halosctl` and `halogenctl` are rewritten in Go inside `halos` and removed.
+  Host settings (name, time zone, wired network) are in `halos` and the
   console. First-boot setup on the display makes the admin account when none exists (#245).
   The guided installer asks only which disk to erase and, with a TPM, if it encrypts it
   (optional; a TPM key), and first-boot setup adds the recovery passphrase. Accounts (admins with a password, read-only
-  accounts whose devices only read, devices tied to an account) are next in review.
+  accounts whose devices only read, devices tied to an account) are done too.
 - Open issues (labels `priority: high/medium/low`) and `ROADMAP.md` hold the order of the work.
 
 ## Branches and releases (owner's decisions, #206 and #207)
@@ -43,7 +44,9 @@ SELinux and trusted boot. That work lives on `linux-next` and merges into `main`
   into `main`. Never push to `main`, force-push it, or move release tags.
 - **`main` publishes `:edge`**, and only after the VM install test and the signature checks
   pass for that exact image digest.
-- **Two long-lived branches** merge `main` regularly and publish their own channel:
+- **Two long-lived branches** merge `main` regularly and publish their own channel.
+  `linux-next` has merged into `main` (#268) and its branch is gone; removing its channel
+  (`halos switch linux-next`, build.yml's conditions) is queued work:
   - `linux-next`: larger work before `main`. Today that is the console (`halos`), the single
     install ISO with settings chosen after install, recovery boot and lockdown. Images
     `:linux-next[-no-npu]`. (The single ISO itself came to `main` early, in #234: releases ship
@@ -128,7 +131,7 @@ Other workflows: `release.yml`, `refresh.yml` (weekly stable rebuild), and the u
 Read a failed job's log with `gh api repos/n4berius/halos-flash/actions/jobs/<job id>/logs`
 (only `gh api` works in cloud sessions). The `ci-triage` subagent does this for you.
 
-## The console: `halos` (on `linux-next`)
+## The console: `halos`
 
 `src/console` (Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`)
 is one binary, `halos`, that is to become the only interface:
@@ -148,7 +151,7 @@ is one binary, `halos`, that is to become the only interface:
   enrol with a one-time invitation code (`halos remote enroll`), roles `admin` and `read`.
 - `halos api …` (read-only JSON) and `halos mcp` (stdio MCP server, read-only tools).
 - Recovery boot (password-protected GRUB entry) and lockdown (off by default for now) are
-  phase 5, PR #209, with hardening in PR #211.
+  phase 5 (#209, hardening #211).
 
 **`halos` is the only command** (owner's decision, 2026-12-07). The two bash tools `halosctl` and
 `halogenctl` were rewritten in Go inside `halos`, a group per pull request, then deleted with every
@@ -164,8 +167,7 @@ reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo 
   get around it. Run `tests/static.sh` and the single tests you need, rely on CI's `build and test` job,
   and say which ran.
 - Run only what failed while you fix it; run the whole suite again before you push.
-- Go: `scripts/go-test.sh` (Caddy, needs network); `go test ./...` in `src/console` on
-  `linux-next`.
+- Go: `scripts/go-test.sh` (Caddy, needs network); `go test ./...` in `src/console`.
 - Podman 6, systemd units, SELinux and Halogen itself can't run in a cloud session (cgroups v1).
   Rootless Podman 4.9.3 works for network experiments. Everything else is checked by CI's VM
   install test and, for hardware, on freyja. Say plainly which of these ran.
