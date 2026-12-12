@@ -1342,9 +1342,9 @@ name, but allows saying halOS runs Halogen.
   writable, the rest `:ro`): a mount point can't be renamed, removed or exchanged from inside
   (EBUSY, also from a nested namespace; podman 4.9.3, rootful). The top level and `npu/*` stay
   writable to it, so the host side never trusts names there: `write_new` (`rm -f`, then create
-  under `set -C`) for `.fetch-stamp.new`, `.own-bases.new` and flash-checkpoint's `halos.info.new`
-  (a planted `.fetch-stamp.new -> ../configs/api-key` used to replace the key with the stamp, a
-  hash the container can compute); (the old `npu/<version>` move, since removed, deleted a link of that name);
+  under `set -C`) for the fetch's stamp and checkpoint-base note (then still in `/srv/models`, now in
+  `$HALOGEN_STATE_DIR`) and flash-checkpoint's `halos.info.new` (a planted `.fetch-stamp.new ->
+  ../configs/api-key` used to replace the key with the stamp, a hash the container can compute);
   `fill_tokenizer` refuses a tokenizer folder holding links and copies with `cp -P`. `plain_dir`
   and `mk_plain` (a `mkdir -p` that looks at each step) in `model-pull` and `flash-checkpoint`
   refuse a bind source whose real path isn't its name under the real `/srv/models`. `flash pull`

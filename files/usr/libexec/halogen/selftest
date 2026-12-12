@@ -763,12 +763,10 @@ if have nft && have systemctl && [ "$(run systemctl is-active firewalld.service)
   fi
 fi
 # --- Model folders
-old="$(find "$models/npu" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+\.[0-9]+\.[0-9]+' -printf '%f ' 2>/dev/null)"
 if [ "$npu" = 1 ] && as_owner test -L "$models/npu"; then say FAIL npu-folder "$models/npu is a link, not a folder (it is mounted into Halogen's container): sudo systemctl restart halogen-prepare.service removes it and makes the folder"
 elif [ "$npu" = 1 ] && [ -e "$models/npu" ] && { [ ! -d "$models/npu" ] || ! as_owner test -O "$models/npu"; }; then say FAIL npu-folder "$models/npu isn't a folder of halogen's (it is mounted into Halogen's container): sudo halos doctor says more"
 elif [ "$npu" != 1 ] || [ ! -d "$models/npu" ]; then :
-elif [ -z "$old" ]; then say PASS npu-folder "NPU models are in one folder"
-else say WARN npu-folder "old version folders remain in $models/npu: $old(restart Halogen to move them)"; fi
+else say PASS npu-folder "NPU models are in one folder"; fi
 if [ "$npu" = 1 ]; then
   for f in decider LFM custom; do
     d="$models/$f"

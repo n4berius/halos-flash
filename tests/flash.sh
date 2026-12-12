@@ -302,7 +302,17 @@ if FAKE_CORRUPT=UD-IQ4_XS/Flash-UD-IQ4_XS-00002-of-00002.gguf pull someone/Flash
 grep -q 'does not match' "$work/out" || fail "the hash mismatch wasn't said"
 if FAKE_FREE=1000 pull someone/Flash-GGUF --as g7; then fail "a GGUF pull without room was accepted"; fi
 grep -q 'free' "$work/out" || fail "no space message"
-ok "a GGUF pull removes planted links, checks hashes and space"
+# A work folder from another pull (or an old flash convert's download, with no gguf.info) goes
+# before the download; a link in its place is refused and its target left alone.
+mkdir -p "$work/models/flash/.convert/g8"; echo repo=x > "$work/models/flash/.convert/g8/convert.info"; echo old > "$work/models/flash/.convert/g8/old.bin"
+pull someone/Flash-GGUF --as g8 || fail "a pull over an old work folder failed"
+if [ -e "$work/models/flash/.convert/g8/old.bin" ] || [ -e "$work/models/flash/.convert/g8/convert.info" ]; then fail "the old work folder was kept"; fi
+[ -f "$work/models/flash/g8/model.hgn" ] || fail "the pull over an old work folder made no checkpoint"
+mkdir -p "$work/outside"; echo keep > "$work/outside/keep.bin"; ln -s "$work/outside" "$work/models/flash/.convert/g9"
+if pull someone/Flash-GGUF --as g9; then fail "a pull went through a link at its work folder"; fi
+[ "$(cat "$work/outside/keep.bin")" = keep ] || fail "a link's target at the work folder was changed"
+rm "$work/models/flash/.convert/g9"
+ok "a GGUF pull removes planted links, checks hashes and space", and clears an old work folder
 
 # A shard tampered with at its right size is deleted when its hash fails, so the next pull fetches
 # it again; a folder the download container made unwritable is opened up, not left stuck.

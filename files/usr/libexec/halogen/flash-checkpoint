@@ -769,8 +769,8 @@ case "${1:-}" in
     echo "Deleted $name."
     exit 0 ;;
   convert-clear)
-    # halos flash convert-stop <name>, after it asked: deletes what a GGUF pull or an older flash
-    # convert left in flash/.convert/<name>, under the name's lock, so never under a running one.
+    # halos flash convert-stop <name>, after it asked: deletes what a GGUF pull left in
+    # flash/.convert/<name>, under the name's lock, so never under a running one.
     name="${2:-}"
     valid_name "$name" || die "usage: halos flash convert-stop [<name>]"
     name_lock "$name"
