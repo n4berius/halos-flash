@@ -54,7 +54,7 @@ host() { printf '{"spec":{"image":{"signature":"%s"}},"status":{"booted":%s,"sta
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
 printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
-export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner
+export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner HALOS_LOCK_DIR="$work/locks"
 # The release workflow sets HALOS_RELEASE for its build; halos must read only the image's file.
 export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
 export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
@@ -208,8 +208,21 @@ for extra in "--check" "--to 0.20.7" "--reboot"; do
   has 'takes only --yes' "$work/out"
 done
 sed -i '$d' "$work/history"
+# Not in the middle of a flash check (the GPU lock) or an HTTPS or network change: reboot and
+# --reboot both refuse while another command holds one.
+mkdir -p "$work/locks"
+flock "$work/locks/gpu.lock" sleep 30 & held=$!
+for _ in $(seq 50); do flock -n "$work/locks/gpu.lock" true || break; sleep 0.1; done
+: > "$work/log"
+st=0; HALOS_LOCK_DIR="$work/locks" "$ctl" reboot --yes > "$work/out" 2>&1 || st=$?
+[ "$st" = 75 ] || { cat "$work/out" >&2; echo "reboot with the GPU lock held: exit $st, not 75" >&2; exit 1; }
+has 'flash check' "$work/out"; hasnt '^systemctl reboot$' "$work/log"
 cp "$work/base.json" "$work/status.json"
-ok "reboot names what boots next, records it, and refuses during a download"
+HALOS_LOCK_DIR="$work/locks" "$ctl" switch beta --yes --reboot > "$work/out"
+has 'Not rebooting' "$work/out"; hasnt '^systemctl reboot$' "$work/log"
+sed -i '$d' "$work/history"
+kill "$held"; wait "$held" 2>/dev/null || true
+ok "reboot names what boots next, records it, and refuses during a download or another root change"
 
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" true > "$work/status.json"

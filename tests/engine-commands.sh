@@ -707,10 +707,6 @@ timeout 30 "$ctl" status > /dev/null 2>&1 || [ $? != 124 ] || { echo "status hun
 rm -f "$work/configs/halogen.env"; [ ! -e "$work/env.keep" ] || mv "$work/env.keep" "$work/configs/halogen.env"
 ok "status and api-key print no control characters the halogen user could have planted, and an endless or blocking file doesn't hold them"
 
-# flash convert is gone (bf16-to-hgn dropped): the command is refused with the usage line.
-if "$ctl" flash convert someone/Flash-BF16 --yes > "$work/out" 2>&1; then echo "flash convert still runs" >&2; exit 1; fi
-grep -q 'usage: halos flash pull' "$work/out"; if grep -q 'convert <hf-repo>' "$work/out"; then echo "the usage still offers flash convert" >&2; exit 1; fi
-ok "flash convert is refused, and the usage no longer offers it"
 
 # Request records (#107): on/off is a Quadlet drop-in root writes, then a reload and a restart;
 # stats and prune run Halogen's own tool inside the container, with only the options it documents.

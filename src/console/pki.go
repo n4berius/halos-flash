@@ -218,11 +218,6 @@ func loadCA(dir string) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	return c, k, err
 }
 
-func fingerprint(c *x509.Certificate) string {
-	h := sha256.Sum256(c.Raw)
-	return strings.ToUpper(hex.EncodeToString(h[:]))
-}
-
 func loadJSON(path string, v any) error {
 	b, err := readPrivate(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -246,14 +241,6 @@ func loadClients(dir string) ([]Client, error) {
 	var cs []Client
 	err := loadJSON(filepath.Join(dir, "clients.json"), &cs)
 	return cs, err
-}
-
-// clientRole is the role of an enrolled, unexpired client with this serial and name, or "".
-func clientRole(dir, serial, name string, now time.Time) string {
-	if c, ok := clientFor(dir, serial, name, now); ok {
-		return c.Role
-	}
-	return ""
 }
 
 // clientFor is the enrolled, unexpired client with this serial and name.

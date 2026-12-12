@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -58,7 +59,7 @@ func TestPKI(t *testing.T) {
 	}
 	srv3, _ := os.ReadFile(filepath.Join(dir, "server.crt"))
 	ca2, _, _ := loadCA(dir)
-	if string(srv3) == string(srv2) || fingerprint(ca1) != fingerprint(ca2) {
+	if string(srv3) == string(srv2) || !bytes.Equal(ca1.Raw, ca2.Raw) {
 		t.Error("renewal: the server certificate stayed, or the authority changed")
 	}
 	c, _ := parseCertPEM(srv3)
@@ -128,14 +129,14 @@ func TestInviteEnroll(t *testing.T) {
 		t.Errorf("normCode: %q", normCode("abc0-1x8 "))
 	}
 	serial := cert.SerialNumber.Text(16)
-	if clientRole(dir, serial, "laptop", now) != "read" || clientRole(dir, serial, "other", now) != "" ||
-		clientRole(dir, "1", "laptop", now) != "" || clientRole(dir, serial, "laptop", now.AddDate(0, 0, clientDays+1)) != "" {
-		t.Error("clientRole")
+	if roleOf(dir, serial, "laptop", now) != "read" || roleOf(dir, serial, "other", now) != "" ||
+		roleOf(dir, "1", "laptop", now) != "" || roleOf(dir, serial, "laptop", now.AddDate(0, 0, clientDays+1)) != "" {
+		t.Error("clientFor")
 	}
 	if _, err := newInvite(dir, "laptop", "admin", "", now); err == nil {
 		t.Error("a second invitation for an enrolled name")
 	}
-	if err := removeClient(dir, "laptop"); err != nil || clientRole(dir, serial, "laptop", now) != "" {
+	if err := removeClient(dir, "laptop"); err != nil || roleOf(dir, serial, "laptop", now) != "" {
 		t.Errorf("remove: %v", err)
 	}
 	if err := removeClient(dir, "laptop"); err == nil {
@@ -536,4 +537,10 @@ func TestSelftestFailureNotKept(t *testing.T) {
 	if selftestLast["error"] != "it broke" {
 		t.Errorf("a cut-short run replaced the kept result: %v", selftestLast)
 	}
+}
+
+// roleOf is clientFor's role, or "".
+func roleOf(dir, serial, name string, now time.Time) string {
+	c, _ := clientFor(dir, serial, name, now)
+	return c.Role
 }

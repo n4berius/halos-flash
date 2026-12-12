@@ -59,9 +59,8 @@ func TestHTTPNoRedirect(t *testing.T) {
 		http.Redirect(w, r, other.URL, http.StatusFound)
 	}))
 	defer srv.Close()
-	var v any
-	if err := getJSON(context.Background(), srv.URL, &v); err == nil || hit {
-		t.Fatalf("a redirect was followed: %v %v", err, hit)
+	if healthUp(context.Background(), Config{Health: srv.URL}) || hit {
+		t.Fatalf("a redirect was followed: %v", hit)
 	}
 }
 

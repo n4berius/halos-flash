@@ -286,10 +286,20 @@ func (r *osRun) compactMemory() {
 	}
 }
 
-// asOwner runs a plain program as halogen, from / (runuser keeps root's working folder, which
-// halogen may not enter). stderr is dropped.
+// ownerCmd is a plain program run as halogen, from / (runuser keeps root's working folder, which
+// halogen may not enter: podman and find then fail with "cannot chdir"). With a limit, under
+// timeout (-k 1). Every "as halogen" in the commands goes through it.
+func ownerCmd(limit string, args ...string) *exec.Cmd {
+	argv := append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)
+	if limit == "" {
+		return exec.Command("runuser", argv...)
+	}
+	return exec.Command("timeout", append([]string{"-k", "1", limit, "runuser"}, argv...)...)
+}
+
+// asOwner runs a plain program as halogen; stderr is dropped.
 func (r *osRun) asOwner(stdin io.Reader, args ...string) ([]byte, error) {
-	cmd := exec.Command("runuser", append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)...)
+	cmd := ownerCmd("", args...)
 	cmd.Stdin = stdin
 	out, err := cmd.Output()
 	r.checkSig()
@@ -381,18 +391,28 @@ func (r *osRun) halogenOut(extra ...string) (string, error) {
 	return b.String(), err
 }
 
-// gpuLock is root's lock for work that stops or restarts Halogen, held until halos ends.
-func (r *osRun) gpuLock(extra string) {
+// takeLock takes one of root's locks in the lock folder (gpu, https, network), held until halos
+// ends; false when another command holds it.
+func (r *osRun) takeLock(name string) bool {
 	r.lockFolder()
-	f, err := os.OpenFile(r.lockDir+"/gpu.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	f, err := os.OpenFile(r.lockDir+"/"+name+".lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
-		r.die("can't open the GPU lock: %v", err)
+		r.die("can't open the lock %s/%s.lock: %v", r.lockDir, name, err)
 	}
 	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		f.Close()
+		return false
+	}
+	r.locks = append(r.locks, f)
+	return true
+}
+
+// gpuLock is root's lock for work that stops or restarts Halogen, held until halos ends.
+func (r *osRun) gpuLock(extra string) {
+	if !r.takeLock("gpu") {
 		fmt.Fprintf(r.err, "Another command is using the GPU or restarting Halogen (a flash check, or a flash use about to restart it).%s Wait for it to end, then try again.\n", extra)
 		panic(osExit{75})
 	}
-	r.locks = append(r.locks, f)
 }
 
 // lockFolder makes root's lock folder, or checks it is a real folder of root's, mode 0700.
@@ -500,12 +520,7 @@ func (r *osRun) servedFlash() (name, why string) {
 func (r *osRun) unitState(u string) string {
 	out, _ := asUserManager("systemctl", "is-active", u).Output()
 	l, _, _ := strings.Cut(string(out), "\n")
-	s := strings.Map(func(c rune) rune {
-		if (c >= 'a' && c <= 'z') || c == '-' {
-			return c
-		}
-		return -1
-	}, l)
+	s := keepOnly(l, lowerLetters+"-")
 	if s == "" {
 		return "unknown"
 	}

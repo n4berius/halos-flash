@@ -748,8 +748,8 @@ search and to set your own preferences, which your browser keeps. The page has n
 only this machine and private networks get an answer: 10.x, 172.16-31.x, 192.168.x, link-local,
 and 100.64.0.0 to 100.127.255.255 (Tailscale, and also the shared addresses of some internet
 providers), on IPv4. If your network uses other addresses, add your ranges to
-`/etc/halos/proxy.env` as `HALOS_DASHBOARD_ALLOW=<range> <range>` (the name is from the old
-dashboard), run `sudo systemctl restart halos-proxy` and check it with
+`/etc/halos/proxy.env` as `HALOS_SEARCH_ALLOW=<range> <range>` (the old name
+`HALOS_DASHBOARD_ALLOW` also works), run `sudo systemctl restart halos-proxy` and check it with
 `sudo systemctl status halos-proxy`. A mistyped range stops Caddy, and with it the API, until you
 correct it. When web search is off, port 8730 only says that it's off. With your own SearXNG, port 8730
 passes only searches to it: open that server's page on the server itself. The front door keeps no log of

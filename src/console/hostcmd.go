@@ -18,8 +18,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 var (
@@ -575,15 +573,9 @@ func (r *osRun) netStopped() {
 
 // networkLock: one network change at a time, also outside halosd, held until halos ends.
 func (r *osRun) networkLock() {
-	r.lockFolder()
-	f, err := os.OpenFile(r.lockDir+"/network.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		r.die("can't open the network lock: %v", err)
-	}
-	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+	if !r.takeLock("network") {
 		r.die("another network change is running; wait for it to end, then try again")
 	}
-	r.locks = append(r.locks, f)
 }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
