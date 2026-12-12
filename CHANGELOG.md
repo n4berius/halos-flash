@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Halogen 0.23.2 (#282): Qwen4-35B-A3B drafts for up to 64 requests at the same time (before,
+  8), so it serves many sessions at once faster (about 15 to 18% with 16), and decodes about 2 to
+  10% faster. To use it, set `HALOGEN_KV_SLOTS` to 16 or 32 (the console's Settings now offers 32).
+  The other models are unchanged.
 - Installs from before December 2026 are no longer migrated (owner's choice, #283): old NPU
   version folders (`npu/0.18.x`) are no longer moved, the old download stamp in `/srv/models` no
   longer counts, and an old `flash convert` download no longer blocks a GGUF pull of that name (the
