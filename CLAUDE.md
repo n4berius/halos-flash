@@ -191,8 +191,8 @@ name, but allows saying halOS runs Halogen.
   accepting 8731 only from private ranges while off, `/metrics` blocked on 8731, a login-screen note.
 - NPU models live in `/srv/models/npu/<model>`, with no version folder. Their files are
   checked against the hashes in the pinned image's `/opt/halogen/npu/models.txt`, so an
-  upgrade downloads only what changed. Old `npu/<version>/` folders are moved across by
-  `fetch-models`.
+  upgrade downloads only what changed. The move of pre-0.19 `npu/<version>/` folders is gone
+  (owner, 2026-12-12: installs from before December aren't supported by migration).
 - Own NPU checkpoints live in `/srv/models/{decider,LFM,custom}/<name>`, put there by
   `halos model pull` (`model-pull`, which uses Halogen's `halogen-npu probe` to pick the
   folder; each of its containers mounts only that checkpoint's folder, the probe read-only). The
@@ -233,7 +233,7 @@ name, but allows saying halOS runs Halogen.
   `mmproj`/`draft`/`imatrix`; `--file` takes a build name or any of its files. Names matching
   `gguf_refused_re` (Q4_1, plain Q5_0 and Q6_K, Q2_K, Q3_K, IQ1, IQ2, TQ, BF16/F16/F32: Halogen's
   gguf.md, or larger than RAM) are refused before any download; `.gguf` is matched case-sensitively. Work folder `flash/.convert/<name>` (`convert-stop <name>` deletes it; a
-  pull refuses a `convert.info` an old flash convert left there):
+  folder without a matching `gguf.info`, such as an old flash convert's download, is deleted):
   `gguf/` (shards at the exact commit, only those not already there at their size), `head/`
   (`qwen38-flash-next-mtp.hgn` from `HALOGEN_WEIGHTS_REPO` at the pinned revision, sha256 from
   the same HfApi listing; halOS's fetch doesn't otherwise download it), each a mount of its own
@@ -917,9 +917,9 @@ name, but allows saying halOS runs Halogen.
 - Converting full-precision weights (`halos flash convert`, #97) is gone (owner's choice,
   December 2026, linux-next): bf16-to-hgn, its build stage, pin, sandbox (`sandboxed`,
   `sandbox-check`, the VM's `CONVSB`) and `halogen-flash-convert.service`. GGUF pulls still use
-  `flash/.convert/<name>` and `flash convert-stop`/`convert-clear`; a leftover `convert.info` there
-  (an old conversion's download) still keeps a GGUF pull off that name, and convert-stop still
-  removes old `.bf16-to-hgn-*` staging folders. The paragraphs below that describe the convert
+  `flash/.convert/<name>` and `flash convert-stop`/`convert-clear`; the guards for an old
+  conversion's leftovers (`convert.info`, `.bf16-to-hgn-*`) went with the other pre-December
+  migrations (owner, 2026-12-12). The paragraphs below that describe the convert
   sandbox are history.
 
 - Engine collector (owner's choice, December 2026, linux-next): halogen-dashboard, its web page,
@@ -1342,9 +1342,9 @@ name, but allows saying halOS runs Halogen.
   writable, the rest `:ro`): a mount point can't be renamed, removed or exchanged from inside
   (EBUSY, also from a nested namespace; podman 4.9.3, rootful). The top level and `npu/*` stay
   writable to it, so the host side never trusts names there: `write_new` (`rm -f`, then create
-  under `set -C`) for `.fetch-stamp.new`, `.own-bases.new` and flash-checkpoint's `halos.info.new`
-  (a planted `.fetch-stamp.new -> ../configs/api-key` used to replace the key with the stamp, a
-  hash the container can compute); the old `npu/<version>` move deletes a link of that name;
+  under `set -C`) for the fetch's stamp and checkpoint-base note (then still in `/srv/models`, now in
+  `$HALOGEN_STATE_DIR`) and flash-checkpoint's `halos.info.new` (a planted `.fetch-stamp.new ->
+  ../configs/api-key` used to replace the key with the stamp, a hash the container can compute);
   `fill_tokenizer` refuses a tokenizer folder holding links and copies with `cp -P`. `plain_dir`
   and `mk_plain` (a `mkdir -p` that looks at each step) in `model-pull` and `flash-checkpoint`
   refuse a bind source whose real path isn't its name under the real `/srv/models`. `flash pull`
@@ -1435,9 +1435,8 @@ name, but allows saying halOS runs Halogen.
     (`WEIGHTS_SUMS_OUT` for `tests/weights-sums.sh`).
   - The stamp and the checkpoint-base note are `/var/lib/halogen/fetch-stamp` and `own-bases`
     (`HALOGEN_STATE_DIR`), which no container mounts; the old `/srv/models/.fetch-stamp` and
-    `.own-bases` are not migrated (a container could have forged them): an upgraded machine
-    fetches (checks) once more, downloading nothing, then removes them. `prepare` still treats an
-    old stamp as "not a new install", so an upgrade never waits for first-boot setup.
+    `.own-bases` are never read (a container could have forged them); since 2026-12-12 (owner:
+    pre-December migrations dropped) nothing removes them or treats them as "not a new install".
   - The pull containers are named: `halogen-pull-npu-<name>` (model-pull, every container) and
     `halogen-pull-flash-<name>` (flash pull's online ones), `halogen-convert-<name>` (convert-run's
     downloads), with `--replace`; a leftover is removed first and the last one by an EXIT trap
