@@ -16,19 +16,20 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-const usage = `usage: sudo halos console | version | upgrade | switch | rollback | npu | power | history | ...
+const usage = `usage: sudo halos console | version | upgrade | switch | rollback | reboot | npu | power | history | ...
 
   version   which halOS release runs, its channel, what boots next and the rollback image
             (--json for scripts). upgrade, switch <channel>, rollback [--to <release>] and
-            npu on|off stage another image for the next boot; power sets the firmware's power
-            profile; history lists every change. sudo halos version --help says more.
+            npu on|off stage another image for the next boot; reboot restarts into it; power
+            sets the firmware's power profile; history lists every change. sudo halos version
+            --help says more.
   status    Halogen: its services, the Flash checkpoint served, the model id (--json). Also
             start, stop, restart, logs, fetch-logs, doctor, config, options, selftest, api-key
             and hf-token. sudo halos status --help says more.
   setup     first-boot setup: disk unlock, Hugging Face token, models and settings, HTTPS.
-            The machine's other settings: https, ssh-unlock, tang-unlock, ssh-passwords,
-            fail2ban, ups. Halogen's: settings, flash, model, records, cache, web-search,
-            bench. docs/CLI.md lists every command and option.
+            The machine's other settings: hostname, timezone, network, disk-passphrase,
+            https, ssh-unlock, tang-unlock, ssh-passwords, fail2ban, ups. Halogen's: settings, flash, model, records, cache, web-search,
+            bench, and pulls (the background downloads). docs/CLI.md lists every command and option.
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal, the selftest, history
@@ -42,9 +43,9 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
   mcp       a read-only MCP server on standard input and output (JSON-RPC), for coding agents:
             ssh -T <admin>@<machine> sudo halos mcp
   do        one of halosd's actions, as the console's Settings screen sends them, from a shell
-            on the machine: sudo halos do list | <action> [<arg>...] [--yes]. Laptops:
-            sudo halos do client-invite <name> admin|read (a one-time code), clients,
-            client-remove <name>, remote on|off, lockdown on|off.
+            on the machine: sudo halos do list | <action> [<arg>...] [--yes], for example
+            clients, client-remove <name>, remote on|off, lockdown on|off. To invite a
+            laptop: sudo halos accounts invite <account> <device>.
   accounts  the accounts: sudo halos accounts [list] | add <name> admin|read | password <name> |
             read-only <name> | remove <name> | invite <account> <device> | devices. Admins sign
             in with a password; a read-only account's devices (a laptop, Grafana) only read.
@@ -133,6 +134,12 @@ func main() {
 	kiosk := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--kiosk"
 	// halos settings opens the console on its Settings screen.
 	onSettings := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--settings"
+	known := map[string]bool{"console": true, "collect": true, "collect-engine": true, "daemon": true, "-h": true, "--help": true, "help": true,
+		"do": true, "api": true, "mcp": true, "remote": true, "accounts": true, "recovery": true} // these with the wrong arguments: the usage
+	if len(os.Args) >= 2 && !known[os.Args[1]] {
+		fmt.Fprintf(os.Stderr, "halos: unknown command %s (halos help lists every command)\n", termSafe(cut(os.Args[1], 60)))
+		os.Exit(2)
+	}
 	if len(os.Args) != 2 && !kiosk && !onSettings {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -160,6 +167,10 @@ func main() {
 	defer stop()
 	m := newModel(ctx, defaultConfig())
 	m.kiosk = kiosk
+	if kiosk {
+		m.failsPath = failsFile
+		m.loadFails()
+	}
 	if onSettings {
 		m.screen = screenSettings
 	}

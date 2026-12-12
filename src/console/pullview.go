@@ -114,16 +114,6 @@ func (h *hsState) pullFor(kind, target string) *pullStatus {
 	return best
 }
 
-func (h *hsState) pullsRunning() int {
-	n := 0
-	for _, p := range h.pulls {
-		if !p.ended() {
-			n++
-		}
-	}
-	return n
-}
-
 // pullState is how a job is shown in a list: running with its size so far, or how it ended.
 func pullState(p pullStatus) string {
 	switch p.State {

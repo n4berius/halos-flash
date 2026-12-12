@@ -62,7 +62,7 @@ _halos() {
   else cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; words=("${COMP_WORDS[@]}"); cword=$COMP_CWORD; fi
   local models=/srv/models names=/run/halos/model-names catalog=/usr/share/halogen/flash-catalog
   if [ "$cword" -eq 1 ]; then
-    _halos_offer "console api mcp do remote accounts recovery disk-passphrase version upgrade switch rollback npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash pulls"
+    _halos_offer "console api mcp do remote accounts recovery disk-passphrase version upgrade switch rollback reboot npu power history setup ssh-unlock tang-unlock ssh-passwords fail2ban https ups hostname timezone network status start stop restart logs fetch-logs doctor selftest bench config options settings api-key hf-token records cache web-search model flash pulls"
     return
   fi
   [ "$prev" != --to ] || return 0   # a release such as 0.20.7-1-stable: nothing to offer
@@ -74,16 +74,22 @@ _halos() {
   # After an option that takes a value, there is nothing to offer.
   case "${words[cword-1]}" in --revision|--as|--file|--days|--gib|--session|--unit|--threads) return ;; esac
   case "${words[1]}" in
-    console) [ "$cword" -eq 2 ] && _halos_offer "--kiosk" ;;
-    api) [ "$cword" -eq 2 ] && _halos_offer "status engine settings history logs selftest" ;;
-    recovery) [ "$cword" -eq 2 ] && _halos_offer "status password off next-boot" ;;
+    console) [ "$cword" -eq 2 ] && _halos_offer "--kiosk --settings" ;;
+    api)
+      case "$cword:${words[2]}" in
+        2:*) _halos_offer "status engine settings history logs selftest" ;;
+        3:history) _halos_offer "1h 6h 24h 7d 30d" ;;
+        3:logs) _halos_offer "halogen front-door warnings everything" ;;
+      esac ;;
+    recovery) [ "$cword" -eq 2 ] && _halos_offer "status password off next-boot clear" ;;
     disk-passphrase) [ "$cword" -eq 2 ] && _halos_offer "status set" ;;
     accounts) [ "$cword" -eq 2 ] && _halos_offer "list add password read-only remove invite devices" ;;
     remote) [ "$cword" -eq 2 ] && _halos_offer "enroll machines" ;;
-    do) [ "$cword" -eq 2 ] && _halos_offer "list" ;;
+    # halosd's actions (TestCompletionDoActions keeps the list in step with daemon.go).
+    do) [ "$cword" -eq 2 ] && _halos_offer "list account-add account-remove account-role accounts api-key cache client-invite client-remove clients device-invite engine fail2ban flash-use halogen-restart history hostname https lockdown logs network-dhcp network-static npu power pull pull-stop pulls reboot records remote rollback selftest set settings settings-save setup-done status switch timezone unset upgrade web-search" ;;
     upgrade) mapfile -t COMPREPLY < <(compgen -W "--check --reboot --yes" -- "$cur") ;;
     switch)
-      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "alpha release edge kernel-next linux-next" -- "$cur")
+      if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "alpha stable edge kernel-next" -- "$cur")
       else mapfile -t COMPREPLY < <(compgen -W "--reboot --yes" -- "$cur"); fi ;;
     npu)
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")
@@ -108,6 +114,7 @@ _halos() {
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "dhcp static --device" -- "$cur")
       else mapfile -t COMPREPLY < <(compgen -W "--device --yes" -- "$cur"); fi ;;
     rollback) mapfile -t COMPREPLY < <(compgen -W "--to --reboot --yes" -- "$cur") ;;
+    reboot) mapfile -t COMPREPLY < <(compgen -W "--yes" -- "$cur") ;;
     setup) mapfile -t COMPREPLY < <(compgen -W "--skip" -- "$cur") ;;
     ssh-passwords)
       if [ "$cword" -eq 2 ]; then mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur")

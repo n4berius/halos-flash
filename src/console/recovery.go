@@ -406,7 +406,7 @@ func editEnvblk(dir, value string) error {
 
 // --- halos recovery --------------------------------------------------------------------------
 
-const recoveryUsage = `usage: sudo halos recovery [status | password | off | next-boot]
+const recoveryUsage = `usage: sudo halos recovery [status | password | off | next-boot | clear]
 
   status     whether the recovery boot is set up (the default)
   password   set the boot menu password and the recovery entry (asks twice). GRUB asks for
@@ -414,6 +414,7 @@ const recoveryUsage = `usage: sudo halos recovery [status | password | off | nex
              boot entry or opens GRUB's command line. A normal boot never asks.
   off        remove both (refused while lockdown is on)
   next-boot  make the next boot a recovery boot, from here (to try it)
+  clear      undo next-boot: the next boot is a normal one
 `
 
 func recoveryMain(c Config, args []string, in io.Reader, out, errOut io.Writer) int {

@@ -78,28 +78,28 @@ func TestAdmins(t *testing.T) {
 	c := daemonConfig(t)
 	d := fakeAccounts(t, &c, "root")
 	ctx := context.Background()
-	if a, err := admins(ctx, c); err != nil || len(a) != 0 || !needsSetup(ctx, c) {
+	if a, err := admins(ctx, c); err != nil || len(a) != 0 || !need(ctx, c) {
 		t.Fatalf("root only: %v %v", a, err)
 	}
 	// Without the installer's marker (an upgrade, or the admins removed later) no setup.
 	os.Rename(c.VarLib+"/first-admin", c.VarLib+"/x")
-	if needsSetup(ctx, c) {
+	if need(ctx, c) {
 		t.Fatal("setup without the marker")
 	}
 	os.Symlink(c.VarLib+"/x", c.VarLib+"/first-admin")
-	if needsSetup(ctx, c) {
+	if need(ctx, c) {
 		t.Fatal("setup with a link as the marker")
 	}
 	os.Remove(c.VarLib + "/first-admin")
 	os.Rename(c.VarLib+"/x", c.VarLib+"/first-admin")
 	// An account whose own group is wheel counts too.
 	write(t, d+"/passwd", "root:x:0:0::/root:/bin/bash\nops:x:1001:10::/var/home/ops:/bin/bash\n")
-	if a, _ := admins(ctx, c); len(a) != 1 || a[0] != "ops" || needsSetup(ctx, c) {
+	if a, _ := admins(ctx, c); len(a) != 1 || a[0] != "ops" || need(ctx, c) {
 		t.Fatalf("primary group: %v", a)
 	}
 	// An error reads as "an admin may exist".
 	c.Getent = "/nonexistent"
-	if needsSetup(ctx, c) {
+	if need(ctx, c) {
 		t.Fatal("setup offered when the accounts couldn't be read")
 	}
 }
@@ -280,7 +280,7 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatal("q quit")
 	}
 	m.key("backspace")
-	typ("ann")
+	typ("Ann") // kept in lower case
 	m.key("enter")
 	typ("pass word 1")
 	m.key("enter")
@@ -351,7 +351,17 @@ func TestSetupFlow(t *testing.T) {
 	if m.setup.step != stepZone || !strings.Contains(log.String(), "hostname freyja") {
 		t.Fatalf("host name: step %d %q %q", m.setup.step, m.setup.err, log.String())
 	}
-	run(m, m.key("enter")) // the time zone unchanged: kept, nothing sent
+	if out := ansi.Strip(m.render()); strings.Contains(out, "Tab changes field") {
+		t.Errorf("a one-field step mentions Tab:\n%s", out)
+	}
+	zones := t.TempDir()
+	write(t, filepath.Join(zones, "UTC"), "TZif")
+	old := zoneRoot
+	zoneRoot = zones
+	defer func() { zoneRoot = old }()
+	m.key("ctrl+u")
+	typ("utc")
+	run(m, m.key("enter")) // the time zone unchanged (utc is UTC): kept, nothing sent
 	if m.setup.step != stepNet || strings.Contains(log.String(), "timezone") {
 		t.Fatalf("time zone: %d %q", m.setup.step, log.String())
 	}
@@ -444,4 +454,9 @@ func TestIgnoredValueHidesSecrets(t *testing.T) {
 	if ignoredValue("HALOGEN_API_KEY", "", false) != "" {
 		t.Error("an empty value should stay empty")
 	}
+}
+
+func need(ctx context.Context, c Config) bool {
+	n, _ := setupStage(ctx, c)
+	return n
 }

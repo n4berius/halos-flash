@@ -129,6 +129,8 @@ if "$ctl" ssh-unlock on --yes < /dev/null > "$work/out" 2>&1; then echo "turned 
 has 'name the keys' "$work/out"
 if FAKE_FSTYPE=xfs "$ctl" ssh-unlock on --codeberg alice --yes > "$work/out" 2>&1; then echo "turned on without encryption" >&2; exit 1; fi
 has "isn't encrypted" "$work/out"
+if HALOS_DISKPASS_STATE=needed "$ctl" ssh-unlock on --codeberg alice --yes > "$work/out" 2>&1; then echo "turned on without a passphrase" >&2; exit 1; fi
+has 'no passphrase yet.*disk-passphrase set' "$work/out"
 if "$ctl" ssh-unlock off --github alice --yes > "$work/out" 2>&1; then echo "took keys for off" >&2; exit 1; fi
 if "$ctl" ssh-unlock on --key 'not a key' --yes > "$work/out" 2>&1; then echo "took a bad --key" >&2; exit 1; fi
 [ "$("$h" status --short)" = off ]

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -77,6 +78,10 @@ type action struct {
 var (
 	onOffArgs  = []string{"on", "off"}
 	selftestMu sync.Mutex
+	// The last selftest halosd ran, kept selftestKeep (under selftestMu).
+	selftestLast map[string]any
+	selftestAt   time.Time
+	selftestKeep = 10 * time.Minute
 )
 
 // halosArgv builds a halos command line. Only commands that ask get --yes: power and fail2ban
@@ -84,7 +89,7 @@ var (
 func halosArgv(c Config, a ...string) []string {
 	argv := append([]string{c.Halos}, a...)
 	switch a[0] {
-	case "switch", "npu", "upgrade", "https", "network":
+	case "switch", "npu", "upgrade", "rollback", "reboot", "https", "network":
 		argv = append(argv, "--yes")
 	}
 	return argv
@@ -146,10 +151,16 @@ func actions() map[string]action {
 			func(c Config, v string) []string { return halosArgv(c, "fail2ban", v) }),
 		"https": simple("HTTPS off or with a self-signed authority; your own certificate and Let's Encrypt need sudo halos https", []string{"off", "self-signed"},
 			func(c Config, v string) []string { return halosArgv(c, "https", v) }),
-		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "stable", "edge", "kernel-next", "linux-next"},
+		"switch": simple("Follow another release channel and stage its newest release (sudo halos switch); it boots at the next restart", []string{"alpha", "stable", "edge", "kernel-next"},
 			func(c Config, v string) []string { return halosArgv(c, "switch", v) }),
 		"npu": simple("Stage the NPU or no-NPU edition (sudo halos npu); it boots at the next restart", onOffArgs,
 			func(c Config, v string) []string { return halosArgv(c, "npu", v) }),
+		// Local only: a laptop's certificate must not take the machine back to an older image
+		// or restart it over and over.
+		"rollback": {about: "Boot the previous image at the next restart (sudo halos rollback); it drops a staged update", local: true,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "rollback") }},
+		"reboot": {about: "Restart the machine into what boots next (sudo halos reboot); Halogen stops for a few minutes", local: true,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "reboot") }},
 		"upgrade": {about: "Download and stage the newest release of this channel (sudo halos upgrade); it boots at the next restart",
 			argv: func(c Config, a []string) []string { return halosArgv(c, "upgrade") }},
 		"api-key": {about: "Turn the API key check on or off (sudo halos api-key); restarts a running Halogen", args: [][]string{onOffArgs}, restart: true,
@@ -240,7 +251,18 @@ func actions() map[string]action {
 					return nil, errors.New("busy: a selftest runs already; try again when it ends")
 				}
 				defer selftestMu.Unlock()
-				return apiSelftest(ctx, c), nil
+				// Through halosd (laptops, halos do) a result is reused for 10 minutes, so even a
+				// read-only device can't keep root's checks and containers running back to back.
+				if selftestLast != nil && time.Since(selftestAt) < selftestKeep {
+					v := maps.Clone(selftestLast)
+					v["cached_seconds"] = int(time.Since(selftestAt).Seconds())
+					return v, nil
+				}
+				v := apiSelftest(ctx, c)
+				if _, failed := v["error"]; ctx.Err() == nil && v["summary"] != nil && !failed { // a failed run isn't kept
+					selftestLast, selftestAt = v, time.Now()
+				}
+				return maps.Clone(v), nil
 			}},
 		"pulls": {about: "The downloads running in the background, and those of the last day (halos pulls)",
 			data: func(ctx context.Context, c Config, a []string) (any, error) {
@@ -607,7 +629,7 @@ func (d *daemon) handle(ctx context.Context, who peer, req Request) Response {
 		return d.enrollReq(who, req)
 	}
 	if who.remote && who.role == "" {
-		r.Error = "this computer isn't enrolled (or was removed): halos remote enroll <address>"
+		r.Error = notEnrolled
 		return r
 	}
 	if req.Action == "list" {
@@ -872,6 +894,8 @@ func (d *daemon) remoteRole(ctx context.Context, who peer) peer {
 	}
 	return who
 }
+
+const notEnrolled = "this computer isn't enrolled (or was removed): halos remote enroll <address>"
 
 // loop reads requests and answers them until the client goes.
 func (d *daemon) loop(ctx context.Context, conn net.Conn, who peer) {

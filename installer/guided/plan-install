@@ -87,13 +87,19 @@ ask() { # prompt [default]: the answer in REPLY
 }
 yesno() {
   while :; do
-    ask "$1 [yes/no]"
+    ask "$1 [y/n]"
     case "${REPLY,,}" in y|yes) return 0 ;; n|no) return 1 ;; esac
     say "Please answer yes or no."
   done
 }
 # The disk's passphrase: typed before any keyboard layout loads, so US ASCII with spaces.
 valid_disk_pass() { [[ "$1" =~ ^[\ -~]{8,256}$ ]]; }
+# Why a disk passphrase isn't valid, in words.
+disk_pass_why() {
+  if [ "${#1}" -lt 8 ]; then echo "it is shorter than 8 characters"
+  elif [ "${#1}" -gt 256 ]; then echo "it is longer than 256 characters"
+  else echo "it has a character outside US keyboard letters, digits, symbols and spaces (the disk asks before any other keyboard layout loads)"; fi
+}
 valid_secret() { [ "${#1}" -ge "$2" ] && [[ "$1" =~ ^[[:print:]]+$ ]]; }
 # The boot menu password (GRUB): typed at GRUB's keyboard, which reads it as US English, so
 # printable ASCII without spaces, 8 to 64 characters (as halos recovery password takes).
@@ -186,13 +192,15 @@ if [ -n "$unattended" ]; then
 elif [ "${#usable[@]}" -eq 1 ] && [ -z "${content[${usable[0]}]}" ]; then
   say "halOS will be installed on this disk:"
   describe "${usable[0]}"
-  for d in "${small[@]}"; do say "(Too small, not used:)"; describe "$d"; done
+  [ "${#small[@]}" -eq 0 ] || say "Too small, not used:"
+  for d in "${small[@]}"; do describe "$d"; done
   yesno "Erase it and install halOS?" || stop "Stopped at your request."
   disk="${usable[0]}"
 else
   say "These disks could hold halOS. Check which one, because the one you pick is erased completely:"
   for d in "${usable[@]}"; do describe "$d"; done
-  for d in "${small[@]}"; do say "(Too small, not used:)"; describe "$d"; done
+  [ "${#small[@]}" -eq 0 ] || say "Too small, not used:"
+  for d in "${small[@]}"; do describe "$d"; done
   while :; do
     ask "Type the name of the disk to ERASE and install on (for example ${usable[0]}), or press Enter to stop:"
     [ -n "$REPLY" ] || stop "Stopped at your request."
@@ -241,7 +249,7 @@ if [ -n "$oneq" ]; then
         say "The disk's passphrase: 8 or more letters, digits, spaces and US keyboard symbols."
         IFS= read -rs -p "Passphrase: " luks || stop "No more input."; echo
         IFS= read -rs -p "Again: " again || stop "No more input."; echo
-        if ! valid_disk_pass "$luks"; then say "That passphrase isn't valid."
+        if ! valid_disk_pass "$luks"; then say "That passphrase can't be used: $(disk_pass_why "$luks")."
         elif [ "$luks" != "$again" ]; then say "The two passphrases differ."
         else break; fi
       done
@@ -398,5 +406,10 @@ umask 077
     echo "%end"
   fi
 } > "$out" || stop "Could not write $out."
-say "" "Installing halOS on $disk. This takes a few minutes; the machine then $([ "$finish" = reboot ] && echo restarts || echo powers off)."
+if [ "$finish" = reboot ]; then
+  say "" "Installing halOS on $disk. This takes a few minutes; the machine then restarts." \
+      "Remove the USB drive when it restarts: the drive's first boot entry installs again."
+else
+  say "" "Installing halOS on $disk. This takes a few minutes; the machine then powers off."
+fi
 exit 0

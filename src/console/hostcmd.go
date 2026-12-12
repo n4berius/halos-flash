@@ -18,8 +18,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 var (
@@ -46,6 +44,36 @@ func validHostName(n string) bool {
 
 func validTimeZone(z string) bool {
 	return tzRe.MatchString(z) && !strings.Contains(z, "..")
+}
+
+// zoneCase gives a typed time zone the case its folder under root uses (europe/berlin is
+// Europe/Berlin), or z as it is when nothing matches.
+func zoneCase(root, z string) string {
+	if !validTimeZone(z) {
+		return z
+	}
+	dir, out := root, []string{}
+	for _, part := range strings.Split(z, "/") {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return z
+		}
+		found := ""
+		for _, e := range ents {
+			if e.Name() == part {
+				found = part
+				break
+			}
+			if found == "" && strings.EqualFold(e.Name(), part) {
+				found = e.Name()
+			}
+		}
+		if found == "" {
+			return z
+		}
+		out, dir = append(out, found), filepath.Join(dir, found)
+	}
+	return strings.Join(out, "/")
 }
 
 // --- host name --------------------------------------------------------------------------------
@@ -545,15 +573,9 @@ func (r *osRun) netStopped() {
 
 // networkLock: one network change at a time, also outside halosd, held until halos ends.
 func (r *osRun) networkLock() {
-	r.lockFolder()
-	f, err := os.OpenFile(r.lockDir+"/network.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		r.die("can't open the network lock: %v", err)
-	}
-	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+	if !r.takeLock("network") {
 		r.die("another network change is running; wait for it to end, then try again")
 	}
-	r.locks = append(r.locks, f)
 }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

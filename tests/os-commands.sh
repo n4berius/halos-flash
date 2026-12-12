@@ -54,7 +54,7 @@ host() { printf '{"spec":{"image":{"signature":"%s"}},"status":{"booted":%s,"sta
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
 printf 'HALOGEN_IMAGE=img@sha256:1\nHALOGEN_VERSION=0.19.0\nHALOGEN_VARIANT=npu\n' > "$work/release.env"
-export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner
+export PATH="$work/bin:$PATH" HALOS_POLICY="$repo/files/etc/containers/policy.json" HALOGEN_RELEASE_FILE="$work/release.env" HALOS_HISTORY="$work/history" SUDO_USER=owner HALOS_LOCK_DIR="$work/locks"
 # The release workflow sets HALOS_RELEASE for its build; halos must read only the image's file.
 export HALOS_RELEASE=v9.9.9-from-outside HALOGEN_VARIANT=from-outside
 export HALOS_ENDPOINT_HELPER="$repo/files/usr/libexec/halogen/endpoint"
@@ -68,6 +68,15 @@ hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; 
 has '^halOS 0\.19\.0, npu edition' "$work/out"; has '^Channel: +none, pinned' "$work/out"
 has '^Rollback: +ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 \(0.18.23\)' "$work/out"
 has '^Next boot: +no change staged' "$work/out"
+# Built 2026-11-05 and pinned: old, and the fix is following a channel, not an upgrade.
+has '^Old image: built [0-9]+ days ago; pinned releases get no fixes: .*sudo halos switch stable' "$work/out"
+cp "$work/status.json" "$work/status.keep"
+host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" > "$work/status.json"
+"$ctl" version > "$work/out"
+has '^Channel ended: linux-next .*sudo halos switch edge' "$work/out"; has '^Old image: .*sudo halos upgrade' "$work/out"
+host "$(dep ghcr.io/n4berius/halos-flash:linux-next 0.19.0 sha256:aaa)" "$(dep ghcr.io/n4berius/halos-flash:edge 0.19.1 sha256:bbb)" > "$work/status.json"
+"$ctl" version > "$work/out"; hasnt '^Channel ended|^Old image' "$work/out"
+mv "$work/status.keep" "$work/status.json"
 # --json: the same facts for the console; a control character in a label doesn't reach it.
 host "$(dep 'ghcr.io/n4berius/halos-flash:0.19.0-alpha.1' '0.19.0\u001b]52;c;x\u0007' sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
@@ -105,6 +114,9 @@ has '403 Forbidden' "$work/out"
 if "$ctl" rollback --to '0.19; reboot' --yes > "$work/out" 2>&1; then echo "took a bad version" >&2; exit 1; fi
 [ ! -e "$work/history" ] || { echo "history written for refused changes" >&2; exit 1; }
 HALOS_FAKE_UID=1000 "$ctl" version --help > "$work/out"; has '^usage: sudo halos version' "$work/out"
+if "$ctl" frobnicate > "$work/out" 2>&1; then echo "an unknown command passed" >&2; exit 1; fi
+has '^halos: unknown command frobnicate' "$work/out"; hasnt '^usage:' "$work/out"
+"$ctl" "do" > "$work/out" 2>&1 || true; has '^usage:' "$work/out"
 : > "$work/log"; "$ctl" version > /dev/null
 [ "$(grep -c '^bootc status' "$work/log")" = 1 ] || { echo "bootc status was read more than once" >&2; exit 1; }
 for extra in "rollback 0.19.0-alpha.1 --yes" "upgrade now --yes" "version beta"; do
@@ -125,6 +137,15 @@ host "$(dep ghcr.io/n4berius/halos-flash:alpha 0.19.0-alpha.3 sha256:aaa)" \
   "$(dep ghcr.io/n4berius/halos-flash:alpha 0.19.0-alpha.4 sha256:new4)" > "$work/status.json"
 FAKE_NO_UPDATE=1 "$ctl" upgrade < /dev/null > "$work/out" 2>&1
 has 'already staged: .*0.19.0-alpha.4.*reboot' "$work/out"; hasnt 'Already up to date' "$work/out"
+hasnt 'pinned to one release' "$work/out"
+# Pinned now, but a switch to a channel is staged: what boots next isn't pinned.
+host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" \
+  "$(dep ghcr.io/n4berius/halos-flash:alpha 0.19.0-alpha.4 sha256:new4)" > "$work/status.json"
+FAKE_NO_UPDATE=1 "$ctl" upgrade < /dev/null > "$work/out" 2>&1
+hasnt 'pinned to one release' "$work/out"
+host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" > "$work/status.json"
+FAKE_NO_UPDATE=1 "$ctl" upgrade < /dev/null > "$work/out" 2>&1
+has 'pinned to one release' "$work/out"
 cp "$work/keep2.json" "$work/status.json"
 ok "help needs no root, bootc status is read once, extra words are refused, upgrade asks first, doesn't ask when nothing is new, names a staged update, and shows a failed check"
 ok "it needs root, a confirmation, a known channel and an image that exists, and shows registry errors"
@@ -142,12 +163,10 @@ if grep -q $'\e' "$work/out" "$work/history"; then echo "an escape code from a l
 sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"
 ok "switch beta stages the beta image, records it, and waits for a reboot; a moved tag is reported"
 
-"$ctl" switch linux-next --yes > "$work/out"
-has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:linux-next$' "$work/log"
-has 'development line' "$work/out"
-"$ctl" version > "$work/out"; has '^Next boot: +ghcr.io/n4berius/halos-flash:linux-next' "$work/out"
-sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"; : > "$work/log"
-ok "switch linux-next stages the console's development line"
+if "$ctl" switch linux-next --yes > "$work/out" 2>&1; then echo "switched to the ended linux-next" >&2; exit 1; fi
+has 'merged into main.*use edge' "$work/out"
+if grep -q 'halos-flash:linux-next' "$work/log"; then echo "bootc was asked for linux-next" >&2; exit 1; fi
+ok "switch linux-next is refused: the line has ended"
 
 "$ctl" switch kernel-next --yes > "$work/out"
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:kernel-next$' "$work/log"
@@ -163,15 +182,47 @@ sed -i '$d' "$work/history"; cp "$work/base.json" "$work/status.json"
 ok "switch kernel-next stages the test-kernel image with a note, version names the channel, and npu off keeps it"
 
 sed -i 's/=npu/=no-npu/' "$work/release.env"
-"$ctl" switch release --yes --reboot > "$work/out"
+"$ctl" switch stable --yes --reboot > "$work/out"
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:stable-no-npu$' "$work/log"; has '^systemctl reboot$' "$work/log"
 : > "$work/log"
 cp "$work/base.json" "$work/status.json"
-FAKE_FETCH=activating "$ctl" switch release --yes --reboot > "$work/out"
+FAKE_FETCH=activating "$ctl" switch stable --yes --reboot > "$work/out"
 has 'Not rebooting' "$work/out"; hasnt '^systemctl reboot$' "$work/log"
 sed -i 's/=no-npu/=npu/' "$work/release.env"
 cp "$work/base.json" "$work/status.json"
 ok "release means stable, the no-NPU edition keeps its suffix, and no reboot during a download"
+
+# reboot: says what boots next, records it, and refuses (an error) during a download.
+host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" \
+  "$(dep ghcr.io/n4berius/halos-flash:alpha 0.19.1-alpha.1 sha256:bbb)" null > "$work/status.json"
+: > "$work/log"
+if FAKE_FETCH=activating "$ctl" reboot --yes > "$work/out" 2>&1; then echo "rebooted during a download" >&2; exit 1; fi
+has 'downloading models' "$work/out"; hasnt '^systemctl reboot$' "$work/log"; hasnt ' reboot ' "$work/history"
+"$ctl" reboot --yes > "$work/out"
+has '^Next boot: .*:alpha .*(update staged)' "$work/out"; has '^systemctl reboot$' "$work/log"
+has 'reboot .*-> .*update staged' "$work/history"
+if "$ctl" reboot now --yes > "$work/out" 2>&1; then echo "reboot took an extra word" >&2; exit 1; fi
+for extra in "--check" "--to 0.20.7" "--reboot"; do
+  # shellcheck disable=SC2086
+  if "$ctl" reboot $extra --yes > "$work/out" 2>&1; then echo "reboot took $extra" >&2; exit 1; fi
+  has 'takes only --yes' "$work/out"
+done
+sed -i '$d' "$work/history"
+# Not in the middle of a flash check (the GPU lock) or an HTTPS or network change: reboot and
+# --reboot both refuse while another command holds one.
+mkdir -p "$work/locks"
+flock "$work/locks/gpu.lock" sleep 30 & held=$!
+for _ in $(seq 50); do flock -n "$work/locks/gpu.lock" true || break; sleep 0.1; done
+: > "$work/log"
+st=0; HALOS_LOCK_DIR="$work/locks" "$ctl" reboot --yes > "$work/out" 2>&1 || st=$?
+[ "$st" = 75 ] || { cat "$work/out" >&2; echo "reboot with the GPU lock held: exit $st, not 75" >&2; exit 1; }
+has 'flash check' "$work/out"; hasnt '^systemctl reboot$' "$work/log"
+cp "$work/base.json" "$work/status.json"
+HALOS_LOCK_DIR="$work/locks" "$ctl" switch beta --yes --reboot > "$work/out"
+has 'Not rebooting' "$work/out"; hasnt '^systemctl reboot$' "$work/log"
+sed -i '$d' "$work/history"
+kill "$held"; wait "$held" 2>/dev/null || true
+ok "reboot names what boots next, records it, and refuses during a download or another root change"
 
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" true > "$work/status.json"
@@ -179,6 +230,12 @@ host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" null
 : > "$work/log"
 if "$ctl" rollback --yes > "$work/out" 2>&1; then echo "a second rollback undid the first" >&2; exit 1; fi
 has 'already queued' "$work/out"; hasnt '^bootc rollback$' "$work/log"
+# A staged image would boot instead of a queued rollback: upgrade and switch wait for the restart.
+for cmd in "upgrade" "switch stable"; do
+  # shellcheck disable=SC2086
+  if "$ctl" $cmd --yes > "$work/out" 2>&1; then echo "$cmd ignored a queued rollback" >&2; exit 1; fi
+  has 'rollback is queued' "$work/out"; hasnt '^bootc (upgrade|switch)' "$work/log"
+done
 host "$(dep ghcr.io/n4berius/halos-flash:0.19.0-alpha.1 0.19.0 sha256:aaa)" \
   "$(dep ghcr.io/n4berius/halos-flash:beta 0.19.0-beta.1 sha256:fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe)" \
   "$(dep ghcr.io/n4berius/halogen-flash-bootc:0.18.23-alpha.2 0.18.23 sha256:old)" > "$work/status.json"
@@ -317,7 +374,7 @@ has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:be
 has 'stay in /srv/models' "$work/out"; has 'npu-off .*:beta \(0.19.0-beta.1\) -> ghcr.io/n4berius/halos-flash:beta-no-npu' "$work/history"
 "$ctl" npu off --yes > "$work/out"; has 'Already the no-npu edition at the next boot' "$work/out"
 # A channel switch while npu off is staged keeps the no-NPU edition.
-: > "$work/log"; "$ctl" switch release --yes > /dev/null
+: > "$work/log"; "$ctl" switch release --yes > /dev/null  # the older name still works
 has '^bootc switch --enforce-container-sigpolicy ghcr.io/n4berius/halos-flash:stable-no-npu$' "$work/log"
 host "$(dep ghcr.io/n4berius/halos-flash:beta 0.19.0-beta.1 sha256:bbb)" > "$work/status.json"
 "$ctl" npu on --yes > "$work/out"; has 'Already the npu edition\.' "$work/out"

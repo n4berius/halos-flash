@@ -154,6 +154,9 @@ if "$ctl" tang-unlock on http://10.0.0.5:7500 --yes > "$work/out" 2>&1; then ech
 has 'give each server.s key with --thp' "$work/out"; [ ! -s "$work/bindings" ]
 if "$ctl" tang-unlock on http://10.0.0.5:7500 --thp otherkey0123456789abcdefXYZ --yes > "$work/out" 2>&1; then echo "a wrong key was trusted" >&2; exit 1; fi
 has "doesn't sign with the key otherkey" "$work/out"; [ ! -s "$work/bindings" ]
+# A TPM-only disk before setup's passphrase step: nothing to bind with yet.
+if HALOS_DISKPASS_STATE=needed PASSWORD=halogentest "$ctl" tang-unlock on http://10.0.0.5:7500 --thp "$K" --yes > "$work/out" 2>&1; then echo "bound without a passphrase" >&2; exit 1; fi
+has 'no passphrase yet.*disk-passphrase set' "$work/out"; [ ! -s "$work/bindings" ]
 PASSWORD=halogentest "$ctl" tang-unlock on http://10.0.0.5:7500 --thp "$K" --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 has "TPM agrees" "$work/out"; [ "$("$tang" mode)" = and ]
 has 'tang-unlock +off -> on and' "$work/history"

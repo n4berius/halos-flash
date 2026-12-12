@@ -335,11 +335,8 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 	if id, ok := set["HALOGEN_MODEL_ID"]; ok && id != "" {
 		h.ModelID, h.ModelIDSet = id, true
 	} else if h.Flash.Served != "official" {
-		// render-config's default: Halogen's family name for Peonist's, else the folder's name.
-		h.ModelID = map[string]string{"qwen3.8-27b": "halogen-qwen3.8-27b", "qwen4-35b-a3b": "halogen-qwen4-35b-a3b"}[h.Flash.Served]
-		if h.ModelID == "" {
-			h.ModelID = h.Flash.Served
-		}
+		info, _ := readHalogenFile(ctx, c, filepath.Join(c.Models, "flash", h.Flash.Served, "halos.info"))
+		h.ModelID = ownModelID(h.Flash.Served, info, readUsr(filepath.Join(c.Usr, "npu-models.list")), set["HALOGEN_NPU_MODELS"])
 	}
 	allowed := map[string]bool{}
 	if b, err := os.ReadFile(filepath.Join(c.Usr, "options.allowed")); err == nil {

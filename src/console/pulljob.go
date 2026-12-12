@@ -98,18 +98,8 @@ func (j pullJob) target() string {
 	return ""
 }
 
-// The helpers' flags that take a value (flash-checkpoint pull, model-pull), and those that don't.
+// The helpers' flags that take a value (flash-checkpoint pull, model-pull).
 var pullValueFlag = map[string]bool{"--revision": true, "--as": true, "--file": true}
-var pullBareFlag = map[string]bool{"--keep-gguf": true, "--qad": true}
-
-// command is how the job was started, for the notes halos prints.
-func (j pullJob) command() string {
-	what := "flash pull"
-	if j.Kind == "npu" {
-		what = "model pull"
-	}
-	return "sudo halos " + what + " " + strings.Join(j.Args, " ")
-}
 
 func (s pullStatus) ended() bool {
 	return s.State != "running" && s.State != "stopping" && s.State != "unknown"

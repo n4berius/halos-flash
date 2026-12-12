@@ -80,6 +80,26 @@ func (m *model) readSettings() tea.Cmd {
 	return func() tea.Msg { l, err := readSettings(ctx, cfg, o, h); return settingsMsg{l, err} }
 }
 
+// appliesHere: halosd can apply some value of this halOS row (apply.go's request), so Enter
+// changes it for real rather than only previewing it.
+func appliesHere(s Setting) bool {
+	if s.option() || !editable(s) { // options wait for S; fixed and ignored ones don't change here
+		return false
+	}
+	probes := []string{s.Value, "on", "off", "self-signed", "bundled", "dhcp", "x", "x\x00y"}
+	if s.Kind != nil {
+		for _, c := range s.Kind.Choices {
+			probes = append(probes, c.Value)
+		}
+	}
+	for _, v := range probes {
+		if _, ok := s.request(v); ok {
+			return true
+		}
+	}
+	return false
+}
+
 func editable(s Setting) bool {
 	return !strings.HasPrefix(s.Group, "Halogen: fixed") && !strings.HasPrefix(s.Group, "In halogen.env")
 }
@@ -120,6 +140,10 @@ func (m *model) openEditor(idx int) {
 	}
 	if !editable(s) {
 		m.notice = s.Name + " can't be changed here: " + s.Command
+		return
+	}
+	if s.Name == "UPS" { // its value is a description (target, boot state), and halosd has no ups action yet
+		m.notice = "UPS isn't changeable on this screen yet. An admin runs: " + s.Command
 		return
 	}
 	if s.Kind != nil && s.Kind.Kind == "choice" && len(s.Kind.Choices) == 0 {
@@ -331,6 +355,7 @@ func (m *model) settingsKey(k string) tea.Cmd {
 	case "?", "f1":
 		if len(shown) > 0 {
 			t, l := m.settingHelp(m.settings[shown[clamp(m.setSel, 0, len(shown)-1)]])
+			l = append(append(l, ""), m.settingsKeys()...) // the footer shows only some of them
 			m.hsView = &hsPicker{kind: hsHelp, title: t, lines: l}
 		}
 		return nil
@@ -461,7 +486,7 @@ func (m *model) settingsDetail(s Setting, w int) string {
 		b = append(b, sBold.Render(cut(s.Name, w)), "")
 		label("Now", s.Value)
 		label("New", shown)
-		label("Runs", "sudo halosd: "+describe(*e.ask))
+		label("Runs", "halosd: "+describe(*e.ask))
 		if ef := effect(*e.ask); ef != "" {
 			label("Then", ef)
 		}
@@ -557,7 +582,17 @@ func (m *model) settingsDetail(s Setting, w int) string {
 			label("Preview", v+" (not saved)")
 		}
 	}
-	label("Change it", s.Command)
+	switch {
+	case !editable(s):
+		label("Change it", s.Command)
+	case s.option():
+		label("Change it", "Enter here; S saves it with the other changes (or: "+s.Command+")")
+	case appliesHere(s):
+		label("Change it", "Enter here: it applies at once, after a question")
+		label("Or run", s.Command)
+	default:
+		label("Change it", "not on this screen yet; an admin runs: "+s.Command)
+	}
 	return strings.Join(b, "\n")
 }
 

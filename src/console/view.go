@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -85,15 +86,30 @@ func (m *model) titleBar() string {
 }
 
 func (m *model) footer() string {
+	if m.help != nil && m.login == nil && m.setup == nil {
+		return sDim.Render(cut(" ↑↓ scroll  any other key closes the help", m.w))
+	}
 	keys := map[int]string{
-		screenOverview: "↑↓ PgUp PgDn scroll  r refresh",
-		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh",
-		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow",
-		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history",
-		screenSettings: "↑↓ select  Enter change  ? help  S save changes  x drop changes  R restart Halogen  c set only  r reread",
+		screenOverview: "↑↓ PgUp PgDn scroll  r refresh  ? help",
+		screenEngine:   "↑↓ PgUp PgDn scroll  r refresh  ? help",
+		screenLogs:     "s/S source  ↑↓ PgUp PgDn scroll  End follow  ? help",
+		screenHealth:   "r run selftest  f problems only  ↑↓ select  t history  ? help",
+		screenSettings: "↑↓ select  Enter change  S save changes  x drop changes  R restart Halogen  c set only  r reread  ? help",
 	}[m.screen]
 	if m.screen == screenHealth && !m.stView {
-		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest"
+		keys = "←/→ span  ↑↓ PgUp PgDn scroll  r reread  t selftest  ? help"
+	}
+	if m.w < 100 { // an 80-column display: the main keys, the rest in ? help
+		keys = map[int]string{
+			screenOverview: "↑↓ scroll  r refresh  ? help",
+			screenEngine:   "↑↓ scroll  r refresh  ? help",
+			screenLogs:     "s/S source  ↑↓ scroll  End follow  ? help",
+			screenHealth:   "r run  f problems  t history  ? help",
+			screenSettings: "Enter change  S save  R restart  ? help",
+		}[m.screen]
+		if m.screen == screenHealth && !m.stView {
+			keys = "←/→ span  ↑↓ scroll  t selftest  ? help"
+		}
 	}
 	if m.screen == screenSettings && m.hsView != nil && m.edit == nil {
 		k := map[int]string{
@@ -413,12 +429,27 @@ func (m *model) osBody(w int) string {
 		ed += ", " + sWarn.Render("test kernel")
 	}
 	b = append(b, row("Release", lw, sBold.Render(clean(o.Release))+sDim.Render("  ")+ed))
+	if o.Channel != nil && *o.Channel == "linux-next" {
+		ch = sWarn.Render("linux-next (ended: sudo halos switch edge)")
+	}
 	b = append(b, row("Channel", lw, ch)+sDim.Render("  Halogen ")+clean(o.Halogen.Version))
+	if d := imageAgeDays(o.Booted, time.Now()); d >= 0 {
+		age := fmt.Sprintf("%d days ago", d)
+		if d > oldImageDays && o.Staged == nil {
+			fix := "sudo halos upgrade"
+			if o.Channel == nil {
+				fix = "pinned: sudo halos switch stable"
+			}
+			b = append(b, row("Built", lw, sWarn.Render(age+": no security fixes since; "+fix)))
+		} else {
+			b = append(b, row("Built", lw, sDim.Render(age)))
+		}
+	}
 	switch {
 	case o.RollbackQueued && o.Rollback != nil:
 		b = append(b, row("Next boot", lw, dep(o.Rollback)+sWarn.Render(" rollback queued")))
 	case o.Staged != nil:
-		b = append(b, row("Next boot", lw, dep(o.Staged)+sAccent.Render(" staged: reboot to use")))
+		b = append(b, row("Next boot", lw, dep(o.Staged)+sAccent.Render(" staged: Settings > Updates restarts")))
 	default:
 		b = append(b, row("Next boot", lw, sDim.Render("no change staged")))
 	}
@@ -433,8 +464,28 @@ func (m *model) osBody(w int) string {
 	return strings.Join(b, "\n")
 }
 
+// oldImageDays: past this, Overview, the selftest and the login screen say the image is old.
+const oldImageDays = 30
+
+// imageAgeDays is how many days ago the booted image was built (bootc's image timestamp), or -1.
+func imageAgeDays(d *Deployment, now time.Time) int {
+	if d == nil {
+		return -1
+	}
+	t, err := time.Parse(time.RFC3339, d.Built)
+	if err != nil || t.After(now) {
+		return -1
+	}
+	return int(now.Sub(t).Hours() / 24)
+}
+
 // dep names a deployment by its release, and by its channel tag when that differs.
-func dep(d *Deployment) string {
+func dep(d *Deployment) string { return depText(d, true) }
+
+// plainDep is dep without colour, for values that are not drawn as they are (Settings rows).
+func plainDep(d *Deployment) string { return depText(d, false) }
+
+func depText(d *Deployment, styled bool) string {
 	if d == nil {
 		return "–"
 	}
@@ -452,6 +503,8 @@ func dep(d *Deployment) string {
 		return orDash(tag)
 	case tag == "" || tag == v:
 		return v
+	case !styled:
+		return v + " (" + tag + ")"
 	default:
 		return v + sDim.Render(" ("+tag+")")
 	}
@@ -616,7 +669,7 @@ func (m *model) viewHealth(h int) string {
 		l := statusStyle(c.Status).Render(fmt.Sprintf(" %-4s ", c.Status)) + sBold.Render(fmt.Sprintf("%-20s", cut(c.Name, 20))) + " " +
 			cut(c.Message, max(0, m.w-29))
 		if i == m.sel {
-			l = lipgloss.NewStyle().Background(cBarBg).Width(m.w).Render(l)
+			l = selRow(m.w).Render(l)
 		}
 		lines = append(lines, l)
 	}

@@ -746,27 +746,7 @@ func (m *model) viewHS(rows int) string {
 	w := m.w
 	switch p.kind {
 	case hsHelp:
-		body := []string{}
-		for _, l := range p.lines {
-			ind := len(l) - len(strings.TrimLeft(l, " "))
-			if lipgloss.Width(l) <= w-6 { // fits: keep its spacing (the examples line up)
-				body = append(body, l)
-				continue
-			}
-			for _, x := range wrapText(l, max(10, w-6-ind)) {
-				body = append(body, strings.Repeat(" ", ind)+x)
-			}
-		}
-		room := max(1, rows-3)
-		top := clamp(p.top, 0, max(0, len(body)-room))
-		end := min(len(body), top+room)
-		shown := body[top:end]
-		more := "any key closes"
-		if len(body) > room {
-			more = "↑↓ scroll, any other key closes"
-		}
-		shown = append(shown, "", sDim.Render(more))
-		return panel("Help: "+cut(p.title, w-14), strings.Join(shown, "\n"), w, rows)
+		return helpPanel(p.title, p.lines, p.top, w, rows)
 	case hsReview:
 		var b []string
 		lines := m.changeLines()

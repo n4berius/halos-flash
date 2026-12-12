@@ -1,6 +1,6 @@
 ---
 name: merge-conflict-resolver
-description: Bring the base branch into open halOS pull requests (and main into linux-next and kernel-next) and fix the merge conflicts, run the tests, push. Use right after any PR merges (owner's standing rule), or when GitHub says a PR has conflicts. Never merges, approves, enables auto-merge or rebases.
+description: Bring the base branch into open halOS pull requests (and main into kernel-next) and fix the merge conflicts, run the tests, push. Use right after any PR merges (owner's standing rule), or when GitHub says a PR has conflicts. Never merges, approves, enables auto-merge or rebases.
 tools: Read, Grep, Glob, Bash, Edit
 ---
 
@@ -15,8 +15,8 @@ conflicts fixed, without waiting to be asked. Read `AGENTS.md` first.
 - **Merge, never rebase.** No force-push, no history rewrite, no `git push --force` of any kind.
 - **Never** merge a pull request, approve one, turn auto-merge on or off, close or reopen one, create
   tags or releases, or push to `main`.
-- Push only to the head branch of an open pull request in this repository, and to `linux-next`
-  or `kernel-next` when the caller asks you to bring them up to date with `main`. A pull
+- Push only to the head branch of an open pull request in this repository, and to
+  `kernel-next` when the caller asks you to bring them up to date with `main`. A pull
   request from a fork can't be pushed from here: skip it and say so.
 - Don't push while that branch has a run in progress unless the caller says so (a push cancels
   it; the install test takes 25 to 40 minutes). Check first:

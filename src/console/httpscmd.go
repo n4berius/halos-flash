@@ -1,4 +1,4 @@
-// halos https: HTTPS for the API (#102), ported from the old bash tool. The https helper keeps
+// halos https: HTTPS for the API, ported from the old bash tool. The https helper keeps
 // the mode and checks every value; Caddy serves it. A switch Caddy doesn't come up with is put
 // back, so the API never stays down.
 package main
@@ -353,15 +353,9 @@ func (r *osRun) confirmOr(q, undo string) {
 // httpsLock: one HTTPS change at a time, since each saves https.env and may write it back. Held
 // until halos ends.
 func (r *osRun) httpsLock() {
-	r.lockFolder()
-	f, err := os.OpenFile(r.lockDir+"/https.lock", os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		r.die("can't open the HTTPS lock: %v", err)
-	}
-	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+	if !r.takeLock("https") {
 		r.die("another HTTPS change is running; wait for it to end, then try again")
 	}
-	r.locks = append(r.locks, f) // kept open (and so locked) until halos ends
 }
 
 func (r *osRun) httpsCmd(words []string) {

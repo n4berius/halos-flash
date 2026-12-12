@@ -6,9 +6,6 @@
 # same base, so the libraries match), the pinned commits and a hash of halOS's sources. build.sh
 # refuses a folder whose inputs differ from its checkout's.
 # Usage: scripts/build-helpers.sh <dir>          build into <dir> (missing or empty)
-#       scripts/build-helpers.sh --part <name> <dir>   build one helper (--parts lists them)
-#       scripts/build-helpers.sh --merge <dir> <part dir>...   put every part together into <dir>
-#       scripts/build-helpers.sh --parts        print the helpers' names, one per line
 #       scripts/build-helpers.sh --check <dir>  exit 1 unless <dir> matches this checkout
 #       scripts/build-helpers.sh --resolve      print the base by digest and its version label
 # HALOS_BASE=<repository@sha256:...>: build on that base, as --resolve printed it, instead of
@@ -24,8 +21,6 @@ caddy/licenses/go-LICENSE caddy/toolchain.txt
 tool-eval-bench/tool_eval_bench/cli/bench.py tool-eval-bench/tool_eval_bench/_version.py
 tool-eval-bench/licenses/LICENSE tool-eval-bench/toolchain.txt console/halos console/halos-auth console/licenses/modules.txt
 console/licenses/go-LICENSE console/licenses/halogen-dashboard-LICENSE-MIT console/toolchain.txt"
-# The helpers, each a stage out-<name> of Containerfile.helpers whose files are all under <name>/.
-PARTS="caddy tool-eval-bench console"
 
 inputs() { # $1: the base image by digest, $2: its version label
   local sums
@@ -63,10 +58,9 @@ check_inputs() { # $1: dir
   fi
 }
 
-check_files() { # $1: dir, $2: only the files under this folder (a part), else every file
+check_files() { # $1: dir
   local dir="$1" f
   for f in $TREE_FILES; do
-    [ -z "${2:-}" ] || [ "${f%%/*}" = "$2" ] || continue
     if [ -L "$dir/tree/$f" ] || [ ! -f "$dir/tree/$f" ] || [ ! -s "$dir/tree/$f" ]; then
       echo "$dir/tree/$f is missing" >&2; return 1
     fi
@@ -75,51 +69,6 @@ check_files() { # $1: dir, $2: only the files under this folder (a part), else e
 
 check() { # $1: dir
   check_inputs "$1" && check_files "$1"
-}
-
-is_part() { # $1: name
-  local p
-  for p in $PARTS; do [ "$p" != "$1" ] || return 0; done
-  return 1
-}
-
-# --merge: every part from the same inputs (so the same base), each only its own folder, all there.
-merge() { # $1: dir, then the part folders
-  local dir="$1" part name seen=" " first=""
-  shift
-  [ "$#" -gt 0 ] || { echo "usage: $0 --merge <dir> <part dir>..." >&2; exit 2; }
-  mkdir -p "$dir"
-  [ -z "$(ls -A "$dir")" ] || { echo "$dir is not empty" >&2; exit 1; }
-  mkdir "$dir/tree"
-  for part in "$@"; do
-    check_inputs "$part" || exit 1
-    if [ -z "$first" ]; then first="$part"
-    elif ! cmp -s "$first/inputs" "$part/inputs"; then
-      echo "$part was built from other inputs than $first" >&2; diff "$first/inputs" "$part/inputs" >&2 || true; exit 1
-    fi
-    # Exactly one top folder, a new helper's name, holding only plain files and folders.
-    name="$(ls -A "$part/tree")"
-    is_part "$name" || { echo "$part/tree holds ${name:-nothing}, not one helper's folder" >&2; exit 1; }
-    case "$seen" in *" $name "*) echo "$name is given twice" >&2; exit 1 ;; esac
-    seen="$seen$name "
-    if [ -n "$(find "$part/tree" ! -type f ! -type d -print -quit)" ]; then
-      echo "$part/tree holds something that is neither a file nor a folder" >&2; exit 1
-    fi
-    # No setuid, setgid or sticky bits, nothing group- or world-writable, no hard links: the OS image
-    # copies these modes as they are.
-    if [ -n "$(find "$part/tree" \( -perm /7022 -o \( -type f -links +1 \) \) -print -quit)" ]; then
-      echo "$part/tree holds a file with a special or writable mode, or a hard link" >&2; exit 1
-    fi
-    check_files "$part" "$name" || exit 1
-    cp -a "$part/tree/$name" "$dir/tree/$name"
-  done
-  for name in $PARTS; do
-    case "$seen" in *" $name "*) ;; *) echo "no part for $name" >&2; exit 1 ;; esac
-  done
-  cp "$first/inputs" "$dir/inputs"
-  check "$dir"
-  echo "Merged the helpers into $dir"
-  cat "$dir/inputs"
 }
 
 # Fedora's base is a moving tag (#121): resolved once to a digest, so the helpers and every image
@@ -137,7 +86,6 @@ resolve() { # $1: what to ask for; sets base and version
   base="$BASE_REPO@$digest"
 }
 
-TARGET=helpers
 case "${1:-}" in
   --check)
     [ "$#" = 2 ] || { echo "usage: $0 --check <dir>" >&2; exit 2; }
@@ -148,22 +96,8 @@ case "${1:-}" in
     resolve "$BASE_ASK"
     echo "$base $version"
     exit ;;
-  --parts)
-    [ "$#" = 1 ] || { echo "usage: $0 --parts" >&2; exit 2; }
-    # shellcheck disable=SC2086 # one name per line
-    printf '%s\n' $PARTS
-    exit ;;
-  --merge)
-    shift
-    merge "$@"
-    exit ;;
-  --part)
-    [ "$#" = 3 ] || { echo "usage: $0 --part <name> <dir>" >&2; exit 2; }
-    is_part "$2" || { echo "unknown helper: $2 (one of: $PARTS)" >&2; exit 2; }
-    PART="$2"; TARGET="out-$2"
-    shift 2 ;;
 esac
-[ "$#" = 1 ] || { echo "usage: $0 <dir> | --part <name> <dir> | --merge <dir> <part dir>... | --parts | --check <dir> | --resolve" >&2; exit 2; }
+[ "$#" = 1 ] || { echo "usage: $0 <dir> | --check <dir> | --resolve" >&2; exit 2; }
 DIR="$1"
 mkdir -p "$DIR"
 [ -z "$(ls -A "$DIR")" ] || { echo "$DIR is not empty" >&2; exit 1; }
@@ -180,22 +114,16 @@ if [ -n "${HALOS_BASE:-}" ]; then
 else
   resolve "$BASE_ASK"
 fi
-echo "Building ${PART:-the helpers} on $FEDORA_BOOTC_IMAGE ($base, version $version)"
+echo "Building the helpers on $FEDORA_BOOTC_IMAGE ($base, version $version)"
 
-# The stages are independent, so they build side by side; --target builds only that helper's.
-podman build --pull=newer --jobs 4 -f Containerfile.helpers --target "$TARGET" \
+# The stages are independent, so they build side by side.
+podman build --pull=newer --jobs 4 -f Containerfile.helpers --target helpers \
   --build-arg "FEDORA_BOOTC_IMAGE=$base" \
   --build-arg "TOOL_EVAL_BENCH_COMMIT=$TOOL_EVAL_BENCH_COMMIT" \
   --build-arg "TOOL_EVAL_BENCH_VERSION=$TOOL_EVAL_BENCH_VERSION" \
   --output "type=local,dest=$DIR/tree" \
   .
 inputs "$base" "$version" > "$DIR/inputs"
-if [ -n "${PART:-}" ]; then
-  check_inputs "$DIR"
-  [ "$(ls -A "$DIR/tree")" = "$PART" ] || { echo "$DIR/tree holds more than $PART/" >&2; exit 1; }
-  check_files "$DIR" "$PART"
-else
-  check "$DIR"
-fi
-echo "Built ${PART:-the helpers} into $DIR"
+check "$DIR"
+echo "Built the helpers into $DIR"
 cat "$DIR/inputs"

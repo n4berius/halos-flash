@@ -1,11 +1,12 @@
 package main
 
 // ssh-unlock, tang-unlock, ssh-passwords and setup, ported from the old bash tool (oscmd.go has
-// the frame). The helpers do the work: ssh-unlock keeps the unlock keys on the EFI partition
-// (#13), tang-unlock the clevis bindings (#44). This asks the person and records each change.
+// the frame). The helpers do the work: ssh-unlock keeps the unlock keys on the EFI partition,
+// tang-unlock the clevis bindings. This asks the person and records each change.
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +21,19 @@ import (
 // unlockEnv is where these commands look; test hooks as in osHooks.
 type unlockEnv struct {
 	sshUnlock, tang, dev, keysOnly, state, configs, https, ctl string
+	diskPass                                                   string // test hook: diskPassState's answer
 }
+
+// noPassphraseYet: a TPM-only disk from the one-question installer has no passphrase until
+// first-boot setup's step adds one; tang and SSH unlock both need it.
+func (r *osRun) noPassphraseYet() bool {
+	if r.u.diskPass != "" {
+		return r.u.diskPass == "needed"
+	}
+	return diskPassState(context.Background(), defaultConfig()) == "needed"
+}
+
+const needPassphrase = "the disk has no passphrase yet (first-boot setup adds one): sudo halos disk-passphrase set, then try again"
 
 // keySource is one --github/--gitlab/--codeberg <user> or --key '<public key>'.
 type keySource struct{ site, value string }
@@ -275,6 +288,9 @@ func (r *osRun) sshUnlockCmd(words []string) {
 		if !r.encrypted() {
 			r.die("the disk isn't encrypted, so there is nothing to unlock")
 		}
+		if r.noPassphraseYet() {
+			r.die("%s", needPassphrase)
+		}
 		var keys string
 		if len(r.src) > 0 {
 			keys = r.keysFromArgs()
@@ -445,6 +461,9 @@ func (r *osRun) tangUnlockCmd(words []string) {
 		if !r.encrypted() {
 			r.die("the disk isn't encrypted, so there is nothing to unlock")
 		}
+		if r.noPassphraseYet() {
+			r.die("%s", needPassphrase)
+		}
 		mode, thps := r.tpmMode, append([]string(nil), r.thps...)
 		var urls []string
 		if arg == "renew" {
@@ -490,7 +509,7 @@ func (r *osRun) tangUnlockCmd(words []string) {
 			if s, _ := r.output(nil, false, nil, r.u.tang, "status", "--short"); s == "unknown" {
 				r.die("the disk has a clevis binding halOS can't read (made by hand?), which would stay beside the new one; see: sudo clevis luks list -d %s", r.tangDevice())
 			}
-			// The initramfs asks a tang server only for the machine's own disks (#165).
+			// The initramfs asks a tang server only for the machine's own disks.
 			tdev := r.tangDevice()
 			tran, _ := exec.Command("lsblk", "-rsno", "TRAN", tdev).Output()
 			for _, l := range strings.Split(string(tran), "\n") {
@@ -553,7 +572,7 @@ func (r *osRun) tangUnlockCmd(words []string) {
 
 // --- SSH logins with keys only ------------------------------------------------------------------
 
-// SSH logins with keys only (#94): a drop-in ahead of Fedora's own (sshd takes the first value),
+// SSH logins with keys only: a drop-in ahead of Fedora's own (sshd takes the first value),
 // checked with sshd -t before sshd reloads.
 func (r *osRun) passwordsOff() bool { _, err := os.Stat(r.u.keysOnly); return err == nil }
 
@@ -682,20 +701,16 @@ func (r *osRun) sshPasswordsCmd(words []string) {
 
 // --- first-boot setup ---------------------------------------------------------------------------
 
-func (r *osRun) asHalogen(args ...string) bool {
-	return exec.Command("runuser", append([]string{"-u", "halogen", "--"}, args...)...).Run() == nil
-}
-
 // setupCmd: first-boot setup (disk unlock, Hugging Face token, settings, HTTPS). On a new install
 // the first download waits for it (up to 30 minutes); finishing or --skip lets it start.
 func (r *osRun) setupCmd() {
 	marker := r.u.state + "/setup-pending"
-	pending := r.asHalogen("test", "-e", marker)
+	pending := r.ownerOK("test", "-e", marker)
 	releaseFetch := func() {
 		if !pending {
 			return
 		}
-		if !r.asHalogen("rm", "-f", marker) {
+		if !r.ownerOK("rm", "-f", marker) {
 			must(1) // as bash's set -e
 		}
 		r.say("The first download (about 130 GB) starts now. The login screen shows its progress;")
@@ -715,7 +730,7 @@ func (r *osRun) setupCmd() {
 
 	r.say("")
 	r.say("1. How the disk unlocks at boot")
-	// The guided installer keeps the choice made there (#13); it sets the defaults below.
+	// The guided installer keeps the choice made there; it sets the defaults below.
 	chosen, _ := r.output(nil, true, nil, r.u.sshUnlock, "choice")
 	tpmYN, tpmDef, sshYN, sshDef := "[Y/n]", "y", "[Y/n]", "y"
 	if chosen == "ssh" || chosen == "none" {
@@ -754,6 +769,8 @@ func (r *osRun) setupCmd() {
 	switch {
 	case len(crypt) == 0:
 		r.say("   The disk isn't encrypted, so there is nothing to unlock.")
+	case r.noPassphraseYet():
+		r.say("   The disk has no passphrase yet, which tang and SSH unlock need. Add one first: sudo halos disk-passphrase set")
 	case !secureBoot():
 		r.say("   Secure Boot is off, so a TPM unlock would protect nothing (the TPM checks the Secure Boot state). Turn it on in the firmware settings, then: sudo halogen-enroll-tpm")
 	case tmode == "and" || tmode == "off":
@@ -773,7 +790,7 @@ func (r *osRun) setupCmd() {
 			r.say("   Kept: you type the passphrase at each boot.")
 		}
 	}
-	if len(crypt) > 0 {
+	if len(crypt) > 0 && !r.noPassphraseYet() {
 		r.say("   Unlocking from a tang server: a small key server on your own network (on a NAS or another")
 		r.say("   machine) gives the disk its key at boot, so the disk unlocks by itself only while it can")
 		r.say("   reach that server. A disk or a machine taken away asks for the passphrase.")
@@ -841,13 +858,13 @@ func (r *osRun) setupCmd() {
 	r.say("2. Hugging Face token (optional: higher download limits, and access to gated repositories)")
 	r.say("   It stays on this machine, in /srv/configs, and is never printed.")
 	token := r.u.configs + "/hf-token"
-	if r.asHalogen("test", "-s", token) {
+	if r.ownerOK("test", "-s", token) {
 		r.say("   A token is saved. Change it with: sudo halos hf-token")
 	} else if r.ask("   Add one now? Create it at huggingface.co/settings/tokens (read access is enough). [y/N]", "n") {
 		hf := exec.Command(r.u.ctl, "hf-token")
 		hf.Stdin, hf.Stderr = r.inFile, r.err
 		r.wait(hf)
-		if r.asHalogen("test", "-s", token) {
+		if r.ownerOK("test", "-s", token) {
 			r.say("   Saved.")
 		}
 	} else {
@@ -875,7 +892,7 @@ func (r *osRun) setupCmd() {
 
 	r.say("")
 	r.say("4. HTTPS for the API")
-	// A new install defaults to yes for HTTPS (#102) until this step is answered once; upgrades
+	// A new install defaults to yes for HTTPS until this step is answered once; upgrades
 	// default to no. "New" is root's own marker, since halogen could make or remove its
 	// setup-pending one.
 	newinst := filepath.Dir(r.history) + "/new-install"

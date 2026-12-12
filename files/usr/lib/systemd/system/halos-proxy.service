@@ -25,8 +25,8 @@ Environment=HOME=/var/lib/halos-proxy XDG_DATA_HOME=/var/lib/halos-proxy XDG_CON
 # No default: if the https helper's file below is missing, validate fails and Caddy doesn't start,
 # rather than serve plain HTTP when HTTPS was asked for.
 Environment=HALOS_PROXY_CONFIG=/run/halos-https/missing
-# Optional, root's: HALOS_DASHBOARD_ALLOW=<more address ranges> lets other networks see web search's
-# page (the name is from the dashboard's time).
+# Optional, root's: HALOS_SEARCH_ALLOW=<more address ranges> lets other networks see web search's
+# page (HALOS_DASHBOARD_ALLOW, the dashboard's old name, still works).
 EnvironmentFile=-/etc/halos/proxy.env
 # Written by the https helper above, in a folder of its own that only root writes (Caddy's runtime
 # folder is Caddy's, and systemd reads this as root). Read again for each command, so the two below

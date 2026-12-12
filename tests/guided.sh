@@ -109,8 +109,9 @@ disks "$(disk nvme0n1 $TB nvme 'WD_BLACK SN850X')" "$(disk sdb $STICK usb 'Cruze
 typed yes ''
 [ "$rc" = 0 ] || { cat "$work/out" >&2; echo "guided install failed" >&2; exit 1; }
 expect "$work/out" '2TB  WD_BLACK SN850X  (empty)'
+expect "$work/out" 'Remove the USB drive when it restarts'
 if grep -q sdb "$work/out"; then echo "the USB stick was offered" >&2; exit 1; fi
-expect "$work/out" '(Too small, not used:)'
+expect "$work/out" 'Too small, not used:'
 expect "$work/out" 'This asks which disk to erase, and whether to encrypt it'
 expect "$work/out" 'Encrypt the disk? [Y/n]'
 expect "$work/out" "Its TPM unlocks the disk at each boot"
@@ -160,7 +161,7 @@ expect "$ks" '/usr/libexec/halos/save-first-admin'
 parse "{'luks': [], 'admin': []}"
 typed yes y 'short' 'short' 'long enough pass' 'other pass 123' 'long enough pass' 'long enough pass'
 [ "$rc" = 0 ] || { cat "$work/out" >&2; exit 1; }
-expect "$work/out" "That passphrase isn't valid."
+expect "$work/out" "That passphrase can't be used: it is shorter than 8 characters."
 expect "$work/out" 'The two passphrases differ.'
 if grep -q 'long enough pass' "$work/out" || grep -q 'save-tpm' "$ks"; then cat "$work/out" "$ks" >&2; echo "the passphrase was shown, or save-tpm run without a TPM" >&2; exit 1; fi
 grep -q -- "--passphrase='long enough pass'" "$ks" || { cat "$ks" >&2; echo "not encrypted with the typed passphrase" >&2; exit 1; }

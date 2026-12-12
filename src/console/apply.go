@@ -26,6 +26,18 @@ func (s Setting) request(v string) (Request, bool) {
 	switch s.Name {
 	case "Update channel":
 		return r("switch", v)
+	case "Update":
+		if v == "download" {
+			return r("upgrade")
+		}
+	case "Restart the machine":
+		if v == "restart" {
+			return r("reboot")
+		}
+	case "Undo the last update":
+		if v == "undo" {
+			return r("rollback")
+		}
 	case "Edition":
 		switch v {
 		case "npu":
@@ -122,6 +134,10 @@ func effect(req Request) string {
 		return "It downloads the NPU edition now (a few minutes) and boots it at the next restart; nothing stops before that."
 	case "switch", "upgrade":
 		return "It downloads the image now (a few minutes) and boots it at the next restart; nothing stops before that."
+	case "reboot":
+		return "The machine restarts now: Halogen stops, and requests and background downloads in progress end. It is back in a few minutes. Not while Halogen downloads its models."
+	case "rollback":
+		return "The previous image boots at the next restart, and a staged update is dropped. Nothing stops before that: restart the machine to use it."
 	case "api-key":
 		if first == "off" {
 			return "Anyone who can reach port 8731 can then use Halogen: send prompts, read the replies and fill its memory. " +
@@ -259,7 +275,12 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 	if len(tail) > 6 {
 		tail = tail[len(tail)-6:]
 	}
+	// The restart stops halosd too, often before it answers: that is how a restart looks.
+	going := msg.req.Action == "reboot" && (msg.err != nil || !msg.r.OK && strings.Contains(msg.r.Output, "Restarting now."))
 	switch {
+	case going:
+		m.notice = "Restarting: the machine is going down. It is back in a few minutes."
+		return nil
 	case msg.err != nil:
 		m.notice = "Not applied: " + cut(clean(msg.err.Error()), 200) + ". Is halosd.socket on? (sudo systemctl status halosd.socket)"
 	case !msg.r.OK:
@@ -289,6 +310,11 @@ func (m *model) applied(msg applyMsg) tea.Cmd {
 		if len(tail) > 0 {
 			m.notice += "\n" + strings.Join(tail, "\n")
 		}
+	}
+	switch msg.req.Action {
+	case "upgrade", "rollback", "switch", "npu":
+		// What boots next changed: read bootc's status again for the Updates rows and the Overview.
+		return tea.Batch(m.readAll(), m.readOS())
 	}
 	return m.readAll()
 }

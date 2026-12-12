@@ -3,7 +3,7 @@ package main
 // The OS commands, rewritten from the old bash tools: version, upgrade, switch, rollback, npu,
 // power and history (fail2ban and ups in netcmd.go).
 //
-// bootc does the work. Every switch passes --enforce-container-sigpolicy (#46), an image's
+// bootc does the work. Every switch passes --enforce-container-sigpolicy, an image's
 // edition and kernel labels must match the tag, and each change goes into /var/lib/halos/history.
 
 import (
@@ -29,8 +29,9 @@ import (
 
 const osUsage = `usage: sudo halos version [--json]
        sudo halos upgrade [--check] [--reboot] [--yes]
-       sudo halos switch alpha|release|edge|kernel-next|linux-next [--reboot] [--yes]
+       sudo halos switch alpha|stable|edge|kernel-next [--reboot] [--yes]
        sudo halos rollback [--to <release>] [--reboot] [--yes]
+       sudo halos reboot [--yes]
        sudo halos npu on|off [--reboot] [--yes]
        sudo halos power [low-power|balanced|performance]
        sudo halos history
@@ -47,11 +48,10 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos timezone [<Area/City> | list [<start>]]
        sudo halos network [dhcp | static <address>/<prefix> <gateway> [<dns>,...]] [--device <name>] [--yes]
 
-Channels: alpha and rc are test releases; release (stable) is for production; edge is every
-change to main. Each channel also gets newer releases of the more stable ones. beta (no longer
-released) still works and gets the same releases as rc.
-kernel-next is edge with a test kernel (7.4) instead of Fedora 45's; switch edge goes back.
-linux-next is the development line of the new console (sudo halos console); switch edge goes back.
+Channels: alpha is test releases; stable is for production (release, the older name, works
+too); edge is every change to main. Each channel also gets newer releases of the more stable
+ones. rc and beta (no longer released) still work and get the same releases as stable.
+kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's; switch edge goes back.
 npu off moves to the no-NPU edition (IOMMU off, faster prefill); npu on moves back. Both keep
 the channel or release, and /srv: the NPU models stay on disk.
 Changes apply at the next reboot, which stops Halogen. --reboot does it at once.
@@ -78,7 +78,7 @@ doesn't answer within 30 seconds, the old settings come back. IPv6 stays automat
 `
 
 // osCommands are the commands osMain takes (main.go hands them over).
-var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true,
+var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true, "reboot": true,
 	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true,
 	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true, "https": true,
 	"hostname": true, "timezone": true, "network": true}
@@ -165,6 +165,7 @@ func osHooks() osEnv {
 		configs:   hook("HALOGEN_CONFIGS_DIR", "/srv/configs"),
 		https:     hook("HALOS_HTTPS_HELPER", "/usr/libexec/halogen/https"),
 		ctl:       hook("HALOS_CTL", "/usr/bin/halos"),
+		diskPass:  hook("HALOS_DISKPASS_STATE", ""),
 	}
 	e.nap = time.Second
 	if v := hook("HALOS_UPS_NAP_MS", ""); v != "" { // the tests don't wait
@@ -406,6 +407,8 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		r.switchCmd(words)
 	case "rollback":
 		r.rollbackCmd()
+	case "reboot":
+		r.rebootCmd()
 	case "npu":
 		r.npuCmd(words)
 	}
@@ -596,7 +599,11 @@ func keepOnly(s, allowed string) string {
 	}, s)
 }
 
-const lowerDigits = "abcdefghijklmnopqrstuvwxyz0123456789"
+const (
+	lowerLetters = "abcdefghijklmnopqrstuvwxyz"
+	lowerDigits  = lowerLetters + "0123456789"
+	letterDigits = lowerDigits + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+)
 
 // stagedEdition is the staged image's edition label, "" when none, "error" when unreachable.
 func (r *osRun) stagedEdition() string {
@@ -854,14 +861,29 @@ func diedOf(err error, sig syscall.Signal) bool {
 	return ok && ws.Signaled() && ws.Signal() == sig
 }
 
+// rebootLocks takes root's locks for changes a reboot must not cut short (held until halos ends);
+// it names the change that holds one, or "".
+func (r *osRun) rebootLocks() string {
+	for _, l := range [][2]string{{"gpu", "a flash check or a Halogen restart"}, {"https", "an HTTPS change"}, {"network", "a network change"}} {
+		if !r.takeLock(l[0]) {
+			return l[1]
+		}
+	}
+	return ""
+}
+
 func (r *osRun) finish() {
 	if !r.reboot {
-		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo systemctl reboot")
+		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo halos reboot")
 		return
 	}
 	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
 	if strings.TrimSpace(string(out)) == "activating" {
 		r.say("Not rebooting: Halogen is downloading models (sudo halos fetch-logs). Reboot when it is done.")
+		return
+	}
+	if l := r.rebootLocks(); l != "" {
+		r.say("Not rebooting: %s is running. Reboot when it is done: sudo halos reboot", l)
 		return
 	}
 	r.say("Rebooting now.")
@@ -1034,12 +1056,24 @@ func (r *osRun) versionCmd() {
 	if ch != "" {
 		r.say("Channel:   %s", ch)
 	} else {
-		r.say("Channel:   none, pinned to this release (follow one with: sudo halos switch release)")
+		r.say("Channel:   none, pinned to this release (follow one with: sudo halos switch stable)")
 	}
 	r.say("Halogen:   %s (%s)", or(r.rel["HALOGEN_VERSION"], "unknown"), or(r.rel["HALOGEN_IMAGE"], "unknown"))
 	r.say("Image:     %s", r.field("booted", "ref"))
 	r.say("Digest:    %s", r.field("booted", "digest"))
 	r.say("Built:     %s", r.field("booted", "timestamp"))
+	if channelName(r.field(r.nextDep(), "ref")) == "linux-next" {
+		r.say("Channel ended: linux-next has merged into main and gets no more updates; sudo halos switch edge")
+	}
+	if t, err := time.Parse(time.RFC3339, r.field("booted", "timestamp")); err == nil && r.field("staged", "ref") == "" {
+		if d := int(time.Since(t).Hours() / 24); d > oldImageDays {
+			if ch == "" {
+				r.say("Old image: built %d days ago; pinned releases get no fixes: follow a channel (sudo halos switch stable)", d)
+			} else {
+				r.say("Old image: built %d days ago; security fixes arrive only with an update (sudo halos upgrade)", d)
+			}
+		}
+	}
 	if r.queued() {
 		r.say("Next boot: %s (rollback queued)", r.describe("rollback"))
 	} else {
@@ -1056,6 +1090,9 @@ func (r *osRun) versionCmd() {
 var noChangesRe = regexp.MustCompile(`(?im)^no changes in`)
 
 func (r *osRun) upgradeCmd() {
+	if r.queued() && !r.check {
+		r.die("a rollback is queued for the next boot, and a staged image would boot instead of it. Restart first (sudo halos reboot), then run this again.")
+	}
 	if !r.verified() {
 		// Once per machine: turn the signature check on with a switch to the same name, which
 		// also fetches the newest image.
@@ -1078,7 +1115,7 @@ func (r *osRun) upgradeCmd() {
 		return
 	}
 	r.needPolicy()
-	if channelName(r.field("booted", "ref")) == "" {
+	if channelName(r.field(r.nextDep(), "ref")) == "" {
 		r.say("Note: this machine is pinned to one release, so an upgrade finds nothing newer. To follow new releases: sudo halos switch <channel>")
 	}
 	found, err := exec.Command("bootc", "upgrade", "--check").CombinedOutput()
@@ -1090,7 +1127,7 @@ func (r *osRun) upgradeCmd() {
 	// "No changes in: <image>" means nothing to stage, so don't ask. Any other answer goes on.
 	if noChangesRe.Match(found) {
 		if d := r.field("staged", "digest"); d != "" && d != r.field("booted", "digest") {
-			r.say("An update is already staged: %s. Reboot to use it: sudo systemctl reboot", r.describe("staged"))
+			r.say("An update is already staged: %s. Reboot to use it: sudo halos reboot", r.describe("staged"))
 		} else {
 			r.say("Already up to date.")
 		}
@@ -1121,26 +1158,28 @@ func (r *osRun) upgradeCmd() {
 
 func (r *osRun) switchCmd(words []string) {
 	if len(words) != 1 {
-		r.die("which channel? alpha, release, edge, kernel-next or linux-next")
+		r.die("which channel? alpha, stable, edge or kernel-next")
+	}
+	if r.queued() && !r.check {
+		r.die("a rollback is queued for the next boot, and a staged image would boot instead of it. Restart first (sudo halos reboot), then run this again.")
 	}
 	var ch string
 	switch words[0] {
-	case "alpha", "beta", "rc", "edge", "kernel-next", "linux-next":
+	case "alpha", "beta", "rc", "edge", "kernel-next":
 		ch = words[0]
 	case "release", "stable", "latest":
 		ch = "stable"
+	case "linux-next":
+		r.die("linux-next has merged into main and gets no more updates: use edge")
 	default:
-		r.die("unknown channel %s: use alpha, release, edge, kernel-next or linux-next", clean(words[0]))
+		r.die("unknown channel %s: use alpha, stable, edge or kernel-next", clean(words[0]))
 	}
 	// Machines that followed beta or rc keep working: stable releases move both tags too.
 	if ch == "beta" || ch == "rc" {
-		r.say("Note: %s releases are no longer made; %s gets the same releases as release (stable).", ch, ch)
+		r.say("Note: %s releases are no longer made; %s gets the same releases as stable.", ch, ch)
 	}
 	if ch == "kernel-next" {
-		r.say("Note: kernel-next is edge with a test kernel (Linux 7.4 release candidate) instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")
-	}
-	if ch == "linux-next" {
-		r.say("Note: linux-next is the development line of the new console (sudo halos console). To go back: sudo halos switch edge (or rollback, before any upgrade on linux-next).")
+		r.say("Note: kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")
 	}
 	// Compared with what boots next: a staged switch to another channel can be undone this way.
 	if ch == channelName(r.field(r.nextDep(), "ref")) {
@@ -1180,7 +1219,7 @@ func (r *osRun) rollbackCmd() {
 		return
 	}
 	if r.queued() {
-		r.die("a rollback is already queued. Reboot to apply it (sudo systemctl reboot), or undo it with: sudo bootc rollback")
+		r.die("a rollback is already queued. Reboot to apply it (sudo halos reboot), or undo it with: sudo bootc rollback")
 	}
 	target := r.describe("rollback")
 	if target == "" {
@@ -1198,6 +1237,41 @@ func (r *osRun) rollbackCmd() {
 	}
 	r.record("rollback", from, target)
 	r.finish()
+}
+
+// rebootCmd restarts the machine into what boots next (a staged update or a queued rollback),
+// recorded in the history; the console's Updates group runs it through halosd.
+func (r *osRun) rebootCmd() {
+	if r.check || r.to != "" || r.reboot {
+		r.die("reboot takes only --yes")
+	}
+	next := ""
+	if r.nextDep() == "staged" {
+		next = r.describe("staged") + " (update staged)"
+	}
+	if r.queued() {
+		next = r.describe("rollback") + " (rollback queued)"
+	}
+	r.say("Now:       %s", r.describe("booted"))
+	r.say("Next boot: %s", or(next, "the same image"))
+	r.say("Halogen stops until the machine is back, a few minutes. Background downloads (sudo halos pulls) end too.")
+	r.confirm("Restart the machine now?")
+	// A refusal is an error here (finish only notes it): the console shows it as one.
+	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
+	if strings.TrimSpace(string(out)) == "activating" {
+		r.die("not restarting: Halogen is downloading models (sudo halos fetch-logs). Restart when it is done.")
+	}
+	if l := r.rebootLocks(); l != "" {
+		fmt.Fprintf(r.err, "halos: not restarting: %s is running; wait for it to end, then try again.\n", l)
+		panic(osExit{75})
+	}
+	// Recorded first: once systemctl has asked, this process may be stopped at any moment.
+	r.record("reboot", r.describe("booted"), or(next, "same image"))
+	r.say("Restarting now.")
+	if err := r.run("systemctl", "reboot"); err != nil {
+		r.record("reboot", "failed", fmt.Sprint(err))
+		r.die("systemctl reboot failed: %v", err)
+	}
 }
 
 func (r *osRun) npuCmd(words []string) {
@@ -1233,6 +1307,9 @@ func (r *osRun) npuCmd(words []string) {
 	var target string
 	pin := false
 	if ch := channelName(r.field(next, "ref")); ch != "" {
+		if ch == "linux-next" {
+			ch = "edge" // linux-next merged into main; its tags no longer move.
+		}
 		target = r.repo() + ":" + ch + add
 	} else {
 		tag := r.field(next, "ref")

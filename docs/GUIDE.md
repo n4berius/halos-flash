@@ -188,13 +188,16 @@ The [command reference](CLI.md#files) lists every file that the commands write.
 
 Automatic updates are off, because a reboot stops inference and Halogen must load the models
 again. `halos` controls the OS and Halogen. OS changes apply at the next
-reboot, or immediately with `--reboot`. Each command asks before it changes something:
+reboot, or immediately with `--reboot`. Each command asks before it changes something.
+On the display, Settings > Updates does the same: update, restart the machine, and undo the
+last update. A restart and an undo work only on the machine itself, not from a laptop:
 
 ```bash
 sudo halos version            # release, edition, channel, Halogen version, staged update, rollback image
-sudo halos switch release     # follow a channel: alpha, release (stable), edge, kernel-next or linux-next
+sudo halos switch stable      # follow a channel: alpha, stable, edge or kernel-next
 sudo halos upgrade            # stage the newest release on your channel (--check only looks)
 sudo halos rollback           # back to the previous image (--to 0.20.5 for an older one)
+sudo halos reboot             # restart into the staged update or the rollback
 sudo halos history            # every change made with halos
 sudo halos npu off            # the no-NPU edition (faster prefill, IOMMU off); npu on goes back
 ```
@@ -745,8 +748,8 @@ search and to set your own preferences, which your browser keeps. The page has n
 only this machine and private networks get an answer: 10.x, 172.16-31.x, 192.168.x, link-local,
 and 100.64.0.0 to 100.127.255.255 (Tailscale, and also the shared addresses of some internet
 providers), on IPv4. If your network uses other addresses, add your ranges to
-`/etc/halos/proxy.env` as `HALOS_DASHBOARD_ALLOW=<range> <range>` (the name is from the old
-dashboard), run `sudo systemctl restart halos-proxy` and check it with
+`/etc/halos/proxy.env` as `HALOS_SEARCH_ALLOW=<range> <range>` (the old name
+`HALOS_DASHBOARD_ALLOW` also works), run `sudo systemctl restart halos-proxy` and check it with
 `sudo systemctl status halos-proxy`. A mistyped range stops Caddy, and with it the API, until you
 correct it. When web search is off, port 8730 only says that it's off. With your own SearXNG, port 8730
 passes only searches to it: open that server's page on the server itself. The front door keeps no log of

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -58,7 +59,7 @@ func TestPKI(t *testing.T) {
 	}
 	srv3, _ := os.ReadFile(filepath.Join(dir, "server.crt"))
 	ca2, _, _ := loadCA(dir)
-	if string(srv3) == string(srv2) || fingerprint(ca1) != fingerprint(ca2) {
+	if string(srv3) == string(srv2) || !bytes.Equal(ca1.Raw, ca2.Raw) {
 		t.Error("renewal: the server certificate stayed, or the authority changed")
 	}
 	c, _ := parseCertPEM(srv3)
@@ -128,14 +129,14 @@ func TestInviteEnroll(t *testing.T) {
 		t.Errorf("normCode: %q", normCode("abc0-1x8 "))
 	}
 	serial := cert.SerialNumber.Text(16)
-	if clientRole(dir, serial, "laptop", now) != "read" || clientRole(dir, serial, "other", now) != "" ||
-		clientRole(dir, "1", "laptop", now) != "" || clientRole(dir, serial, "laptop", now.AddDate(0, 0, clientDays+1)) != "" {
-		t.Error("clientRole")
+	if roleOf(dir, serial, "laptop", now) != "read" || roleOf(dir, serial, "other", now) != "" ||
+		roleOf(dir, "1", "laptop", now) != "" || roleOf(dir, serial, "laptop", now.AddDate(0, 0, clientDays+1)) != "" {
+		t.Error("clientFor")
 	}
 	if _, err := newInvite(dir, "laptop", "admin", "", now); err == nil {
 		t.Error("a second invitation for an enrolled name")
 	}
-	if err := removeClient(dir, "laptop"); err != nil || clientRole(dir, serial, "laptop", now) != "" {
+	if err := removeClient(dir, "laptop"); err != nil || roleOf(dir, serial, "laptop", now) != "" {
 		t.Errorf("remove: %v", err)
 	}
 	if err := removeClient(dir, "laptop"); err == nil {
@@ -395,7 +396,13 @@ func TestInviteScreen(t *testing.T) {
 	if !remoteOn(c) {
 		t.Error("inviting didn't turn remote access on")
 	}
-	// The code leaves the screen after two minutes.
+	// A screen change keeps the code; it leaves the screen after two minutes.
+	back := m.screen
+	m.goTo((m.screen + 1) % screens)
+	if !strings.Contains(m.notice, "Code for mac") {
+		t.Error("a screen change hid the code")
+	}
+	m.goTo(back)
 	m.expire()
 	if !strings.Contains(m.notice, "Code for mac") {
 		t.Error("the code went at once")
@@ -465,4 +472,75 @@ func TestSelftestOneAtATime(t *testing.T) {
 	if _, err := actions()["selftest"].data(context.Background(), Config{}, nil); err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Errorf("a second selftest: %v", err)
 	}
+}
+
+func TestTakeConn(t *testing.T) {
+	var rel []func()
+	for i := 0; i < perCert; i++ {
+		r, ok := takeConn("cert t1", perCert)
+		if !ok {
+			t.Fatalf("connection %d refused", i+1)
+		}
+		rel = append(rel, r)
+	}
+	if _, ok := takeConn("cert t1", perCert); ok {
+		t.Error("one connection past the cap per certificate")
+	}
+	if r, ok := takeConn("cert t2", perCert); !ok {
+		t.Error("another certificate refused")
+	} else {
+		r()
+	}
+	rel[0]()
+	r, ok := takeConn("cert t1", perCert)
+	if !ok {
+		t.Error("a released slot wasn't given back")
+	}
+	r()
+	for _, r := range rel[1:] {
+		r()
+	}
+	connMu.Lock()
+	defer connMu.Unlock()
+	if len(connCount) != 0 {
+		t.Errorf("counts left: %v", connCount)
+	}
+}
+
+func TestSelftestCached(t *testing.T) {
+	selftestMu.Lock()
+	selftestLast, selftestAt = map[string]any{"summary": "kept"}, time.Now().Add(-time.Minute)
+	selftestMu.Unlock()
+	defer func() { selftestMu.Lock(); selftestLast = nil; selftestMu.Unlock() }()
+	v, err := actions()["selftest"].data(context.Background(), Config{}, nil)
+	m, _ := v.(map[string]any)
+	if err != nil || m["summary"] != "kept" || m["cached_seconds"] != 60 {
+		t.Errorf("a selftest within 10 minutes: %v %v", v, err)
+	}
+	if _, ok := selftestLast["cached_seconds"]; ok {
+		t.Error("the kept result was changed")
+	}
+}
+
+func TestSelftestFailureNotKept(t *testing.T) {
+	selftestMu.Lock()
+	selftestLast, selftestAt = map[string]any{"error": "it broke"}, time.Now().Add(-11*time.Minute)
+	selftestMu.Unlock()
+	defer func() { selftestMu.Lock(); selftestLast = nil; selftestMu.Unlock() }()
+	// With no selftest program the run fails at once: an error and no summary, never kept.
+	v, _ := actions()["selftest"].data(context.Background(), Config{Halos: "/nonexistent/halos"}, nil)
+	if m, _ := v.(map[string]any); m["error"] == nil || m["summary"] != nil {
+		t.Fatalf("expected a failed run: %v", v)
+	}
+	selftestMu.Lock()
+	defer selftestMu.Unlock()
+	if selftestLast["error"] != "it broke" {
+		t.Errorf("a cut-short run replaced the kept result: %v", selftestLast)
+	}
+}
+
+// roleOf is clientFor's role, or "".
+func roleOf(dir, serial, name string, now time.Time) string {
+	c, _ := clientFor(dir, serial, name, now)
+	return c.Role
 }

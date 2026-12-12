@@ -66,10 +66,10 @@ See **[INSTALL.md](INSTALL.md)**. In short:
 
 1. Write the ISO to a USB drive. It installs the NPU edition.
 2. Start the machine from the USB drive.
-3. Answer the guided installer's few questions: the disk, LUKS or not, root or not, and your
-   admin account.
-4. Run `sudo halos setup`.
-5. Let the first boot download the models.
+3. Answer the installer's questions: which disk to erase, and if it encrypts it.
+4. Follow first-boot setup on the machine's display: it makes your admin account.
+5. Sign in over SSH and run `sudo halos setup` (unlock, HF token, settings, HTTPS).
+6. Let the first boot download the models.
 
 After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) with the key that
 `sudo halos api-key` prints. Live numbers are in `sudo halos console`.
