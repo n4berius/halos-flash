@@ -202,7 +202,7 @@ func (r *osRun) releaseValue(key string) string {
 
 // duOf is du -sh of one of halogen's folders, as halogen: the size, or "".
 func (r *osRun) duOf(dir string, keep func(rune) rune) string {
-	out, _ := exec.Command("timeout", "20", "runuser", "-u", "halogen", "--", "env", "-C", "/", "du", "-sh", dir).Output()
+	out, _ := ownerCmd("20", "du", "-sh", dir).Output()
 	f, _, _ := strings.Cut(string(out), "\t")
 	f, _, _ = strings.Cut(f, "\n")
 	return strings.Map(keep, f)
@@ -225,7 +225,7 @@ var (
 
 const pruneUsage = "usage: halos records prune --days <n> | --gib <g> | --session <hash> | --unit <hash> | --all [--yes]"
 
-// recordsCmd: Halogen's request records (#107) in /srv/logs/halogen. On is root's Quadlet
+// recordsCmd: Halogen's request records in /srv/logs/halogen. On is root's Quadlet
 // drop-in mounting the folder at /records; render-config then sets HALOGEN_RECORD_DIR.
 func (r *osRun) recordsCmd(words []string) {
 	args := r.splitYes(words)
@@ -388,12 +388,7 @@ func (r *osRun) cacheCmd(words []string) {
 	csize := func() string { return r.duOf(cdir, keepSize) }
 	lower := func(s string) string {
 		s, _, _ = strings.Cut(s, "\n")
-		return strings.Map(func(c rune) rune {
-			if c >= 'a' && c <= 'z' {
-				return c
-			}
-			return -1
-		}, s)
+		return keepOnly(s, lowerLetters)
 	}
 	readChoice := func() string { out, _ := r.readAsOwner(cchoice, 4096); return lower(out) }
 	cstate := "on"
@@ -569,7 +564,7 @@ func (r *osRun) startQuiet(verb string) {
 
 // asOwnerAll is asOwner with stdout and stderr together, as text.
 func (r *osRun) asOwnerAll(args ...string) (string, error) {
-	cmd := exec.Command("runuser", append([]string{"-u", "halogen", "--", "env", "-C", "/"}, args...)...)
+	cmd := ownerCmd("", args...)
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err := cmd.Run()
@@ -587,7 +582,7 @@ const webUsage = "usage: halos web-search [status | bundled | external <url> | o
 
 // webSearchCmd: Halogen's web_search tool, off by default. bundled runs SearXNG in its own
 // container; external <url> reaches your own SearXNG through a relay, since Halogen's container
-// has no way out (#120). Either way root's drop-in puts Halogen on the internal halos-search
+// has no way out. Either way root's drop-in puts Halogen on the internal halos-search
 // network, with the search at 10.89.250.2:8080. Off removes the drop-in and stops both.
 func (r *osRun) webSearchCmd(words []string) {
 	args := r.splitYes(words)
@@ -632,12 +627,7 @@ func (r *osRun) webSearchCmd(words []string) {
 	// SearXNG's health page, from this machine (the search container publishes it on 127.0.0.1).
 	answers := func(path string) bool {
 		out := boundedOut(16, "curl", "-q", "-sS", "-m", "5", "http://127.0.0.1:"+r.feat.searchPort+path+"/healthz")
-		return strings.Map(func(c rune) rune {
-			if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-				return c
-			}
-			return -1
-		}, string(out)) == "OK"
+		return keepOnly(string(out), letterDigits) == "OK"
 	}
 	waitAnswer := func(path string) bool {
 		for i := 1; i <= r.feat.searchWait; i++ {

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -70,7 +72,7 @@ func TestOSHooksUnderSudo(t *testing.T) {
 		"HALOGEN_SYS", "HALOS_PROFILE_FILE", "HALOS_PLATFORM_PROFILE", "HALOS_UPS_HELPER", "HALOS_UPS_CONF", "HALOS_UPS_NAP_MS",
 		"HALOS_SSH_UNLOCK", "HALOS_TANG_UNLOCK", "HALOGEN_DEV", "HALOS_SSHD_DROPIN", "HALOGEN_STATE_DIR", "HALOGEN_CONFIGS_DIR",
 		"HALOS_HTTPS_HELPER", "HALOS_CTL", "HALOS_HTTPS_ETC", "HALOS_ENDPOINT_HELPER", "HALOS_ACME_WAIT", "HALOS_HTTPS_NAP_MS", "HALOS_LOCK_DIR",
-		"HALOS_HOSTNAMECTL", "HALOS_TIMEDATECTL", "HALOS_NMCLI", "HALOS_HOSTNAME_FILE", "HALOS_ZONEINFO", "HALOS_PROC_NET", "HALOS_NET_WAIT_MS", "HALOS_LOCALTIME", "HALOS_RESTORECON"} {
+		"HALOS_HOSTNAMECTL", "HALOS_TIMEDATECTL", "HALOS_NMCLI", "HALOS_HOSTNAME_FILE", "HALOS_ZONEINFO", "HALOS_PROC_NET", "HALOS_NET_WAIT_MS", "HALOS_LOCALTIME", "HALOS_RESTORECON", "HALOS_DISKPASS_STATE"} {
 		t.Setenv(k, "/tmp/hook")
 	}
 	t.Setenv("HALOS_FAKE_UID", "4242")
@@ -214,5 +216,52 @@ func TestUPSTargetMarkers(t *testing.T) {
 		if got := upsTarget(p); got != want {
 			t.Errorf("%q: %q, want %q", first, got, want)
 		}
+	}
+}
+
+// halos do's completion offers list and every halosd action that halos do can send (no secret
+// ones), the API's history spans and log sources.
+func TestCompletionDoActions(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash isn't installed")
+	}
+	if os.Getenv("HALOS_TEST_NO_REPO") == "1" {
+		t.Skip("no repository here (the image build)")
+	}
+	offer := func(words ...string) map[string]bool {
+		t.Helper()
+		cmd := exec.Command("bash", append([]string{"-c", `. "$1"; shift; COMP_WORDS=("$@" ''); COMP_CWORD=$#; COMPREPLY=(); _halos; printf '%s\n' "${COMPREPLY[@]}"`,
+			"bash", "../../files/usr/share/bash-completion/completions/halos"}, words...)...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, w := range strings.Fields(string(out)) {
+			got[w] = true
+		}
+		return got
+	}
+	want := map[string]bool{"list": true}
+	for name, a := range actions() {
+		if !a.secret {
+			want[name] = true
+		}
+	}
+	if got := offer("halos", "do"); !maps.Equal(got, want) {
+		t.Errorf("halos do offers %v, want %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+	}
+	for s := range spans {
+		if !offer("halos", "api", "history")[s] {
+			t.Errorf("api history doesn't offer %s", s)
+		}
+	}
+	for _, s := range logSources {
+		if n := strings.ToLower(strings.ReplaceAll(s.Name, " ", "-")); !offer("halos", "api", "logs")[n] {
+			t.Errorf("api logs doesn't offer %s", n)
+		}
+	}
+	if !offer("halos", "console")["--settings"] {
+		t.Error("console doesn't offer --settings")
 	}
 }

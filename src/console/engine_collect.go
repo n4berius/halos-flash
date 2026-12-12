@@ -281,24 +281,23 @@ func degradedReason(h map[string]any) string {
 
 // engCollector is the whole service's state.
 type engCollector struct {
-	url, key     string
-	run, dir     string
-	client       *http.Client
-	tr           engTracker
-	snap         Snapshot
-	health       string // up or degraded, from /health
-	healthWhy    string
-	uptimeSince  *int64
-	lastOK       *int64
-	outage       bool
-	model        string
-	recent       map[string][]*float64
-	min          minute
-	day          string
-	lastRaw      time.Time
-	lastSave     time.Time
-	tick         int
-	gaugesFailed int
+	url, key    string
+	run, dir    string
+	client      *http.Client
+	tr          engTracker
+	snap        Snapshot
+	health      string // up or degraded, from /health
+	healthWhy   string
+	uptimeSince *int64
+	lastOK      *int64
+	outage      bool
+	model       string
+	recent      map[string][]*float64
+	min         minute
+	day         string
+	lastRaw     time.Time
+	lastSave    time.Time
+	tick        int
 }
 
 type engCheckpoint struct {

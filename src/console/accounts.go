@@ -111,14 +111,8 @@ func rootMarker(p string) bool {
 	return err == nil && fi.Mode().IsRegular() && ownedByMe(fi)
 }
 
-// needsSetup: the marker, and no admin yet. An error counts as "an admin may exist": the
-// display then asks for a sign-in as always, and halosd refuses first-admin.
-func needsSetup(ctx context.Context, c Config) bool {
-	need, _ := setupStage(ctx, c)
-	return need
-}
-
-// setupStage: need (first-admin, no admin) or resume (setup-resume and an admin: setup was cut
+// setupStage: need (the marker, and no admin yet; an error counts as "an admin may exist": the
+// display then asks for a sign-in as always, and halosd refuses first-admin) or resume (setup-resume and an admin: setup was cut
 // short after its first step, and goes on after a sign-in).
 func setupStage(ctx context.Context, c Config) (need, resume bool) {
 	first, again := armed(c), rootMarker(c.setupResumeMarker())
@@ -138,6 +132,22 @@ func setupDone(ctx context.Context, c Config, a []string) (string, error) {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return "", fmt.Errorf("couldn't remove %s (%v)", p, err)
 		}
+	}
+	// The first download waits for setup-pending (halogen's, up to 30 minutes): setup on the
+	// display is done, so let it start now, as sudo halos setup --skip does.
+	if c.HalogenUID >= 0 && c.Halos != "" {
+		ctx, stop := context.WithTimeout(ctx, 30*time.Second)
+		defer stop()
+		cmd := command(ctx, c.Halos, "setup", "--skip")
+		cmd.Dir, cmd.Env = "/", []string{"PATH=/usr/sbin:/usr/bin", "LANG=C.UTF-8"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			msg := strings.TrimSpace(cleanText(string(out)))
+			if len(msg) > 200 {
+				msg = msg[:200]
+			}
+			return fmt.Sprintf("First-boot setup is done. The model download starts within 30 minutes (halos setup --skip: %v %s).", err, msg), nil
+		}
+		return "First-boot setup is done. The model download starts now.", nil
 	}
 	return "First-boot setup is done.", nil
 }

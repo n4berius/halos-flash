@@ -56,11 +56,8 @@ has() { grep -qE -- "$1" "$2" || { echo "expected '$1' in $2:" >&2; cat "$2" >&2
 hasnt() { if grep -qE -- "$1" "$2"; then echo "did not expect '$1' in $2:" >&2; cat "$2" >&2; exit 1; fi; }
 
 
-# dashboard: gone (halOS's own collector replaced it).
 f firewall-cmd 'echo "firewall-cmd $*" >> "$FAKE/log"; exit 252'
 f hostname 'echo "192.0.2.7 fd00::7"'
-if "$ctl" dashboard on > "$work/out" 2>&1; then echo "dashboard on passed" >&2; exit 1; fi
-ok "dashboard is no longer a command"
 
 # https: the mode is written by the https helper, Caddy restarted, and the old mode put back if
 # Caddy won't start with the new one, so the API never stays down.

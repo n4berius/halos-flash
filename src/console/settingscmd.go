@@ -3,7 +3,7 @@ package main
 // sudo halos settings: the console's Settings screen (halos console --settings), which shows the
 // Flash checkpoint, its draft heads, the NPU models, saved settings, background downloads and
 // every other setting, and saves them together through halosd. The old curses screen
-// (settings-tui) is gone (owner's choice, December 2026): one screen for both, with downloads that
+// (settings-tui) is gone: one screen for both, with downloads that
 // never hold it.
 //
 // What stays here: --editor (halogen.env in an editor, as sudoedit does: root edits a private copy
@@ -68,8 +68,7 @@ const (
 // readOwnerPlain reads one of halogen's files as halogen: a plain file, at most limit+1 bytes,
 // within 5 seconds (halogen could swap in a FIFO after the check). ok is false when it can't.
 func (r *osRun) readOwnerPlain(file string, limit int) ([]byte, bool) {
-	cmd := exec.Command("timeout", "-k", "1", "5", "runuser", "-u", "halogen", "--", "env", "-C", "/",
-		"sh", "-c", readPlain, "sh", file, fmt.Sprint(limit+1))
+	cmd := ownerCmd("5", "sh", "-c", readPlain, "sh", file, fmt.Sprint(limit+1))
 	out, err := cmd.Output()
 	r.checkSig()
 	return out, err == nil

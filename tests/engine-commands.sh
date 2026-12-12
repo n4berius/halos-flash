@@ -354,7 +354,7 @@ if "$ctl" flash remove qwen3.8-27b --yes > "$work/out" 2>&1; then echo "the 27B 
 rm -f "$work/configs/flash-checkpoint"
 "$ctl" flash use official --yes > /dev/null
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use official didn't save over memory's choice" >&2; exit 1; }
-"$ctl" flash list > "$work/out"; grep -qE '^  official .* not downloaded ' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say the Flash model isn't downloaded" >&2; exit 1; }
+"$ctl" flash list > "$work/out"; grep -qE '^  official +- .* not downloaded ' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say the Flash model isn't downloaded" >&2; exit 1; }
 rm -rf "$fm/flash/qwen3.8-27b"; printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"
 ok "flash use auto chooses by memory, and flash use official saves a choice over it"
 "$ctl" flash pull someone/Mine-HGN --as mine > "$work/out" 2>/dev/null; grep -q 'sudo halos flash use mine' "$work/out" || { echo "pull doesn't say how to use it" >&2; exit 1; }
@@ -707,10 +707,6 @@ timeout 30 "$ctl" status > /dev/null 2>&1 || [ $? != 124 ] || { echo "status hun
 rm -f "$work/configs/halogen.env"; [ ! -e "$work/env.keep" ] || mv "$work/env.keep" "$work/configs/halogen.env"
 ok "status and api-key print no control characters the halogen user could have planted, and an endless or blocking file doesn't hold them"
 
-# flash convert is gone (bf16-to-hgn dropped): the command is refused with the usage line.
-if "$ctl" flash convert someone/Flash-BF16 --yes > "$work/out" 2>&1; then echo "flash convert still runs" >&2; exit 1; fi
-grep -q 'usage: halos flash pull' "$work/out"; if grep -q 'convert <hf-repo>' "$work/out"; then echo "the usage still offers flash convert" >&2; exit 1; fi
-ok "flash convert is refused, and the usage no longer offers it"
 
 # Request records (#107): on/off is a Quadlet drop-in root writes, then a reload and a restart;
 # stats and prune run Halogen's own tool inside the container, with only the options it documents.

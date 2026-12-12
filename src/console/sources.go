@@ -320,22 +320,6 @@ var httpc = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func getJSON(ctx context.Context, url string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := httpc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v)
-}
-
 // readEngine reads the collector's snapshot.json (another user's: plain file, at most 4 MiB).
 // Older than 15 s means the collector has stopped.
 func readEngine(c Config, now time.Time) (engSnapshot, error) {
@@ -839,7 +823,9 @@ func parseJournal(line []byte) (LogLine, bool) {
 
 // pollLine: one of the collector's own polls in Halogen's access log, which the log views leave
 // out. All clients share one bridge address, so only the path and a 2xx tell them apart.
-var pollLine = regexp.MustCompile(`"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`)
+const pollPattern = `"(GET|HEAD) /(cache|metrics|health)(\?[^ "]*)? HTTP/[0-9.]+" 2[0-9][0-9]\b`
+
+var pollLine = regexp.MustCompile(pollPattern)
 
 func isPoll(l LogLine) bool {
 	return strings.HasPrefix(l.Unit, "970/") && pollLine.MatchString(l.Text)

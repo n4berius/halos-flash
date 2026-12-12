@@ -84,7 +84,7 @@ func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 		return
 	}
 	tc := tls.Server(conn, d.tlsConfig())
-	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	hctx, cancel := context.WithTimeout(ctx, handshakeTime)
 	err := tc.HandshakeContext(hctx)
 	cancel()
 	<-handshakes
@@ -94,6 +94,18 @@ func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 	who := peer{remote: true, text: "laptop at " + cut(clean(conn.RemoteAddr().String()), 60)}
 	pc := tc.ConnectionState().PeerCertificates
 	if len(pc) == 0 { // only enrolment: a few at a time, so the LAN can't tie halosd up
+		// Per address too, for these only: enrolled devices behind the same address (NAT, an
+		// SSH tunnel) are held only to their own certificate's cap.
+		ip := ""
+		if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+			ip = ta.IP.String()
+		}
+		release, ok := takeConn("addr "+ip, perAddr)
+		if !ok {
+			refuseOnce(tc, "too many connections without a certificate from this address; try again in a minute")
+			return
+		}
+		defer release()
 		select {
 		case anonSlots <- struct{}{}:
 			defer func() { <-anonSlots }()
@@ -122,6 +134,18 @@ func (d *daemon) serveRemote(ctx context.Context, conn net.Conn) {
 		}
 		who.text = "laptop " + who.client + " at " + cut(clean(conn.RemoteAddr().String()), 60)
 		who.user = "remote-" + who.client // halos history
+		// A removed or lapsed certificate goes at once, not after its first request, and one
+		// certificate (stolen, say) holds only a few connections.
+		if d.remoteRole(ctx, who).role == "" {
+			refuseOnce(tc, notEnrolled)
+			return
+		}
+		release, ok := takeConn("cert "+who.serial, perCert)
+		if !ok {
+			refuseOnce(tc, fmt.Sprintf("this device has %d connections open already; close one and try again", perCert))
+			return
+		}
+		defer release()
 	}
 	d.loop(ctx, tc, who)
 }
@@ -159,7 +183,47 @@ var (
 	enrollPause = time.Second
 	anonSlots   = make(chan struct{}, 8)  // connections without a certificate at once
 	handshakes  = make(chan struct{}, 16) // TLS handshakes at once
+
+	handshakeTime = 3 * time.Second // a LAN handshake takes milliseconds
+	connMu        sync.Mutex
+	connCount     = map[string]int{} // open connections per address and per certificate
 )
+
+// refuseOnce reads the client's one request (5 s at most), answers it with the error and
+// closes: an answer before the request was read could reach the client as a reset.
+func refuseOnce(conn net.Conn, msg string) {
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64<<10), 64<<10)
+	r := Response{Error: msg}
+	if sc.Scan() {
+		var req Request
+		if json.Unmarshal(sc.Bytes(), &req) == nil {
+			r.ID = req.ID
+		}
+	}
+	json.NewEncoder(conn).Encode(r)
+}
+
+// At most this many open connections without a certificate per address, and per certificate.
+const perAddr, perCert = 4, 4
+
+// takeConn counts one connection under key, refused at max; release gives it back.
+func takeConn(key string, max int) (release func(), ok bool) {
+	connMu.Lock()
+	defer connMu.Unlock()
+	if connCount[key] >= max {
+		return nil, false
+	}
+	connCount[key]++
+	return func() {
+		connMu.Lock()
+		defer connMu.Unlock()
+		if connCount[key]--; connCount[key] <= 0 {
+			delete(connCount, key)
+		}
+	}, true
+}
 
 // enrollReq is the enrol action: Args = invitation id, the CSR (base64 DER), the HMAC (hex).
 func (d *daemon) enrollReq(who peer, req Request) Response {

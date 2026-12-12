@@ -9,7 +9,6 @@ A Git tag starts a release. The tag must be on `main`. It must also match `HALOG
 |---|---|---|---|---|
 | Edge | None, every push to `main` | `edge` | Newest build, for tests | None |
 | Kernel next | None, every push to the `kernel-next` branch | `kernel-next` | `main` with a test kernel (a Linux 7.4 release candidate from Fedora 46) in place of the Fedora 45 kernel | None |
-| Linux next | None, every push to the `linux-next` branch | `linux-next` | Larger work (such as the console) before it goes into `main`. It can break | None |
 | Alpha | `v0.20.7-2-alpha` | `0.20.7-2-alpha`, `alpha` | Builds and installs in a VM. Not proven on hardware | Pre-release |
 | Stable | `v0.20.7-2-stable` | `0.20.7-2-stable`, `0.20.7`, `stable`, `latest` | Recommended | Release |
 
@@ -53,11 +52,12 @@ is newer than the newest alpha. A channel never moves backwards: if you run an o
 again, it moves no channel. `scripts/channels.sh` calculates this from the git tags, for the
 release and for the Monday rebuild.
 
-To pick a channel on a machine, run `sudo halos switch alpha|release|edge|kernel-next|linux-next`.
+To pick a channel on a machine, run `sudo halos switch alpha|stable|edge|kernel-next`.
 Then `sudo halos upgrade` gets the newest release of that channel.
 
-`edge`, `kernel-next` and `linux-next` each come from their own branch: `main`, `kernel-next` and
-`linux-next`. The two long-lived branches take the changes of `main` regularly (a merge). An image
+`edge` comes from `main` and `kernel-next` from the `kernel-next` branch, which takes the changes
+of `main` regularly (a merge). The `linux-next` channel ended when its branch merged into `main`
+(December 2026): machines on it change to `edge` with `sudo halos switch edge`. An image
 moves its channel only after its install test in a VM passes and its signatures are checked.
 
 The `kernel-next` branch builds `main`'s code with the kernel that `versions.env` pins (`KERNEL_NEXT_*`) in place of the Fedora 45 kernel. These are

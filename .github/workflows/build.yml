@@ -10,19 +10,18 @@ name: Build OS image
 # shutdown). Nothing is cached between runs (#122). The job names each image's digest in its
 # outputs, which no other job can change. On main, push puts each image under a pending tag no
 # machine follows, sign signs that digest once the job passed (the NPU image with the digest the
-# install test passed with), and publish moves edge (or linux-next, kernel-next) to it.
+# install test passed with), and publish moves edge (or kernel-next) to it.
 on:
   push:
-    # The long-lived branches (owner's choice, #206): linux-next, where larger work (the console)
-    # lands before main, publishes linux-next[-no-npu] with Fedora's kernel; kernel-next, main with
-    # the test kernel versions.env names, publishes kernel-next[-no-npu]. main publishes edge.
-    branches: [main, linux-next, kernel-next]
+    # main publishes edge; the long-lived kernel-next (owner's choice, #206), main with the test
+    # kernel versions.env names, publishes kernel-next[-no-npu]. linux-next merged into main (#268).
+    branches: [main, kernel-next]
   # Pull requests only into the protected branches (owner's choice, December 2026): a stacked pull
   # request into a feature branch gets no run of its own; its checks run once it targets one of
   # these. The update bots start a run on their own branch by hand (workflow_dispatch), since a
   # pull request their token opens starts none, and their pull requests need the required check.
   pull_request:
-    branches: [main, linux-next, kernel-next]
+    branches: [main, kernel-next]
   workflow_dispatch:
   # Weekly rebuild of edge, so machines that follow it (freyja) get Fedora's security fixes
   # even in weeks with no change to this repository. A scheduled run always builds and runs the
@@ -52,11 +51,11 @@ jobs:
   # registry jobs after it trust only the digests it names.
   build-and-test:
     name: build and test
-    # Where it runs: a run that publishes (main, linux-next, kernel-next, never a pull request) on
+    # Where it runs: a run that publishes (main, kernel-next, never a pull request) on
     # vars.HALOS_PUBLISH_RUNNER, GitHub's runners by default, so what gets signed is never built on
     # the machine pull request code just ran on as root (security audit of #224; owner agreed);
     # Dependabot's and forks' pull requests on GitHub's runners; every other run on vars.HALOS_RUNNER.
-    runs-on: ${{ fromJSON(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') && (vars.HALOS_PUBLISH_RUNNER || '"ubuntu-24.04"') || (github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: ${{ fromJSON(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kernel-next') && (vars.HALOS_PUBLISH_RUNNER || '"ubuntu-24.04"') || (github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '"ubuntu-24.04"' || vars.HALOS_RUNNER || '["self-hosted","linux","x64"]') }}
     # A hung step stops the job after this, not after GitHub's six hours (about twice the usual run).
     timeout-minutes: 150
     permissions:
@@ -87,7 +86,7 @@ jobs:
         if: runner.environment == 'self-hosted'
         run: scripts/ci-runner.sh start
 
-      # 1. Prepare: what changed, the line (edge, linux-next or kernel-next) and whether this run
+      # 1. Prepare: what changed, the line (edge or kernel-next) and whether this run
       # publishes.
       - name: See what changed
         id: changes
@@ -109,20 +108,19 @@ jobs:
           # workflow's own branches (kernel-next-update/*) build kernel-next too.
           branch="${GITHUB_BASE_REF:-$GITHUB_REF_NAME}"
           case "$branch" in
-            linux-next) line=linux-next ;;
             kernel-next|kernel-next-update/*) line=kernel-next ;;
             *) line=edge ;;
           esac
           # kernel-next builds only the test kernel (versions.env), the others Fedora's.
           if [ "$line" = kernel-next ]; then kernel=next; else kernel=fedora; fi
-          # Only main, linux-next and kernel-next publish (push, the weekly run, a manual run), never
+          # Only main and kernel-next publish (push, the weekly run, a manual run), never
           # a pull request. Whatever is published is install-tested first, even after a change the
           # test doesn't cover.
           publish=false
-          case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac
+          case "$GITHUB_REF" in refs/heads/main|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac
           if [ "$build" = true ] && [ "$EVENT" != pull_request ] && [ "$ours" = true ]; then publish=true; iso=true; fi
-          # The images the tag names (scripts/image-ref.sh): kernel-next's, linux-next's, else the version.
-          if [ "$kernel" = next ]; then tag=kernel-next; elif [ "$line" = linux-next ]; then tag=linux-next; else tag=; fi
+          # The images the tag names (scripts/image-ref.sh): kernel-next's, else the version.
+          if [ "$kernel" = next ]; then tag=kernel-next; else tag=; fi
           { echo "build=$build"; echo "iso=$iso"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
           { echo "BUILD=$build"; echo "ISO=$iso"; echo "PUBLISH=$publish"; echo "KERNEL_TRACK=$kernel"; echo "IMAGE_TAG=$tag"
             grep '^HALOGEN_VERSION=' versions.env; } >> "$GITHUB_ENV"
@@ -145,7 +143,7 @@ jobs:
           fi
           scripts/ci-background.sh start builder bash -c '. ./versions.env && sudo podman pull -q "$IMAGE_BUILDER"'
 
-      # 2. Check: the script suite and the Go tests of halOS's Caddy modules (#123).
+      # 2. Check: the script suite and the Go tests (Caddy modules and the console).
       - name: Run checks
         run: tests/run.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -365,12 +363,12 @@ jobs:
           fi
           bash "$f" cleanup
 
-  # main, linux-next and kernel-next only. The image goes up under a pending tag no machine follows (<channel>-pending), by the
+  # main and kernel-next only. The image goes up under a pending tag no machine follows (<channel>-pending), by the
   # digest the build and test job named; sign and publish work on that digest from here on.
   push:
     name: push (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: build-and-test
-    if: ${{ !cancelled() && needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') }}
+    if: ${{ !cancelled() && needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kernel-next') }}
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     permissions:
@@ -386,11 +384,11 @@ jobs:
     env: &registry-env
       HALOGEN_VARIANT: ${{ matrix.variant }}
       KERNEL_TRACK: ${{ matrix.kernel }}
-      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || github.ref == 'refs/heads/linux-next' && 'linux-next' || '' }}
-      # The channel it publishes: the line (edge or linux-next), and kernel-next for the test kernel.
-      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || (github.ref == 'refs/heads/linux-next' && 'linux-next' || github.ref == 'refs/heads/kernel-next' && 'kernel-next' || 'edge') }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      IMAGE_TAG: ${{ matrix.kernel == 'next' && 'kernel-next' || '' }}
+      # The channel it publishes: edge, or kernel-next for the test kernel.
+      CHANNEL: ${{ matrix.kernel == 'next' && 'kernel-next' || (github.ref == 'refs/heads/kernel-next' && 'kernel-next' || 'edge') }}${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
       # Where it waits until it is signed and tested: edge-pending, kernel-next-pending-no-npu...
-      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || (github.ref == 'refs/heads/linux-next' && 'linux-next' || github.ref == 'refs/heads/kernel-next' && 'kernel-next' || 'edge') }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
+      PENDING: ${{ matrix.kernel == 'next' && 'kernel-next' || (github.ref == 'refs/heads/kernel-next' && 'kernel-next' || 'edge') }}-pending${{ matrix.variant == 'no-npu' && '-no-npu' || '' }}
       # The digest the build job saved this image as (empty if its build failed).
       DIGEST: ${{ needs.build-and-test.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}
       # The digest the VM install test passed with (the NPU edition; the no-NPU image is checked
@@ -432,12 +430,12 @@ jobs:
           fi
           bash "$f" cleanup
 
-  # main, linux-next and kernel-next only: signs the pushed digest, keyless and with halOS's key (#46), once the checks passed,
+  # main and kernel-next only: signs the pushed digest, keyless and with halOS's key (#46), once the checks passed,
   # the digest is under its pending tag, and (the NPU edition) its install test passed with that digest.
   sign:
     name: sign (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [build-and-test, push]
-    if: ${{ !cancelled() && needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') }}
+    if: ${{ !cancelled() && needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kernel-next') }}
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     # The signing key lives in the "signing" environment, which only main and v* tags may use (#46).
@@ -484,12 +482,12 @@ jobs:
           fi
           bash "$f" cleanup
 
-  # main, linux-next and kernel-next only: edge, linux-next (or kernel-next) moves to the digest once both signatures verify, which sign
+  # main and kernel-next only: edge (or kernel-next) moves to the digest once both signatures verify, which sign
   # gave only after the build and test job passed.
   publish:
     name: publish (${{ matrix.variant }}${{ matrix.kernel == 'next' && ', kernel-next' || '' }})
     needs: [build-and-test, sign]
-    if: ${{ !cancelled() && needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') }}
+    if: ${{ !cancelled() && needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kernel-next') }}
     runs-on: ${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 15
     permissions:

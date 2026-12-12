@@ -77,7 +77,7 @@ answer y n n n n
 grep -qx 'enroll-tpm' "$work/log" || { cat "$work/out" >&2; echo "TPM not enrolled" >&2; exit 1; }
 if grep -q 'halos hf-token\|halos settings' "$work/log"; then echo "a declined step ran" >&2; exit 1; fi
 [ ! -e "$work/state/setup-pending" ] || { echo "setup didn't release the download" >&2; exit 1; }
-grep -q "runuser -u halogen -- rm -f $work/state/setup-pending" "$work/log" || { echo "the marker was removed as root" >&2; exit 1; }
+grep -q "runuser -u halogen -- env -C / rm -f $work/state/setup-pending" "$work/log" || { echo "the marker was removed as root" >&2; exit 1; }
 grep -q 'first download' "$work/out" || exit 1
 ok "setup enrolls the TPM when asked, skips declined steps, and releases the first download as halogen"
 
@@ -148,6 +148,11 @@ grep -q 'no TPM-only unlock is added' "$work/out" || { cat "$work/out" >&2; exit
 grep -q 'set up already (sudo halos tang-unlock' "$work/out" || { cat "$work/out" >&2; exit 1; }
 if grep -q enroll-tpm "$work/log"; then echo "a TPM-only unlock was offered beside TPM and tang" >&2; exit 1; fi
 rm -f "$work/tang"; : > "$work/log"
+# A TPM-only disk before its passphrase: neither tang nor SSH unlock is offered.
+touch "$work/state/setup-pending"
+HALOS_DISKPASS_STATE=needed answer n n n
+grep -q 'no passphrase yet' "$work/out" || { cat "$work/out" >&2; exit 1; }
+if grep -q 'tang-unlock bind\|ssh-unlock install' "$work/log" || grep -q 'Unlocking from a tang server\|Unlocking over SSH' "$work/out"; then cat "$work/out" >&2; echo "unlock offered without a passphrase" >&2; exit 1; fi
 # Several signing keys: the one pasted is pinned, never the first listed; "y" is not a key.
 touch "$work/state/setup-pending"
 FAKE_MULTI=1 answer n y http://10.0.0.5:7500 y n n n
