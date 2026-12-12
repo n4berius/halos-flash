@@ -162,20 +162,17 @@ rm "$work/models/custom"; echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"
 ok "a link in place of a model folder stops the fetch"
 
 # Links a download container could leave at the top of the models folder are never written or
-# moved through: the fetch's own notes replace them, and a "version folder" that is a link goes.
+# moved through: the fetch's own notes replace them, and a link under npu/ goes.
 echo secret > "$work/private"; mkdir -p "$work/keep/thing"
-# (Old names from before the stamp moved to halogen's own folder: removed, never followed.)
-ln -s "$work/private" "$work/models/.fetch-stamp"; ln -s "$work/private" "$work/models/.own-bases"
 ln -s "$work/keep" "$work/models/npu/1.2.3"
 echo 'HALOGEN_NPU_MODELS=embed,rerank' > "$work/config.env"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/private")" = secret ] || { echo "the fetch wrote through a planted link" >&2; exit 1; }
 if [ ! -d "$work/keep/thing" ] || [ -e "$work/models/npu/thing" ] || [ -L "$work/models/npu/1.2.3" ]; then echo "the fetch moved folders through a planted link" >&2; exit 1; fi
 if [ -L "$work/state/fetch-stamp" ] || [ ! -s "$work/state/fetch-stamp" ]; then echo "the stamp wasn't written" >&2; exit 1; fi
-if [ -e "$work/models/.fetch-stamp" ] || [ -L "$work/models/.fetch-stamp" ] || [ -L "$work/models/.own-bases" ]; then echo "the old stamp names in the models folder weren't removed" >&2; exit 1; fi
 grep -q 'rm -f -i -t 0 halogen-fetch-download' "$work/podman.log" || { echo "a leftover download container isn't removed first" >&2; exit 1; }
 echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"; "$work/fetch" > /dev/null
-ok "planted links at the fetch's own files and old version folders are not followed"
+ok "planted links at the fetch's own files and under npu/ are not followed"
 
 # With the official files all there, the download only adds NPU programs: the top of /models is
 # read-only to it (npu stays writable, as its own mount), and nothing is hashed.
@@ -411,18 +408,7 @@ echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"; echo 'HALOGEN_AGENT_GUARD=
   || { cat "$work/podman.log" >&2; echo "watch should fetch only the spotter (Halogen 0.20.5 loads decider-4b only for hold)" >&2; exit 1; }
 ok "the agent guard's watch mode fetches only the spotter"
 
-echo 'HALOGEN_NPU_MODELS=embed' > "$work/config.env"
 rm -rf "$work/models/npu" "$work/state/fetch-stamp"
-mkdir -p "$work/models/npu/9.9.9/embed/devices" "$work/models/npu/9.9.8/embed/devices" "$work/models/npu/9.9.8/old"
-printf hello > "$work/models/npu/9.9.9/embed/devices/d.hnpm"; printf hello > "$work/models/npu/9.9.9/embed/embed.hnpw"; printf stale > "$work/models/npu/9.9.8/embed/devices/d.hnpm"
-: > "$work/hf.log"
-"$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-[ "$(cat "$work/models/npu/embed/devices/d.hnpm")" = hello ] || { echo "the current version's copy did not win" >&2; exit 1; }
-[ -d "$work/models/npu/old" ] || { echo "a model only in an old version folder was lost" >&2; exit 1; }
-if [ -e "$work/models/npu/9.9.9" ] || [ -e "$work/models/npu/9.9.8" ]; then echo "version folders were left behind" >&2; exit 1; fi
-if grep -q org/embed "$work/hf.log"; then echo "a moved model was downloaded again" >&2; exit 1; fi
-ok "versioned NPU folders move into one folder, the current version's copy wins, and nothing is fetched again"
-
 mkdir -p "$work/models/LFM/mine"; echo '{}' > "$work/models/LFM/mine/config.json"
 echo 'HALOGEN_NPU_MODELS=embed,/models/LFM/mine:fast,/models/LFM/mine' > "$work/config.env"
 : > "$work/hf.log"

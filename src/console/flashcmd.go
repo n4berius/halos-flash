@@ -671,8 +671,7 @@ func (r *osRun) flashDrafter(name, want string) {
 	r.say("Answers stay the same; compare the speed with sudo halos bench.")
 }
 
-// flashConvertStop: what a failed GGUF pull (or an older halOS's flash convert) left in
-// flash/.convert.
+// flashConvertStop: what a failed GGUF pull left in flash/.convert.
 func (r *osRun) flashConvertStop(name string) {
 	conv := r.eng.models + "/flash/.convert"
 	if name == "" {
@@ -697,8 +696,6 @@ func (r *osRun) flashConvertStop(name string) {
 		panic(osExit{1})
 	}
 	r.namesNow()
-	// Staging folders an older halOS's converter left.
-	r.asOwner(nil, "find", r.eng.models+"/flash", "-maxdepth", "1", "-name", ".bf16-to-hgn-*", "-exec", "rm", "-rf", "--", "{}", "+")
 }
 
 func (r *osRun) flashRemove(name string) {

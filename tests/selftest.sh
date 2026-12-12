@@ -644,12 +644,11 @@ expect '^FAIL selinux-denials: 1 different'; expect 'unconfined_t'
 ok "bootc's own SELinux check is not reported, other chcon denials are"
 rm "$work/kernel.log"
 
-mkdir -p "$work/models/npu/0.18.23"
 echo 'ath11k_pci: Direct firmware load for ath11k/WCN6855 failed with error -2' > "$work/kernel.log"
 "$selftest" > "$work/out" 2>&1 || true
-expect '^WARN npu-folder:.*0\.18\.23'; expect '^WARN firmware:'; expect '^ +ath11k/WCN6855$'
-ok "leftover version folders and missing firmware are reported"
-rm -r "$work/models/npu/0.18.23" "$work/kernel.log"
+expect '^WARN firmware:'; expect '^ +ath11k/WCN6855$'
+ok "missing firmware is reported"
+rm "$work/kernel.log"
 
 printf 'HALOGEN_VARIANT=no-npu\n' > "$work/release.env"
 echo 'BOOT_IMAGE=x amdgpu.gttsize=126976 ttm.pages_limit=32505856 amd_iommu=off' > "$work/cmdline"

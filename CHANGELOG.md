@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Installs from before December 2026 are no longer migrated (owner's choice, #283): old NPU
+  version folders (`npu/0.18.x`) are no longer moved, the old download stamp in `/srv/models` no
+  longer counts, and an old `flash convert` download no longer blocks a GGUF pull of that name (the
+  pull deletes it). Reinstall such a machine, or delete those folders by hand.
 - Clean-up (#279): every "run as halogen" in `halos` goes through one helper, so all of them start
   from `/` (setup's own checks did not); one helper takes root's locks, and a reboot (`halos reboot` or
   `--reboot`) now also refuses, to try again later, while a flash check, an HTTPS or a network
