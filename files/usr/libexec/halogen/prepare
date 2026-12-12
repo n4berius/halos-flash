@@ -34,7 +34,7 @@ fi
 # Only a new install (no halogen.env yet) gets the first-boot setup marker: the first download waits
 # for setup, up to 30 minutes.
 if ! as_halogen test -e "$configs/halogen.env" && ! as_halogen test -L "$configs/halogen.env" &&
-   ! as_halogen test -e "$state/fetch-stamp" && ! as_halogen test -e "$models/.fetch-stamp"; then
+   ! as_halogen test -e "$state/fetch-stamp"; then
   as_halogen touch "$state/setup-pending"
   # Root's own new-install note, which halogen can't make or remove: setup's HTTPS step defaults to
   # yes until answered once (#102).

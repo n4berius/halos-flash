@@ -39,8 +39,8 @@ fi
 if [ "${state:-}" = ready ]; then :
 elif as_halogen test -e "$halogen_state/setup-pending"; then state="waiting for setup: sudo halos setup"
 elif [ "$fetch" = activating ]; then
-  # As halogen: root never looks inside halogen's folders. The stamp in /srv/models is from before #135.
-  if as_halogen test -f "$halogen_state/fetch-stamp" || as_halogen test -f "$models/.fetch-stamp"; then state="checking models"
+  # As halogen: root never looks inside halogen's folders.
+  if as_halogen test -f "$halogen_state/fetch-stamp"; then state="checking models"
   else
     # Your own Flash checkpoints don't count; the official files' folder under flash does.
     have="$(as_halogen du -s --block-size=1G --exclude="$models/flash" --exclude="$models/.prompt-cache" "$models" 2>/dev/null | cut -f1)"

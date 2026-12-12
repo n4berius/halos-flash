@@ -567,9 +567,6 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
 
   work="$convert_dir/$name"; src="$work/gguf"; hd="$work/head"; out="$work/out/$name"
   if [ -e "$convert_dir" ] && ! plain_dir "$convert_dir"; then die "$convert_dir isn't a plain folder under $models (a link stands in its path)."; fi
-  if [ -e "$work/convert.info" ]; then
-    die "Full-precision weights an older halOS downloaded to convert are stored under the name $name. Pick another name with --as, or delete them: sudo halos flash convert-stop $name"
-  fi
   # Shards left by a pull of another repository, commit or build go first; the same build's are kept,
   # so a failed pull resumes.
   if [ -e "$work" ] && { [ "$(info_get "$work/gguf.info" repo)" != "$repo" ] || [ "$(info_get "$work/gguf.info" commit)" != "$commit" ] \

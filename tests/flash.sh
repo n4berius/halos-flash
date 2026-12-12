@@ -302,11 +302,7 @@ if FAKE_CORRUPT=UD-IQ4_XS/Flash-UD-IQ4_XS-00002-of-00002.gguf pull someone/Flash
 grep -q 'does not match' "$work/out" || fail "the hash mismatch wasn't said"
 if FAKE_FREE=1000 pull someone/Flash-GGUF --as g7; then fail "a GGUF pull without room was accepted"; fi
 grep -q 'free' "$work/out" || fail "no space message"
-# Full-precision weights an older halOS's flash convert left and a GGUF pull's never share a name.
-mkdir -p "$work/models/flash/.convert/g8"; echo repo=x > "$work/models/flash/.convert/g8/convert.info"
-if pull someone/Flash-GGUF --as g8; then fail "a GGUF pull went over an old flash convert's download"; fi
-grep -q 'convert-stop g8' "$work/out" || fail "the clash wasn't explained"
-ok "a GGUF pull removes planted links, checks hashes and space, and keeps clear of an old flash convert's download"
+ok "a GGUF pull removes planted links, checks hashes and space"
 
 # A shard tampered with at its right size is deleted when its hash fails, so the next pull fetches
 # it again; a folder the download container made unwritable is opened up, not left stuck.
