@@ -1378,6 +1378,9 @@ For the 35B-A3B:
 - Since Halogen 0.23.0 it serves 8 requests at the same time by default (before, 4). It uses
   the same memory as before. To set a different number, set `HALOGEN_KV_SLOTS` in the console's
   Settings. The other models still serve 4 by default.
+- Since Halogen 0.23.2 it drafts for up to 64 requests at the same time (before, 8). To serve
+  many sessions at the same time, set `HALOGEN_KV_SLOTS` to 16 or 32. All sessions use one
+  memory pool.
 - It reads images since Halogen 0.22.2. `flash pull 35b-a3b` downloads its vision tower
   (`qwen4-35b-a3b-vision.hgn`, 893 MB). Set `HALOGEN_VISION_TOWER=1` to turn images on, as for
   the other models ([Halogen's page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)).

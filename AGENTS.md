@@ -24,7 +24,7 @@ SELinux and trusted boot. It merged into `main` with `linux-next` (#268) and goe
 
 ## Where it stands (December 2026)
 
-- `main` pins Halogen 0.23.1 (Flash-Next, Qwen3.8-27B and Qwen4-35B-A3B checkpoints). Newest
+- `main` pins Halogen 0.23.2 (Flash-Next, Qwen3.8-27B and Qwen4-35B-A3B checkpoints). Newest
   release: `v0.22.2-2-alpha`.
 - The staged CI pipeline (#206) and releases from `main` without promotion (#207) are merged.
 - `linux-next` merged into `main` on 2026-12-11 (#268): the console (`halos`, phases 1 to 5:
