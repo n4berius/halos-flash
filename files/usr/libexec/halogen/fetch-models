@@ -192,22 +192,6 @@ if [ -d "$models/.cache" ] && [ ! -L "$models/.cache" ]; then
   fi
 fi
 
-# Before 0.19, NPU models were kept per Halogen version (npu/0.18.23/<model>). Move them into
-# the one folder, the current version's first. The fetch below checks every file against this
-# image's record and downloads only what differs, so no model is fetched again needlessly.
-for old in "$npu_dir/$HALOGEN_VERSION" "$npu_dir"/[0-9]*.[0-9]*.[0-9]*; do
-  # A link with such a name is nobody's old folder: moving "its" models would move whatever
-  # it points to into the folder the download container writes.
-  if [ -L "$old" ]; then rm -f -- "$old"; continue; fi
-  [ -d "$old" ] || continue
-  for model in "$old"/*/; do
-    if [ ! -d "$model" ] || [ -L "${model%/}" ]; then continue; fi
-    [ -e "$npu_dir/$(basename "$model")" ] || mv "$model" "$npu_dir/$(basename "$model")"
-  done
-  rm -rf "$old"
-  echo "halogen-fetch: moved NPU models from $old into $npu_dir"
-done
-
 wait_s=15
 until podman image exists "$HALOGEN_IMAGE"; do
   podman pull "$HALOGEN_IMAGE" && break
@@ -575,6 +559,4 @@ if [ "$skip_flash" = 0 ] && ! podman run --rm --pull=never --device /dev/kfd --d
 fi
 
 printf '%s\n' "$want" | write_new "$stamp.new" && mv "$stamp.new" "$stamp"
-# The copies from before they moved here: never read again.
-rm -f -- "$models/.fetch-stamp" "$models/.own-bases"
 echo "halogen-fetch: models ready"
