@@ -49,6 +49,16 @@ elif [ "$fetch" = activating ]; then
     [[ "$have" =~ ^[0-9]+$ ]] || have=0
     [[ "$have_off" =~ ^[0-9]+$ ]] || have_off=0
     have=$((have + have_off))
+    # A machine under 100 GiB that serves Qwen3.8-27B by memory skips the Flash model's 118 GB
+    # (fetch-models' skip_flash): count the 27B's folder against about 20 GiB instead.
+    mem_kb="$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1/p' "${HALOGEN_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+    if [[ "$mem_kb" =~ ^[0-9]+$ ]] && [ "$mem_kb" -lt $((100 * 1024 * 1024)) ] && [ "$have_off" -lt 50 ]; then
+      have_27="$(as_halogen du -s --block-size=1G "$models/flash/qwen3.8-27b" 2>/dev/null | cut -f1)"
+      # No folder (official chosen, or not started): the full download is what's left.
+      if [[ "$have_27" =~ ^[0-9]+$ ]]; then
+        have=$((have + have_27)); needed_gib="${HALOGEN_MODELS_NEEDED_SMALL_GIB:-20}"
+      fi
+    fi
     pct=$(( have * 100 / needed_gib )); [ "$pct" -le 99 ] || pct=99
     state="downloading models ${pct}%"
   fi
@@ -84,7 +94,7 @@ fi
 # space for models.
 version="$state_dir/version"
 if [ ! -e "$version" ] || [ -n "$(find "$version" -mmin +10 2>/dev/null)" ]; then
-  { halos version 2>/dev/null || true; } | grep -E '^(Channel|Halogen|Next boot|Rollback):|^Signatures: not' > "$version.new"
+  { halos version 2>/dev/null || true; } | grep -E '^(Channel|Halogen|Next boot|Rollback|Channel ended|Old image):|^Signatures: not' > "$version.new"
   mv -f "$version.new" "$version"
 fi
 free="$(df --output=avail --block-size=1G "$models" 2>/dev/null | tail -n 1 | tr -d ' ')"

@@ -137,8 +137,6 @@ RUN set -eu; \
     { echo "tool-eval-bench stage (Python source, nothing compiled):"; rpm -q git-core | sed 's/^/  /'; } > /toolchain.txt
 
 # Each helper's files on their own, one folder per program (the paths the OS image copies from).
-# CI builds each of these in a job of its own (scripts/build-helpers.sh --part <name>) and merges
-# them (--merge); a local build takes the "helpers" stage below, which is the same three together.
 # The compilers each stage used go with it (toolchain.txt), for the build record (#121).
 FROM scratch AS out-caddy
 COPY --from=caddy /out/caddy /caddy/caddy

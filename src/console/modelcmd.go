@@ -5,15 +5,12 @@ package main
 // as halogen.
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 )
 
 const modelUsage = `  model pull <hf-repo> [--revision <rev>] [--as <name>] [--qad] [--detach] | list | remove <name>
@@ -80,23 +77,6 @@ func has(list []string, s string) bool {
 func (r *osRun) inUse(p string) bool {
 	active, _, ok := r.npuModels()
 	return ok && has(active, p)
-}
-
-// statusOf is a child's exit status as bash's $? gave it (128+n for a signal).
-func statusOf(err error) int {
-	if err == nil {
-		return 0
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		if ee.ExitCode() > 0 {
-			return ee.ExitCode()
-		}
-		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return 128 + int(ws.Signal())
-		}
-	}
-	return 1
 }
 
 // asciiPrintable keeps the bytes tr -cd '[:print:]' kept: space to tilde.
@@ -176,7 +156,7 @@ func (r *osRun) modelPull(words []string) {
 			// Not during a flash check's measurement, and before anything is changed.
 			r.gpuLock("")
 			// NEW reaches halogen's shell through the environment.
-			edit := exec.Command("runuser", "-u", "halogen", "--", "env", "-C", "/", "sh", "-c", setNPUModels, "sh", r.eng.configs+"/halogen.env")
+			edit := ownerCmd("", "sh", "-c", setNPUModels, "sh", r.eng.configs+"/halogen.env")
 			edit.Env = append(os.Environ(), "NEW="+newLine)
 			edit.Stdout, edit.Stderr = r.out, r.err
 			r.exitWith(edit.Run())
@@ -297,7 +277,7 @@ func (r *osRun) modelRemove(name string) {
 		r.fail("%s is in HALOGEN_NPU_MODELS. Take it out of /srv/configs/halogen.env first.", name)
 	}
 	r.askDelete(fmt.Sprintf("Delete %s (%s)?", dir, r.duOf(dir, keepSize)), "Run this in a terminal: it asks before deleting.")
-	// As halogen, under the model's lock, which checks again (#119); never root, so a planted
+	// As halogen, under the model's lock, which checks again; never root, so a planted
 	// link can't make root delete through it.
 	if r.halogenRun(r.out, "/usr/libexec/halogen/model-pull", "--remove", kind, name) != nil {
 		panic(osExit{1})

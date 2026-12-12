@@ -300,13 +300,13 @@ ruleset = json.load(open(".github/rulesets/protect-main.json"))
 required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
 bw0 = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
 assert required == {"build and test"} and bw0["build-and-test"]["name"] == "build and test", "main's required check and the job's name differ"
-# The test-kernel image is tagged kernel-next, linux-next's linux-next: the tags that are pushed.
-assert 'if [ "$kernel" = next ]; then tag=kernel-next; elif [ "$line" = linux-next ]; then tag=linux-next; else tag=; fi' in str(bw0["build-and-test"]["steps"]), "build.yml tags the images differently from what the registry jobs push"
+# The test-kernel image is tagged kernel-next: the tag that is pushed.
+assert 'if [ "$kernel" = next ]; then tag=kernel-next; else tag=; fi' in str(bw0["build-and-test"]["steps"]), "build.yml tags the images differently from what the registry jobs push"
 # Self-hosted runner (owner's choice, December 2026, docs/RUNNER.md): the jobs that only read and
 # build run where vars.HALOS_RUNNER says (Dependabot's on GitHub's runners), clean the runner first
 # and last; every job that holds a secret or a write token runs where vars.HALOS_TRUSTED_RUNNER
 # says, GitHub's runners by default, so pull request code never shares a machine with the key.
-untrusted_runs = "${{ fromJSON(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next') && (vars.HALOS_PUBLISH_RUNNER || '\"ubuntu-24.04\"') || (github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
+untrusted_runs = "${{ fromJSON(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kernel-next') && (vars.HALOS_PUBLISH_RUNNER || '\"ubuntu-24.04\"') || (github.actor == 'dependabot[bot]' || startsWith(github.head_ref, 'dependabot/') || github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request') && '\"ubuntu-24.04\"' || vars.HALOS_RUNNER || '[\"self-hosted\",\"linux\",\"x64\"]') }}"
 trusted_runs = "${{ fromJSON(vars.HALOS_TRUSTED_RUNNER || '\"ubuntu-24.04\"') }}"
 for wf in glob.glob(".github/workflows/*.yml"):
     for name, job in yaml.safe_load(open(wf))["jobs"].items():
@@ -327,9 +327,9 @@ for job in ("push", "sign", "publish"):
     j = bw[job]
     assert all(k in ("publish",) or k.startswith(("digest-", "tested-")) for k in bw["build-and-test"]["outputs"]), "the build and test job hands on more than the digests and whether to publish"
     assert "needs.build-and-test.outputs" not in str(j["env"]["CHANNEL"]) + str(j["env"]["PENDING"]) + str(j["env"]["IMAGE_TAG"]) + str(j["strategy"]["matrix"]), f"build.yml's {job} job: channel or kernel from the shared runner"
-    assert "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-next' || github.ref == 'refs/heads/kernel-next')" in j["if"], f"build.yml's {job} job: runs on a pull request or another branch"
+    assert "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kernel-next')" in j["if"], f"build.yml's {job} job: runs on a pull request or another branch"
     assert job != "publish" or '[ "$TESTED" = "$DIGEST" ]' in str(j["steps"]), "build.yml's publish job: the NPU image must be the tested digest"
-    assert j["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || github.ref == 'refs/heads/linux-next' && 'linux-next' || '' }}", f"build.yml's {job} job: IMAGE_TAG"
+    assert j["env"]["IMAGE_TAG"] == "${{ matrix.kernel == 'next' && 'kernel-next' || '' }}", f"build.yml's {job} job: IMAGE_TAG"
 for wf in glob.glob(".github/workflows/*.yml"):
     assert "apt-get" not in open(wf).read() and "/usr/share/dotnet" not in open(wf).read(), f"{wf}: install or delete through scripts/ci-runner.sh, which skips it on a self-hosted runner"
 assert "container-check" in open("files/usr/libexec/halogen/selftest").read() and "'PASS container-start:'" in open("tests/iso-install.sh").read(), "the selftest or the VM test no longer starts a container set up like Halogen's"
@@ -453,14 +453,14 @@ for name in ("push", "sign", "publish"):
     assert "needs.build-and-test.result == 'success' && needs.build-and-test.outputs.publish == 'true'" in bj[name]["if"], f"build.yml's {name} job runs outside main or after a failed build and test"
     assert bj[name]["env"]["DIGEST"] == "${{ needs.build-and-test.outputs[format('digest-{0}-{1}', matrix.variant, matrix.kernel)] }}", f"build.yml's {name} job doesn't take the job's digest"
 trig = bw.get("on", bw.get(True))
-assert trig["push"]["branches"] == ["main", "linux-next", "kernel-next"] and trig["pull_request"]["branches"] == ["main", "linux-next", "kernel-next"], "build.yml must run only for the protected branches and pull requests into them"
+assert trig["push"]["branches"] == ["main", "kernel-next"] and trig["pull_request"]["branches"] == ["main", "kernel-next"], "build.yml must run only for the protected branches and pull requests into them"
 assert 'publish=true; iso=true; fi' in str(bt["steps"]) and '"$EVENT" != pull_request' in str(bt["steps"]), "only main's runs may publish"
 assert "push" in bj["sign"]["needs"] and '[ "$TESTED" = "$DIGEST" ]' in str(bj["sign"]["steps"]) and "sign" in bj["publish"]["needs"] and "--verify" in str(bj["publish"]["steps"]), "edge must move only to a signed, install-tested digest"
 assert 'git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"' in str(bj["publish"]["steps"]) and '"$GITHUB_SHA"' in str(bj["publish"]["steps"]), "publish must refuse a run that isn't its branch's newest commit"
 # Only main and the long-lived branches publish, and only from a push, the weekly run or a manual run.
 prep = str(bt["steps"])
-assert 'case "$GITHUB_REF" in refs/heads/main|refs/heads/linux-next|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac' in prep and "branches: [main, linux-next, kernel-next]" in open(".github/workflows/build.yml").read(), "build.yml publishes from another branch"
-assert re.search(r"refs/\(heads/main\|heads/linux-next\|heads/kernel-next\|tags/v\.\+\)", open("scripts/sign-image.sh").read()), "sign-image.sh's keyless identity must name exactly the publishing refs"
+assert 'case "$GITHUB_REF" in refs/heads/main|refs/heads/kernel-next) ours=true ;; *) ours=false ;; esac' in prep and "branches: [main, kernel-next]" in open(".github/workflows/build.yml").read(), "build.yml publishes from another branch"
+assert re.search(r"refs/\(heads/main\|heads/kernel-next\|tags/v\.\+\)", open("scripts/sign-image.sh").read()), "sign-image.sh's keyless identity must name exactly the publishing refs"
 # udisks2 (kept for fwupd, #106) is root's alone: a polkit rule refuses everyone else, and halogen
 # can't reach it on the bus.
 rules = open("files/usr/share/polkit-1/rules.d/10-halos-udisks2.rules").read()
@@ -561,6 +561,9 @@ if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx '
   || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service' Containerfile; then
   echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
 fi
+for line in ProtectKernelLogs=yes RestrictRealtime=yes SystemCallArchitectures=native 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' RuntimeDirectory=halos-kiosk RuntimeDirectoryPreserve=yes; do
+  grep -qxF "$line" "$k" || { echo "halos-kiosk lost $line" >&2; exit 1; }
+done
 # And the recovery boot's root shell (phase 5): only on a boot whose kernel line says
 # halos.recovery, which only the password-protected boot menu entry puts there.
 r=files/usr/lib/systemd/system/halos-recovery.service

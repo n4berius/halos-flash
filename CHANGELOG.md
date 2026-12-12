@@ -10,6 +10,46 @@ it promotes.
 
 ## Unreleased
 
+- Clean-up (#279): every "run as halogen" in `halos` goes through one helper, so all of them start
+  from `/` (setup's own checks did not); one helper takes root's locks, and a reboot (`halos reboot` or
+  `--reboot`) now also refuses, to try again later, while a flash check, an HTTPS or a network
+  change runs. `accounts remove` removes an
+  admin's home in `/home` too. Tab completion offers `console --settings`, `api history` spans,
+  `api logs` sources and every `do` action. `HALOS_SEARCH_ALLOW` is the new name for the web
+  search page's extra networks (`HALOS_DASHBOARD_ALLOW` still works). The unused CI helper paths
+  (`build-helpers.sh --part/--merge`, `ci-unpack-helpers.sh`) are gone.
+- Updates from the console (#278): Settings has an "Updates" group that downloads the newest
+  release, restarts the machine and goes back to the previous image, so the display needs no
+  shell for updates. `sudo halos reboot` is new: it says what starts next, records the restart
+  and refuses while models download. Restart and undo work only on the machine itself, not
+  from a laptop; `upgrade` and `switch` wait while a rollback is queued.
+- Console and installer polish (#277): `?` on every console screen lists what it shows and all
+  its keys, and the footer keeps to the main keys on an 80-column display; a Settings row says
+  whether Enter changes it here or which command does; the UPS row no longer opens a text field;
+  first-boot setup states the name and password rules first, takes the admin name and the time
+  zone in any case (europe/berlin), and one-field steps no longer mention Tab; `stable` is the
+  channel's name everywhere (`release` still works); `halos foo` says the command is unknown;
+  `flash list` shows `-` for a size not downloaded; the installer says why a passphrase is
+  refused, asks yes/no one way, lists small disks once, tells you to remove the USB drive before
+  the restart, and its third boot entry is labelled "test only".
+- Hardening (#276): a removed or expired device is refused right after the TLS handshake, each
+  device certificate holds at most 4 connections, and each address at most 4 without one (handshakes time out after
+  3 s); the selftest through halosd (laptops, `halos do`) reuses a result for 10 minutes; the
+  display's wait after wrong passwords survives a restart of the console; the display's console
+  gets halosd's no-cost sandbox lines; INSTALL.md says plainly what a boot menu password doesn't
+  stop and recommends TPM and tang against theft; the VM test checks a typed disk
+  passphrase isn't left in Anaconda's saved kickstart or logs.
+- Polish (#275): finishing first-boot setup on the display starts the model download at once
+  (it waited up to 30 minutes); the console's Overview, `halos version`, the login message and
+  the selftest warn when the running image is over 30 days old; `sudo halos logs` leaves out the
+  engine collector's polls; `tang-unlock on` and `ssh-unlock on` say to add the disk passphrase
+  first when it doesn't exist yet; the login screen's download percentage is right on a machine
+  that downloads Qwen3.8-27B; the `linux-next` channel is gone (it merged into main): `halos
+  switch linux-next` is refused, and a machine still on it is told to switch to edge.
+- The console, `halos api status` and the MCP server show the right model id for a Peonist
+  checkpoint saved under another name, and `halos upgrade` no longer says the machine is pinned
+  right after a switch to a channel; texts that named old installer questions and commands are
+  fixed (#274).
 - Halogen 0.23.1 (#272): Qwen4-35B-A3B reads long prompts and writes replies faster, and serves
   8 requests at the same time by default (before, 4), with the same memory; set
   `HALOGEN_KV_SLOTS` for another number. The console's Engine screen now shows prompt reading

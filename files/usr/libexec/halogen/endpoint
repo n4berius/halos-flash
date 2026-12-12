@@ -8,7 +8,7 @@
 #   endpoint url        the same as http(s)://<host>:8731
 #   endpoint fqdn       only the full name from the host name and DHCP, for the https helper
 #
-# Everything printed is cut to host-name characters: it goes to terminals (wall).
+# Everything printed is cut to host-name characters: it goes to terminals (login screen, motd).
 set -euo pipefail
 set -f
 LC_ALL=C

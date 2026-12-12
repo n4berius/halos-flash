@@ -246,6 +246,13 @@ SETUPCHK = ("{ echo SETUPCHK-START; "
     "halos hostname halostest >> /tmp/hn 2>&1; echo CLIBACK-RC=$? $(hostnamectl --static hostname) $(uname -n); cat /tmp/tz /tmp/hn; "
     "echo SETUPNOTE $(grep -c 'refused it' /tmp/tz /tmp/hn | awk -F: '{n += $2} END {print n}') "
     "$(journalctl -b --no-pager -o cat | grep -c -e 'hostnamectl refused it' -e 'timedatectl refused it'); "
+    # A typed disk passphrase (the no-TPM path's --passphrase=) must not stay in Anaconda's saved
+    # kickstart or logs: SETUPKS <files with a passphrase= value> <saved kickstarts found>. SETUPKSKEY
+    # counts bare 64-hex lines (save-tpm's key, wiped from the disk after install), for the record.
+    "ks=$(ls -d /root/anaconda-ks.cfg /root/original-ks.cfg /sysroot/root/anaconda-ks.cfg 2>/dev/null); "
+    "echo SETUPKS $(grep -rlE -- 'passphrase=[^ ]' $ks /var/log/anaconda 2>/dev/null | wc -l) $(echo $ks | wc -w) "
+    "$(grep -rlE -- 'passphrase=[^ ]' $ks /var/log/anaconda 2>/dev/null | head -n 3 | tr '\\n' ' '); "
+    "echo SETUPKSKEY $(grep -rhcE '^[0-9a-f]{64}$' $ks /var/log/anaconda 2>/dev/null | awk '{n += $1} END {print n + 0}'); "
     f"echo SETUPAVC $(ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -c -E '{NAMES}'); "
     f"ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -E '{NAMES}' | tail -n 5 | cut -c 1-400 | sed -e 's/^/SETUPAVCL /'; "
     "echo SETUPCHK-END; } > /tmp/setupchk 2>&1; cat /tmp/setupchk > /dev/ttyS0\n")
@@ -463,7 +470,7 @@ SETUP = [("admin account", ["welcome", "adminaccount", "makeonenow"], "admin\nad
          ("host name", ["hostname", "othermachinessee"], CLEAR + "halostest\n"),
          ("time zone", ["timezone", "forthelogs"], CLEAR + "Europe/Berlin\n"),
          ("network", ["network", "typedhcp", "staysasitis"], "\n"),   # Enter keeps it (no NIC here)
-         ("done", ["setupisdone", "opensthe", "stilltodo"], "\n")]
+         ("done", ["setupisdone", "openthe", "laterasanadmin"], "\n")]
 
 def setup_step(i, name, words, seconds, or_next=()):
     """Waits for a step's words; True, or False when the next step's words (or_next) came first."""
@@ -603,7 +610,7 @@ report = log.split("RESULT-START")[-1].split("RESULT-END")[0]
 # The same self-check people run on hardware. A VM has no GPU, so some checks fail here;
 # iso-install.sh checks the ones a VM can pass.
 # The real API key is compared inside the VM (grep -f never prints it); only a marker leaves.
-# A new install waits for first-boot setup: the login line says so, then --skip starts the download.
+# The display's setup released the download already: the login line no longer waits, and --skip says so.
 typed("cat /run/issue.d/50-halos.issue > /dev/ttyS0; echo SETUP-WAIT-END > /dev/ttyS0; "
       "halos setup --skip > /tmp/skip 2>&1; sleep 45; echo SETUP-SKIPPED > /dev/ttyS0\n")
 log = wait_serial("SETUP-SKIPPED", 180)

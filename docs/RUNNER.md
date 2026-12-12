@@ -9,7 +9,7 @@ the runner, why the jobs are split, and how to move them.
 | Jobs | Where they run | Setting |
 |---|---|---|
 | `build.yml`: `build and test` for pull requests and other branches | Your runner | `HALOS_RUNNER` |
-| `build.yml`: `build and test` for `main`, `linux-next` and `kernel-next` (the runs that publish) | GitHub's runners | `HALOS_PUBLISH_RUNNER` |
+| `build.yml`: `build and test` for `main` and `kernel-next` (the runs that publish) | GitHub's runners | `HALOS_PUBLISH_RUNNER` |
 | `build.yml`: `push`, `sign`, `publish`; all of `release.yml` and `refresh.yml`; the four update bots | GitHub's runners | `HALOS_TRUSTED_RUNNER` |
 
 - `HALOS_RUNNER` not set: the jobs use a runner with the labels `self-hosted`, `linux` and `x64`.
@@ -37,7 +37,7 @@ The cleanup step cannot stop this, because the code had root. On GitHub's runner
 new machine, so nothing from a pull request reaches the key.
 
 The split protects the key, not what it signs. Your runner builds and tests the images that the
-`sign` job signs and `publish` moves to `edge`, `linux-next` and `kernel-next`. Code that once ran
+`sign` job signs and `publish` moves to `edge` and `kernel-next`. Code that once ran
 on the runner could change a later image before it is signed. So the runs that publish build on
 `HALOS_PUBLISH_RUNNER` (GitHub's runners by default), not on your runner (security audit of
 #224). Still let only your own code run there (the settings below), and keep nothing else on
@@ -208,8 +208,8 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
   asks for first-time contributors. Read every changed file before you approve: a pull request
   can change the workflow files too.
 - **Settings > Environments > signing:** the deployment branches must be only `main`,
-  `linux-next`, `kernel-next` and tags `v*`.
-- Protect `linux-next` and `kernel-next` with a ruleset (no deletion, no force-push), like `main`.
-  A push to either branch signs and publishes its channel.
+  `kernel-next` and tags `v*`.
+- Protect `kernel-next` with a ruleset (no deletion, no force-push), like `main`.
+  A push to it signs and publishes its channel.
 - GitHub's advice on self-hosted runners and public repositories:
   [Security hardening for GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners).

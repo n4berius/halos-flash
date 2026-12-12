@@ -154,6 +154,8 @@ setup_has 'CLIZONE-RC=0 America/New_York'
 setup_has 'CLIHOST-RC=0 halostest-cli'
 setup_has 'CLIBACK-RC=0 halostest halostest'
 setup_has 'SETUPAVC 0'
+setup_has 'SETUPKS 0 [1-9][0-9]* *'
+grep -q '^SETUPKSKEY 0$' "$out/setup-check.txt" || echo "note: Anaconda kept save-tpm's disk key (wiped from the disk after install) in its saved kickstart or logs"
 # The disk only the TPM unlocked now has the recovery passphrase, and the TPM's one key is bound to PCR 7.
 [ -z "$luks" ] || setup_has 'SETUPDISK set 0 \[\[7\]\]'
 grep -q '^SETUPNOTE 0 0$' "$out/setup-check.txt" || echo "note: halos wrote the host name or time zone itself (the daemon refused; see above)"
@@ -306,12 +308,13 @@ if [ "$variant" = npu ]; then
 fi
 if grep -qE 'SELFTEST-LEAK|Bearer' "$out/selftest.txt"; then echo "selftest printed the API key" >&2; exit 1; fi
 # The login status (halos-status.timer): the console line and the SSH message's version lines.
-# A new install first waits for setup; halos setup --skip then starts the download.
-grep -q 'waiting for setup: sudo halos setup' "$out/setup.txt" || { cat "$out/setup.txt" >&2; echo "the line didn't say setup is pending" >&2; exit 1; }
+# A new install waits for setup; finishing it on the display (setup-done) starts the download,
+# so the line no longer says setup is pending and halos setup --skip finds nothing to skip.
+if grep -q 'waiting for setup' "$out/setup.txt"; then cat "$out/setup.txt" >&2; echo "the display's setup didn't release the download" >&2; exit 1; fi
 # --skip's own message is saved in the VM and printed later, with the selftest: the login prompt
 # on the serial console is redrawn when the status changes (agetty --reload), which can swallow
 # output written at that moment.
-grep -q 'The first download (about 130 GB) starts now' "$out/selftest.txt" || { echo "setup --skip didn't release the download" >&2; exit 1; }
+grep -q "Setup isn't pending; nothing to skip" "$out/selftest.txt" || { echo "setup was still pending after the display's setup" >&2; exit 1; }
 # The VM has no network, so the first download keeps retrying: the line must say so, which also
 # proves the sandboxed service can ask the halogen user's service manager.
 # Through a file, not a pipe: grep -q stops reading early, sed dies of SIGPIPE, and pipefail fails.

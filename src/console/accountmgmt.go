@@ -247,8 +247,7 @@ func removeAccount(ctx context.Context, c Config, a []string) (string, error) {
 		return "", fmt.Errorf("couldn't remove its devices (%v); the account stays", err)
 	}
 	argv := []string{c.Userdel}
-	// The home folder goes only where halOS put it: a read account's home is /.
-	if pw[name].home == filepath.Join(c.Homes, name) { // also an admin made read-only since
+	if managedHome(c, pw[name].home, name) { // also an admin made read-only since
 		argv = append(argv, "--remove")
 	}
 	argv = append(argv, "--", name)
@@ -367,4 +366,12 @@ func endSessions(ctx context.Context, c Config, name string) bool {
 		return false
 	}
 	return runAccountTool(ctx, "", c.Loginctl, "terminate-user", "--", name) == nil
+}
+
+// managedHome: the home folder goes only where admins' homes are, /var/home/<name> or, for an
+// admin an installer made the Fedora way, /home/<name> (a link to /var/home on bootc). A read
+// account's home is /.
+func managedHome(c Config, home, name string) bool {
+	return home == filepath.Join(c.Homes, name) ||
+		(c.Homes == "/var/home" && home == filepath.Join("/home", name))
 }

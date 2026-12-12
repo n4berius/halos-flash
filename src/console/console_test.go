@@ -59,9 +59,8 @@ func TestHTTPNoRedirect(t *testing.T) {
 		http.Redirect(w, r, other.URL, http.StatusFound)
 	}))
 	defer srv.Close()
-	var v any
-	if err := getJSON(context.Background(), srv.URL, &v); err == nil || hit {
-		t.Fatalf("a redirect was followed: %v %v", err, hit)
+	if healthUp(context.Background(), Config{Health: srv.URL}) || hit {
+		t.Fatalf("a redirect was followed: %v", hit)
 	}
 }
 
@@ -569,7 +568,7 @@ func TestNative(t *testing.T) {
 	if h, _ = readHalogen(ctx, c); h.Flash.Served != "official" {
 		t.Fatalf("27B missing: %+v", h.Flash)
 	}
-	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\ncheckpoint=qwen38-27b-ht4.hgn\n")
+	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "verified=pass\ncheckpoint=qwen38-27b-ht4.hgn\nmodel=qwen3.8-27b\nrepo=peonist-ai/halogen-qwen3.8-27b-ht4\n")
 	write(t, c.Models+"/flash/qwen3.8-27b/qwen38-27b-ht4.hgn", "HGN1")
 	if h, _ = readHalogen(ctx, c); h.Flash.Served != "qwen3.8-27b" || !h.Flash.ByMemory || h.ModelID != "halogen-qwen3.8-27b" {
 		t.Fatalf("27B: %+v", h.Flash)
@@ -601,7 +600,9 @@ func TestSettings(t *testing.T) {
 	for name, want := range map[string]string{"Update channel": "alpha", "Edition": "npu", "Power profile": "balanced (the firmware says performance)",
 		"HTTPS": "self-signed (freyja.lan)", "UPS": "ups@nas.lan:3493 (not started at boot)", "Tang unlock": "on (http://tang.lan)",
 		"API key": "on", "Prompt cache on disk": "on", "Web search": "off",
-		"HALOGEN_ACCESS_LOG": "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "(hidden: may be a secret)"} {
+		"Update":              "staged: 0.22.2-2-alpha[2J (alpha), boots at the next restart",
+		"Restart the machine": "boots 0.22.2-2-alpha[2J (alpha) (update staged)",
+		"HALOGEN_ACCESS_LOG":  "all", "HALOGEN_API_PORT": "8731", "HALOGEN_X": "(hidden: may be a secret)"} {
 		if got[name].Value != want {
 			t.Fatalf("%s = %q, want %q", name, got[name].Value, want)
 		}

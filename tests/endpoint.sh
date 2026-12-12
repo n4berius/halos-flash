@@ -78,5 +78,5 @@ FAKE_ADDRS='fd00::7' is freyja
 FAKE_ADDRS='fd00::7' FAKE_HOST='bad name' is '<this machine>'
 ok "Let's Encrypt's public name comes first; IPv6-only falls back to the host name; nothing but host-name characters"
 
-if "$ep" dashboard > /dev/null 2>&1; then fail "the dashboard mode (gone) was taken"; fi
+if "$ep" other > /dev/null 2>&1; then fail "an unknown mode was taken"; fi
 ok "only url and fqdn are modes"
