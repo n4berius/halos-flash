@@ -16,12 +16,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-const usage = `usage: sudo halos console | version | upgrade | switch | rollback | npu | power | history | ...
+const usage = `usage: sudo halos console | version | upgrade | switch | rollback | reboot | npu | power | history | ...
 
   version   which halOS release runs, its channel, what boots next and the rollback image
             (--json for scripts). upgrade, switch <channel>, rollback [--to <release>] and
-            npu on|off stage another image for the next boot; power sets the firmware's power
-            profile; history lists every change. sudo halos version --help says more.
+            npu on|off stage another image for the next boot; reboot restarts into it; power
+            sets the firmware's power profile; history lists every change. sudo halos version
+            --help says more.
   status    Halogen: its services, the Flash checkpoint served, the model id (--json). Also
             start, stop, restart, logs, fetch-logs, doctor, config, options, selftest, api-key
             and hf-token. sudo halos status --help says more.

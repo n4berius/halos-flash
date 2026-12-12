@@ -188,13 +188,16 @@ The [command reference](CLI.md#files) lists every file that the commands write.
 
 Automatic updates are off, because a reboot stops inference and Halogen must load the models
 again. `halos` controls the OS and Halogen. OS changes apply at the next
-reboot, or immediately with `--reboot`. Each command asks before it changes something:
+reboot, or immediately with `--reboot`. Each command asks before it changes something.
+On the display, Settings > Updates does the same: update, restart the machine, and undo the
+last update. A restart and an undo work only on the machine itself, not from a laptop:
 
 ```bash
 sudo halos version            # release, edition, channel, Halogen version, staged update, rollback image
 sudo halos switch stable      # follow a channel: alpha, stable, edge or kernel-next
 sudo halos upgrade            # stage the newest release on your channel (--check only looks)
 sudo halos rollback           # back to the previous image (--to 0.20.5 for an older one)
+sudo halos reboot             # restart into the staged update or the rollback
 sudo halos history            # every change made with halos
 sudo halos npu off            # the no-NPU edition (faster prefill, IOMMU off); npu on goes back
 ```

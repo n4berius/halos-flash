@@ -369,6 +369,32 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	add(g, "Update channel", ch, "bootc", "", "Which releases upgrade follows. Releases are alpha or stable (no rc or beta any more); edge and kernel-next follow branches.",
 		"sudo halos switch <channel>", &Kind{Kind: "choice", Choices: []Choice{{"alpha", "newest releases, least tested"},
 			{"stable", "tested releases"}, {"edge", "every change on main"}, {"kernel-next", "edge with Fedora's test kernel"}}})
+	// Updates: the display has no shell, so updating, restarting and undoing happen here.
+	const ug = "Updates"
+	staged := "nothing staged"
+	if o.Staged != nil {
+		staged = "staged: " + plainDep(o.Staged) + ", boots at the next restart"
+	}
+	add(ug, "Update", staged, "bootc", "", "Downloads the newest release of the channel and stages it; it boots at the next restart, and nothing stops before that.",
+		"sudo halos upgrade", &Kind{Kind: "choice", Choices: []Choice{{"download", "download and stage the newest release"}}})
+	next := "the same image"
+	switch {
+	case o.RollbackQueued && o.Rollback != nil:
+		next = plainDep(o.Rollback) + " (rollback queued)"
+	case o.Staged != nil:
+		next = plainDep(o.Staged) + " (update staged)"
+	}
+	add(ug, "Restart the machine", "boots "+next, "bootc", "", "Restarts the machine into what boots next. Halogen stops until the machine is back, a few minutes, and background downloads end; it waits while Halogen downloads its models.",
+		"sudo halos reboot", &Kind{Kind: "choice", Choices: []Choice{{"restart", "restart now"}}})
+	undo := "nothing to go back to"
+	switch {
+	case o.RollbackQueued:
+		undo = "queued: the previous image boots at the next restart"
+	case o.Rollback != nil:
+		undo = "the previous image: " + plainDep(o.Rollback)
+	}
+	add(ug, "Undo the last update", undo, "bootc", "", "Boots the previous image at the next restart. With an update staged, it drops that update and also goes back to the image before the one that runs now. Restart the machine afterwards to use it.",
+		"sudo halos rollback", &Kind{Kind: "choice", Choices: []Choice{{"undo", "boot the previous image at the next restart"}}})
 	add(g, "Edition", orDash(o.Edition), "the image", "", "npu uses the NPU (and keeps the IOMMU on); no-npu turns the IOMMU off for faster prefill, which lets plugged-in devices read memory.",
 		"sudo halos npu on|off", &Kind{Kind: "choice", Choices: []Choice{{"npu", ""}, {"no-npu", ""}}})
 

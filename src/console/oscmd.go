@@ -31,6 +31,7 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos upgrade [--check] [--reboot] [--yes]
        sudo halos switch alpha|stable|edge|kernel-next [--reboot] [--yes]
        sudo halos rollback [--to <release>] [--reboot] [--yes]
+       sudo halos reboot [--yes]
        sudo halos npu on|off [--reboot] [--yes]
        sudo halos power [low-power|balanced|performance]
        sudo halos history
@@ -77,7 +78,7 @@ doesn't answer within 30 seconds, the old settings come back. IPv6 stays automat
 `
 
 // osCommands are the commands osMain takes (main.go hands them over).
-var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true,
+var osCommands = map[string]bool{"version": true, "upgrade": true, "switch": true, "rollback": true, "reboot": true,
 	"npu": true, "power": true, "history": true, "fail2ban": true, "ups": true,
 	"ssh-unlock": true, "tang-unlock": true, "ssh-passwords": true, "setup": true, "https": true,
 	"hostname": true, "timezone": true, "network": true}
@@ -406,6 +407,8 @@ func osMain(e osEnv, args []string, stdin io.Reader, stdout, stderr io.Writer) (
 		r.switchCmd(words)
 	case "rollback":
 		r.rollbackCmd()
+	case "reboot":
+		r.rebootCmd()
 	case "npu":
 		r.npuCmd(words)
 	}
@@ -856,7 +859,7 @@ func diedOf(err error, sig syscall.Signal) bool {
 
 func (r *osRun) finish() {
 	if !r.reboot {
-		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo systemctl reboot")
+		r.say("It applies at the next reboot, which stops Halogen for a few minutes: sudo halos reboot")
 		return
 	}
 	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
@@ -1068,6 +1071,9 @@ func (r *osRun) versionCmd() {
 var noChangesRe = regexp.MustCompile(`(?im)^no changes in`)
 
 func (r *osRun) upgradeCmd() {
+	if r.queued() && !r.check {
+		r.die("a rollback is queued for the next boot, and a staged image would boot instead of it. Restart first (sudo halos reboot), then run this again.")
+	}
 	if !r.verified() {
 		// Once per machine: turn the signature check on with a switch to the same name, which
 		// also fetches the newest image.
@@ -1102,7 +1108,7 @@ func (r *osRun) upgradeCmd() {
 	// "No changes in: <image>" means nothing to stage, so don't ask. Any other answer goes on.
 	if noChangesRe.Match(found) {
 		if d := r.field("staged", "digest"); d != "" && d != r.field("booted", "digest") {
-			r.say("An update is already staged: %s. Reboot to use it: sudo systemctl reboot", r.describe("staged"))
+			r.say("An update is already staged: %s. Reboot to use it: sudo halos reboot", r.describe("staged"))
 		} else {
 			r.say("Already up to date.")
 		}
@@ -1134,6 +1140,9 @@ func (r *osRun) upgradeCmd() {
 func (r *osRun) switchCmd(words []string) {
 	if len(words) != 1 {
 		r.die("which channel? alpha, stable, edge or kernel-next")
+	}
+	if r.queued() && !r.check {
+		r.die("a rollback is queued for the next boot, and a staged image would boot instead of it. Restart first (sudo halos reboot), then run this again.")
 	}
 	var ch string
 	switch words[0] {
@@ -1191,7 +1200,7 @@ func (r *osRun) rollbackCmd() {
 		return
 	}
 	if r.queued() {
-		r.die("a rollback is already queued. Reboot to apply it (sudo systemctl reboot), or undo it with: sudo bootc rollback")
+		r.die("a rollback is already queued. Reboot to apply it (sudo halos reboot), or undo it with: sudo bootc rollback")
 	}
 	target := r.describe("rollback")
 	if target == "" {
@@ -1209,6 +1218,37 @@ func (r *osRun) rollbackCmd() {
 	}
 	r.record("rollback", from, target)
 	r.finish()
+}
+
+// rebootCmd restarts the machine into what boots next (a staged update or a queued rollback),
+// recorded in the history; the console's Updates group runs it through halosd.
+func (r *osRun) rebootCmd() {
+	if r.check || r.to != "" || r.reboot {
+		r.die("reboot takes only --yes")
+	}
+	next := ""
+	if r.nextDep() == "staged" {
+		next = r.describe("staged") + " (update staged)"
+	}
+	if r.queued() {
+		next = r.describe("rollback") + " (rollback queued)"
+	}
+	r.say("Now:       %s", r.describe("booted"))
+	r.say("Next boot: %s", or(next, "the same image"))
+	r.say("Halogen stops until the machine is back, a few minutes. Background downloads (sudo halos pulls) end too.")
+	r.confirm("Restart the machine now?")
+	// A refusal is an error here (finish only notes it): the console shows it as one.
+	out, _ := asUserManager("systemctl", "is-active", "halogen-fetch.service").Output()
+	if strings.TrimSpace(string(out)) == "activating" {
+		r.die("not restarting: Halogen is downloading models (sudo halos fetch-logs). Restart when it is done.")
+	}
+	// Recorded first: once systemctl has asked, this process may be stopped at any moment.
+	r.record("reboot", r.describe("booted"), or(next, "same image"))
+	r.say("Restarting now.")
+	if err := r.run("systemctl", "reboot"); err != nil {
+		r.record("reboot", "failed", fmt.Sprint(err))
+		r.die("systemctl reboot failed: %v", err)
+	}
 }
 
 func (r *osRun) npuCmd(words []string) {

@@ -72,6 +72,9 @@ func TestCheckArgs(t *testing.T) {
 		{"switch", []string{"linux-next"}, false},
 		{"switch", []string{"--reboot"}, false},
 		{"upgrade", nil, true},
+		{"reboot", nil, true},
+		{"reboot", []string{"now"}, false},
+		{"rollback", []string{"--to"}, false},
 		{"flash-use", []string{"qwen4-35b-a3b"}, true},
 		{"flash-use", []string{"auto"}, true},
 		{"flash-use", []string{"--all"}, false},
@@ -402,6 +405,8 @@ func TestActionArgv(t *testing.T) {
 		{"switch", []string{"edge"}, "/usr/bin/halos switch edge --yes"},
 		{"npu", []string{"off"}, "/usr/bin/halos npu off --yes"},
 		{"upgrade", nil, "/usr/bin/halos upgrade --yes"},
+		{"rollback", nil, "/usr/bin/halos rollback --yes"},
+		{"reboot", nil, "/usr/bin/halos reboot --yes"},
 		{"api-key", []string{"off"}, "/usr/bin/halos api-key off --yes"},
 		{"records", []string{"on"}, "/usr/bin/halos records on --yes"},
 		{"cache", []string{"off"}, "/usr/bin/halos cache off --yes"},
@@ -525,6 +530,10 @@ func TestHostRequests(t *testing.T) {
 		{"Network (IPv4)", "static 192.168.1.20/24 192.168.1.1", Request{Action: "network-static", Args: []string{"192.168.1.20/24", "192.168.1.1", "-"}}, true},
 		{"Network (IPv4)", "static 192.168.1.20/24 192.168.1.1 9.9.9.9", Request{Action: "network-static", Args: []string{"192.168.1.20/24", "192.168.1.1", "9.9.9.9"}}, true},
 		{"Network (IPv4)", "static 192.168.1.20/24", Request{}, false},
+		{"Update", "download", Request{Action: "upgrade"}, true},
+		{"Restart the machine", "restart", Request{Action: "reboot"}, true},
+		{"Undo the last update", "undo", Request{Action: "rollback"}, true},
+		{"Restart the machine", "now", Request{}, false},
 	} {
 		got, ok := Setting{Name: tc.name}.request(tc.v)
 		if ok != tc.ok || ok && (got.Action != tc.want.Action || strings.Join(got.Args, " ") != strings.Join(tc.want.Args, " ")) {
@@ -532,6 +541,9 @@ func TestHostRequests(t *testing.T) {
 		}
 	}
 	acts := actions()
+	if !acts["reboot"].local || !acts["rollback"].local || acts["upgrade"].local {
+		t.Error("restart and rollback must be local only (a laptop's certificate must not go back or restart), upgrade not")
+	}
 	if !acts["network-dhcp"].local || !acts["network-static"].local || !acts["hostname"].local || acts["timezone"].local {
 		t.Error("network and the host name must be local only, the time zone not")
 	}
@@ -593,5 +605,27 @@ func TestSettingsSave(t *testing.T) {
 	if lg := log.String(); strings.Contains(lg, "quiet") || !strings.Contains(lg, "HALOGEN_ACCESS_LOG HALOGEN_MTP") ||
 		!strings.Contains(lg, "flash=qwen3.8-27b") || !strings.Contains(lg, "save:night") {
 		t.Errorf("journal: %q", lg)
+	}
+}
+
+// A restart ends halosd too, often before it answers: the console says it is restarting, not
+// that it failed; a refusal (a download) still reads as one. Update and Undo read bootc again.
+func TestAppliedReboot(t *testing.T) {
+	m := newModel(context.Background(), daemonConfig(t))
+	reboot := Request{Action: "reboot"}
+	m.applied(applyMsg{"Restart the machine", reboot, Response{}, fmt.Errorf("halosd closed the connection")})
+	if !strings.HasPrefix(m.notice, "Restarting") {
+		t.Fatalf("closed connection: %q", m.notice)
+	}
+	m.applied(applyMsg{"Restart the machine", reboot, Response{Output: "Restarting now.\nhalos: systemctl reboot failed: signal: terminated"}, nil})
+	if !strings.HasPrefix(m.notice, "Restarting") {
+		t.Fatalf("killed child: %q", m.notice)
+	}
+	m.applied(applyMsg{"Restart the machine", reboot, Response{Error: "exit status 1", Output: "halos: not restarting: Halogen is downloading models"}, nil})
+	if !strings.HasPrefix(m.notice, "Not applied") {
+		t.Fatalf("refusal: %q", m.notice)
+	}
+	if m.applied(applyMsg{"Undo the last update", Request{Action: "rollback"}, Response{OK: true}, nil}) == nil {
+		t.Fatal("no reread after a rollback")
 	}
 }
