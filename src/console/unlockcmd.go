@@ -1,8 +1,8 @@
 package main
 
 // ssh-unlock, tang-unlock, ssh-passwords and setup, ported from the old bash tool (oscmd.go has
-// the frame). The helpers do the work: ssh-unlock keeps the unlock keys on the EFI partition
-// (#13), tang-unlock the clevis bindings (#44). This asks the person and records each change.
+// the frame). The helpers do the work: ssh-unlock keeps the unlock keys on the EFI partition,
+// tang-unlock the clevis bindings. This asks the person and records each change.
 
 import (
 	"bytes"
@@ -509,7 +509,7 @@ func (r *osRun) tangUnlockCmd(words []string) {
 			if s, _ := r.output(nil, false, nil, r.u.tang, "status", "--short"); s == "unknown" {
 				r.die("the disk has a clevis binding halOS can't read (made by hand?), which would stay beside the new one; see: sudo clevis luks list -d %s", r.tangDevice())
 			}
-			// The initramfs asks a tang server only for the machine's own disks (#165).
+			// The initramfs asks a tang server only for the machine's own disks.
 			tdev := r.tangDevice()
 			tran, _ := exec.Command("lsblk", "-rsno", "TRAN", tdev).Output()
 			for _, l := range strings.Split(string(tran), "\n") {
@@ -572,7 +572,7 @@ func (r *osRun) tangUnlockCmd(words []string) {
 
 // --- SSH logins with keys only ------------------------------------------------------------------
 
-// SSH logins with keys only (#94): a drop-in ahead of Fedora's own (sshd takes the first value),
+// SSH logins with keys only: a drop-in ahead of Fedora's own (sshd takes the first value),
 // checked with sshd -t before sshd reloads.
 func (r *osRun) passwordsOff() bool { _, err := os.Stat(r.u.keysOnly); return err == nil }
 
@@ -734,7 +734,7 @@ func (r *osRun) setupCmd() {
 
 	r.say("")
 	r.say("1. How the disk unlocks at boot")
-	// The guided installer keeps the choice made there (#13); it sets the defaults below.
+	// The guided installer keeps the choice made there; it sets the defaults below.
 	chosen, _ := r.output(nil, true, nil, r.u.sshUnlock, "choice")
 	tpmYN, tpmDef, sshYN, sshDef := "[Y/n]", "y", "[Y/n]", "y"
 	if chosen == "ssh" || chosen == "none" {
@@ -896,7 +896,7 @@ func (r *osRun) setupCmd() {
 
 	r.say("")
 	r.say("4. HTTPS for the API")
-	// A new install defaults to yes for HTTPS (#102) until this step is answered once; upgrades
+	// A new install defaults to yes for HTTPS until this step is answered once; upgrades
 	// default to no. "New" is root's own marker, since halogen could make or remove its
 	// setup-pending one.
 	newinst := filepath.Dir(r.history) + "/new-install"

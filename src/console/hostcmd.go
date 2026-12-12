@@ -48,6 +48,36 @@ func validTimeZone(z string) bool {
 	return tzRe.MatchString(z) && !strings.Contains(z, "..")
 }
 
+// zoneCase gives a typed time zone the case its folder under root uses (europe/berlin is
+// Europe/Berlin), or z as it is when nothing matches.
+func zoneCase(root, z string) string {
+	if !validTimeZone(z) {
+		return z
+	}
+	dir, out := root, []string{}
+	for _, part := range strings.Split(z, "/") {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return z
+		}
+		found := ""
+		for _, e := range ents {
+			if e.Name() == part {
+				found = part
+				break
+			}
+			if found == "" && strings.EqualFold(e.Name(), part) {
+				found = e.Name()
+			}
+		}
+		if found == "" {
+			return z
+		}
+		out, dir = append(out, found), filepath.Join(dir, found)
+	}
+	return strings.Join(out, "/")
+}
+
 // --- host name --------------------------------------------------------------------------------
 
 func (r *osRun) hostnameCmd(words []string) {

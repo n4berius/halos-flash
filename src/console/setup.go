@@ -10,7 +10,7 @@ package main
 //      only the TPM unlocks (disk-passphrase, diskpass.go); before the boot menu password, so
 //      halos recovery password's own check refuses the same secret for both;
 //   3. the boot menu password, which guards the recovery boot (boot-password): on an encrypted
-//      disk only, recommended but skippable (owner's choice);
+//      disk only, recommended but skippable;
 //   4. host name, 5. time zone, 6. network (the Settings screen's actions);
 //   7. what is left for later; Enter there ends setup (setup-done removes the marker).
 //
@@ -233,6 +233,9 @@ func (m *model) setupKey(k string) tea.Cmd {
 	return nil
 }
 
+// zoneRoot is where time zones are looked up to fix a typed one's case (a test may change it).
+var zoneRoot = "/usr/share/zoneinfo"
+
 // setupSubmit checks the step's values and sends its request.
 func (m *model) setupSubmit() tea.Cmd {
 	s := m.setup
@@ -241,7 +244,7 @@ func (m *model) setupSubmit() tea.Cmd {
 	var req Request
 	switch s.step {
 	case stepAdmin:
-		name, pw := v(0), string(s.fields[1].v)
+		name, pw := strings.ToLower(v(0)), string(s.fields[1].v)
 		if err := adminNameOK(name); err != nil {
 			return bad("The name: " + err.Error() + ".")
 		}
@@ -272,8 +275,11 @@ func (m *model) setupSubmit() tea.Cmd {
 		req = Request{Action: "disk-passphrase", Args: []string{pw}}
 	case stepHost, stepZone, stepNet:
 		val := v(0)
-		if s.step == stepHost {
+		switch s.step {
+		case stepHost:
 			val = strings.ToLower(val)
+		case stepZone:
+			val = zoneCase(zoneRoot, val)
 		}
 		if val == s.start[0] {
 			s.done = append(s.done, setupTitle(s.step)+": kept ("+cut(or(val, "as it is"), 50)+")")
@@ -428,6 +434,7 @@ func (m *model) viewSetup(h int) string {
 	switch s.step {
 	case stepAdmin:
 		add("Welcome to halOS. No admin account exists yet, so make one now. The admin signs in on this display to change the machine, and over SSH while SSH is on.")
+		add("The name: 1 to 32 of a-z, 0-9, dash and underscore, starting with a letter or underscore; it is kept in lower case. The password: 8 to 256 characters, not the name.")
 	case stepBoot:
 		add("Recommended: the boot menu password guards the recovery boot, a root shell on this display. Without it, anyone at the keyboard can start one. At the boot menu the user name is root.")
 		add("Use 8 to 64 letters, digits and US keyboard symbols, no spaces; not the admin's password. Keep it somewhere safe.")
@@ -483,6 +490,9 @@ func (m *model) viewSetup(h int) string {
 		b = append(b, wrapStyled(sBad, s.err, w)...)
 	}
 	keys := "Enter goes on, Tab changes field, Esc skips this step."
+	if len(s.fields) == 1 {
+		keys = "Enter goes on, Esc skips this step."
+	}
 	if s.step == stepAdmin || s.step == stepDisk {
 		keys = "Enter goes on, Tab changes field."
 	}

@@ -3,7 +3,7 @@ package main
 // sudo halos settings: the console's Settings screen (halos console --settings), which shows the
 // Flash checkpoint, its draft heads, the NPU models, saved settings, background downloads and
 // every other setting, and saves them together through halosd. The old curses screen
-// (settings-tui) is gone (owner's choice, December 2026): one screen for both, with downloads that
+// (settings-tui) is gone: one screen for both, with downloads that
 // never hold it.
 //
 // What stays here: --editor (halogen.env in an editor, as sudoedit does: root edits a private copy

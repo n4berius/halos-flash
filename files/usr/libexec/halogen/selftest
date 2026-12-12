@@ -131,7 +131,7 @@ if have bootc && have jq; then
   if b="$(date -d "$built" +%s 2>/dev/null)" && [ -n "$built" ]; then
     age=$(( ($(date +%s) - b) / 86400 ))
     if [ "$age" -gt 30 ] && [ -z "$staged" ] && ! [[ "$followed" =~ :(alpha|beta|rc|stable|latest|edge|kernel-next|linux-next)(-no-npu)?$ ]]; then
-      say INFO image-age "this image was built $age days ago and the machine is pinned to it; for fixes follow a channel: sudo halos switch release"
+      say INFO image-age "this image was built $age days ago and the machine is pinned to it; for fixes follow a channel: sudo halos switch stable"
     elif [ "$age" -gt 30 ] && [ -z "$staged" ]; then
       say WARN image-age "this image was built $age days ago; security fixes arrive only with an update: sudo halos upgrade"
     else say PASS image-age "this image was built $age days ago${staged:+, an update is staged}"; fi

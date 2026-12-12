@@ -133,6 +133,12 @@ func main() {
 	kiosk := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--kiosk"
 	// halos settings opens the console on its Settings screen.
 	onSettings := len(os.Args) == 3 && os.Args[1] == "console" && os.Args[2] == "--settings"
+	known := map[string]bool{"console": true, "collect": true, "collect-engine": true, "daemon": true, "-h": true, "--help": true, "help": true,
+		"do": true, "api": true, "mcp": true, "remote": true, "accounts": true, "recovery": true} // these with the wrong arguments: the usage
+	if len(os.Args) >= 2 && !known[os.Args[1]] {
+		fmt.Fprintf(os.Stderr, "halos: unknown command %s (halos help lists every command)\n", termSafe(cut(os.Args[1], 60)))
+		os.Exit(2)
+	}
 	if len(os.Args) != 2 && !kiosk && !onSettings {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)

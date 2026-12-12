@@ -189,7 +189,7 @@ the volumes. Keep 150 GiB or more for `/var/srv/models`.
 For LUKS with custom partitioning, select **Encrypt my data**. Make an admin account with admin
 rights.
 
-The third entry, **unattended test install**, is for the automated VM test of halOS. It reads its
+The third entry, **test only: unattended install**, is for the automated VM test of halOS. It reads its
 answers from a prepared volume, and stops if there is no such volume. You don't need it. The other
 entries ignore such a volume.
 

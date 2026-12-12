@@ -3,7 +3,7 @@ package main
 // The OS commands, rewritten from the old bash tools: version, upgrade, switch, rollback, npu,
 // power and history (fail2ban and ups in netcmd.go).
 //
-// bootc does the work. Every switch passes --enforce-container-sigpolicy (#46), an image's
+// bootc does the work. Every switch passes --enforce-container-sigpolicy, an image's
 // edition and kernel labels must match the tag, and each change goes into /var/lib/halos/history.
 
 import (
@@ -29,7 +29,7 @@ import (
 
 const osUsage = `usage: sudo halos version [--json]
        sudo halos upgrade [--check] [--reboot] [--yes]
-       sudo halos switch alpha|release|edge|kernel-next [--reboot] [--yes]
+       sudo halos switch alpha|stable|edge|kernel-next [--reboot] [--yes]
        sudo halos rollback [--to <release>] [--reboot] [--yes]
        sudo halos npu on|off [--reboot] [--yes]
        sudo halos power [low-power|balanced|performance]
@@ -47,9 +47,9 @@ const osUsage = `usage: sudo halos version [--json]
        sudo halos timezone [<Area/City> | list [<start>]]
        sudo halos network [dhcp | static <address>/<prefix> <gateway> [<dns>,...]] [--device <name>] [--yes]
 
-Channels: alpha is test releases; release (stable) is for production; edge is every change to
-main. Each channel also gets newer releases of the more stable ones. rc and beta (no longer
-released) still work and get the same releases as release.
+Channels: alpha is test releases; stable is for production (release, the older name, works
+too); edge is every change to main. Each channel also gets newer releases of the more stable
+ones. rc and beta (no longer released) still work and get the same releases as stable.
 kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's; switch edge goes back.
 npu off moves to the no-NPU edition (IOMMU off, faster prefill); npu on moves back. Both keep
 the channel or release, and /srv: the NPU models stay on disk.
@@ -1034,7 +1034,7 @@ func (r *osRun) versionCmd() {
 	if ch != "" {
 		r.say("Channel:   %s", ch)
 	} else {
-		r.say("Channel:   none, pinned to this release (follow one with: sudo halos switch release)")
+		r.say("Channel:   none, pinned to this release (follow one with: sudo halos switch stable)")
 	}
 	r.say("Halogen:   %s (%s)", or(r.rel["HALOGEN_VERSION"], "unknown"), or(r.rel["HALOGEN_IMAGE"], "unknown"))
 	r.say("Image:     %s", r.field("booted", "ref"))
@@ -1046,7 +1046,7 @@ func (r *osRun) versionCmd() {
 	if t, err := time.Parse(time.RFC3339, r.field("booted", "timestamp")); err == nil && r.field("staged", "ref") == "" {
 		if d := int(time.Since(t).Hours() / 24); d > oldImageDays {
 			if ch == "" {
-				r.say("Old image: built %d days ago; pinned releases get no fixes: follow a channel (sudo halos switch release)", d)
+				r.say("Old image: built %d days ago; pinned releases get no fixes: follow a channel (sudo halos switch stable)", d)
 			} else {
 				r.say("Old image: built %d days ago; security fixes arrive only with an update (sudo halos upgrade)", d)
 			}
@@ -1133,7 +1133,7 @@ func (r *osRun) upgradeCmd() {
 
 func (r *osRun) switchCmd(words []string) {
 	if len(words) != 1 {
-		r.die("which channel? alpha, release, edge or kernel-next")
+		r.die("which channel? alpha, stable, edge or kernel-next")
 	}
 	var ch string
 	switch words[0] {
@@ -1144,11 +1144,11 @@ func (r *osRun) switchCmd(words []string) {
 	case "linux-next":
 		r.die("linux-next has merged into main and gets no more updates: use edge")
 	default:
-		r.die("unknown channel %s: use alpha, release, edge or kernel-next", clean(words[0]))
+		r.die("unknown channel %s: use alpha, stable, edge or kernel-next", clean(words[0]))
 	}
 	// Machines that followed beta or rc keep working: stable releases move both tags too.
 	if ch == "beta" || ch == "rc" {
-		r.say("Note: %s releases are no longer made; %s gets the same releases as release (stable).", ch, ch)
+		r.say("Note: %s releases are no longer made; %s gets the same releases as stable.", ch, ch)
 	}
 	if ch == "kernel-next" {
 		r.say("Note: kernel-next is edge with Fedora's newer test kernel instead of Fedora 45's. To go back: sudo halos switch edge (or rollback, before any upgrade on kernel-next).")

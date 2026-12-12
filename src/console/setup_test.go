@@ -280,7 +280,7 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatal("q quit")
 	}
 	m.key("backspace")
-	typ("ann")
+	typ("Ann") // kept in lower case
 	m.key("enter")
 	typ("pass word 1")
 	m.key("enter")
@@ -351,7 +351,17 @@ func TestSetupFlow(t *testing.T) {
 	if m.setup.step != stepZone || !strings.Contains(log.String(), "hostname freyja") {
 		t.Fatalf("host name: step %d %q %q", m.setup.step, m.setup.err, log.String())
 	}
-	run(m, m.key("enter")) // the time zone unchanged: kept, nothing sent
+	if out := ansi.Strip(m.render()); strings.Contains(out, "Tab changes field") {
+		t.Errorf("a one-field step mentions Tab:\n%s", out)
+	}
+	zones := t.TempDir()
+	write(t, filepath.Join(zones, "UTC"), "TZif")
+	old := zoneRoot
+	zoneRoot = zones
+	defer func() { zoneRoot = old }()
+	m.key("ctrl+u")
+	typ("utc")
+	run(m, m.key("enter")) // the time zone unchanged (utc is UTC): kept, nothing sent
 	if m.setup.step != stepNet || strings.Contains(log.String(), "timezone") {
 		t.Fatalf("time zone: %d %q", m.setup.step, log.String())
 	}

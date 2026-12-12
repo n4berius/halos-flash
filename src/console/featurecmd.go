@@ -225,7 +225,7 @@ var (
 
 const pruneUsage = "usage: halos records prune --days <n> | --gib <g> | --session <hash> | --unit <hash> | --all [--yes]"
 
-// recordsCmd: Halogen's request records (#107) in /srv/logs/halogen. On is root's Quadlet
+// recordsCmd: Halogen's request records in /srv/logs/halogen. On is root's Quadlet
 // drop-in mounting the folder at /records; render-config then sets HALOGEN_RECORD_DIR.
 func (r *osRun) recordsCmd(words []string) {
 	args := r.splitYes(words)
@@ -587,7 +587,7 @@ const webUsage = "usage: halos web-search [status | bundled | external <url> | o
 
 // webSearchCmd: Halogen's web_search tool, off by default. bundled runs SearXNG in its own
 // container; external <url> reaches your own SearXNG through a relay, since Halogen's container
-// has no way out (#120). Either way root's drop-in puts Halogen on the internal halos-search
+// has no way out. Either way root's drop-in puts Halogen on the internal halos-search
 // network, with the search at 10.89.250.2:8080. Off removes the drop-in and stops both.
 func (r *osRun) webSearchCmd(words []string) {
 	args := r.splitYes(words)

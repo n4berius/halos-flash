@@ -10,7 +10,7 @@ The first key stops the countdown.
 import pathlib, re, socket, sys, time
 
 sock_path, serial = sys.argv[1], pathlib.Path(sys.argv[2])
-WANT = "unattended test install"
+WANT = "test only: unattended install"
 deadline = time.time() + 180
 
 mon = None
