@@ -453,9 +453,21 @@ If somebody could take or tamper with the machine itself, make those two ways in
    password, remove it with `sudo halos recovery off`.
 
 These steps make it more difficult to take the key of the disk, but not impossible. The boot files
-on the disk have no encryption. So a person who can open the case can change them and put the
-disk back. Only a passphrase at each boot keeps a stolen machine locked. Even that doesn't protect
-a machine that someone changed before you typed the passphrase.
+on the disk have no encryption, and the TPM checks only the Secure Boot state (PCR 7), not these
+files. With Secure Boot off, the TPM checks nothing. A person who can start the machine from other media (step 1 prevents this) or open the case
+can change one line on the boot partition, such as the recovery switch or a boot entry. The next
+boot then gives a root shell while the TPM unlocks the disk. The boot menu password doesn't stop
+this, because it protects only the menu.
+
+Against a stolen machine, use one of these:
+
+- **TPM and tang** (`sudo halos tang-unlock on <url> --tpm and`, see
+  [Unlock from a tang server](#unlock-from-a-tang-server-on-your-network)). The disk unlocks only
+  when the TPM agrees **and** the tang server on your network answers. A machine taken away from
+  your network asks for the passphrase. It needs Secure Boot on. It doesn't stop a person who
+  changes the machine while it stays on your network.
+- **A passphrase at each boot.** This keeps a stolen machine locked. It doesn't protect a machine
+  that someone changed before you typed the passphrase.
 
 ### Unlock over SSH at boot
 

@@ -367,6 +367,7 @@ func (m *model) setupApplied(msg applyMsg) bool {
 	case stepAdmin:
 		name := msg.req.Args[0]
 		m.signedIn, m.signedAt, m.lastKey, m.fails = name, m.now(), m.now(), 0
+		m.saveFails()
 		s.done = append(s.done, "Admin account: "+name+" (signed in on this display now)")
 	case stepBoot:
 		s.done = append(s.done, "Boot menu password: set (user name root at the boot menu)")

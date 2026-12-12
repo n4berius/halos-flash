@@ -160,6 +160,10 @@ func main() {
 	defer stop()
 	m := newModel(ctx, defaultConfig())
 	m.kiosk = kiosk
+	if kiosk {
+		m.failsPath = failsFile
+		m.loadFails()
+	}
 	if onSettings {
 		m.screen = screenSettings
 	}

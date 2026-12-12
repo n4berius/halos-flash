@@ -28,6 +28,16 @@ Restart=always
 RestartSec=2
 UMask=0077
 LimitCORE=0
+# halosd's sandbox lines that cost nothing here (it runs the same selftest): no kernel log, no
+# realtime, native system calls only, socket kinds other than local, IP and netlink refused.
+ProtectKernelLogs=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# The wait after wrong passwords outlives a restart of the console (sign-in, root only).
+RuntimeDirectory=halos-kiosk
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 KillMode=control-group
 
 [Install]

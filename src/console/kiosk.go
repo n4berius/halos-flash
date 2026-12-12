@@ -6,7 +6,10 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -64,6 +67,54 @@ func (m *model) expire() {
 // unlocked: an admin signed in and is active. Outside the kiosk the console is root's already.
 func (m *model) unlocked() bool {
 	return !m.kiosk || (m.signedIn != "" && m.now().Sub(m.lastKey) < unlockIdle && m.now().Sub(m.signedAt) < signInMax)
+}
+
+// failsFile keeps the wrong tries and the wait across a restart of the console
+// (halos-kiosk.service's RuntimeDirectory, kept): a restart must not reset the wait.
+const failsFile = "/run/halos-kiosk/sign-in"
+
+// loadFails reads "<tries> <wait until, unix seconds>"; anything else counts as no tries.
+func (m *model) loadFails() {
+	if m.failsPath == "" {
+		return
+	}
+	b, err := readSmall(m.failsPath, 64)
+	if err != nil {
+		return
+	}
+	var n int
+	var until int64
+	if k, _ := fmt.Sscanf(string(b), "%d %d", &n, &until); k == 2 && n >= 0 {
+		m.fails = min(n, 999)
+		if until > 0 {
+			// The wall clock may have stepped back since (first boot's time sync): never more
+			// than the longest wait, a minute.
+			m.waitUntil = time.Unix(until, 0)
+			if w := m.waitUntil.Sub(m.now()); w > time.Minute {
+				m.waitUntil = m.now().Add(time.Minute)
+			}
+		}
+	}
+}
+
+// saveFails writes them, or removes the file after a sign-in.
+func (m *model) saveFails() {
+	if m.failsPath == "" {
+		return
+	}
+	if m.fails == 0 {
+		os.Remove(m.failsPath)
+		return
+	}
+	var until int64
+	if !m.waitUntil.IsZero() {
+		until = m.waitUntil.Unix()
+	}
+	os.MkdirAll(filepath.Dir(m.failsPath), 0o700)
+	tmp := m.failsPath + ".new"
+	if os.WriteFile(tmp, []byte(fmt.Sprintf("%d %d\n", m.fails, until)), 0o600) == nil {
+		os.Rename(tmp, m.failsPath)
+	}
 }
 
 func (m *model) openLogin(then *Request, name string) {
@@ -154,6 +205,7 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 	switch msg.code {
 	case 0:
 		m.signedIn, m.lastKey, m.login, m.fails = msg.user, m.now(), nil, 0
+		m.saveFails()
 		m.signedAt = m.now()
 		m.notice = "Signed in as " + msg.user + ". L signs out; so do 5 minutes without a key, and 15 minutes in all."
 		if l.then != nil && l.then.Action == "settings-save" {
@@ -179,6 +231,7 @@ func (m *model) loggedIn(msg loginMsg) tea.Cmd {
 			m.waitUntil = m.now().Add(min(time.Duration(1<<min(m.fails-3, 6))*time.Second*2, time.Minute))
 			l.waitUntil = m.waitUntil
 		}
+		m.saveFails()
 		l.err = "Wrong name or password, or not an admin account."
 	default:
 		l.err = "The password check itself failed. Try again, or restart the machine. An admin finds the details on the Logs screen."

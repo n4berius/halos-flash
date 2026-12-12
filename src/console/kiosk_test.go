@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -166,8 +167,9 @@ exit 2
 		t.Fatal("an old sign-in box stayed")
 	}
 
-	// After three wrong tries the next one waits.
+	// After three wrong tries the next one waits, also after a restart of the console.
 	m.fails = 0
+	m.failsPath = filepath.Join(t.TempDir(), "sign-in")
 	m.key("L")
 	for i := 0; i < 3; i++ {
 		m.login.user, m.login.pass, m.login.field = []rune("adm1"), []rune("no"), 1
@@ -177,11 +179,27 @@ exit 2
 	if m.key("enter") != nil || !strings.HasPrefix(m.login.err, "Too many wrong tries") {
 		t.Fatalf("no wait: %+v", m.login)
 	}
+	again := &model{failsPath: m.failsPath, now: m.now}
+	again.loadFails()
+	if again.fails != 3 || again.waitUntil.Unix() != m.waitUntil.Unix() {
+		t.Fatalf("a restart forgot the wait: %d %v (want 3 %v)", again.fails, again.waitUntil, m.waitUntil)
+	}
+	// A wall clock stepped back since never makes the wait longer than a minute.
+	far := filepath.Join(t.TempDir(), "sign-in")
+	os.WriteFile(far, []byte(fmt.Sprintf("5000 %d\n", now.Add(time.Hour).Unix())), 0o600)
+	stepped := &model{failsPath: far, now: m.now}
+	stepped.loadFails()
+	if stepped.fails != 999 || stepped.waitUntil.Sub(now) > time.Minute {
+		t.Errorf("a far wait was taken as it is: %d %v", stepped.fails, stepped.waitUntil.Sub(now))
+	}
 	now = now.Add(time.Minute)
 	m.login.at = now
 	run(m, m.key("enter"))
 	if m.signedIn != "adm1" {
 		t.Fatalf("after the wait: %+v", m.login)
+	}
+	if _, err := os.Stat(m.failsPath); !os.IsNotExist(err) {
+		t.Errorf("the tries outlived the sign-in: %v", err)
 	}
 	// 15 minutes in all, however many keys.
 	for i := 0; i < 20; i++ {

@@ -561,6 +561,9 @@ if ! grep -qx 'UMask=0077' "$k" || ! grep -qx 'LimitCORE=0' "$k" || ! grep -qx '
   || ! grep -q 'systemctl mask getty@tty1.service autovt@tty1.service kmsconvt@tty1.service' Containerfile; then
   echo "halos-kiosk lost its UMask, LimitCORE, its command or tty1's masked getty" >&2; exit 1
 fi
+for line in ProtectKernelLogs=yes RestrictRealtime=yes SystemCallArchitectures=native 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' RuntimeDirectory=halos-kiosk RuntimeDirectoryPreserve=yes; do
+  grep -qxF "$line" "$k" || { echo "halos-kiosk lost $line" >&2; exit 1; }
+done
 # And the recovery boot's root shell (phase 5): only on a boot whose kernel line says
 # halos.recovery, which only the password-protected boot menu entry puts there.
 r=files/usr/lib/systemd/system/halos-recovery.service
