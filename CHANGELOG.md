@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Installs from before December 2026 are no longer migrated (owner's choice, #282): old NPU
+- Installs from before December 2026 are no longer migrated (owner's choice, #283): old NPU
   version folders (`npu/0.18.x`) are no longer moved, the old download stamp in `/srv/models` no
   longer counts, and an old `flash convert` download no longer blocks a GGUF pull of that name (the
   pull deletes it). Reinstall such a machine, or delete those folders by hand.
