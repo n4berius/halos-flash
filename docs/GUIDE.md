@@ -1208,7 +1208,7 @@ The settings screen shows the same list, and Enter on a line downloads it (see
   [precision.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/precision.md)),
   `qwen4-35b-a3b` and `qwen3.8-27b`.
 - **Third parties.** Most of them are Qwen3.8-Flash-Next fine-tunes and conversions. For
-  Qwen4-35B-A3B there are three:
+  Qwen4-35B-A3B there are six:
   - Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and
     `qwen4-35b-a3b-ht4-abliterated-mtp1207`. The second is the same model with Qwen's newer
     built-in draft layer: the author measured replies about 11% faster. Both have their own
@@ -1217,7 +1217,10 @@ The settings screen shows the same list, and Enter on a line downloads it (see
     halOS copies Peonist's into it. The author's own draft head is retired, and halOS does not
     download it.
   - johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN` (bottlecapai's ThinkingCap, which thinks in
-    fewer words), with its own lookup table and vision tower, and Peonist's draft head.
+    fewer words), `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN` (the same with its refusals
+    removed), `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` (AtomicChat's uncensored model) and
+    `Swift-Qwen4-35B-A3B-ht4-HGN` (ukisai's Swift, which also thinks in fewer words). Each has its
+    own lookup table and vision tower, and Peonist's draft head.
 
   Neither author has a Qwen3.8-27B checkpoint in `.hgn` format yet (their other repositories hold
   GGUF, loom, basalt, strata or HipFire files: halOS can convert GGUF, and does not load the others).
