@@ -1177,7 +1177,8 @@ name inside its file, as Halogen does to choose its engine. `sudo halos flash li
 checkpoints by family, and shows which ones are Peonist's. All of them stay in
 `/srv/models/flash/<name>/`. The official files are in the same folder, in
 `/srv/models/flash/qwen3.8-flash-next/`. halOS keeps that folder. `flash use <name>` chooses a
-third-party checkpoint.
+third-party checkpoint. A Loom program is not in these families: `flash list` shows it in its
+own section, "Loom programs" (see [Loom programs](#loom-programs)).
 
 **The model name follows the checkpoint.** Apps ask for a model by its name (`/v1/models` lists
 it). halOS gives Halogen the name of the checkpoint that it serves:
@@ -1245,7 +1246,8 @@ The settings screen shows the same list, and Enter on a line downloads it (see
 - **Loom programs.** Since 0.23.0, Halogen can also run a compiled Loom text program (a folder
   with a `model.json`, see Halogen's
   [Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
-  halOS does not serve Loom programs yet: it serves only `.hgn` checkpoints.
+  halOS lists four of johnlockejrr's Loom programs: two Inkling-2-Mini programs, a
+  Qwen3.8-27B program and a Qwen3.8-Flash-Next program. See [Loom programs](#loom-programs).
 - **Gated.** Most of johnlockejrr's checkpoints are gated (the list shows which): the author lets
   each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
@@ -1532,6 +1534,56 @@ sudo halos flash check iq4          # then judge it, before serving it
   of its own, so it gets the official one.
 - **Not tested on real hardware yet.** Halogen's docs describe each step, but halOS has not
   converted a real GGUF yet. Run `flash check` before you serve it.
+
+### Loom programs
+
+Since 0.23.0, Halogen can also run a **Loom program**: a compiled text program in a folder with a
+`model.json` and its weights ([Halogen's Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
+halOS downloads a Loom program into `/srv/models/flash/<name>`, as a checkpoint:
+
+```bash
+sudo halos flash list --all                                  # the section "Loom programs"
+sudo halos flash pull Qwen3.8-27B-QSA-loom                   # a name from the list
+sudo halos flash pull someone/Some-Program-loom --as myloom  # or a repository
+sudo halos flash use Qwen3.8-27B-QSA-loom
+```
+
+The console's Settings screen shows them in the group "Loom programs".
+
+- **What it downloads.** A Loom repository has the program (`model.json`, `model.json.lock`,
+  the `.loom` files, the tokenizer) and names the weights it needs. The weights are often in
+  another repository (a GGUF). `flash pull` reads `model.json` and `model.json.lock`, and
+  downloads each weights file from the repository and the exact commit that the lock gives.
+  It checks each weights file against the sha256 in the lock, and each program file against
+  the hash from Hugging Face. It does not download other files (README, scripts). If a
+  weights file does not match, it deletes the file and stops. If the download stops, run the
+  same command again to continue it: it downloads the program files again, and only the
+  weights files that are not complete.
+- **What it refuses.** Weights from another repository without a `model.json.lock`, a weights
+  file that the lock gives no hash for, a weights repository without an exact commit, a web
+  address as the source of weights, a package without its own `tokenizer.json`, and a path
+  that goes out of the folder. `--file` does not apply to a Loom program.
+- **A Loom program is code.** Halogen compiles the program and runs it in its container, with
+  the GPU, the NPU and the API key. The hashes show that the files did not change after the
+  author published them. They do not show that the author is honest. Pull only programs from
+  authors that you trust.
+- **The check.** halOS records the sha256 of each file in `halos.sums`. `sudo halos flash
+  verify <name>` checks the files again. Halogen's `verify` does not apply to Loom programs.
+  `flash check` (the quality check) and `flash drafter` do not apply either: the program
+  decides how it drafts.
+- **Model name.** The folder name (see [Model families](#model-families)), not the id in
+  `model.json`. `HALOGEN_MODEL_ID` in `halogen.env` changes it.
+- **Settings.** `HALOGEN_LOOM_PRESET` (a preset that `model.json` names), `HALOGEN_LOOM_MODE`
+  (`native` or `token`) and `HALOGEN_LOOM_SAMPLER` (`1`, the default, or `0`), from Halogen's
+  Loom page. halOS gives them to Halogen only when it serves a Loom program.
+  `HALOGEN_KV_SLOTS` and `HALOGEN_CTX` also apply to a Loom program (its rows and its context
+  length). When they are not set, the program uses its preset. If you set `HALOGEN_KV_SLOTS`
+  for another model, remove it or check it when you change to a Loom program.
+  `HALOGEN_VISION_TOWER` does not apply: a program that has a vision part reads images
+  with it.
+- **Licences.** Each program has its own licence, and so do its weights. `flash list --all`
+  shows the program's licence.
+- **Not tested on real hardware yet.** halOS has not served a real Loom program yet.
 
 ### Checking quality
 

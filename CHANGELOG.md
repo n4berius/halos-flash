@@ -15,6 +15,12 @@ it promotes.
   preview images, pinned by digest. halOS downloads the weights and checks each file against its
   own list. While a preview serves, the NPU models, agent guard and prompt cache are off, and only
   the API's settings from `halogen.env` apply. Not yet tried on the test machine.
+- Loom programs (#287): `flash pull` now downloads a Loom program (Halogen 0.23's compiled text
+  programs: a folder with `model.json`) and the weights files its `model.json.lock` pins, checks
+  every file against its hash, and `flash use` or the console's Settings ("Loom programs") serve
+  it. halOS lists johnlockejrr's four Loom programs. The three Loom settings
+  (`HALOGEN_LOOM_PRESET`, `_MODE`, `_SAMPLER`) can be set in `halogen.env`. Not tried on real
+  hardware yet.
 - Three more Qwen4-35B-A3B checkpoints in the Flash list (#286): johnlockejrr's
   `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN`, `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` and
   `Swift-Qwen4-35B-A3B-ht4-HGN` (all open, Apache-2.0). Pull one with `sudo halos flash pull <name>`
