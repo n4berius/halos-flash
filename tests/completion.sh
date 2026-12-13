@@ -32,17 +32,17 @@ check_offered() {
 . "$dir/halos"
 # The top-level commands are checked against halos's own list by the Go test
 # TestCompletionTopLevel; here each subcommand list read from the Go source.
-for sub in flash model; do
+for sub in flash model preview; do
   check_offered "halos $sub" 3 "$(offers _halos halos "$sub" '')" < <(sub_labels "$sub")
 done
 # And the other way: every word offered is a subcommand it takes.
-for sub in flash model; do
+for sub in flash model preview; do
   sub_labels "$sub" > "$work/real"
   while IFS= read -r w; do
     grep -qx -- "$w" "$work/real" || fail "halos $sub completion offers '$w', which it doesn't take"
   done < <(offers _halos halos "$sub" '')
 done
-echo "ok: every subcommand of halos flash and halos model is offered, and nothing else"
+echo "ok: every subcommand of halos flash, model and preview is offered, and nothing else"
 
 expect "flash" _halos halos fl
 expect "--quick tools" _halos halos bench ''

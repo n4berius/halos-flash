@@ -659,3 +659,39 @@ awk -F '\t' -v wrev="$wrev" '
           if (!(n in at)) { print "flash-catalog.sums has no @commit line for " n; err = 1 } } exit err }' \
   files/usr/share/halogen/flash-catalog files/usr/share/halogen/flash-catalog.sums \
   || { echo "files/usr/share/halogen/flash-catalog.sums doesn't match the list" >&2; exit 1; }
+# Halogen's preview models (preview-catalog): nine fields, plain unique names, inkling or flint,
+# a repository and an exact commit each; preview-catalog.sums: five fields, every listed name with
+# its @commit line at the list's commit, a hash and a size for every file, and the main weights
+# (Inkling's checkpoint, Flint's shards) listed.
+awk -F '\t' '
+  /^#/ || /^$/ { next }
+  { bad = "" }
+  NF != 9 { bad = "has " NF " fields, not 9" }
+  !bad && $0 ~ /[^\t -~]/ { bad = "has a character that is not printable ASCII" }
+  !bad && $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { bad = "has an odd name" }
+  !bad && seen[$1]++ { bad = "is listed twice" }
+  !bad && $2 !~ /^(inkling|flint)$/ { bad = "has an unknown model" }
+  !bad && ($4 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/ || $5 !~ /^[0-9a-f]{40}$/) { bad = "needs a repository and an exact commit" }
+  !bad && $7 !~ /^(open|gated)$/ { bad = "has an unknown access" }
+  !bad && $8 !~ /^[0-9]+(\.[0-9])?$/ { bad = "has an odd size" }
+  !bad && ($3 == "" || $6 !~ /^[a-z0-9][a-z0-9.-]*$/ || $9 == "") { bad = "lacks an author, a licence or a description" }
+  bad { print "preview-catalog line " NR " (" $1 ") " bad; err = 1 }
+  END { exit err }' files/usr/share/halogen/preview-catalog || { echo "files/usr/share/halogen/preview-catalog is malformed" >&2; exit 1; }
+awk -F '\t' '
+  FILENAME == ARGV[1] { if (!/^#/ && NF == 9) { rev[$1] = $5; model[$1] = $2 } next }
+  /^#/ || /^$/ { next }
+  { bad = "" }
+  NF != 5 { bad = "has " NF " fields, not 5" }
+  !bad && !($1 in rev) { bad = "names a preview the list doesn\047t have" }
+  !bad && $2 == "@commit" { if ($3 != rev[$1] || $4 != "-" || $5 != "-") bad = "was hashed at " $3 ", not the list\047s commit " rev[$1]; else if (at[$1]++) bad = "has two commits"; if (!bad) next }
+  !bad && $2 !~ /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)?$/ { bad = "has an odd path" }
+  !bad && !($3 ~ /^[0-9a-f]{64}$/ && $4 ~ /^([0-9a-f]{40}|-)$/ || $3 == "-" && $4 ~ /^[0-9a-f]{40}$/) { bad = "has an odd hash" }
+  !bad && $5 !~ /^[0-9]+$/ { bad = "has an odd size" }
+  !bad && seen[$1 "\t" $2]++ { bad = "is there twice" }
+  bad { print "preview-catalog.sums line " FNR " (" $1 " " $2 ") " bad; err = 1; next }
+  model[$1] == "inkling" && $2 == "inkling2-mini.hgn" && $3 != "-" { has[$1] = 1 }
+  model[$1] == "flint" && $2 ~ /^model-[0-9]+\.safetensors$/ && $3 != "-" { has[$1] = 1 }
+  END { for (n in rev) { if (!(n in has)) { print "preview-catalog.sums has no weights for " n; err = 1 }
+          if (!(n in at)) { print "preview-catalog.sums has no @commit line for " n; err = 1 } } exit err }' \
+  files/usr/share/halogen/preview-catalog files/usr/share/halogen/preview-catalog.sums \
+  || { echo "files/usr/share/halogen/preview-catalog.sums doesn't match the list" >&2; exit 1; }

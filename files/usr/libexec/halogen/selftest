@@ -162,9 +162,11 @@ rec="containers/systemd/users/970/halogen.container.d/20-records.conf"
 pcoff="containers/systemd/users/halogen.container.d/15-prompt-cache.conf"
 # And the one "halos web-search" writes, which puts Halogen on the search network.
 wsd="containers/systemd/users/970/halogen.container.d/30-web-search.conf"
+# And the one "halos preview use" writes, which names one of this release's preview images.
+pvd="containers/systemd/users/970/halogen.container.d/40-preview.conf"
 extra=""
 while IFS= read -r f; do
-  [ -e "$usretc/$f" ] || [ "$f" = "$rec" ] || [ "$f" = "$pcoff" ] || [ "$f" = "$wsd" ] || extra+="/etc/$f "
+  [ -e "$usretc/$f" ] || [ "$f" = "$rec" ] || [ "$f" = "$pcoff" ] || [ "$f" = "$wsd" ] || [ "$f" = "$pvd" ] || extra+="/etc/$f "
 done < <(cd "$etc" 2>/dev/null && find audit containers/systemd ! -type d 2>/dev/null | head -n 200 | tr -cd '[:print:]\n')
 if [ -e "$etc/$rec" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$rec")" != 'Volume=/srv/logs/halogen:/records:noexec,nosuid,nodev' ]; then extra+="/etc/$rec (not what halos records on writes now; if an older version wrote it: sudo halos records off, then sudo halos records on) "; fi
 if [ -e "$etc/$pcoff" ] && [ "$(grep -v -e '^#' -e '^$' -e '^\[Container\]$' "$etc/$pcoff")" != 'Volume=/srv/models/.prompt-cache:/models/.prompt-cache:ro,noexec,nosuid,nodev' ]; then extra+="/etc/$pcoff (not what halos cache off writes) "; fi
@@ -174,6 +176,13 @@ if [ -e "$etc/$wsd" ]; then
     '[Unit]|Wants=halos-search.service|After=halos-search.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|') ;;
     '[Unit]|Wants=halos-search-relay.service|After=halos-search-relay.service|[Container]|Network=halos-search.network:ip=10.89.250.3|Sysctl=net.ipv6.conf.eth1.disable_ipv6=1|') ;;
     *) extra+="/etc/$wsd (not what halos web-search writes: sudo halos web-search off, then on again) " ;;
+  esac
+fi
+if [ -e "$etc/$pvd" ]; then
+  pvl="$(grep -v -e '^#' -e '^$' "$etc/$pvd" | tr '\n' '|')"
+  case "$pvl" in
+    "[Container]|Image=${HALOGEN_INKLING_IMAGE:-none}|"|"[Container]|Image=${HALOGEN_FLINT_IMAGE:-none}|") ;;
+    *) extra+="/etc/$pvd (not what halos preview use writes for this release: sudo halos preview off, then use it again) " ;;
   esac
 fi
 if [ ! -e "$usretc/audit/rules.d/50-halos.rules" ]; then
@@ -788,6 +797,21 @@ else
   case "$label" in *container_file_t*|'') say PASS folder-flash "$d is ready for your own Flash checkpoints" ;;
     *) say FAIL folder-flash "$d has SELinux label $label, not container_file_t" ;; esac
 fi
+# Halogen's preview models (sudo halos preview): render-config's answer, as halogen.
+pv="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --preview)"; pvrc=$?
+pv="$(tail -n 1 <<< "$pv" | tr -cd 'A-Za-z0-9._ -' | cut -c1-120)"
+case "$pvrc:$pv" in
+  "0:off") say INFO preview "off: Halogen serves its regular models (sudo halos preview list)" ;;
+  0:*" ready")
+    if grep -q -F -e " ${HALOGEN_INKLING_IMAGE:-(no inkling image)}" -e " ${HALOGEN_FLINT_IMAGE:-(no flint image)}" <<< "$(as_mgr systemctl cat halogen.service)"; then
+      say INFO preview "Halogen serves the preview ${pv%% *} (a test model: no NPU models, agent guard or prompt cache while it serves)"
+    else say WARN preview "the preview ${pv%% *} is on, but Halogen's service doesn't name its image: sudo halos preview off, then use it again"; fi ;;
+  0:*" missing") say FAIL preview "the preview ${pv%% *} is on but its weights aren't downloaded and checked, so Halogen won't start: sudo halos preview pull ${pv%% *} (or sudo halos preview off)" ;;
+  *) say FAIL preview "the preview choice and Halogen's container don't fit together, so Halogen won't start: sudo halos preview off" ;;
+esac
+# While a preview serves, no Flash checkpoint does.
+if [[ "$pvrc:$pv" == 0:*" ready" ]]; then say INFO flash "a preview serves; the Flash checkpoint chosen applies after sudo halos preview off"
+else
 # Which Flash checkpoint Halogen serves (halos flash use), read as halogen like the rest.
 flash="$(as_owner head -n 1 "$configs/flash-checkpoint" | tr -cd 'A-Za-z0-9._-')"
 if [ "$flash" = official ]; then say INFO flash "serving the official Flash checkpoint"
@@ -819,6 +843,7 @@ else
   if [ -n "$why" ]; then say WARN flash "you chose your own Flash checkpoint $flash, but Halogen serves the official one: $why"
   elif [ "${running:-1}" = 1 ]; then say INFO flash "serving your own Flash checkpoint $flash${from:+ ($from)}"
   else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halos logs), go back: sudo halos flash use official"; fi
+fi
 fi
 # The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
 # models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
