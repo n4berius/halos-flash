@@ -8,6 +8,9 @@ import (
 
 // The shipped list parses whole: every line a known model, a plain name and nine fields.
 func TestPreviewCatalogShipped(t *testing.T) {
+	if os.Getenv("HALOS_TEST_NO_REPO") == "1" {
+		t.Skip("no repository here (the image build)")
+	}
 	r := &osRun{}
 	r.feat.previewCatalog = "../../files/usr/share/halogen/preview-catalog"
 	got := r.previewCatalog()
