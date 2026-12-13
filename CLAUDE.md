@@ -75,7 +75,7 @@ name, but allows saying halOS runs Halogen.
 | `src/` | halOS's own source: `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
 | `tests/` | `run.sh` (fast checks, no GPU or network), `iso-install.sh` + `vm-login.py` (QEMU install test) |
 | `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md or `.claude/agents` |
-| `.claude/HISTORY.md` | History moved out of this file: the Go rewrite group by group, the removed web dashboard, notes per Halogen version 0.20.0 to 0.22.4. Read it for why, not for how things work now |
+| `.claude/HISTORY.md` | History moved out of this file: the Go rewrite group by group, the removed web dashboard, notes per Halogen version 0.20.0 to 0.23.2. Read it for why, not for how things work now |
 | `.claude/agents/` | Subagents (table in `AGENTS.md`): `code-reviewer` (QA review before merge), `security-auditor` (audit, zero-cost hardening ideas), `ci-triage` (a failed run's cause from its job logs) and `install-test-debugger` (the VM install test) only read and report; `merge-conflict-resolver` (merges the base into open PRs and main into the long-lived branches, fixes conflicts; never rebases or merges a PR) and `halogen-bump` (finishes a Halogen update PR) change files on a branch |
 | `.github/workflows/` | `build.yml` (also weekly, Thursday 05:37 UTC; pushes to main and `kernel-next` and pull requests into them only, owner's choice; the update bots start a run on their branch): one job, `build and test` (main's only required check; owner's choice, December 2026, replacing #206's staged jobs), whose steps run in order: what changed (the line from the branch or a pull request's target: `edge`, `kernel-next` (also `kernel-next-update/*`: only the test kernel); `needs-build.sh` and `--iso`; publish only from main and the long-lived branches, never a pull request, and then always with the install test), `tests/run.sh` and the Go tests, the whole helpers stage in one build on the base resolved once by digest, both editions' images (saved as gzip `oci-archive` files when installed or published, their digests as the job outputs `digest-<edition>-<kernel>`, which no other job can change), a check of each image (edition and kernel labels, the NPU kernel arguments), the NPU edition's USB installer and its VM install test (LUKS, TPM, tang, the UPS's forced shutdown at the fourth boot, a recovery boot with lockdown at the fifth (linux-next); the no-NPU image gets no VM install, owner's choice), then `tested-npu-<kernel>` = the digest it installed. On main and the long-lived branches, on GitHub's runners: `push` (`skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`), `sign` (only after the job passed; the NPU leg only when `tested-` equals its digest; the only job with the signing environment and `id-token`), `publish` (refuses unless the branch's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to `edge` or `kernel-next` `[-no-npu]`); all three take the channel and kernel from `github.ref`, never from the job (security audit of #216). iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
 
@@ -1951,33 +1951,24 @@ name, but allows saying halOS runs Halogen.
 Open issues are the source of truth, prioritised with the `priority: high/medium/low` labels
 and tracked on the owner's project board. [ROADMAP.md](ROADMAP.md) holds the order and
 [CHANGELOG.md](CHANGELOG.md) what each release changed. `AGENTS.md` has the current state (branches,
-pipeline, console). The notes per Halogen version from 0.20.0 to 0.22.4 (what each pin changed:
+pipeline, console). The notes per Halogen version from 0.20.0 to 0.23.2 (what each pin changed:
 the 27B and 35B families, draft heads, options) are in `.claude/HISTORY.md`; the newest pin and the
 lasting notes stay here.
 
-- **Halogen 0.23.1** (#272, the update workflow's PR, finished by hand; includes 0.23.0): FLAGS.md is
-  byte-identical to 0.22.4's, so `options.allowed`, the templates and option-kinds' lines stay
-  (`HALOGEN_KV_SLOTS`' hint now names the new default). The image's entrypoint at e4a152b now equals
-  the public `deploy/entrypoint.sh`; against 0.22.4's image it adds: Qwen4-35B-A3B's default
-  `ENG_SLOTS` 8 (others 4), more 35B engine defaults (`HALOGEN_HT_DN889` 3, `HALOGEN_WIDE_DRAFT`,
-  `HALOGEN_WP_TM4_ROWS`, `HALOGEN_HT_W917`; not in FLAGS.md, so not allowed here), and Loom programs:
-  when `HALOGEN_CHECKPOINT` is a folder with `model.json`, `flash_serve-loom` runs it
-  (`HALOGEN_LOOM_PRESET`/`_MODE`/`_SAMPLER`, only in docs/loom.md, not FLAGS.md: not allowed), the
-  model id comes from `model.json`, and the package's own `tokenizer.json` is used. halOS never names
-  a folder as the checkpoint (render-config names an `.hgn` file), so a Loom program can't be served
-  by accident; serving one is a separate feature (pull, checks, model id), not done. `models.txt`
-  and `halogen-bench.py` are 0.22.4's layers (read anonymously from ghcr.io), so no NPU program
-  downloads and bench needs nothing. `/metrics`' prompt counters now move during prefill and
-  `llamacpp:prompt_tokens_seconds` is live (generated tokens since 0.23.0): the engine collector's
-  exact seconds come from `dt / gauge` while tokens move, and a read with the gauge present but no new
-  tokens now adds no time (before, it fell back to the seconds total, which, if it still jumps at a
-  request's end, counted a prefill twice; `TestEngineLiveCounters`). The Engine screen's "Service"
-  (engine seconds in 30 s over the requests that ended in it) reads low for long requests if
-  `requests_total` still counts only at the end: to check with a `/metrics` capture on freyja; `/health` `busy` now means any request in flight (nothing in halOS reads it);
-  new `halogen:schema_enums_degraded_total` and `/slots` fields aren't read. A thinking budget now
-  ends one token earlier on Flash-Next and the 27B (upstream's fix; their kernels are unchanged). The 27B and 35B pins
-  moved to README-only commits (every pinned file's hash unchanged). Not checked: the 35B with 8 slots
-  beside the NPU models, its speed (freyja).
+- **Halogen 0.23.4** (#285, the update workflow's PR, finished by hand; includes 0.23.3): the image's
+  entrypoint equals the public `deploy/entrypoint.sh` at 272176c; new layers only for `halogen`,
+  the entrypoint, `serve_api.py`/`tool_parse.py` and the `flash_serve` engines; `models.txt` and
+  `halogen-bench.py` unchanged; api.md unchanged. New FLAGS.md options, all off by default and now
+  allowed with option-kinds lines: `HALOGEN_CORS_ALLOW_ORIGINS`/`_HEADERS` (Halogen refuses `*`
+  without a key, so render-config drops `*` and the headers while root's api-key-off is in effect;
+  the preflight is answered before the key check, so no 401 reaches fail2ban), `HALOGEN_NGRAM_PREWARM`
+  (a background `dd` of the table at idle priority, capped to free memory less 4 GiB),
+  `HALOGEN_SCHEMA_LENIENT`, `HALOGEN_SCHEMA_INT_BOUNDS` (35B only), `HALOGEN_TOOL_DEFER` (unset,
+  1 or 0). The 35B's default `HALOGEN_KV_SLOTS` is really 8 since 0.23.3 (the images 0.23.0 to
+  0.23.2 served 4); an empty `HALOGEN_KV_SLOTS` is now treated as unset; the 35B's
+  `HALOGEN_NGRAM_DEC_EARLY` default is 5 (not in FLAGS.md). The 27B and 35B pins moved commits.
+  Not checked: CORS through Caddy from a real browser, the prewarm's memory beside the NPU models,
+  the 35B's speed (freyja).
 - Hardening after #182 (its security audit, owner agreed): `preflight` fails on anything at
   `/srv/models/adapters` or `/srv/models/flash/*/adapters` (0.21.0's `adapters_setup` runs
   `lora_to_hgn.py --scan` on the folder beside the checkpoint at every start, 27B only today;
