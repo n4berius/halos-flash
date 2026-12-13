@@ -97,7 +97,9 @@ if [ "${mem_gib:-0}" -lt 100 ]; then
   choice="$(head -n 1 "${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
   hint="serve Qwen3.8-27B (sudo halos flash use auto) or Qwen4-35B-A3B (sudo halos flash pull 35b-a3b, then flash use 35b-a3b)"
   [ -n "$choice" ] && [ "$choice" != auto ] || hint="let Qwen3.8-27B download: sudo halos fetch-logs (or sudo halos flash pull 27b)"
-  [[ "$mid" == qwen3.8-27b-* || "$mid" == qwen4-35b-a3b* ]] \
+  # A Loom program (its folder is the checkpoint) brings its own size: Halogen's Loom engine fits its
+  # pool to the memory there is, and a package too large for it fails at Halogen's start.
+  [[ "$mid" == qwen3.8-27b-* || "$mid" == qwen4-35b-a3b* || "$ck" == /models/flash/*/ ]] \
     || fail "the OS sees ${mem_gib:-0} GiB, too little for the Flash model. Set the BIOS UMA frame buffer to its explicit minimum, not Auto, or $hint"
 fi
 
