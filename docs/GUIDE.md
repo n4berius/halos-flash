@@ -1535,6 +1535,77 @@ halOS keeps the result, and `flash list` shows it. The full output, with the 5 p
 two checkpoints disagree most, is in `/srv/models/flash/<name>/check.json`. The check measures
 one type of text, so also try your own prompts.
 
+## Preview models
+
+Peonist publishes "preview" images of Halogen beside the regular releases. Each one serves a
+different model family. halOS supports two of them:
+
+- **Inkling-2-Mini** (Thinking Machines Lab), in the image `0.20.7-inkling-preview`. It reads
+  images. Peonist's checkpoint and four third-party versions from johnlockejrr.
+- **Flint** (RecursiveSI, 40B with 2.5B active), in the image `0.21.0-flint-preview`. Two
+  versions: Flint 1.1 and the first Flint.
+
+A preview is a test of a new model, not a release. halOS pins each image by its digest, so the
+image does not change under you.
+
+| Name | Model | By | Access | GiB |
+|---|---|---|---|---|
+| `inkling-2-mini` | Inkling-2-Mini | Peonist | open | 17.4 |
+| `Inkling-2-Mini-Derisked-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `Inkling-2-Mini-abliterated-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `Inkling-2-Mini-Unbound-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `Caveling-2-Mini-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `flint-v1.1-int4` | Flint 1.1 | RecursiveSI | open | 23.3 |
+| `flint-int4` | Flint | RecursiveSI | open | 21.0 |
+
+To use a preview:
+
+1. Download its weights. Halogen continues to serve while the download runs:
+
+   ```
+   sudo halos preview pull flint-v1.1-int4
+   ```
+
+   halOS downloads only the files and the commit in its list, and checks each file against the
+   hash in the list. For a gated repository, first ask the author for access on Hugging Face, then
+   give halOS your token (`sudo halos hf-token`).
+
+2. Switch Halogen to the preview. Halogen restarts:
+
+   ```
+   sudo halos preview use flint-v1.1-int4
+   ```
+
+3. To go back to the regular models:
+
+   ```
+   sudo halos preview off
+   ```
+
+`sudo halos preview` shows the list, what is on the disk and what Halogen serves.
+`sudo halos preview remove <name>` deletes the weights of a preview that Halogen does not serve.
+The console's `sudo halos do preview-use <name>` and `preview-off` do the same changes.
+
+While a preview serves:
+
+- The NPU models, the agent guard and the prompt cache on disk are off.
+- From `halogen.env`, Halogen gets only the settings of its API (sampling, thinking, tools,
+  templates, the model name, records). The other settings (for example `HALOGEN_KV_SLOTS`) wait
+  until `preview off`. The log of the next start names them.
+- The API key, request records and web search continue to work.
+- Inkling answers only `/v1/chat/completions` and `/v1/models`. Flint also answers
+  `/v1/messages`.
+- Apps name the model as `/v1/models` shows it. A third party's Inkling has its own name (for
+  example `Inkling-2-Mini-Unbound-HGN`), unless `HALOGEN_MODEL_ID` sets another.
+
+Inkling-2-Mini comes under Apache-2.0 and Thinking Machines Lab's
+[Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/). If other people
+use it, tell them that they talk to an AI system. The third-party versions change what the model
+refuses: read each one's model card before you use it.
+
+An update of halOS can move a preview to a new image. If Halogen does not start after an update,
+`sudo halos selftest` shows a `preview` line with the command to run.
+
 ## Design choices
 
 - **halOS always keeps the official Flash checkpoint.** A [checkpoint of your

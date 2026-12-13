@@ -113,6 +113,16 @@ func flashOnDisk(ctx context.Context, c Config, a []string) error {
 	return nil
 }
 
+// previewOnDisk: halosd switches only to preview weights already downloaded and checked; the
+// download stays a background job (pull preview <name>).
+func previewOnDisk(ctx context.Context, c Config, a []string) error {
+	info, err := readHalogenFile(ctx, c, filepath.Join(c.Models, "preview", a[0], "halos.info"))
+	if err != nil || lastIn(info, "verified") != "pass" {
+		return fmt.Errorf("%s isn't downloaded and checked. First: sudo halos preview pull %s", a[0], a[0])
+	}
+	return nil
+}
+
 // changesOK checks the settings-save payload as halos settings --apply will (which checks again).
 func changesOK(ctx context.Context, c Config, a []string) error {
 	_, err := readChanges(c, a[0])
@@ -173,17 +183,24 @@ func actions() map[string]action {
 			argv: func(c Config, a []string) []string { return halosArgv(c, "web-search", a[0], "--yes") }},
 		"flash-use": {about: "Serve another Flash checkpoint that is downloaded (sudo halos flash use); restarts Halogen", args: [][]string{nil}, restart: true, check: flashOnDisk,
 			argv: func(c Config, a []string) []string { return halosArgv(c, "flash", "use", a[0], "--yes") }},
+		"preview-use": {about: "Serve one of Halogen's preview models (Inkling-2-Mini or Flint) that is downloaded (sudo halos preview use); restarts Halogen", args: [][]string{nil}, restart: true, check: previewOnDisk,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "preview", "use", a[0], "--yes") }},
+		"preview-off": {about: "Go back from a preview model to Halogen's regular models (sudo halos preview off); restarts Halogen", restart: true,
+			argv: func(c Config, a []string) []string { return halosArgv(c, "preview", "off", "--yes") }},
 		"settings-save": {about: "Save the Settings screen's changes together: Halogen's options, the checkpoint, draft heads and saved settings (as sudo halos settings saves them), then restart Halogen once if asked",
 			args: [][]string{nil}, restart: true, local: true, check: changesOK,
 			argv:  func(c Config, a []string) []string { return []string{c.Halos, "settings", "--apply"} },
 			stdin: func(a []string) string { return a[0] }},
 		// Downloads (pulljob.go): a job in halogen's service manager, so this action only starts
 		// it and the 45-minute limit never meets a long download; Halogen keeps serving.
-		"pull": {about: "Download a Flash checkpoint (halOS's list, or a Hugging Face repository) or your own NPU checkpoint in the background (sudo halos flash pull / model pull --detach)",
-			args: [][]string{{"flash", "npu"}, nil}, limit: 2 * time.Minute,
+		"pull": {about: "Download a Flash checkpoint (halOS's list, or a Hugging Face repository) , your own NPU checkpoint or a preview model's weights in the background (sudo halos flash pull / model pull / preview pull --detach)",
+			args: [][]string{{"flash", "npu", "preview"}, nil}, limit: 2 * time.Minute,
 			argv: func(c Config, a []string) []string {
 				if a[0] == "npu" {
 					return []string{c.Halos, "model", "pull", a[1], "--detach"}
+				}
+				if a[0] == "preview" {
+					return []string{c.Halos, "preview", "pull", a[1], "--detach"}
 				}
 				return []string{c.Halos, "flash", "pull", a[1], "--detach"}
 			}},
@@ -324,7 +341,11 @@ func checkArgs(name string, a action, args []string) error {
 		switch {
 		case name == "flash-use" && !(validCheckpoint(v) || v == "official" || v == "auto"):
 			return fmt.Errorf("%q isn't a checkpoint name", cut(clean(v), 40))
-		case name == "pull" && (len(v) > 200 || !(hfRepoRe.MatchString(v) || args[0] == "flash" && plainName.MatchString(v) && len(v) <= 96)):
+		case name == "preview-use" && !(plainName.MatchString(v) && len(v) <= 96):
+			return fmt.Errorf("%q isn't a preview name", cut(clean(v), 40))
+		case name == "pull" && args[0] == "preview" && !(plainName.MatchString(v) && len(v) <= 96):
+			return fmt.Errorf("%q isn't a listed preview", cut(clean(v), 60))
+		case name == "pull" && args[0] != "preview" && (len(v) > 200 || !(hfRepoRe.MatchString(v) || args[0] == "flash" && plainName.MatchString(v) && len(v) <= 96)):
 			return fmt.Errorf("%q isn't a Hugging Face repository (owner/name) or a listed checkpoint", cut(clean(v), 60))
 		case name == "pull-stop" && !pullIDRe.MatchString(v):
 			return fmt.Errorf("%q isn't a download job", cut(clean(v), 20))

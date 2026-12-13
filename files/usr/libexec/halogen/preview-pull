@@ -1,0 +1,189 @@
+#!/bin/bash
+# Weights for Halogen's preview images (halos preview), in /srv/models/preview/<name>. Runs as
+# halogen; halos preview pull and remove start it.
+#   preview-pull <name>          download the listed commit's files, check every one, write halos.info
+#   preview-pull remove <name>   (halos preview remove, after it asked)
+# Only names in preview-catalog, only the files and hashes in preview-catalog.sums. The download
+# runs with hf in the pinned Halogen image, with only the checkpoint's folder writable; the preview
+# image itself is pulled too, so a switch to it needs no network.
+set -uo pipefail
+release="${HALOGEN_RELEASE_FILE:-/usr/share/halogen/release.env}"
+models="${HALOGEN_MODELS_DIR:-/srv/models}"
+hf_token="${HALOGEN_HF_TOKEN_FILE:-/srv/configs/hf-token}"
+progress_s="${HALOGEN_PROGRESS_S:-30}"
+state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
+catalog="${HALOGEN_PREVIEW_CATALOG:-/usr/share/halogen/preview-catalog}"
+sums="${catalog}.sums"
+# shellcheck disable=SC1090
+. "$release"
+
+die() { echo "$*" >&2; exit 1; }
+# conmon would inherit the lock (fd 9) and hold it after a hard kill, so every podman call closes it.
+podman() { command podman "$@" 9>&-; }
+usage() { die "usage: preview-pull <name> | preview-pull remove <name>"; }
+
+cmd=pull
+if [ "${1:-}" = remove ]; then cmd=remove; shift; fi
+[ "$#" = 1 ] || usage
+name="$1"
+[[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "$name isn't a preview's name."
+line="$(awk -F'\t' -v n="$name" '!/^#/ && NF == 9 && $1 == n { print; exit }' "$catalog" 2>/dev/null)"
+[ -n "$line" ] || die "No preview called $name. The list: sudo halos preview list"
+IFS=$'\t' read -r _ model by repo rev lic access _ _ <<< "$line"
+[[ "$rev" =~ ^[0-9a-f]{40}$ ]] || die "The list has no exact commit for $name."
+case "$model" in
+  inkling) image="${HALOGEN_INKLING_IMAGE:-}" ;;
+  flint) image="${HALOGEN_FLINT_IMAGE:-}" ;;
+  *) die "The list names an unknown model for $name: $model" ;;
+esac
+[ -n "$image" ] || die "This release names no $model preview image."
+dir="$models/preview/$name"
+
+# One command on a preview's folder at a time; a held lock is exit 75, never a wait.
+exec 9>> "$state/pull-preview-$name.lock" || die "Can't open the preview lock in $state."
+flock -n 9 || { echo "Another download or removal of $name is running. Wait for it to end (sudo halos pulls), then try again." >&2; exit 75; }
+
+plain_dir() { [ -d "$1" ] && [ "$(realpath -e -- "$1" 2>/dev/null)" = "$(realpath -e -- "$models")/${1#"$models"/}" ]; }
+# mkdir -p under the models folder that never goes through a link.
+mk_plain() {
+  local rel="${1#"$models"/}" p="$models" c parts
+  [ "$rel" != "$1" ] || return 1
+  IFS=/ read -ra parts <<< "$rel"
+  for c in "${parts[@]}"; do
+    p="$p/$c"
+    [ ! -L "$p" ] || return 1
+    [ -d "$p" ] || mkdir -m 0750 "$p" || return 1
+  done
+  plain_dir "$1"
+}
+# Opens up what a container left (it could make a folder unreadable), never through a link.
+open_up() { [ ! -e "$1" ] || [ -L "$1" ] || chmod -R u+rwX -- "$1"; }
+write_new() { rm -f -- "$1" && ( set -C; cat > "$1" ); }
+
+if [ "$cmd" = remove ]; then
+  if [ -L "$models/preview" ] || [ -L "$dir" ]; then die "$dir or its folder is a link; remove it by hand: sudo rm $dir"; fi
+  [ -d "$dir" ] || { echo "$name isn't downloaded."; exit 0; }
+  # The served preview stays (halos asked about it; this checks again under the lock).
+  served="$("${HALOGEN_RENDER:-/usr/libexec/halogen/render-config}" --preview 2>/dev/null | cut -d' ' -f1)"
+  [ "$served" != "$name" ] || die "$name is the preview Halogen serves. First: sudo halos preview off"
+  open_up "$dir" || exit 1
+  rm -rf -- "${dir:?}" || die "Couldn't remove $dir."
+  echo "Removed $name."
+  exit 0
+fi
+
+# What to take: every file the list has for this name, with its hash and size.
+files="$(awk -F'\t' -v n="$name" '!/^#/ && NF == 5 && $1 == n && $2 != "@commit" { print $2 "\t" $3 "\t" $4 "\t" $5 }' "$sums" 2>/dev/null)"
+listed_rev="$(awk -F'\t' -v n="$name" '!/^#/ && $1 == n && $2 == "@commit" { print $3; exit }' "$sums" 2>/dev/null)"
+{ [ -n "$files" ] && [ "$listed_rev" = "$rev" ]; } || die "halOS's list has no file hashes for $name at its commit; it can't be checked, so it isn't downloaded."
+wanted=()
+while IFS=$'\t' read -r f _ _ _; do
+  [[ "$f" =~ ^(tokenizer/)?[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "halOS's list names an odd file for $name: $f"
+  wanted+=("$f")
+done <<< "$files"
+total="$(awk -F'\t' '{ s += $4 } END { printf "%.1f", s / 1073741824 }' <<< "$files")"
+
+podman image exists "$HALOGEN_IMAGE" || die "The Halogen image isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs"
+if [ "$access" = gated ] && [ ! -s "$hf_token" ]; then
+  die "$repo is gated: ask its author for access on https://huggingface.co/$repo, then give halOS that account's token: sudo halos hf-token"
+fi
+
+# The preview image, by digest, so a switch later needs no network.
+if ! podman image exists "$image"; then
+  echo "Downloading the $model preview image..."
+  podman pull -q "$image" > /dev/null || die "The preview image didn't download. Is the network up? Run the same command again."
+fi
+
+mk_plain "$dir" || die "Couldn't make $dir (a link or a file in its path?)."
+# The download container gets this folder writable: no link, FIFO or hard link may stand at a name
+# it writes or this script hashes, and tokenizer/ must be a plain folder.
+open_up "$dir" || exit 1
+if [ -L "$dir/tokenizer" ] || { [ -e "$dir/tokenizer" ] && [ ! -d "$dir/tokenizer" ]; }; then rm -f -- "$dir/tokenizer" || exit 1; fi
+for f in "${wanted[@]}"; do
+  if [ -L "$dir/$f" ] || { [ -e "$dir/$f" ] && { [ ! -f "$dir/$f" ] || [ "$(stat -c %h "$dir/$f")" != 1 ]; }; }; then rm -rf -- "${dir:?}/$f" || exit 1; fi
+done
+# Anything an earlier pull or container left that isn't wanted goes (hf's own .cache stays).
+sweep() {
+  local p rel keep w
+  while IFS= read -r -d '' p; do
+    rel="${p#"$dir"/}"
+    case "$rel" in .cache|.cache/*|tokenizer) continue ;; esac
+    keep=0; for w in "${wanted[@]}"; do [ "$w" != "$rel" ] || keep=1; done
+    if [ "$keep" = 0 ] || [ -L "$p" ] || [ ! -f "$p" ]; then rm -rf -- "$p" || return 1; fi
+  done < <(find "$dir" -mindepth 1 -maxdepth 2 ! -path "$dir/.cache/*" -print0)
+}
+sweep || die "Couldn't clear old files from $dir."
+rm -f -- "$dir/halos.info" "$dir/.halogen-flint-verified"
+
+token_args=()
+[ ! -s "$hf_token" ] || token_args=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token)
+ctr="halogen-pull-preview-$name"
+reporter=""
+cleanup() { [ -z "$reporter" ] || kill "$reporter" 2>/dev/null; podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1 || true; }
+trap cleanup EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM HUP
+
+echo "Downloading $name ($repo at ${rev:0:12}, $total GiB, licence $lic)..."
+if [ "$progress_s" -gt 0 ]; then
+  while sleep "$progress_s" > /dev/null 2>&1; do echo "  $(du -sh "$dir" 2>/dev/null | cut -f1) so far"; done 9>&- &
+  reporter=$!
+fi
+# Network, the token and only this folder writable; the client in the background so a signal acts
+# at once, and the named container goes with it.
+(
+  trap 'podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1; exit 143' TERM HUP
+  trap 'podman rm -f -i -t 0 "$ctr" > /dev/null 2>&1; exit 130' INT
+  podman run --rm --pull=never --name "$ctr" --replace --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
+    -e HF_HOME=/tmp/hf -e HF_HUB_OFFLINE=0 -e HF_HUB_DISABLE_TELEMETRY=1 -e HF_HUB_DISABLE_PROGRESS_BARS=1 \
+    "${token_args[@]}" -v "$dir:/out:noexec,nosuid,nodev" --entrypoint hf "$HALOGEN_IMAGE" \
+    download "$repo" "${wanted[@]}" --revision "$rev" --local-dir /out < /dev/null 2>&1 \
+    | { grep --line-buffered -v -e '^Hint: ' -e 'hf update' -e 'Still waiting to acquire lock' -e 'sending unauthenticated requests' -e '^/out$'; [ $? -le 1 ]; } &
+  wait "$!"
+) || die "The download stopped. Run the same command again to resume it."
+[ -z "$reporter" ] || kill "$reporter" 2>/dev/null; reporter=""
+
+echo "Checking every file against the hashes in halOS's list..."
+open_up "$dir" || exit 1
+sweep || die "Couldn't clear unexpected files from $dir."
+while IFS=$'\t' read -r f sha blob size; do
+  p="$dir/$f"
+  { [ -f "$p" ] && [ ! -L "$p" ] && [ "$(stat -c %h "$p")" = 1 ]; } || die "$f is missing or not a plain file. Run the same command again."
+  [ "$(stat -c %s "$p")" = "$size" ] || { rm -f -- "$p"; die "$f has the wrong size. Run the same command again to download it afresh."; }
+  if [ "$sha" != - ]; then got="$(sha256sum -- "$p" | cut -d' ' -f1)"; want="$sha"
+  else got="$({ printf 'blob %d\0' "$size"; cat -- "$p"; } | sha1sum | cut -d' ' -f1)"; want="$blob"; fi
+  [ "$got" = "$want" ] || { rm -f -- "$p"; die "$f does not match the hash in halOS's list for $repo. Run the same command again to download it afresh."; }
+done <<< "$files"
+
+# Flint's image hashes its weights at every start unless it finds its own mark, the sha256 of its
+# record of them: the files match that record (halOS's list is the same), so the mark is written here.
+if [ "$model" = flint ]; then
+  pins="$(podman run --rm --pull=never --network=none --read-only --cap-drop=all --security-opt no-new-privileges \
+    --entrypoint cat "$image" "/opt/halogen/models/$name.pins" 2>/dev/null)" \
+    || die "The Flint image has no record for $name."
+  while read -r psha psize pf; do
+    case "$psha" in '#'*|repo|revision|'') continue ;; esac
+    lsha="$(awk -F'\t' -v f="$pf" '$1 == f { print $2; exit }' <<< "$files")"
+    lsize="$(awk -F'\t' -v f="$pf" '$1 == f { print $4; exit }' <<< "$files")"
+    [ -n "$lsize" ] || die "The Flint image's record names $pf, which halOS's list doesn't have."
+    [ "$psize" = 0 ] || [ "$psize" = "$lsize" ] || die "The Flint image's record and halOS's list differ on $pf's size."
+    if [ "$lsha" != - ]; then [ "$lsha" = "$psha" ] || die "The Flint image's record and halOS's list differ on $pf."
+    else [ "$(sha256sum -- "$dir/$pf" | cut -d' ' -f1)" = "$psha" ] || die "$pf doesn't match the Flint image's record."; fi
+  done <<< "$pins"
+  [ "$(sed -n 's/^revision //p' <<< "$pins")" = "$rev" ] || die "The Flint image's record names another commit than halOS's list."
+  mark="$(podman run --rm --pull=never --network=none --read-only --cap-drop=all --security-opt no-new-privileges \
+    --entrypoint sha256sum "$image" "/opt/halogen/models/$name.pins" 2>/dev/null | cut -d' ' -f1)"
+  [[ "$mark" =~ ^[0-9a-f]{64}$ ]] || die "Couldn't read the Flint image's record for $name."
+  printf '%s\n' "$mark" | write_new "$dir/.halogen-flint-verified" || die "Couldn't write the check mark in $dir."
+fi
+
+{
+  echo "name=$name"
+  echo "model=$model"
+  echo "by=$by"
+  echo "repo=$repo"
+  echo "commit=$rev"
+  echo "pulled_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "verified=pass"
+} | write_new "$dir/halos.info" || die "Couldn't write $dir/halos.info."
+echo "name=$name"
+echo "Done: $name is downloaded and checked. Serve it: sudo halos preview use $name"

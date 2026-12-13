@@ -199,7 +199,7 @@ func effect(req Request) string {
 			return "Halogen restarts once (or starts, if it is stopped): requests in progress stop."
 		}
 		return "Halogen isn't restarted; the changes take effect at its next start."
-	case "records", "cache", "flash-use":
+	case "records", "cache", "flash-use", "preview-use", "preview-off":
 		return "It restarts Halogen if it is running: requests in progress stop."
 	case "pull":
 		return "It downloads in the background while Halogen keeps serving; Settings shows its progress. " +

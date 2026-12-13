@@ -63,7 +63,7 @@ const (
 // pullJob is root's record of one download.
 type pullJob struct {
 	ID      string   `json:"id"`
-	Kind    string   `json:"kind"` // flash or npu
+	Kind    string   `json:"kind"` // flash, npu or preview
 	Args    []string `json:"args"` // what the helper was given after pull
 	By      string   `json:"by,omitempty"`
 	Started int64    `json:"started"`
@@ -111,6 +111,9 @@ func (r *osRun) pullsDir() string { return r.lockDir + "/pulls" }
 func pullHelper(kind string) []string {
 	if kind == "npu" {
 		return []string{"/usr/libexec/halogen/model-pull"}
+	}
+	if kind == "preview" {
+		return []string{previewHelper}
 	}
 	return []string{"/usr/libexec/halogen/flash-checkpoint", "pull"}
 }
@@ -497,6 +500,9 @@ func hasPrefixLine(lines []string, prefix string) bool {
 // pullArgsOK: one target and only the helper's own flags, each with its value, so a typo is
 // a usage error here, not a background job that only prints its usage.
 func pullArgsOK(kind string, args []string) bool {
+	if kind == "preview" { // only a listed name, no flags
+		return len(args) == 1 && plainName.MatchString(args[0])
+	}
 	target := ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]

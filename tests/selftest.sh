@@ -63,7 +63,7 @@ export FAKE_LUKS_DEFAULT='{"keyslots":{"0":{},"1":{}},"tokens":{"0":{"type":"sys
 f cryptsetup 'case "$*" in *--dump-json-metadata*) printf "%s\n" "${FAKE_LUKS_JSON:-$FAKE_LUKS_DEFAULT}"; exit ;; esac; [ -n "${FAKE_NO_TPM:-}" ] || printf "Tokens:\n  0: systemd-tpm2\n"'
 # Unlock from a tang server (#44): FAKE_TANG is its short state; a server named down... doesn't answer.
 f tang-unlock 'case "$1" in status) echo "${FAKE_TANG:-off}" ;; thumbprints) case "$2" in *down*) echo "tang-unlock: no answer" >&2; exit 1 ;; esac; echo abc ;; bound) [ -z "${FAKE_TANG_BOUND:-}" ] || echo "$FAKE_TANG_BOUND" ;; *) exit 1 ;; esac'
-f systemd-run 'case "$*" in *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
+f systemd-run 'case "$*" in *"render-config --preview"*) printf "%s\n" "${FAKE_PREVIEW:-off}"; exit "${FAKE_PREVIEW_RC:-0}" ;; *render-config*) printf "%s\n" "${FAKE_RENDER:-HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn}" ;; *) echo "preflight: ok" ;; esac'
 f bootc 'case "$*" in *json*) echo "{\"spec\":{\"image\":{\"image\":\"${FAKE_FOLLOWS:-ghcr.io/n4berius/halos-flash:stable}\",\"signature\":\"${FAKE_SIG:-containerPolicy}\"}},\"status\":{\"booted\":{\"image\":{\"timestamp\":\"${FAKE_BUILT:-}\"}}}}" ;; *) echo "Booted image: ghcr.io/n4berius/halos-flash:9.9.9" ;; esac'
 f systemctl 'case "$*" in *--failed*) cat "$FAKE/failed" 2>/dev/null ;; *"show -p Job"*) echo "${FAKE_JOB:-}" ;;
   *"is-active irqbalance"*) echo "${FAKE_IRQ_ST:-active}" ;; *"ActiveEnterTimestamp irqbalance"*) echo "@1700000600" ;;
@@ -707,6 +707,15 @@ FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flas
 expect "^WARN flash: chosen by memory, but Halogen serves the official one: the OS sees 62 GiB.*isn't downloaded yet"
 FAKE_RENDER=$'halogen-config: the OS sees 62 GiB, less than the 100 GiB the Flash model needs, so Halogen serves qwen3.8-27b (x)\nhalogen-config: qwen3.8-27b has not passed Halogen\'s verify; using the official one\nHALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/qwen38-flash-next-v2.hgn' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN flash: chosen by memory, but Halogen serves the official one: qwen3.8-27b has not passed"
+# Preview models: off, on without its weights, a choice that doesn't fit the drop-in, and on
+# while Halogen's service names another image.
+expect '^INFO preview: off: Halogen serves its regular models'
+FAKE_PREVIEW='flint-int4 flint missing' "$selftest" > "$work/out" 2>&1 || true
+expect "^FAIL preview: the preview flint-int4 is on but its weights aren't downloaded and checked.*sudo halos preview pull flint-int4"
+FAKE_PREVIEW='' FAKE_PREVIEW_RC=1 "$selftest" > "$work/out" 2>&1 || true
+expect "^FAIL preview: the preview choice and Halogen's container don't fit together"
+FAKE_PREVIEW='flint-int4 flint ready' "$selftest" > "$work/out" 2>&1 || true
+expect "^WARN preview: the preview flint-int4 is on, but Halogen's service doesn't name its image"
 # The draft head, as Halogen's start since the container's own start names it.
 expect '^PASS draft-head: Halogen drafts with the official draft head'
 grep -q -- '--since @1700000000 ' "$work/journalctl.log" || { echo "the draft head line wasn't read from this start only" >&2; exit 1; }

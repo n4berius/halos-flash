@@ -28,7 +28,7 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
             and hf-token. sudo halos status --help says more.
   setup     first-boot setup: disk unlock, Hugging Face token, models and settings, HTTPS.
             The machine's other settings: hostname, timezone, network, disk-passphrase,
-            https, ssh-unlock, tang-unlock, ssh-passwords, fail2ban, ups. Halogen's: settings, flash, model, records, cache, web-search,
+            https, ssh-unlock, tang-unlock, ssh-passwords, fail2ban, ups. Halogen's: settings, flash, preview, model, records, cache, web-search,
             bench, and pulls (the background downloads). docs/CLI.md lists every command and option.
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,

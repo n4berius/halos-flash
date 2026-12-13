@@ -187,6 +187,18 @@ While a `flash check` measures, these commands refuse after you answer: a second
 nothing. Run them again when the check is complete. Commands on different checkpoints can run at
 the same time.
 
+### Preview models
+
+See [Preview models](GUIDE.md#preview-models).
+
+| Command | What it does |
+|---|---|
+| `halos preview [list]` | Shows the preview models in halOS's list: model, author, size, if it is on the disk, and which one Halogen serves. |
+| `halos preview pull <name> [--detach]` | Downloads a preview's weights into `/srv/models/preview/<name>`, in the background while Halogen continues to serve (see `halos pulls`). It downloads only the commit and files in halOS's list and checks each file against the list's hash. It also downloads the preview's image. |
+| `halos preview use <name> [--yes]` | Asks, then switches Halogen to the preview's image and weights and restarts Halogen. The weights must be on the disk (`preview pull` first). |
+| `halos preview off [--yes]` | Asks, then switches Halogen back to its regular image and models and restarts Halogen. |
+| `halos preview remove <name> [--yes]` | Deletes a preview's weights, after it asks. Not the one that Halogen serves. |
+
 ## halogen-enroll-tpm
 
 `sudo halogen-enroll-tpm [device]` binds the encrypted disk to the TPM of this machine. Then the
@@ -357,6 +369,7 @@ nothing to do. It does one change at a time, and only the changes in this list:
 | The model and Halogen's options (`S` on the Settings screen) | `halos settings --apply`, with the changes on standard input: it writes `halogen.env` as the `halogen` user, only if the file did not change after the console read it, then sets the Flash checkpoint and the draft heads, writes or deletes saved settings, and restarts Halogen one time (if you chose that; a stopped Halogen starts). Only on the machine, never from a laptop. It sets only a checkpoint that is on the disk: the Settings screen downloads one first, in the background (the next line). The journal records the names of the changed settings, not their values |
 | Downloads (the Settings screen's Flash checkpoint, NPU models and Downloads) | `halos flash pull <name\|repository> --detach` or `halos model pull <repository> --detach` (it only starts the download, which runs as a service of the `halogen` user: see `halos pulls`), and `halos pulls stop <job> --yes`. A laptop with the `read` role sees the list of downloads |
 | One Halogen option | `set` and `unset` write one line in `halogen.env` in the same way (`sudo halos do set <option> <value>`). Halogen uses it after its next restart |
+| Preview models | `halos preview use <name> --yes` (only weights that are on the disk and checked), `halos preview off --yes`, and `halos preview pull <name> --detach` (a download, as above). Each switch restarts Halogen |
 | Restart Halogen | `halos restart` |
 
 `halos do` and `halos remote` refuse the admin account, an account's password, the boot menu password and the disk

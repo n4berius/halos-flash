@@ -69,6 +69,7 @@ name, but allows saying halOS runs Halogen.
 | `scripts/` | `build.sh`, `build-helpers.sh`, `build-info.sh` (an image's build record, #121), `build-iso.sh` (`installer` or `iso` builds one half: `build and test` builds the installer image in the background on the base it resolved once (`HALOS_BASE`), beside the image builds while it loads the OS image), `ci-background.sh` (runs a slow CI step in the background and waits for it later: the install test's disk cleanup, VM tools, ISO builder pull and installer image), `package-iso.sh` (single-file release ISO), `release-info.sh`, `gen-options.py` (options from upstream `FLAGS.md`), `halogen-update.sh` (pins a new Halogen release), `size-report.sh`, `channels.sh` (which channel tags a release moves), `next-tag.sh` (the next release tag), `push-image.sh`, `sign-image.sh` (cosign signing), `kernel-next-update.sh` (moves kernel-next's pin to Fedora's newest plain build), `searxng-update.sh` (moves the bundled web search's SearXNG pin to its newest dated release), `archive-digest.sh` (build.yml), `ci-runner.sh` (free-disk, vm-tools and cleanup: installs and deletes only on GitHub's runners, checks and cleans on the self-hosted one; build and test runs on the owner's runner, `vars.HALOS_RUNNER` (the runs that publish on `vars.HALOS_PUBLISH_RUNNER`, GitHub's by default, security audit of #224), while push, sign, publish, release, refresh and the update bots stay on GitHub's, `vars.HALOS_TRUSTED_RUNNER`, owner's decision, #216) and `runner-setup.sh` (the runner machine's one-time setup, `docs/RUNNER.md`), `trim-modules.sh` (level 3 of the image-slimming report, run by the Containerfile after the kernel step: deletes the kernel's Wi-Fi, Bluetooth, sound, media (CEC kept for amdgpu), other GPUs', InfiniBand, CAN, WWAN, NFC and staging drivers, every module that then needs a missing symbol (`depmod -e`), and the firmware only those drivers named (`modinfo -F firmware` before and after); then checks amdgpu, amdxdna, the NIC, NVMe, XFS, dm-crypt and TPM drivers still resolve; the same step removes dnf5 with `rpm -e`, so no later step can install a package; `dracut.conf.d/20-halos-slim.conf` leaves network-disk, RAID and FC/iSCSI parts out of the initramfs and compresses it with zstd -19), `build-client.sh` (the laptop client `halos` for Linux x86-64/ARM64, see the console's phase 4), `go-test.sh` (the Go tests of `src/caddy` without an image build; needs network; `build.yml`'s `build and test` job runs it and `tests/run.sh` once, before the builds) |
 | `files/usr/share/halogen/flash-catalog` | halOS's list of Flash checkpoints (name, family, by, repository, commit, file, licence, open/gated, GiB, about): Peonist's four (`official`, `qwen3.8-flash-next-ht43` at `HALOGEN_WEIGHTS_REVISION` (`weights`), and `27b`/`35b-a3b` pins) and Quat3rnion's and johnlockejrr's `.hgn` repositories (Flash-Next, plus Qwen4-35B-A3B: Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and `qwen4-35b-a3b-ht4-abliterated-mtp1207` (one repository, two checkpoints; their retired `qwen4-35b-a3b-abliterated-drafter-v1.hgn` is never taken, as a 35B pull takes only Peonist's draft-head names) and johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN`; a checkpoint file may have `mtp` in its name, only `*mtp.hgn` counts as a companion (pull and the update script); no 27B `.hgn` from them yet). `flash-checkpoint pull <name>` takes the listed repo, commit and file into `flash/<name>` (refuses `--revision`/`--as`/`--file`, a gated one without a token, another commit); `halos flash list [--all]`, `flash use <name>` (pulls first, one question) and the settings screen (`listed <name> yes|no` state lines, `--flash-catalog`; a chosen one not on disk is pulled before `use` when saving) read it; completion offers its names. `flash-catalog.sums` (name, path, LFS sha256 or `-`, git blob id or `-`, plus one `<name> @commit <40-hex> -` line, which `tests/static.sh` needs to equal the list's commit, `weights` read from versions.env, so ht43's need `flash-catalog-sums.sh qwen3.8-flash-next-ht43` after a weights pin; `scripts/flash-catalog-sums.sh [<name>...]` from HF's `revision/<commit>?blobs=true`, anonymous also for gated repos, skipping paths the pull never takes) holds every file a pull by listed name can take (the checkpoint, its own `.overlay.hgn`, top-level ngram/vision/drafter `.hgn`, plain `tokenizer/*`): the pull refuses a name without lines, sees only those files, refuses a listing that differs before downloading and checks each download against them (`pin=list`). `tests/static.sh` checks both files' format; `scripts/flash-catalog-update.sh` (`flash-catalog-update.yml`, Mondays 07:17 UTC) moves third parties' commits when the file is still there, updates open/gated, and adds new `.hgn` repos of the same authors when the file's header (a 104-byte range request; gated ones can't be read) names a known family and the card a licence (name: the repo's, or each file's when several), naming the rest with a reason; it rewrites the sums of moved and added names and lists the files whose hash changed |
 | `files/usr/share/halos/search/`, `files/usr/libexec/halogen/search-*` | Web search (`halos web-search`): SearXNG's settings template, the relay's Caddyfile, and the helpers that make the settings file and the relay's image |
+| `files/usr/share/halogen/preview-catalog`, `.sums`, `preview-options`, `files/usr/libexec/halogen/preview-pull` | Halogen's preview models (`halos preview`): the list, its file hashes, the settings a preview gets, the download helper; see "Preview models" below |
 | `files/usr/share/halogen/npu-models.list`, `files/usr/share/halogen/option-kinds` | The console's Settings screen (`halos settings`): its list of Halogen's NPU models, and what each option takes (from FLAGS.md; check it with every Halogen pin: `halos settings --check-kinds`). The old curses screen `settings-tui` is gone |
 | `docs/` | `GUIDE.md` (using the machine: settings, updates, each feature and its reasons; INSTALL.md holds only the installation, first boot and disk unlock), `CLI.md` (every command; update it with a command or option), `CLIENTS.md` (connecting apps and coding agents, and trusting the certificate per agent, from each project's docs and source) |
 | `CHANGELOG.md`, `ROADMAP.md` | What each release changed (PRs add to Unreleased), and the order of the work ahead |
@@ -1687,6 +1688,45 @@ name, but allows saying halOS runs Halogen.
   real one. On freyja still: Halogen's start, a bench (the path is
   rootlessport, not pasta's splice), and both editions.
 
+- Preview models (owner chose 2026-12-13: Inkling and Flint together, one switch): Peonist's
+  preview images `HALOGEN_INKLING_TAG`/`_DIGEST` (0.20.7-inkling-preview) and `HALOGEN_FLINT_TAG`/
+  `_DIGEST` (0.21.0-flint-preview) in versions.env; `build.sh` passes them as
+  `HALOGEN_INKLING_IMAGE`/`HALOGEN_FLINT_IMAGE` (`repo@sha256:`, checked to be Peonist's repository),
+  release.env records them, and the Containerfile dry-runs Quadlet with a `40-preview.conf`
+  `Image=` drop-in (the last `Image=` wins; the generated unit must name the preview image and keep
+  `--read-only`, cap-drop, the internal network and `/models:ro`). Lists:
+  `files/usr/share/halogen/preview-catalog` (nine fields: name, model `inkling|flint`, by, repo,
+  commit, licence, open/gated, GiB, about; Peonist's Inkling, johnlockejrr's four Inkling HGN
+  repos, RecursiveSI's two Flint int4 snapshots) and `preview-catalog.sums` (name, path, LFS sha256
+  or `-`, git blob id or `-`, size, plus `<name> @commit <rev> - -`; `scripts/preview-catalog-sums.sh`
+  from HF's `?blobs=true`; Flint's sha256s equal the image's own `/opt/halogen/models/<name>.pins`);
+  `tests/static.sh` checks both. `preview-options`: the only halogen.env settings passed while a
+  preview serves (the images' FE_ONLY_FLAGS less API key, records folder, agent guard).
+  `preview-pull <name>|remove <name>` (as halogen, lock `pull-preview-<name>.lock`, 75 when held):
+  pulls the preview image by digest, `hf download` of exactly the listed files at the commit in
+  the regular Halogen image (`--read-only --cap-drop=all`, only `/srv/models/preview/<name>`
+  writable, noexec), removes links/hard links/strays before and after, checks size and hash of
+  every file, for Flint compares the image's pins file with the list and writes the image's own
+  `.halogen-flint-verified` mark (sha256 of the pins file, so Flint skips its own hashing and is
+  told `HALOGEN_FLINT_DOWNLOAD=0`), then `halos.info` (`verified=pass`, `commit`, `model`).
+  `halos preview [list|pull|use|off|remove]` (`previewcmd.go`; pull is a background job, kind
+  `preview`): `use` writes root's `/etc/halos/preview` (the name), then the drop-in
+  `users/970/halogen.container.d/40-preview.conf` (`[Container]`, `Image=<release's image>`),
+  daemon-reload, checks the generated unit names the image (else removes both), restarts a running
+  Halogen under the GPU lock; `off` removes the drop-in first, then the choice. render-config
+  (fixed paths, like `search_dropin`): `--preview` prints `off` or `<name> <model> ready|missing`,
+  exit 1 when the drop-in doesn't match a listed chosen preview and this release's image; while
+  on it refuses to render unless ready, keeps only `preview-options` keys (names the held ones),
+  drops the Flash model id, sets Inkling's `HALOGEN_CHECKPOINT=/models/preview/<n>/inkling2-mini.hgn`
+  (companions beside it) or Flint's `HALOGEN_SERVE_MODEL=flint`, `HALOGEN_FLINT_CHECKPOINT`,
+  `HALOGEN_FLINT_DOWNLOAD=0`, a third-party Inkling's name as model id; the cache block is skipped;
+  key, records and web search as always. `fetch-models` pulls the preview image and stops (exit 1,
+  with the command) when the preview isn't ready. halosd: `preview-use <name>` (check
+  `previewOnDisk`), `preview-off`, `pull preview <name>`. Selftest `preview` (INFO off/serving,
+  FAIL missing or mismatched) and `config-files` excuses the drop-in only with one of release.env's
+  preview images. Tests: `tests/preview.sh`, `tests/preview-pull.sh`, `previewcmd_test.go`. Not run
+  on freyja, Podman 6 or a real download yet; Inkling's context/slots and Flint's SPEC/KV8 opt-ins
+  aren't passed.
 - Web search (#184, owner asked: opt-in, bundled or your own): `halos web-search
   [status|bundled|external <url>|off|restart|edit]`. Two networks of halogen's (Quadlet,
   `files/etc/containers/systemd/users/970/`): `halos-search` (internal, no DNS, `Subnet=10.89.250.0/29`,

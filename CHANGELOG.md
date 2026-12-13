@@ -10,6 +10,11 @@ it promotes.
 
 ## Unreleased
 
+- Halogen's preview models (#PRNUM): `sudo halos preview pull|use|off` serves Inkling-2-Mini
+  (Peonist's, and johnlockejrr's four versions) or Flint (1.1 and the first one) from Peonist's
+  preview images, pinned by digest. halOS downloads the weights and checks each file against its
+  own list. While a preview serves, the NPU models, agent guard and prompt cache are off, and only
+  the API's settings from `halogen.env` apply. Not yet tried on the test machine.
 - Halogen 0.23.2 (#282): Qwen4-35B-A3B drafts for up to 64 requests at the same time (before,
   8), so it serves many sessions at once faster (about 15 to 18% with 16), and decodes about 2 to
   10% faster. To use it, set `HALOGEN_KV_SLOTS` to 16 or 32 (the console's Settings now offers 32).

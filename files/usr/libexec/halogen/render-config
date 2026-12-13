@@ -14,6 +14,10 @@
 #  /srv/configs/flash-drafter says off, official-r2 or names a file the repository ships.
 # - Model id: Halogen's own name for Peonist's models, the folder name for a third party's.
 #  HALOGEN_MODEL_ID in halogen.env wins.
+# - Preview (halos preview): while root's choice and root's drop-in agree, Halogen runs a preview
+#  image on /srv/models/preview/<name>, with only the API's own settings from halogen.env.
+#  --preview prints the preview's name, model and ready|missing (or off) for the fetch; a drop-in
+#  without a valid choice stops here (exit 1), since the preview image can't serve Flash settings.
 set -uo pipefail
 config="${HALOGEN_CONFIG_FILE:-/srv/configs/halogen.env}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
@@ -39,8 +43,57 @@ records_dropin="${HALOGEN_RECORDS_DROPIN:-/etc/containers/systemd/users/970/halo
 search_dropin=/etc/containers/systemd/users/970/halogen.container.d/30-web-search.conf
 # Fixed, as the API key's off file.
 search_conf=/etc/halos/web-search.env
+# The preview's choice and drop-in, the release file naming the preview images and the list of
+# preview weights: fixed paths too (they decide which image's settings Halogen gets).
+preview_choice=/etc/halos/preview
+preview_dropin=/etc/containers/systemd/users/970/halogen.container.d/40-preview.conf
+preview_release=/usr/share/halogen/release.env
+preview_catalog=/usr/share/halogen/preview-catalog
+preview_options=/usr/share/halogen/preview-options
 runtime="${XDG_RUNTIME_DIR:-/run/user/970}/halogen"
 output="$runtime/effective.env"
+# Which preview serves, if any: p_name, p_model and p_ready (1 when its weights passed the pull's
+# check). Off unless the drop-in is there. A drop-in that doesn't match a listed, chosen preview is
+# an error: the preview image would get Flash settings, which it can't serve.
+p_name=""; p_model=""; p_ready=0
+preview_state() {
+  local name line image want info
+  if [ ! -e "$preview_dropin" ] && [ ! -L "$preview_dropin" ]; then
+    if [ -s "$preview_choice" ]; then
+      echo "halogen-config: $preview_choice names a preview, but Halogen's image isn't switched to it (sudo halos preview use <name> again, or sudo halos preview off)" >&2
+    fi
+    return 0
+  fi
+  name="$(head -c 256 "$preview_choice" 2>/dev/null | head -n 1 | tr -d '[:space:]')"
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "halogen-config: Halogen's image is switched to a preview, but $preview_choice names none: sudo halos preview off" >&2; return 1; }
+  line="$(awk -F'\t' -v n="$name" '!/^#/ && NF == 9 && $1 == n { print; exit }' "$preview_catalog" 2>/dev/null)"
+  [ -n "$line" ] || { echo "halogen-config: the preview $name isn't in this release's list: sudo halos preview off" >&2; return 1; }
+  p_model="$(cut -f2 <<< "$line")"
+  case "$p_model" in
+    inkling) want="$(sed -n 's/^HALOGEN_INKLING_IMAGE=//p' "$preview_release" 2>/dev/null | tail -n 1)" ;;
+    flint) want="$(sed -n 's/^HALOGEN_FLINT_IMAGE=//p' "$preview_release" 2>/dev/null | tail -n 1)" ;;
+    *) echo "halogen-config: the preview $name has an unknown model ($p_model): sudo halos preview off" >&2; return 1 ;;
+  esac
+  image="$(sed -n 's/^Image=//p' "$preview_dropin" 2>/dev/null | tail -n 1)"
+  if [ -z "$want" ] || [ "$image" != "$want" ]; then
+    echo "halogen-config: Halogen's image is switched to a preview, but not to the one $name needs (an upgrade moved it?): sudo halos preview use $name" >&2; return 1
+  fi
+  p_name="$name"
+  info="$models/preview/$name/halos.info"
+  if [ ! -L "$models/preview" ] && [ ! -L "$models/preview/$name" ] && [ -d "$models/preview/$name" ] && [ -f "$info" ] && [ ! -L "$info" ] \
+     && [ "$(sed -n 's/^verified=//p' "$info" | tail -n 1)" = pass ] \
+     && [ "$(sed -n 's/^commit=//p' "$info" | tail -n 1)" = "$(cut -f5 <<< "$line")" ] \
+     && [ "$(sed -n 's/^model=//p' "$info" | tail -n 1)" = "$p_model" ]; then
+    p_ready=1
+  fi
+}
+if [ "${1:-}" = --preview ]; then
+  preview_state || exit 1
+  if [ -z "$p_name" ]; then echo off
+  elif [ "$p_ready" = 1 ]; then printf '%s %s ready\n' "$p_name" "$p_model"
+  else printf '%s %s missing\n' "$p_name" "$p_model"; fi
+  exit 0
+fi
 mkdir -p "$runtime" || exit 1
 declare -A values=() where=()
 
@@ -274,6 +327,39 @@ elif [ -n "${own_dir:-}" ]; then
   fi
 fi
 
+# A preview: its own image, its own weights, and from halogen.env only the API's own settings.
+preview_state || exit 1
+if [ -n "$p_name" ]; then
+  if [ "$p_ready" != 1 ]; then
+    echo "halogen-config: the preview $p_name isn't downloaded (or didn't pass its check): sudo halos preview pull $p_name, or sudo halos preview off" >&2
+    exit 1
+  fi
+  # The model id worked out for the Flash checkpoint above isn't the preview's; one set in
+  # halogen.env stays.
+  [ -n "${where[HALOGEN_MODEL_ID]:-}" ] || unset 'values[HALOGEN_MODEL_ID]'
+  declare -A pass=()
+  while IFS= read -r k; do [[ "$k" =~ ^HALOGEN_[A-Z0-9_]+$ ]] && pass["$k"]=1; done < "$preview_options"
+  held=()
+  for k in "${!values[@]}"; do
+    [ -z "${pass[$k]:-}" ] || continue
+    [ -z "${where[$k]:-}" ] || held+=("$k")
+    unset 'values[$k]'
+  done
+  if [ "${#held[@]}" -gt 0 ]; then
+    echo "halogen-config: the preview $p_name serves, so these settings from halogen.env wait until sudo halos preview off: $(printf '%s\n' "${held[@]}" | sort | tr '\n' ' ')" >&2
+  fi
+  case "$p_model" in
+    inkling) values[HALOGEN_CHECKPOINT]="/models/preview/$p_name/inkling2-mini.hgn" ;;
+    # Flint's image downloads its weights itself unless told not to: here halOS did, and checked them.
+    flint) values[HALOGEN_SERVE_MODEL]=flint; values[HALOGEN_FLINT_CHECKPOINT]="/models/preview/$p_name"; values[HALOGEN_FLINT_DOWNLOAD]=0 ;;
+  esac
+  # A third party's weights answer to their name; Peonist's and RecursiveSI's keep the image's own.
+  by="$(awk -F'\t' -v n="$p_name" '!/^#/ && NF == 9 && $1 == n { print $3; exit }' "$preview_catalog")"
+  if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ "$by" != Peonist ] && [ "$p_model" = inkling ]; then
+    values[HALOGEN_MODEL_ID]="$p_name"
+  fi
+fi
+
 # Halogen refuses to start on an unknown text field, so check them here.
 if [ -n "${values[HALOGEN_RECORD_GIB]:-}" ] && ! [[ "${values[HALOGEN_RECORD_GIB]}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   ignore HALOGEN_RECORD_GIB "it must be a number of GiB, such as 2 or 0.5"; unset 'values[HALOGEN_RECORD_GIB]'
@@ -319,7 +405,8 @@ if [ -n "${values[HALOGEN_CACHE_PRUNE_OLD]:-}" ] && ! [[ "${values[HALOGEN_CACHE
 fi
 # Halogen is told about the folder only while it is mounted writable: off is the choice file or the
 # read-only drop-in, whichever is there.
-if [ "$(head -n 1 "$cache_choice" 2>/dev/null | tr -cd '[:lower:]')" != off ] && [ ! -e "$cache_off_dropin" ] && [ -d "$models/.prompt-cache" ]; then
+# A preview image keeps its prompt cache in memory.
+if [ -z "$p_name" ] && [ "$(head -n 1 "$cache_choice" 2>/dev/null | tr -cd '[:lower:]')" != off ] && [ ! -e "$cache_off_dropin" ] && [ -d "$models/.prompt-cache" ]; then
   values[HALOGEN_CACHE_DIR]=/models/.prompt-cache
   values[HALOGEN_CACHE_PRUNE_OLD]="${values[HALOGEN_CACHE_PRUNE_OLD]:-1}"
 else
