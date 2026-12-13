@@ -15,7 +15,7 @@ it promotes.
   regular models. Lists now show the official Qwen3.8-Flash-Next checkpoint by its Hugging Face
   name, `halogen-qwen3.8-flash-next`, instead of "official"; `sudo halos flash use
   halogen-qwen3.8-flash-next` chooses it (`official` still works). An own checkpoint you pulled under that name is renamed
-  to `halogen-qwen3.8-flash-next-own` at the next start, with your choice.
+  to `halogen-qwen3.8-flash-next-own` at the next start, with your choice (#292).
 - Halogen's preview models (#288): `sudo halos preview pull|use|off` serves Inkling-2-Mini
   (Peonist's, and johnlockejrr's four versions) or Flint (1.1 and the first one) from Peonist's
   preview images, pinned by digest. halOS downloads the weights and checks each file against its
