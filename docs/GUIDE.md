@@ -1227,7 +1227,7 @@ The settings screen shows the same list, and Enter on a line downloads it (see
   [precision.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/precision.md)),
   `qwen4-35b-a3b` and `qwen3.8-27b`.
 - **Third parties.** Most of them are Qwen3.8-Flash-Next fine-tunes and conversions. For
-  Qwen4-35B-A3B there are six:
+  Qwen4-35B-A3B there are seven:
   - Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and
     `qwen4-35b-a3b-ht4-abliterated-mtp1207`. The second is the same model with Qwen's newer
     built-in draft layer: the author measured replies about 11% faster. Both have their own
@@ -1235,6 +1235,10 @@ The settings screen shows the same list, and Enter on a line downloads it (see
     not the author's smaller IQ4_NL table. Their `tokenizer/` has no `generation_config.json`, so
     halOS copies Peonist's into it. The author's own draft head is retired, and halOS does not
     download it.
+  - Quat3rnion's `Swift-Qwen4-35B-A3B-abliterated` (ukisai's Swift with its refusals removed). Its
+    Halogen files are in the `halogen/` folder of the repository, beside the full-precision
+    weights. halOS downloads only that folder and `tokenizer-compat/`. It puts the author's IQ4_NL
+    lookup table under the name that Halogen looks for, and `tokenizer-compat/` in `tokenizer/`.
   - johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN` (bottlecapai's ThinkingCap, which thinks in
     fewer words), `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN` (the same with its refusals
     removed), `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` (AtomicChat's uncensored model) and
@@ -1246,8 +1250,9 @@ The settings screen shows the same list, and Enter on a line downloads it (see
 - **Loom programs.** Since 0.23.0, Halogen can also run a compiled Loom text program (a folder
   with a `model.json`, see Halogen's
   [Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
-  halOS lists four of johnlockejrr's Loom programs: two Inkling-2-Mini programs, a
-  Qwen3.8-27B program and a Qwen3.8-Flash-Next program. See [Loom programs](#loom-programs).
+  halOS lists five of johnlockejrr's Loom programs: two Inkling-2-Mini programs, a
+  Qwen3.8-27B program, a Qwen3.8-Flash-Next program and a Qwen4-35B-A3B program
+  (`Qwen4-35B-A3B-loom`, Qwen's model without changes, MIT licence). See [Loom programs](#loom-programs).
 - **Gated.** Most of johnlockejrr's checkpoints are gated (the list shows which): the author lets
   each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author

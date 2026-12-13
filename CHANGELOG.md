@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Two more Qwen4-35B-A3B models in the Flash list (#291): Quat3rnion's
+  `Swift-Qwen4-35B-A3B-abliterated` and johnlockejrr's `Qwen4-35B-A3B-loom` (a Loom program).
+  `flash pull` can now take a checkpoint that a repository keeps one folder down
+  (`--file halogen/<file>.hgn`).
 - The console's Settings screen has a **Preview model** row (#290): it lists Inkling-2-Mini, its
   fine-tunes and Flint, downloads them in the background, switches Halogen to one and back to the
   regular models. Lists now show the official Qwen3.8-Flash-Next checkpoint by its Hugging Face

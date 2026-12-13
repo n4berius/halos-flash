@@ -630,7 +630,8 @@ awk -F '\t' '
   !bad && $3 == "Peonist" && $4 !~ /^(peonist-ai\/|-$|27b$|35b-a3b$)/ { bad = "says Peonist for another repository" }
   !bad && $3 != "Peonist" && ($4 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/ || $5 !~ /^[0-9a-f]{40}$/) { bad = "needs a repository and an exact commit" }
   !bad && $4 ~ /\// && $5 !~ /^([0-9a-f]{40}|weights)$/ { bad = "needs an exact commit" }
-  !bad && $4 ~ /\// && $2 != "loom" && $6 !~ /^[A-Za-z0-9._-]+\.hgn$/ { bad = "names no .hgn checkpoint file" }
+  !bad && $4 ~ /\// && $2 != "loom" && $6 !~ /^([A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9._-]+\.hgn$/ { bad = "names no .hgn checkpoint file (at the top or one folder down)" }
+  !bad && $6 ~ /^(tokenizer|tokenizer-compat|adapters|[^\/]*\.hgn)\// { bad = "keeps its checkpoint in a folder the pull refuses (tokenizer, tokenizer-compat, adapters, *.hgn)" }
   !bad && $1 == "official" && $4 != "-" { bad = "official must be the fetch own one (-)" }
   !bad && $8 !~ /^(open|gated)$/ { bad = "has an unknown access" }
   !bad && $9 !~ /^[0-9]+(\.[0-9])?$/ { bad = "has an odd size" }

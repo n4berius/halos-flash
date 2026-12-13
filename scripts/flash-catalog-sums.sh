@@ -75,15 +75,22 @@ if d.get("sha") != rev:
 plain = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*" if loom else r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
 companion = re.compile(r"[A-Za-z0-9._-]*(ngram|vision|drafter)[A-Za-z0-9._-]*\.hgn")
 overlay = ckpt[:-4] + ".overlay.hgn"
+# A checkpoint one folder down (<folder>/<file>.hgn): that folder's .hgn files, and tokenizer-compat/
+# besides tokenizer/ (the pull takes it when the repository has no tokenizer/).
+sub = ckpt.split("/")[0] + "/" if "/" in ckpt else ""
 rows = []
 for s in d.get("siblings") or []:
     p = s.get("rfilename", "")
     if loom:
         if p not in loom:
             continue
+    elif sub:
+        if not ((p.startswith(sub) and re.fullmatch(r"[A-Za-z0-9._-]+\.hgn", p[len(sub):]))
+                or re.fullmatch(r"(tokenizer|tokenizer-compat)/[A-Za-z0-9._-]+", p)):
+            continue
     elif not (p == ckpt or p == overlay or companion.fullmatch(p) or p.startswith("tokenizer/")):
         continue
-    if not plain.fullmatch(p):
+    if not (plain.fullmatch(p) or sub and re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", p)):
         continue  # the pull never takes it (a folder inside tokenizer/, a space)
     lfs = (s.get("lfs") or {}).get("sha256") or "-"
     blob = s.get("blobId") or "-"

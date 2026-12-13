@@ -266,6 +266,25 @@ name, but allows saying halOS runs Halogen.
   `$HALOGEN_STATE_DIR/gpu-work.lock`, fd 6, closed for podman like fd 9): a conversion waits for
   it, `check-prepare` and `check` refuse with 75 while a conversion holds it (halos's
   `gpu_lock` is root's and covers only its own commands).
+- Subfolder checkpoints (owner asked 2026-12-13 for Quat3rnion's Swift-Qwen4-35B-A3B-abliterated,
+  whose Halogen build is in `halogen/`): a catalogue `file` or `--file` may be `<folder>/<x>.hgn`
+  (one level; not `tokenizer`, `tokenizer-compat`, `adapters`). `flash-checkpoint` then rewrites
+  `files` into a view: that folder's `.hgn` at the top, its lookup table (Halogen's name if there,
+  else its only `*ngram*.hgn`) as the family's table name, `tokenizer-compat/` as `tokenizer/` when
+  the repo has no `tokenizer/`; `sub_from[local]=repo path`. `fetch` downloads repo paths and
+  `sub_move`s each to its local name (plain file, one link, `sub_ok`: no link at the folders),
+  moving earlier files back first so hf skips them; the download folders go at the end. Hashes,
+  verify and halos.info see local names only. `flash-catalog-sums.sh` takes the folder's `.hgn`
+  and both tokenizer folders for such a line. The family guess for such a name looks for
+  `qwen4-35b-a3b` anywhere in it (a 35B whose name lacks it is refused with that reason).
+  Review and audit of #291: `sub_ok` opens each folder up (a closed one made every later pull
+  fail); `sub_move` removes a folder or link at the final name first; `check_hashes` deletes a
+  file that fails (hf keeps a file it has a matching record of); every hgn pull removes top-level
+  folders other than `tokenizer/` and dot folders (a cut-short subfolder pull, a container's
+  leftovers); a repository with only a subfolder checkpoint names it in the refusal; `--file`
+  refuses a `*.hgn` folder and `tests/static.sh` the refused folders. The fake hf in
+  `tests/flash.sh` skips a file already there with the same content and logs `hf-copied`, so a
+  re-pull that downloads again fails.
 - Loom programs (#287, owner asked with Halogen 0.23.x; Halogen's docs/loom.md): the entrypoint
   runs `flash_serve-loom --package=$HALOGEN_CHECKPOINT/model.json` when `HALOGEN_CHECKPOINT` is a
   folder holding `model.json`; the image has no tool that fetches a package's weights, so halOS
