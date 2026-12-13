@@ -585,6 +585,9 @@ func halosSettings(ctx context.Context, c Config, o OSInfo, h HalogenStatus) []S
 	add(modelG, rowProfiles, "", "/srv/configs/profiles", "",
 		"Settings kept under a name (the Flash checkpoint, the NPU models and halogen.env's options) to go back to later.",
 		"the Settings screen (sudo halos settings)", nil)
+	add(modelG, rowPreview, "", "/etc/halos/preview", "off",
+		"Peonist's preview images: Inkling-2-Mini (and johnlockejrr's fine-tunes of it) or Flint, served instead of the regular models. Download, switch and go back here.",
+		"sudo halos preview list|pull|use|off", nil)
 	add(modelG, rowPulls, "", "halos pulls", "",
 		"Checkpoint downloads running in the background (Halogen keeps serving), and those of the last day: how far each is, how it ended.",
 		"sudo halos pulls", nil)

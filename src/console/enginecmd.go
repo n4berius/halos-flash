@@ -53,6 +53,10 @@ const (
 	officialDir  = "flash/" + officialName
 	flashMinGiB  = 100
 	defaultID    = "halogen-qwen3.8-flash-next"
+	// officialShown is how lists show the official checkpoint (owner, 2026-12-13): its Hugging Face
+	// repository's name, not "official". Both names choose it; the choice file still says official.
+	officialShown = "halogen-qwen3.8-flash-next"
+	officialRepo  = "peonist-ai/" + officialShown
 )
 
 // engineEnv is where the engine commands look; test hooks as halos's, ignored under sudo.
@@ -1023,4 +1027,12 @@ func (r *osRun) hfTokenCmd(words []string) {
 		r.die("couldn't save the token in %s", token)
 	}
 	r.say("Saved. The next download uses it: sudo halos restart")
+}
+
+// shownFlash is a checkpoint choice as lists show it: the official one by its repository's name.
+func shownFlash(name string) string {
+	if name == "official" {
+		return officialShown
+	}
+	return name
 }

@@ -58,7 +58,7 @@ mkdir -p "$work/flash/mine" "$work/flash/.check" "$work/LFM/LFM3-1.7B" "$work/fl
 cd "$work"
 offers _halos halos flash use '' > /dev/null; offers _halos halos model remove '' > /dev/null
 if [ -e "$work/pwned" ] || [ -e "$work/pwned2" ]; then fail "a folder name ran as a command during completion"; fi
-expect "27b 35b-a3b auto flash-next mine official" _halos halos flash use ''
+expect "27b 35b-a3b auto flash-next halogen-qwen3.8-flash-next mine official" _halos halos flash use ''
 expect "mine" _halos halos flash check ''
 expect "mine" _halos halos flash remove m
 expect "LFM3-1.7B" _halos halos model remove ''
@@ -116,7 +116,7 @@ sed "s|local models=/srv/models names=/run/halos/model-names|local models=$work/
 printf '%s\n' 'flash $(touch${IFS}pwned4)' 'own custom `touch pwned5`' >> "$work/names"
 # shellcheck source=/dev/null
 . "$work/c2"
-expect "27b 35b-a3b auto flash-next mine official" _halos halos flash use ''
+expect "27b 35b-a3b auto flash-next halogen-qwen3.8-flash-next mine official" _halos halos flash use ''
 expect "bigone" _halos halos flash convert-stop ''
 expect "LFM3-1.7B OvisOCR3" _halos halos model remove ''
 expect "OvisOCR3" _halos halos model pull x --as O

@@ -1472,6 +1472,10 @@ name, but allows saying halOS runs Halogen.
     in the trap (its containers run in pipelines and `$(...)`), and only a pull or a conversion
     (`ctr_owned`) names or removes one, so `verify`/`check` never touch a running pull's.
 
+- Official checkpoint's shown name (owner, 2026-12-13): lists (console, `flash list`, status
+  values) show `official` as `halogen-qwen3.8-flash-next` (`officialShown`, `shownFlash`; its HF
+  repository's name). The choice file, profiles and `flash-catalog` still say `official`; `flash
+  use`, halosd's `flashOnDisk` and completion take both; `valid_name` refuses the new name.
 - Official files' folder (#259, owner asked, December 2026, reversing #194's layout choice): the
   official Flash-Next files (`qwen38-flash-next-v2.hgn`, `-ngram`, `-drafter-r2-ht4`, 0.20.6's
   `-drafter-r2` when kept, `-vision`, `tokenizer/`) live in `/srv/models/flash/qwen3.8-flash-next`,
@@ -1749,7 +1753,9 @@ name, but allows saying halOS runs Halogen.
   `HALOGEN_FLINT_DOWNLOAD=0`, a third-party Inkling's name as model id; the cache block is skipped;
   key, records and web search as always. `fetch-models` pulls the preview image and stops (exit 1,
   with the command) when the preview isn't ready. halosd: `preview-use <name>` (check
-  `previewOnDisk`), `preview-off`, `pull preview <name>`. Selftest `preview` (INFO off/serving,
+  `previewOnDisk`), `preview-off`, `pull preview <name>`. Console: the Settings row "Preview model" (`previewview.go`, picker
+  `hsPreview`; state from `settings --state`'s `preview`, `preview_ready`, `preview_bad`, `previews`)
+  asks, then sends `pull preview`, `preview-use` or `preview-off` at once (not through S). Selftest `preview` (INFO off/serving,
   FAIL missing or mismatched) and `config-files` excuses the drop-in only with one of release.env's
   preview images. Review and audit fixes: after the download preview-pull fails (and removes) a
   link or non-folder at `tokenizer`/`.cache` and any link or special file, and needs each file's
