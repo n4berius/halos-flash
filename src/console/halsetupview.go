@@ -564,7 +564,7 @@ func exampleValue(s Setting) string {
 func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 	switch p.kind {
 	case hsFlash:
-		out := []string{"The model Halogen serves on the GPU: Peonist's official Qwen3.8-Flash-Next by default, a smaller or other family, or a fine-tune by someone else. Grouped by family, then by who made it.", ""}
+		out := []string{"The model Halogen serves on the GPU: Peonist's official Qwen3.8-Flash-Next by default, a smaller or other family, a fine-tune by someone else, or a Loom program (a package Halogen's Loom engine runs, with its own weights). Grouped by family, then by who made it.", ""}
 		if p.sel >= 0 {
 			items := m.flashItems()
 			if it := items[clamp(p.sel, 0, len(items)-1)]; it.row != nil {

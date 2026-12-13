@@ -28,7 +28,7 @@ const npuKey = "HALOGEN_NPU_MODELS"
 // checklist, and a list that names it keeps it.
 var guardOnly = map[string]bool{"halogen-spotter-0.6b": true}
 
-var families = [][2]string{{"flash-next", "Qwen3.8-Flash-Next"}, {"35b-a3b", "Qwen4-35B-A3B"}, {"27b", "Qwen3.8-27B"}}
+var families = [][2]string{{"flash-next", "Qwen3.8-Flash-Next"}, {"35b-a3b", "Qwen4-35B-A3B"}, {"27b", "Qwen3.8-27B"}, {"loom", "Loom programs"}}
 
 var licences = map[string]string{"apache-2.0": "Apache", "qwen-community-1.0": "Qwen", "swift-open-1.0": "Swift", "mit": "MIT"}
 

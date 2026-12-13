@@ -1,0 +1,181 @@
+#!/usr/bin/python3 -I
+"""What a pull of a Loom program takes, from its model.json card and model.json.lock.
+
+Halogen (0.23.0 on) serves a Loom text package: a folder with model.json and the files it names
+(docs/loom.md). A package on Hugging Face usually ships its programs and tokenizer and names its
+weights in other repositories ("origins"), each file with its size and sha256 in model.json.lock.
+Halogen's image has no tool that fetches those, so flash-checkpoint does, as this plan says.
+
+Usage: loom-plan <model.json> <model.json.lock or -> <listing>
+  listing: the package repository's files, one a line: path, size, LFS sha256 or -, git blob id or -
+  (tab-separated, as flash-checkpoint's list_repo gives them).
+Prints tab-separated lines:
+  id      <the card's model.id, or ->
+  pkg     <path>                      a file of the package repository to take
+  want    <path> <sha256>             a package file the lock pins: it must have this sha256
+  origin  <name> <repo> <commit>      a repository the weights come from, at an exact commit
+  param   <path> <origin> <file> <size> <sha256>   a weights file: <file> of <origin>, saved at <path>
+Refuses (exit 1, the reason on stderr) a card it can't follow: a path that isn't plain, a file
+neither the repository nor a pinned Hugging Face origin has, an origin without an exact commit or
+a file without a sha256.
+"""
+import json
+import re
+import sys
+
+PLAIN = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,15}")
+REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
+HEX40 = re.compile(r"[0-9a-f]{40}")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+# Package files taken whether or not the card names them: programs, their configs, tokenizers and
+# chat templates. Read-me files, reports, scripts and logs are not.
+KEEP = re.compile(r".*\.(loom|json|lock|jinja|model|tiktoken)")
+# halOS's own files in the folder.
+OWN = {"halos.info", "halos.sums"}
+LIMIT = 8 << 20
+
+
+def die(msg):
+    print(msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def plain(p):
+    return isinstance(p, str) and PLAIN.fullmatch(p) and ".." not in p.split("/") and p not in OWN
+
+
+def load(path, what):
+    with open(path, "rb") as f:
+        data = f.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        die(f"Its {what} is larger than {LIMIT >> 20} MiB, which halOS doesn't read.")
+    try:
+        d = json.loads(data)
+    except ValueError as e:
+        die(f"Its {what} isn't JSON: {e}")
+    if not isinstance(d, dict):
+        die(f"Its {what} isn't a JSON object.")
+    return d
+
+
+card = load(sys.argv[1], "model.json")
+lock = load(sys.argv[2], "model.json.lock") if sys.argv[2] != "-" else {}
+listing = {}
+with open(sys.argv[3]) as f:
+    for line in f:
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) == 4:
+            listing[parts[0]] = parts[1:]
+
+if card.get("schema_version") not in (1, 2):
+    die(f"Its model.json has schema_version {card.get('schema_version')!r}; halOS knows 1 and 2.")
+
+# The lock's origins (an exact commit each) and its files (origin path -> size, sha256).
+lock_origins = lock.get("origins") or {}
+lock_files = {}
+for e in lock.get("files") or []:
+    if isinstance(e, dict) and isinstance(e.get("origin"), str):
+        lock_files[e["origin"]] = (e.get("size"), e.get("sha256"))
+
+origins = {}
+
+
+def origin_of(name):
+    if name in origins:
+        return origins[name]
+    o = (card.get("origins") or {}).get(name)
+    if not isinstance(o, dict):
+        die(f"Its model.json names the origin @{name}, which it doesn't describe.")
+    kind = o.get("kind")
+    if kind != "hf":
+        origins[name] = None  # a web address: only files the package repository has can come from it
+        return None
+    repo = o.get("repository")
+    if not isinstance(repo, str) or not REPO.fullmatch(repo):
+        die(f"Its origin @{name} names no plain Hugging Face repository.")
+    lo = lock_origins.get(name) or {}
+    commit = ((lo.get("resolved") or {}).get("revision")) or ((lo.get("requested") or {}).get("revision"))
+    if not isinstance(commit, str) or not HEX40.fullmatch(commit):
+        die(f"Its model.json.lock pins no exact commit for @{name} ({repo}), so halOS can't check its files.")
+    asked = o.get("revision")
+    if isinstance(asked, str) and HEX40.fullmatch(asked) and asked != commit:
+        die(f"Its model.json asks for {repo} at {asked}, but model.json.lock pins {commit}.")
+    lrepo = (lo.get("requested") or {}).get("repository")
+    if lrepo is not None and lrepo != repo:
+        die(f"Its model.json.lock pins @{name} to {lrepo}, but model.json names {repo}.")
+    origins[name] = (repo, commit)
+    print(f"origin\t{name}\t{repo}\t{commit}")
+    return origins[name]
+
+
+pkg, want, params = set(), {}, {}
+
+
+def take(path, origin):
+    """A file the card names: from the package repository if it has it, else from its origin."""
+    if not plain(path):
+        die(f"Its model.json names a file at {path!r}, which isn't a plain path inside the folder.")
+    pinned = None
+    if isinstance(origin, str):
+        if not origin.startswith("@") or "/" not in origin:
+            die(f"Its model.json names {path} from {origin!r}, which isn't an origin halOS knows.")
+        oname, ofile = origin[1:].split("/", 1)
+        if not plain(ofile):
+            die(f"Its model.json names {path} from {origin!r}, which isn't a plain path.")
+        size, sha = lock_files.get(origin, (None, None))
+        if isinstance(sha, str) and HEX64.fullmatch(sha):
+            pinned = (size, sha)
+    if path in listing:
+        pkg.add(path)
+        if pinned:
+            if want.get(path, pinned[1]) != pinned[1]:
+                die(f"Its model.json.lock gives {path} two hashes.")
+            want[path] = pinned[1]
+        return
+    if not isinstance(origin, str):
+        die(f"Its model.json names {path}, which the repository doesn't have and no origin brings.")
+    o = origin_of(oname)
+    if o is None:
+        die(f"{path} comes from a web address (@{oname}), which halOS doesn't download: only Hugging Face origins.")
+    if not pinned or not isinstance(pinned[0], int) or pinned[0] < 0:
+        die(f"Its model.json.lock gives no size and sha256 for {origin}, so halOS can't check it.")
+    entry = (oname, ofile, pinned[0], pinned[1])
+    if params.get(path, entry) != entry:
+        die(f"Its model.json takes {path} from two places.")
+    params[path] = entry
+
+
+def walk(o):
+    if isinstance(o, dict):
+        if isinstance(o.get("path"), str) and (isinstance(o.get("origin"), str) or o["path"] in listing or "." in o["path"].rsplit("/", 1)[-1]):
+            take(o["path"], o.get("origin"))
+        for k, v in o.items():
+            if k not in ("path", "origin"):
+                walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            walk(v)
+    elif isinstance(o, str) and o in listing and plain(o):
+        pkg.add(o)  # a program, library or tokenizer named by its path alone
+
+
+walk({k: v for k, v in card.items() if k not in ("origins", "$schema")})
+if "model.json" not in listing:
+    die("The repository has no model.json.")
+pkg.add("model.json")
+for p, (size, _, _) in listing.items():
+    if plain(p) and KEEP.fullmatch(p) and not p.startswith("."):
+        pkg.add(p)
+for p in pkg:
+    if p in params:
+        die(f"{p} is both a package file and a weights file.")
+
+mid = (card.get("model") or {}).get("id")
+print("id\t" + (mid if isinstance(mid, str) and re.fullmatch(r"[A-Za-z0-9._:/@+-]{1,128}", mid) else "-"))
+for p in sorted(pkg):
+    print(f"pkg\t{p}")
+for p in sorted(want):
+    print(f"want\t{p}\t{want[p]}")
+for p in sorted(params):
+    oname, ofile, size, sha = params[p]
+    print(f"param\t{p}\t{oname}\t{ofile}\t{size}\t{sha}")

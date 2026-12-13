@@ -12,6 +12,8 @@
 # - API key: required unless root's /etc/halos/api-key-off, which halogen can't write, exists.
 # - Draft head: the official one for your own checkpoints too (HALOGEN_CK_OVERLAY), unless
 #  /srv/configs/flash-drafter says off, official-r2 or names a file the repository ships.
+# - Loom programs (Halogen 0.23.0): a pulled package's folder is the checkpoint; HALOGEN_LOOM_* pass
+#  only with one.
 # - Model id: Halogen's own name for Peonist's models, the folder name for a third party's.
 #  HALOGEN_MODEL_ID in halogen.env wins.
 set -uo pipefail
@@ -120,6 +122,16 @@ case "$choice" in
       echo "halogen-config: no checkpoint called $choice in $models/flash; using the official one" >&2
     elif [ "$verified" != pass ]; then
       echo "halogen-config: $choice has not passed Halogen's verify; using the official one" >&2
+    elif [ "$(sed -n 's/^format=//p' "$info" 2>/dev/null | tail -n 1)" = loom ]; then
+      # A Loom program (Halogen 0.23.0, docs/loom.md): the folder holding model.json is the
+      # checkpoint, and Halogen runs it with its Loom engine. The pull checked every file's hash.
+      if [ -L "$models/flash/$choice" ] || [ -L "$info" ] || [ -L "$models/flash/$choice/model.json" ] || [ ! -f "$models/flash/$choice/model.json" ]; then
+        echo "halogen-config: $choice is missing its model.json (or holds links); using the official one" >&2
+      else
+        # The trailing slash keeps the name readable as /models/flash/<name>/..., as for a file.
+        checkpoint="/models/flash/$choice/"
+        own_dir="$models/flash/$choice"; own_fam=loom
+      fi
     elif ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] || [ ! -f "$models/flash/$choice/$file" ]; then
       echo "halogen-config: $choice is missing its checkpoint file; using the official one" >&2
     elif [ -L "$models/flash/$choice" ] || [ -L "$info" ] || [ -L "$models/flash/$choice/$file" ]; then
@@ -158,6 +170,27 @@ case "$choice" in
     fi ;;
 esac
 values[HALOGEN_CHECKPOINT]="$checkpoint"
+if [ "${own_fam:-}" = loom ]; then
+  # The package brings its own vision component, drafting and tokenizer: Halogen's tower and draft
+  # head files don't apply.
+  for k in HALOGEN_VISION_TOWER HALOGEN_CK_OVERLAY; do
+    [ -z "${values[$k]:-}" ] || ignore "$k" "$choice is a Loom program, which brings its own"
+    unset "values[$k]"
+  done
+else
+  # Loom's own settings mean nothing to Halogen's engines.
+  unset 'values[HALOGEN_LOOM_PRESET]' 'values[HALOGEN_LOOM_MODE]' 'values[HALOGEN_LOOM_SAMPLER]'
+fi
+# Halogen passes these to the Loom engine as they are, so only plain values go.
+if [ -n "${values[HALOGEN_LOOM_PRESET]:-}" ] && ! [[ "${values[HALOGEN_LOOM_PRESET]}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+  ignore HALOGEN_LOOM_PRESET "it must be one of the package's preset names (letters, digits, . _ -)"; unset 'values[HALOGEN_LOOM_PRESET]'
+fi
+if [ -n "${values[HALOGEN_LOOM_MODE]:-}" ] && ! [[ "${values[HALOGEN_LOOM_MODE]}" =~ ^(native|token)$ ]]; then
+  ignore HALOGEN_LOOM_MODE "it must be native or token"; unset 'values[HALOGEN_LOOM_MODE]'
+fi
+if [ -n "${values[HALOGEN_LOOM_SAMPLER]:-}" ] && ! [[ "${values[HALOGEN_LOOM_SAMPLER]}" =~ ^[01]$ ]]; then
+  ignore HALOGEN_LOOM_SAMPLER "it must be 0 or 1"; unset 'values[HALOGEN_LOOM_SAMPLER]'
+fi
 if [ "${own_27b:-0}" = 1 ]; then
   # Halogen 0.21.0 refuses to start the 27B with the composable context.
   if [ "${values[HALOGEN_COMPOSABLE_CONTEXT]:-}" = 1 ]; then
@@ -170,7 +203,7 @@ fi
 # sees which model it talks to. The official checkpoint needs no line.
 if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
   # Peonist's own files: pulled from its repositories, not converted here.
-  if [[ "$(sed -n 's/^repo=//p' "$own_dir/halos.info" 2>/dev/null | tail -n 1)" == peonist-ai/* ]] \
+  if [ "$own_fam" != loom ] && [[ "$(sed -n 's/^repo=//p' "$own_dir/halos.info" 2>/dev/null | tail -n 1)" == peonist-ai/* ]] \
        && ! grep -qE '^(gguf|converted_with)=' "$own_dir/halos.info" 2>/dev/null; then
     case "$own_fam" in
       27b) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-27b ;;
@@ -185,13 +218,18 @@ if [ -z "${values[HALOGEN_MODEL_ID]:-}" ] && [ -n "${own_dir:-}" ]; then
     if grep -qxF -- "$choice" <(cut -f1 "${HALOGEN_NPU_LIST:-/usr/share/halogen/npu-models.list}" 2>/dev/null); then clash=1; fi
     IFS=, read -ra npu_names <<< "${values[HALOGEN_NPU_MODELS]:-}"
     for n in "${npu_names[@]}"; do n="${n%:fast}"; n="${n%:qad}"; [ "${n##*/}" != "$choice" ] || clash=1; done
-    if [ "$clash" = 1 ]; then
+    if [ "$clash" = 1 ] && [ "$own_fam" = loom ]; then
+      values[HALOGEN_MODEL_ID]="$choice-loom"
+      echo "halogen-config: $choice is also an NPU model's name, so apps name this Loom program $choice-loom (set HALOGEN_MODEL_ID in halogen.env for another)" >&2
+    elif [ "$clash" = 1 ]; then
       case "$own_fam" in
         27b) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-27b ;;
         35b-a3b) values[HALOGEN_MODEL_ID]=halogen-qwen4-35b-a3b ;;
         *) values[HALOGEN_MODEL_ID]=halogen-qwen3.8-flash-next ;;
       esac
       echo "halogen-config: $choice is also an NPU model's name, so apps name this checkpoint ${values[HALOGEN_MODEL_ID]} (set HALOGEN_MODEL_ID in halogen.env for another)" >&2
+    elif [ "$own_fam" = loom ]; then
+      echo "halogen-config: apps name the model $choice, this Loom program's name (set HALOGEN_MODEL_ID in halogen.env to keep one name)" >&2
     else
       echo "halogen-config: apps name the model $choice, this third-party checkpoint's name; one that asks for $(case "$own_fam" in 27b) echo halogen-qwen3.8-27b;; 35b-a3b) echo halogen-qwen4-35b-a3b;; *) echo halogen-qwen3.8-flash-next;; esac) gets an error (set HALOGEN_MODEL_ID in halogen.env to keep one name)" >&2
     fi

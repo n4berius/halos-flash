@@ -25,6 +25,7 @@ tests/preflight.sh
 tests/halogen-update.sh
 tests/model-pull.sh
 tests/flash.sh
+tests/loom.sh
 tests/weights-sums.sh
 tests/authenticode.sh
 tests/kernel-next-update.sh

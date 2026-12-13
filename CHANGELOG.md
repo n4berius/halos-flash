@@ -10,6 +10,12 @@ it promotes.
 
 ## Unreleased
 
+- Loom programs (#PRNUM): `flash pull` now downloads a Loom program (Halogen 0.23's compiled text
+  programs: a folder with `model.json`) and the weights files its `model.json.lock` pins, checks
+  every file against its hash, and `flash use` or the console's Settings ("Loom programs") serve
+  it. halOS lists johnlockejrr's four Loom programs. The three Loom settings
+  (`HALOGEN_LOOM_PRESET`, `_MODE`, `_SAMPLER`) can be set in `halogen.env`. Not tried on real
+  hardware yet.
 - Halogen 0.23.2 (#282): Qwen4-35B-A3B drafts for up to 64 requests at the same time (before,
   8), so it serves many sessions at once faster (about 15 to 18% with 16), and decodes about 2 to
   10% faster. To use it, set `HALOGEN_KV_SLOTS` to 16 or 32 (the console's Settings now offers 32).

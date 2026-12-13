@@ -265,6 +265,33 @@ name, but allows saying halOS runs Halogen.
   `$HALOGEN_STATE_DIR/gpu-work.lock`, fd 6, closed for podman like fd 9): a conversion waits for
   it, `check-prepare` and `check` refuse with 75 while a conversion holds it (halos's
   `gpu_lock` is root's and covers only its own commands).
+- Loom programs (#PRNUM, owner asked with Halogen 0.23.x; Halogen's docs/loom.md): the entrypoint
+  runs `flash_serve-loom --package=$HALOGEN_CHECKPOINT/model.json` when `HALOGEN_CHECKPOINT` is a
+  folder holding `model.json`; the image has no tool that fetches a package's weights, so halOS
+  does. `flash pull` takes a repository with `model.json` and no `.hgn` candidate as a Loom package
+  (`loom_pull` in `flash-checkpoint`; `--file` other than `model.json` and `--keep-gguf` refused).
+  `/usr/libexec/halogen/loom-plan` (Python, `-I`, run on the host with a 60 s timeout) reads
+  `model.json` + `model.json.lock` and the repo listing and prints the plan: package files
+  (`*.loom|json|lock|jinja|model|tiktoken` and files model.json names, not dot files), origins
+  (`hf` only, the lock's exact 40-hex commit, equal to model.json's when given), and each weights
+  file (`path`, origin, file, the lock's size and sha256). It refuses schema other than 1/2, weights
+  without lock size/sha256, `url` origins for files the repo lacks, unsafe paths, a path from two
+  places. Package files come into the folder (HF hashes, or `flash-catalog.sums` pins for listed
+  names); each origin downloads into `$dir/.loom-origins/<o>`, that container's only writable
+  mount, then files move to their paths (reflink copy when two paths use one file); anything not
+  in the plan is removed; each weights file is sha256'd against the lock. `halos.sums` (sha256sum
+  format) and `halos.info` (`format=loom`, `checkpoint=model.json`, `loom_id`, `origin=` lines)
+  are written; `loom_verify` (also `flash verify`) fails on links, hard links, non-files, extra or
+  missing files, a changed hash, and records `model=loom`. The pull trusts the lock's pins (the
+  lock is itself hash-checked against HF/the catalogue). render-config serves
+  `HALOGEN_CHECKPOINT=/models/flash/<name>/` (trailing slash keeps every `/models/flash/<name>/`
+  reader working), drops `VISION_TOWER` and `CK_OVERLAY`, passes `HALOGEN_LOOM_PRESET|MODE|SAMPLER`
+  (gen-options' `EXTRA`, from docs/loom.md, in option-kinds) only for Loom, and names the model
+  after the folder (`<name>-loom` if an NPU model has that name). fetch-models skips the Halogen
+  re-verify, preflight's memory check accepts the folder, the selftest has Loom lines; `flash
+  check` and `flash drafter` refuse Loom. Catalogue family `loom` (file `model.json`, GiB = whole
+  download); `flash-catalog-sums.sh` runs loom-plan to list a Loom name's files. Console: family
+  "Loom programs". `tests/loom.sh` fakes podman/hf. Not run on freyja or with real downloads.
 - Draft heads for own Flash checkpoints (owner's choice: official by default, a third party's when
   chosen): Halogen 0.20.7's entrypoint (`drafter_head`) uses `qwen38-flash-next-drafter-r2-ht4.hgn`
   beside the checkpoint only when `HALOGEN_CK_OVERLAY` is unset and the checkpoint's basename is

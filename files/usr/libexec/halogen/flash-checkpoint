@@ -2,6 +2,7 @@
 # Your own Flash checkpoints in /srv/models/flash/<name>, beside the official one. Runs as
 # halogen; halos flash pull and flash verify start it.
 #   flash-checkpoint pull <hf-repo>|<listed name>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf]
+#     (a repository with a Loom program package, model.json and no .hgn, is pulled as one: loom_pull)
 #   flash-checkpoint verify <name>
 #   flash-checkpoint use <name>|official    (halos flash use, after it asked; writes the choice)
 #   flash-checkpoint remove <name>          (halos flash remove, after it asked)
@@ -269,6 +270,8 @@ verify_dir() {
   local served_env=()
   # A link's target could change after the check, so links are never checked.
   if [ -L "$dir" ] || [ -L "$info" ]; then echo "$dir holds links; pull it again." >&2; return 1; fi
+  # A Loom program: Halogen's verify doesn't read one, so its files' hashes are checked again.
+  if [ "$(info_get "$info" format)" = loom ]; then loom_verify "$name"; return; fi
   ck="$(info_get "$info" checkpoint)"
   if [[ "$ck" =~ ^[A-Za-z0-9._-]+\.hgn$ ]] && [ -f "$dir/$ck" ] && [ ! -L "$dir/$ck" ]; then
     fam="$(family_of_file "$dir/$ck")"; model="$(model_of_family "$fam")"
@@ -674,6 +677,210 @@ The download stays in $src; delete it with: sudo halos flash convert-stop $name"
   echo "name=$name"
 }
 
+# --- Loom programs (Halogen 0.23.0, docs/loom.md) -------------------------------------------------
+# A Loom text package: a folder with model.json and the files it names, which Halogen serves with
+# its Loom engine when HALOGEN_CHECKPOINT is that folder. On Hugging Face a package ships its programs
+# and tokenizer and names its weights in other repositories (origins), each pinned by commit and
+# each file by size and sha256 in model.json.lock. Halogen's image fetches nothing, so the pull does:
+# the package at an exact commit, then every weights file at its origin's pinned commit, through a
+# staging folder of its own, into the path the card names. Every file is hashed (package files
+# against Hugging Face's hashes, weights against the lock's) and the hashes are kept in halos.sums,
+# which verify checks again. No Halogen verify applies: Halogen compiles the program when it starts.
+loom_plan="${HALOGEN_LOOM_PLAN:-/usr/libexec/halogen/loom-plan}"
+loom_stage=.loom-origins
+loom_pull() {
+  local plan kind a b c d e f s mid="" total=0 need=0 free stage o lockarg final sums=""
+  local -a pkgs=() get=() params=() first=(model.json)
+  local -A o_repo=() o_rev=() p_origin=() p_file=() p_size=() p_sha=() want=() uses=() taken=() keep=([halos.info]=1)
+  [ "$keep_gguf" = 0 ] || die "--keep-gguf is for a GGUF repository; $repo holds a Loom program."
+  [ -z "$want_file" ] || [ "$want_file" = model.json ] || die "--file doesn't apply to a Loom program: halOS takes the package as its model.json names it."
+  if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')" = "$name" ] || [ "$(served_name)" = "$name" ]; then
+    die "$name is the checkpoint Halogen serves. Switch first (sudo halos flash use official), then pull it again."
+  fi
+  if [ -f "$info" ] && [ "$(info_get "$info" format)" != loom ]; then
+    die "$name holds a Halogen checkpoint of $repo, not a Loom program. Pick another name with --as, or remove it first: sudo halos flash remove $name"
+  fi
+  mk_plain "$dir" || die "$dir isn't a plain folder under $models (a link stands in its path). Remove the link, then pull again."
+  # The download containers get this folder writable: anything an earlier one left that isn't a
+  # plain file of its own goes first (through a hard link they could reach another file).
+  gguf_sweep "$dir" || die "Couldn't clean $dir."
+  if [ -f "$info" ]; then
+    { grep -v -e '^verified' "$info"; echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
+  fi
+  echo "$repo is a Loom program package: Halogen runs it with its Loom engine (docs/loom.md)."
+  # The card and its lock first: they say what else to take.
+  ! has model.json.lock || first+=(model.json.lock)
+  mounts=(-v "$dir:/models/flash/$name")
+  gguf_fetch "$repo" "$commit" "/models/flash/$name" "${first[@]}"
+  loom_tidy "$dir"
+  check_hashes "$dir" "${first[@]}"
+  lockarg=-; ! has model.json.lock || lockarg="$dir/model.json.lock"
+  plan="$(timeout 60 python3 -I "$loom_plan" "$dir/model.json" "$lockarg" <(printf '%s\n' "$files"))" \
+    || die "halOS can't pull $repo as a Loom program (above)."
+  while IFS=$'\t' read -r kind a b c d e; do
+    case "$kind" in
+      id) mid="$a" ;;
+      pkg) has "$a" || die "The plan names $a, which $repo doesn't have."; pkgs+=("$a") ;;
+      want) [[ "$b" =~ ^[0-9a-f]{64}$ ]] || die "An odd hash for $a."; want["$a"]="$b" ;;
+      origin)
+        [[ "$a" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && "$b" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ && "$c" =~ ^[0-9a-f]{40}$ ]] \
+          || die "The plan names an odd origin: $a."
+        o_repo["$a"]="$b"; o_rev["$a"]="$c" ;;
+      param)
+        if [ -z "${o_repo["$b"]:-}" ] || ! [[ "$d" =~ ^[0-9]+$ && "$e" =~ ^[0-9a-f]{64}$ ]]; then die "The plan names an odd weights file: $a."; fi
+        params+=("$a"); p_origin["$a"]="$b"; p_file["$a"]="$c"; p_size["$a"]="$d"; p_sha["$a"]="$e"
+        uses["$b/$c"]=$(( ${uses["$b/$c"]:-0} + 1 )) ;;
+      *) die "The plan has an odd line: $kind" ;;
+    esac
+  done <<< "$plan"
+  [ "${#pkgs[@]}" -gt 0 ] || die "The plan for $repo takes no files."
+  for f in "${pkgs[@]}" "${params[@]}"; do
+    if ! [[ "$f" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$ ]] || [[ "/$f/" == */../* ]]; then
+      die "The plan names an odd path: $f"
+    fi
+    case "$f" in halos.info|halos.sums|halos.sums.new|halos.info.new) die "$repo names $f, a file halOS keeps for itself." ;; esac
+  done
+
+  # Room for everything not on disk yet. A file already there at its size is hashed below, not
+  # downloaded again (an interrupted pull resumes).
+  for f in "${pkgs[@]}"; do
+    s="$(size_of "$f")"; [ "${s:-0}" -gt 0 ] || { get+=("$f"); continue; }
+    total=$((total + s)); [ "$(stat -c %s "$dir/$f" 2>/dev/null)" = "$s" ] || { need=$((need + s)); get+=("$f"); }
+  done
+  for f in "${params[@]}"; do
+    total=$((total + p_size["$f"])); [ "$(stat -c %s "$dir/$f" 2>/dev/null)" = "${p_size["$f"]}" ] || need=$((need + p_size["$f"]))
+  done
+  free="$(df --output=avail --block-size=1 "$models" | tail -n 1 | tr -d ' ')"
+  if [ "$need" -gt "$(( ${free:-0} - 1073741824 ))" ]; then
+    die "$repo needs $(gib "$need") more ($(gib "$total") in all) and $models has $(gib "${free:-0}") free."
+  fi
+  echo "Downloading the Loom program from $repo at commit ${commit:0:12} into $dir ($(gib "$total") in all, $(gib "$need") to fetch, weights from ${#o_repo[@]} other repositories). An interrupted download resumes."
+  if [ "$progress_s" -gt 0 ]; then
+    while sleep "$progress_s" > /dev/null 2>&1; do echo "  $(du -sh "$dir" 2>/dev/null | cut -f1) so far"; done 9>&- &
+    reporter=$!
+  fi
+  # The package's own files.
+  [ "${#get[@]}" = 0 ] || gguf_fetch "$repo" "$commit" "/models/flash/$name" "${get[@]}"
+  mounts=()
+  loom_tidy "$dir"
+  # The weights: per origin, into a staging folder that is that container's only mount, then moved
+  # to where the card names them. A link or another odd file never moves.
+  for o in "${!o_repo[@]}"; do
+    get=(); taken=()
+    for f in "${params[@]}"; do
+      [ "${p_origin["$f"]}" = "$o" ] || continue
+      if [ "$(stat -c %s "$dir/$f" 2>/dev/null)" = "${p_size["$f"]}" ] && [ ! -L "$dir/$f" ]; then continue; fi
+      [ -n "${taken["${p_file["$f"]}"]:-}" ] || get+=("${p_file["$f"]}")
+      taken["${p_file["$f"]}"]=1
+    done
+    [ "${#get[@]}" -gt 0 ] || continue
+    stage="$dir/$loom_stage/$o"
+    mk_plain "$stage" || die "$stage isn't a plain folder under $models (a link stands in its path)."
+    gguf_sweep "$stage" || die "Couldn't clean $stage."
+    echo "Downloading ${#get[@]} weights file(s) from ${o_repo["$o"]} at commit ${o_rev["$o"]:0:12}."
+    mounts=(-v "$stage:/models/flash/$name/$loom_stage/$o")
+    gguf_fetch "${o_repo["$o"]}" "${o_rev["$o"]}" "/models/flash/$name/$loom_stage/$o" "${get[@]}"
+    mounts=()
+    loom_tidy "$stage"
+    for f in "${params[@]}"; do
+      if [ "${p_origin["$f"]}" != "$o" ] || [ -z "${taken["${p_file["$f"]}"]:-}" ]; then continue; fi
+      s="$stage/${p_file["$f"]}"; final="$dir/$f"
+      if [ ! -f "$s" ] || [ -L "$s" ]; then die "The download left no ${p_file["$f"]} from ${o_repo["$o"]}. Run it again."; fi
+      mk_plain "$(dirname -- "$final")" || die "$(dirname -- "$final") isn't a plain folder under $models."
+      rm -rf -- "${final:?}" || exit 1
+      # A file two paths take is copied (a reflink where the disk can), else moved.
+      if [ "${uses["$o/${p_file["$f"]}"]}" -gt 1 ]; then cp --reflink=auto -- "$s" "$final" || exit 1
+      else mv -T -- "$s" "$final" || exit 1; fi
+    done
+  done
+  [ -z "${reporter:-}" ] || { kill "$reporter" 2>/dev/null; reporter=""; }
+  open_up "$dir/$loom_stage"; rm -rf -- "${dir:?}/$loom_stage" || die "Couldn't delete $dir/$loom_stage."
+
+  # Only the files the plan names stay; anything an earlier pull or a container left goes.
+  loom_tidy "$dir"
+  for f in "${pkgs[@]}" "${params[@]}"; do keep["$f"]=1; done
+  while IFS= read -r -d '' f; do
+    [ -n "${keep["${f#"$dir"/}"]:-}" ] || rm -f -- "${f:?}" || exit 1
+  done < <(find "$dir" -mindepth 1 -type f -print0)
+  find "$dir" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+
+  if [ "$pin" = list ]; then echo "Checking the package against the hashes in halOS's list, and the weights against its model.json.lock..."
+  else echo "Checking the package against $repo's hashes, and the weights against its model.json.lock..."; fi
+  check_hashes "$dir" "${pkgs[@]}"
+  for f in "${pkgs[@]}"; do
+    s="$(sha256sum < "$dir/$f" | cut -d' ' -f1)"
+    if [ -n "${want["$f"]:-}" ] && [ "$s" != "${want["$f"]}" ]; then
+      die "$f doesn't match the hash its model.json.lock gives. The package is inconsistent: ask its author."
+    fi
+    sums+="$s  $f"$'\n'
+  done
+  for f in "${params[@]}"; do
+    s="$(sha256sum < "$dir/$f" | cut -d' ' -f1)"
+    if [ "$s" != "${p_sha["$f"]}" ]; then
+      rm -f -- "${dir:?}/${f:?}"; die "$f doesn't match the hash in its model.json.lock. Run it again to download it afresh."
+    fi
+    sums+="$s  $f"$'\n'
+  done
+  printf '%s' "$sums" | sort -k2 | write_new "$dir/halos.sums.new" && mv -f "$dir/halos.sums.new" "$dir/halos.sums" || exit 1
+  { echo "repo=$repo"
+    echo "revision=$revision"
+    echo "commit=$commit"
+    echo "format=loom"
+    echo "checkpoint=model.json"
+    [ "${mid:--}" = - ] || echo "loom_id=$mid"
+    for o in "${!o_repo[@]}"; do echo "origin=$o ${o_repo["$o"]}@${o_rev["$o"]}"; done
+    echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
+    echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
+  loom_verify "$name" || die "$name failed its check (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"
+  echo "$name is ready: a Loom program from $repo at commit ${commit:0:12}, every file checked against its hash."
+  echo "Halogen compiles it when it starts (a few seconds to half a minute). A package made for a newer Loom than"
+  echo "Halogen $HALOGEN_VERSION carries may not open; then go back with: sudo halos flash use official"
+  echo "name=$name"
+}
+# After a download container had a folder: hf's own records go, and anything that isn't a plain file
+# of its own.
+loom_tidy() {
+  open_up "$1" || die "Couldn't open up $1."
+  rm -rf -- "${1:?}/.cache" || die "Couldn't clean $1."
+  gguf_sweep "$1" || die "Couldn't clean $1."
+}
+
+# A Loom program's check: every file is plain, nothing is there that its pull didn't take, and
+# each file still has the hash recorded at the pull. Records the answer like verify_dir.
+loom_verify() {
+  local name="$1" dir="$models/flash/$1" info="$models/flash/$1/halos.info" result=pass odd n extra
+  if [ -L "$dir" ] || [ -L "$info" ]; then echo "$dir holds links; pull it again." >&2; return 1; fi
+  open_up "$dir" || return 1
+  odd="$(find "$dir" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) -o \( -type f -links +1 \) \) -print -quit 2>/dev/null)" || odd=x
+  if [ -n "$odd" ]; then
+    echo "$(printf '%s' "${odd#"$dir"/}" | tr -cd '[:print:]') is a link or not a plain file of its own; pull it again." >&2; result=fail
+  elif [ ! -f "$dir/halos.sums" ] || [ ! -s "$dir/halos.sums" ] \
+       || grep -qvE '^[0-9a-f]{64}  [A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$' "$dir/halos.sums" \
+       || cut -c67- "$dir/halos.sums" | grep -qE '(^|/)\.\.(/|$)'; then
+    echo "$dir has no readable record of its files' hashes (halos.sums); pull it again." >&2; result=fail
+  elif ! grep -qxE '[0-9a-f]{64}  model\.json' "$dir/halos.sums"; then
+    echo "$dir has no model.json; pull it again." >&2; result=fail
+  fi
+  if [ "$result" = pass ]; then
+    extra="$(find "$dir" -mindepth 1 -type f ! -name halos.info ! -name halos.sums -printf '%P\n' | grep -vxF -f <(cut -c67- "$dir/halos.sums") | head -n 1)"
+    if [ -n "$extra" ]; then echo "$(printf '%s' "$extra" | tr -cd '[:print:]') isn't one of the files its pull took; pull it again." >&2; result=fail; fi
+  fi
+  if [ "$result" = pass ]; then
+    n="$(grep -c . "$dir/halos.sums")"
+    echo "Checking its $n files against the hashes recorded when it was pulled..."
+    if ! ( cd "$dir" && sha256sum --quiet --strict -c halos.sums ); then
+      echo "Some files changed since the pull (above)." >&2; result=fail
+    fi
+  fi
+  { grep -v -e '^verified=' -e '^verified_with=' -e '^verified_at=' -e '^own_precision=' -e '^model=' "$info"
+    echo "model=loom"
+    echo "verified=$result"
+    echo "verified_with=$HALOGEN_VERSION"
+    echo "verified_at=$(date -u '+%Y-%m-%d %H:%M UTC')"; } | write_new "$info.new" && mv -f "$info.new" "$info" || return 1
+  [ "$result" = pass ]
+}
+is_loom() { [ "$(info_get "$models/flash/$1/halos.info" format)" = loom ]; }
+
 case "${1:-}" in
   check|check-prepare)
     name="${2:-}"
@@ -681,6 +888,7 @@ case "${1:-}" in
     [ -f "$models/flash/$name/halos.info" ] || die "No checkpoint called $name. See: sudo halos flash list"
     if [ -L "$models/flash/$name" ] || [ -L "$models/flash/$name/halos.info" ]; then die "$models/flash/$name holds links; pull it again."; fi
     name_lock "$name"
+    ! is_loom "$name" || die "$name is a Loom program. flash check measures a Halogen checkpoint against the official one with Halogen's ppl, which doesn't run Loom programs."
     # The check compares with the official Flash-Next checkpoint: another model's numbers say nothing.
     if f="$(ck_file "$name")" && [ "$(family_of_file "$f")" != flash-next ]; then
       die "$name is a $(label_of_family "$(family_of_file "$f")") checkpoint. flash check compares a checkpoint with the official Qwen3.8-Flash-Next one, so it can't check this model."
@@ -730,7 +938,10 @@ case "${1:-}" in
       die "No checkpoint called $name (any more). See: sudo halos flash list"
     fi
     # The 27B takes no draft head file and the 35B-A3B's entrypoint finds its own, so render-config
-    # names none for either; official only drops an old line.
+    # names none for either; official only drops an old line. A Loom program drafts as its package says.
+    if [ "$want" != official ] && is_loom "$name"; then
+      die "$name is a Loom program: it drafts as its package says (Halogen's draft heads don't apply to it)."
+    fi
     if [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 27b ]; then
       die "$name is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships."
     elif [ "$want" != official ] && f="$(ck_file "$name")" && [ "$(family_of_file "$f")" = 35b-a3b ]; then
@@ -864,7 +1075,7 @@ list_repo "$repo" "$revision"
 if [ -n "$cat_pins" ]; then
   pinned=""
   while IFS=$'\t' read -r pf ph pb; do
-    if ! [[ "$pf" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] \
+    if ! [[ "$pf" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || [[ "/$pf/" == */../* ]] \
       || ! { { [[ "$ph" =~ ^[0-9a-f]{64}$ ]] && [ "$pb" = - ]; } || { [ "$ph" = - ] && [[ "$pb" =~ ^[0-9a-f]{40}$ ]]; }; }; then
       die "halOS's list of file hashes has an odd line for $name: $pf"
     fi
@@ -899,6 +1110,11 @@ fi
 
 # The checkpoint: a .hgn in the repository's top folder that isn't one of its companions.
 candidates="$(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|overlay|drafter|mtp\.hgn$' || true)"
+# A Loom program package (Halogen 0.23.0): a model.json card, and no .hgn checkpoint.
+if [ -z "$candidates" ] && has model.json; then
+  loom_pull
+  exit 0
+fi
 # A GGUF build (named with --file, or the repository has no .hgn checkpoint) is converted once.
 if { [ -n "$want_file" ] && [[ "$want_file" != *.hgn ]] && [ -n "$(gguf_builds)" ]; } \
    || { [ -z "$want_file" ] && [ -z "$candidates" ] && grep -qE '^[^[:space:]]+\.gguf[[:space:]]' <<< "$files"; }; then
