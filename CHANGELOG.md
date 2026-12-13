@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Three more Qwen4-35B-A3B checkpoints in the Flash list (#PR): johnlockejrr's
+- Three more Qwen4-35B-A3B checkpoints in the Flash list (#286): johnlockejrr's
   `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN`, `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` and
   `Swift-Qwen4-35B-A3B-ht4-HGN` (all open, Apache-2.0). Pull one with `sudo halos flash pull <name>`
   or pick it in the console's Settings.
