@@ -251,8 +251,9 @@ func (r *osRun) previewUse(name string) {
 }
 
 func (r *osRun) previewOff() {
-	dropThere := regular(r.feat.previewDrop)
-	if !dropThere && !regular(r.feat.previewChoice) {
+	_, err := os.Lstat(r.feat.previewDrop)
+	dropThere := err == nil
+	if _, err := os.Lstat(r.feat.previewChoice); !dropThere && err != nil {
 		r.say("No preview is on: Halogen serves its regular models.")
 		return
 	}

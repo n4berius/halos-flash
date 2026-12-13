@@ -94,6 +94,20 @@ if ! podman image exists "$image"; then
   podman pull -q "$image" > /dev/null || die "The preview image didn't download. Is the network up? Run the same command again."
 fi
 
+# Not the preview Halogen serves: the pull first removes its check, so a restart meanwhile (or a
+# download that fails) would leave Halogen down. "missing" (an upgrade moved the commit) may pull.
+served="$("${HALOGEN_RENDER:-/usr/libexec/halogen/render-config}" --preview 2>/dev/null | tail -n 1)"
+[ "$served" != "$name $model ready" ] || die "$name is the preview Halogen serves. First: sudo halos preview off, then pull it again."
+mkdir -p -- "$models" 2>/dev/null
+need=0
+while IFS=$'\t' read -r f _ _ size; do
+  [ "$(stat -c %s "$dir/$f" 2>/dev/null)" = "$size" ] || need=$((need + size))
+done <<< "$files"
+free="$(df --output=avail --block-size=1 "$models" 2>/dev/null | tail -n 1 | tr -d ' ')"
+if [ "$need" -gt "$(( ${free:-0} - 1073741824 ))" ]; then
+  die "$name needs $(( need / 1073741824 + 1 )) GiB more and $models has $(( ${free:-0} / 1073741824 )) GiB free."
+fi
+
 mk_plain "$dir" || die "Couldn't make $dir (a link or a file in its path?)."
 # The download container gets this folder writable: no link, FIFO or hard link may stand at a name
 # it writes or this script hashes, and tokenizer/ must be a plain folder.
@@ -144,10 +158,23 @@ fi
 
 echo "Checking every file against the hashes in halOS's list..."
 open_up "$dir" || exit 1
+# The container could leave a link or another kind of file at tokenizer or .cache (whose content
+# would be read through it, never checked): those go, and the pull fails so it runs again.
+for d in tokenizer .cache; do
+  if [ -L "$dir/$d" ] || { [ -e "$dir/$d" ] && [ ! -d "$dir/$d" ]; }; then
+    rm -f -- "${dir:?}/$d"; die "The download left $d as something other than a folder; it was removed. Run the same command again."
+  fi
+done
+odd="$(find "$dir" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print -quit 2>/dev/null)"
+if [ -n "$odd" ]; then
+  find "$dir" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -delete 2>/dev/null
+  die "The download left a link or a special file (${odd#"$dir"/}); it was removed. Run the same command again."
+fi
 sweep || die "Couldn't clear unexpected files from $dir."
 while IFS=$'\t' read -r f sha blob size; do
   p="$dir/$f"
-  { [ -f "$p" ] && [ ! -L "$p" ] && [ "$(stat -c %h "$p")" = 1 ]; } || die "$f is missing or not a plain file. Run the same command again."
+  { [ -f "$p" ] && [ ! -L "$p" ] && [ "$(stat -c %h "$p")" = 1 ] && [ "$(realpath -e -- "$p")" = "$(realpath -e -- "$dir")/$f" ]; } \
+    || die "$f is missing or not a plain file in its place. Run the same command again."
   [ "$(stat -c %s "$p")" = "$size" ] || { rm -f -- "$p"; die "$f has the wrong size. Run the same command again to download it afresh."; }
   if [ "$sha" != - ]; then got="$(sha256sum -- "$p" | cut -d' ' -f1)"; want="$sha"
   else got="$({ printf 'blob %d\0' "$size"; cat -- "$p"; } | sha1sum | cut -d' ' -f1)"; want="$blob"; fi

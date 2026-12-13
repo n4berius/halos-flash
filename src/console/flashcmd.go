@@ -254,6 +254,9 @@ func rounded(v string, d int) string {
 func (r *osRun) flashList(all bool) {
 	c := r.chosenFlash()
 	served, why := r.servedFlash()
+	if served == "preview" {
+		r.say("No Flash checkpoint serves now: %s", why)
+	}
 	if r.flashRaw() == "auto" {
 		r.say("Chosen by memory (the OS sees %d GiB; Qwen3.8-27B below %d GiB): %s. To choose yourself: sudo halos flash use <name>|flash-next|27b|35b-a3b", r.memGiB(), flashMinGiB, c)
 	}
@@ -500,6 +503,9 @@ func (r *osRun) flashUse(name string) {
 		} else if now, next := r.defaultModelID(r.chosenFlash()), r.defaultModelID(name); now != next {
 			r.say("Apps then name the model %s, not %s. To keep one name whatever is served, set HALOGEN_MODEL_ID in halogen.env.", next, now)
 		}
+	}
+	if _, err := os.Lstat(r.feat.previewDrop); err == nil {
+		r.say("A preview model is on: Halogen serves %s only after sudo halos preview off.", name)
 	}
 	r.restartNow(fmt.Sprintf("Switch Halogen to %s?", name))
 	// After the answer: the restart below must not come during a flash check's measurement.

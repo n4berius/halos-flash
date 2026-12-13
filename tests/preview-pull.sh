@@ -57,7 +57,9 @@ case "$entry" in
         mkdir -p "$(dirname "$out/$f")"; cp "$src/$f" "$out/$f"
       done
       [ -z "${FAKE_EXTRA:-}" ] || echo evil > "$out/$FAKE_EXTRA"
-      [ -z "${FAKE_SPOIL:-}" ] || echo spoiled > "$out/$FAKE_SPOIL" ;;
+      [ -z "${FAKE_SPOIL:-}" ] || echo spoiled > "$out/$FAKE_SPOIL"
+      # A hostile download: tokenizer/ swapped for a link to a folder of matching copies.
+      if [ -n "${FAKE_TOKLINK:-}" ]; then mkdir -p "$FAKE/tokcopy"; cp -r "$out/tokenizer/." "$FAKE/tokcopy/"; rm -rf "$out/tokenizer"; ln -s "$FAKE/tokcopy" "$out/tokenizer"; fi ;;
   cat) cat "$FAKE/pins" ;;
   sha256sum) echo "$(sha256sum "$FAKE/pins" | cut -d' ' -f1)  /opt/x" ;;
 esac
@@ -97,6 +99,17 @@ grep -q 'wrong size\|does not match' "$work/out" || fail "the refusal didn't say
 rm -f "$work/models/preview/ink/inkling2-mini.hgn"; ln -s /etc/hostname "$work/models/preview/ink/inkling2-mini.hgn"
 "$pull" ink > /dev/null 2>&1 || fail "a pull over a link failed"
 [ ! -L "$work/models/preview/ink/inkling2-mini.hgn" ] || fail "the link stayed"
+
+# A tokenizer link the download left fails the pull (and goes), even with matching copies behind it.
+if FAKE_TOKLINK=1 "$pull" ink > "$work/out" 2>&1; then fail "a tokenizer link passed the check"; fi
+if [ -L "$work/models/preview/ink/tokenizer" ] || [ -e "$work/models/preview/ink/halos.info" ]; then fail "the tokenizer link stayed"; fi
+[ -f "$work/tokcopy/tokenizer.json" ] || fail "a file behind the link was deleted"
+"$pull" ink > /dev/null 2>&1 || fail "the pull after a link failed"
+
+# The preview Halogen serves isn't pulled again (its check would go while it serves).
+if FAKE_SERVED='ink inkling ready' "$pull" ink > "$work/out" 2>&1; then fail "the served preview was pulled again"; fi
+grep -q 'sudo halos preview off' "$work/out" || fail "the refusal didn't say what to do"
+FAKE_SERVED='ink inkling missing' "$pull" ink > /dev/null 2>&1 || fail "a missing served preview couldn't be pulled"
 
 # Names: only listed ones, never a path; a gated repository needs a token.
 if "$pull" ../x > /dev/null 2>&1; then fail "a path passed as a name"; fi

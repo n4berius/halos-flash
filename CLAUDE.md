@@ -1724,7 +1724,20 @@ name, but allows saying halOS runs Halogen.
   with the command) when the preview isn't ready. halosd: `preview-use <name>` (check
   `previewOnDisk`), `preview-off`, `pull preview <name>`. Selftest `preview` (INFO off/serving,
   FAIL missing or mismatched) and `config-files` excuses the drop-in only with one of release.env's
-  preview images. Tests: `tests/preview.sh`, `tests/preview-pull.sh`, `previewcmd_test.go`. Not run
+  preview images. Review and audit fixes: after the download preview-pull fails (and removes) a
+  link or non-folder at `tokenizer`/`.cache` and any link or special file, and needs each file's
+  realpath in its own place (a `tokenizer` link to matching copies passed); it refuses to pull the
+  preview being served (`<name> <model> ready`) and checks free space; preflight skips the Flash
+  memory rule for a preview and refuses a link or special file in the served preview's folder;
+  `servedFlash` says `preview` (status, flash list, flash use note); the selftest's `flash` line
+  says a preview serves; `rollback` notes the drop-in; pull jobs of kind preview carry their
+  `name=`; the Containerfile dry-runs both images and also needs no-new-privileges, the
+  127.0.0.1 port and the eth0 sysctl. Tests: `tests/preview.sh`, `tests/preview-pull.sh`,
+  `previewcmd_test.go`, the last part of `tests/engine-commands.sh`. Left for the owner (audit):
+  mount the HF token only for gated repos; the preview container still gets the edition's NPU
+  mounts and the writable prompt-cache folder (a drop-in can't remove mounts); hf's cache in a
+  tmpfs during a 17-23 GB pull (measure on freyja); `halogen-prepare` could move the drop-in to a
+  new release's image at boot instead of failing closed. Not run
   on freyja, Podman 6 or a real download yet; Inkling's context/slots and Flint's SPEC/KV8 opt-ins
   aren't passed.
 - Web search (#184, owner asked: opt-in, bundled or your own): `halos web-search

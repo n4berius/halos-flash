@@ -317,14 +317,17 @@ RUN set -eu; \
     for img in "$HALOGEN_INKLING_IMAGE" "$HALOGEN_FLINT_IMAGE"; do \
       case "$img" in ghcr.io/peonist-ai/halogen-flash-server@sha256:*) ;; *) echo "a preview image must come by digest: $img" >&2; exit 1 ;; esac; \
     done; \
-    printf '%s\n' '[Container]' "Image=${HALOGEN_INKLING_IMAGE}" > "$dd/40-preview.conf"; \
+    for img in "$HALOGEN_INKLING_IMAGE" "$HALOGEN_FLINT_IMAGE"; do \
+    printf '%s\n' '[Container]' "Image=${img}" > "$dd/40-preview.conf"; \
     QUADLET_UNIT_DIRS=/etc/containers/systemd/users/970 /usr/libexec/podman/quadlet -dryrun -user > /tmp/quadlet.txt 2>&1 || { cat /tmp/quadlet.txt; exit 1; }; \
     rm -f "$dd/40-preview.conf"; \
     sed -n '/^---halogen.service---/,/^---/p' /tmp/quadlet.txt | grep -E '^ExecStart=/usr/bin/podman run ' > /tmp/q-run.txt; \
-    grep -qF -- " ${HALOGEN_INKLING_IMAGE}" /tmp/q-run.txt || { echo "the preview drop-in doesn't change Halogen's image:" >&2; cat /tmp/q-run.txt >&2; exit 1; }; \
+    grep -qF -- " ${img}" /tmp/q-run.txt || { echo "the preview drop-in doesn't change Halogen's image:" >&2; cat /tmp/q-run.txt >&2; exit 1; }; \
     if grep -qF -- " ${HALOGEN_IMAGE}" /tmp/q-run.txt; then echo "with the preview drop-in, Halogen's container still names the regular image" >&2; exit 1; fi; \
-    for want in ' --network[= ]halogen-internal( |$)' ' --read-only( |$)' ' --cap-drop[= ]all( |$)' ' -v /srv/models:/models:ro( |$)'; do \
+    for want in ' --network[= ]halogen-internal( |$)' ' --read-only( |$)' ' --cap-drop[= ]all( |$)' ' -v /srv/models:/models:ro( |$)' \
+      ' --security-opt[= ]no-new-privileges( |$)' '127\.0\.0\.1:18731:8731( |$)' ' --sysctl[= ]net\.ipv6\.conf\.eth0\.disable_ipv6=1( |$)'; do \
       grep -qE -- "$want" /tmp/q-run.txt || { echo "with the preview drop-in, Halogen's container isn't as expected ($want):" >&2; cat /tmp/q-run.txt >&2; exit 1; }; \
+    done; \
     done; \
     rm -f /tmp/quadlet.txt /tmp/q-run.txt; \
     { echo "HALOGEN_IMAGE=${HALOGEN_IMAGE}"; \

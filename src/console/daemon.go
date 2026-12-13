@@ -193,7 +193,7 @@ func actions() map[string]action {
 			stdin: func(a []string) string { return a[0] }},
 		// Downloads (pulljob.go): a job in halogen's service manager, so this action only starts
 		// it and the 45-minute limit never meets a long download; Halogen keeps serving.
-		"pull": {about: "Download a Flash checkpoint (halOS's list, or a Hugging Face repository) , your own NPU checkpoint or a preview model's weights in the background (sudo halos flash pull / model pull / preview pull --detach)",
+		"pull": {about: "Download a Flash checkpoint (halOS's list, or a Hugging Face repository), your own NPU checkpoint or a preview model's weights in the background (sudo halos flash pull / model pull / preview pull --detach)",
 			args: [][]string{{"flash", "npu", "preview"}, nil}, limit: 2 * time.Minute,
 			argv: func(c Config, a []string) []string {
 				if a[0] == "npu" {

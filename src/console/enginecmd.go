@@ -500,6 +500,9 @@ func (r *osRun) servedFlash() (name, why string) {
 	out, _ := r.halogenOut("/usr/libexec/halogen/render-config", "--show")
 	ck := lastIn(out, "HALOGEN_CHECKPOINT")
 	switch {
+	case lastIn(out, "HALOGEN_SERVE_MODEL") == "flint" || strings.HasPrefix(ck, "/models/preview/"):
+		// halos preview: no Flash checkpoint serves until preview off.
+		return "preview", "a preview model serves instead (sudo halos preview; back to the Flash models: sudo halos preview off)"
 	case ck == "/models/"+officialDir+"/"+officialFlash || ck == "":
 		name = "official"
 	case strings.HasPrefix(ck, "/models/flash/") && strings.Contains(strings.TrimPrefix(ck, "/models/flash/"), "/"):
@@ -637,8 +640,11 @@ func (r *osRun) statusCmd(words []string) {
 		fmt.Fprintf(r.out, "\nFlash checkpoint: the OS sees %d GiB, less than the %d GiB the Flash model needs, but Qwen3.8-27B\n", m, flashMinGiB)
 		r.say("isn't downloaded yet: the next start downloads it (or now: sudo halos flash pull 27b).")
 	}
-	if c != "official" {
-		served, why := r.servedFlash()
+	served, why := r.servedFlash()
+	if served == "preview" {
+		r.say("")
+		r.say("Flash checkpoint: %s chosen, but %s", c, why)
+	} else if c != "official" {
 		r.say("")
 		switch {
 		case raw == "auto":

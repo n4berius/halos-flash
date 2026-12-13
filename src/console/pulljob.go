@@ -307,11 +307,11 @@ func (r *osRun) pullStatusOf(j pullJob, lines []string) pullStatus {
 		if m := soFarRe.FindStringSubmatch(l); m != nil {
 			s.SoFar = m[1]
 		}
-		if v, ok := strings.CutPrefix(l, key+"="); ok && (j.Kind == "flash" && plainName.MatchString(v) || j.Kind == "npu" && modelPath.MatchString(v)) {
+		if v, ok := strings.CutPrefix(l, key+"="); ok && ((j.Kind == "flash" || j.Kind == "preview") && plainName.MatchString(v) || j.Kind == "npu" && modelPath.MatchString(v)) {
 			s.Result = v
 		}
 	}
-	if s.State != "done" && j.Kind == "flash" {
+	if s.State != "done" && (j.Kind == "flash" || j.Kind == "preview") {
 		s.Result = "" // a name= line comes before the checks finish
 	}
 	var shown []string

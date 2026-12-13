@@ -716,6 +716,7 @@ FAKE_PREVIEW='' FAKE_PREVIEW_RC=1 "$selftest" > "$work/out" 2>&1 || true
 expect "^FAIL preview: the preview choice and Halogen's container don't fit together"
 FAKE_PREVIEW='flint-int4 flint ready' "$selftest" > "$work/out" 2>&1 || true
 expect "^WARN preview: the preview flint-int4 is on, but Halogen's service doesn't name its image"
+expect "^INFO flash: a preview serves"
 # The draft head, as Halogen's start since the container's own start names it.
 expect '^PASS draft-head: Halogen drafts with the official draft head'
 grep -q -- '--since @1700000000 ' "$work/journalctl.log" || { echo "the draft head line wasn't read from this start only" >&2; exit 1; }

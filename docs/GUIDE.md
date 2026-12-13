@@ -1546,7 +1546,9 @@ different model family. halOS supports two of them:
   versions: Flint 1.1 and the first Flint.
 
 A preview is a test of a new model, not a release. halOS pins each image by its digest, so the
-image does not change under you.
+image does not change under you. Halogen's own pages describe each preview:
+[Inkling](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/inkling-preview.md) and
+[Flint](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/flint-preview.md).
 
 | Name | Model | By | Access | GiB |
 |---|---|---|---|---|
@@ -1584,7 +1586,7 @@ To use a preview:
 
 `sudo halos preview` shows the list, what is on the disk and what Halogen serves.
 `sudo halos preview remove <name>` deletes the weights of a preview that Halogen does not serve.
-The console's `sudo halos do preview-use <name>` and `preview-off` do the same changes.
+`sudo halos do preview-use <name>` and `sudo halos do preview-off` send the same changes through `halosd`, as the console does.
 
 While a preview serves:
 

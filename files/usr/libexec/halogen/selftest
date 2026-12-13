@@ -796,6 +796,21 @@ else
   case "$label" in *container_file_t*|'') say PASS folder-flash "$d is ready for your own Flash checkpoints" ;;
     *) say FAIL folder-flash "$d has SELinux label $label, not container_file_t" ;; esac
 fi
+# Halogen's preview models (sudo halos preview): render-config's answer, as halogen.
+pv="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --preview)"; pvrc=$?
+pv="$(tail -n 1 <<< "$pv" | tr -cd 'A-Za-z0-9._ -' | cut -c1-120)"
+case "$pvrc:$pv" in
+  "0:off") say INFO preview "off: Halogen serves its regular models (sudo halos preview list)" ;;
+  0:*" ready")
+    if grep -q -F -e " ${HALOGEN_INKLING_IMAGE:-(no inkling image)}" -e " ${HALOGEN_FLINT_IMAGE:-(no flint image)}" <<< "$(as_mgr systemctl cat halogen.service)"; then
+      say INFO preview "Halogen serves the preview ${pv%% *} (a test model: no NPU models, agent guard or prompt cache while it serves)"
+    else say WARN preview "the preview ${pv%% *} is on, but Halogen's service doesn't name its image: sudo halos preview off, then use it again"; fi ;;
+  0:*" missing") say FAIL preview "the preview ${pv%% *} is on but its weights aren't downloaded and checked, so Halogen won't start: sudo halos preview pull ${pv%% *} (or sudo halos preview off)" ;;
+  *) say FAIL preview "the preview choice and Halogen's container don't fit together, so Halogen won't start: sudo halos preview off" ;;
+esac
+# While a preview serves, no Flash checkpoint does.
+if [[ "$pvrc:$pv" == 0:*" ready" ]]; then say INFO flash "a preview serves; the Flash checkpoint chosen applies after sudo halos preview off"
+else
 # Which Flash checkpoint Halogen serves (halos flash use), read as halogen like the rest.
 flash="$(as_owner head -n 1 "$configs/flash-checkpoint" | tr -cd 'A-Za-z0-9._-')"
 if [ "$flash" = official ]; then say INFO flash "serving the official Flash checkpoint"
@@ -827,6 +842,7 @@ else
   if [ -n "$why" ]; then say WARN flash "you chose your own Flash checkpoint $flash, but Halogen serves the official one: $why"
   elif [ "${running:-1}" = 1 ]; then say INFO flash "serving your own Flash checkpoint $flash${from:+ ($from)}"
   else say WARN flash "your own Flash checkpoint $flash is chosen and Halogen is not running. If it refused it (sudo halos logs), go back: sudo halos flash use official"; fi
+fi
 fi
 # The model id apps name: it follows the checkpoint served (Halogen's own name for Peonist's
 # models, the checkpoint's name for a third party's), unless halogen.env sets HALOGEN_MODEL_ID.
@@ -1004,18 +1020,6 @@ else
   elif [ "${running:-0}" = 1 ]; then say WARN records "on, but Halogen's /health has no request_records: is the mount in place? sudo halos restart"
   else say INFO records "on, ${used:-?} in $d (Halogen isn't running)"; fi
 fi
-# Halogen's preview models (sudo halos preview): render-config's answer, as halogen.
-pv="$(as_mgr systemd-run --pipe --wait --quiet /usr/libexec/halogen/render-config --preview)"; pvrc=$?
-pv="$(tail -n 1 <<< "$pv" | tr -cd 'A-Za-z0-9._ -' | cut -c1-120)"
-case "$pvrc:$pv" in
-  "0:off") say INFO preview "off: Halogen serves its regular models (sudo halos preview list)" ;;
-  0:*" ready")
-    if grep -q -F -e " ${HALOGEN_INKLING_IMAGE:-none}" -e " ${HALOGEN_FLINT_IMAGE:-none}" <<< "$(as_mgr systemctl cat halogen.service)"; then
-      say INFO preview "Halogen serves the preview ${pv%% *} (a test model: no NPU models, agent guard or prompt cache while it serves)"
-    else say WARN preview "the preview ${pv%% *} is on, but Halogen's service doesn't name its image: sudo halos preview off, then use it again"; fi ;;
-  0:*" missing") say FAIL preview "the preview ${pv%% *} is on but its weights aren't downloaded and checked, so Halogen won't start: sudo halos preview pull ${pv%% *} (or sudo halos preview off)" ;;
-  *) say FAIL preview "the preview choice and Halogen's container don't fit together, so Halogen won't start: sudo halos preview off" ;;
-esac
 # Web search (sudo halos web-search, Halogen's HALOGEN_WEB_SEARCH_URL): off, or the search
 # container (bundled SearXNG or the relay to yours), its health page from here, Halogen's service
 # on the search network, and the search as Halogen's own container reaches it. No address printed.

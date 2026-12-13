@@ -1196,6 +1196,11 @@ func (r *osRun) rollbackCmd() {
 	if _, err := os.Lstat(webSearchDrop); err == nil {
 		r.say("Note: web search is on. An image from before web search can't start Halogen with it on. Turn it off first (sudo halos web-search off), or after the rollback remove %s.", webSearchDrop)
 	}
+	// A preview's drop-in names the preview image, which an image from before previews would
+	// start with Flash settings, and a release with other preview pins refuses until use again.
+	if _, err := os.Lstat(r.feat.previewDrop); err == nil {
+		r.say("Note: a preview model is on. An older image may not start Halogen with it on. Turn it off first (sudo halos preview off), or after the rollback remove %s.", r.feat.previewDrop)
+	}
 	if r.to != "" {
 		if !releaseRe.MatchString(r.to) {
 			r.die("not a release: %s (such as 0.20.7-1-stable or 0.20.7-2-alpha)", clean(r.to))
