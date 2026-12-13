@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Loom programs (#PRNUM): `flash pull` now downloads a Loom program (Halogen 0.23's compiled text
+- Loom programs (#287): `flash pull` now downloads a Loom program (Halogen 0.23's compiled text
   programs: a folder with `model.json`) and the weights files its `model.json.lock` pins, checks
   every file against its hash, and `flash use` or the console's Settings ("Loom programs") serve
   it. halOS lists johnlockejrr's four Loom programs. The three Loom settings

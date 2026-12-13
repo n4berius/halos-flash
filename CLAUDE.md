@@ -265,7 +265,7 @@ name, but allows saying halOS runs Halogen.
   `$HALOGEN_STATE_DIR/gpu-work.lock`, fd 6, closed for podman like fd 9): a conversion waits for
   it, `check-prepare` and `check` refuse with 75 while a conversion holds it (halos's
   `gpu_lock` is root's and covers only its own commands).
-- Loom programs (#PRNUM, owner asked with Halogen 0.23.x; Halogen's docs/loom.md): the entrypoint
+- Loom programs (#287, owner asked with Halogen 0.23.x; Halogen's docs/loom.md): the entrypoint
   runs `flash_serve-loom --package=$HALOGEN_CHECKPOINT/model.json` when `HALOGEN_CHECKPOINT` is a
   folder holding `model.json`; the image has no tool that fetches a package's weights, so halOS
   does. `flash pull` takes a repository with `model.json` and no `.hgn` candidate as a Loom package

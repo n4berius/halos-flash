@@ -441,7 +441,7 @@ From CLAUDE.md's "Where the work stands" (started after `v0.20.0`).
   (`HALOGEN_LOOM_PRESET`/`_MODE`/`_SAMPLER`, only in docs/loom.md, not FLAGS.md: not allowed), the
   model id comes from `model.json`, and the package's own `tokenizer.json` is used. halOS never names
   a folder as the checkpoint (render-config names an `.hgn` file), so a Loom program can't be served
-  by accident; serving one is a separate feature (pull, checks, model id), done later in #PRNUM (CLAUDE.md, "Loom programs"). `models.txt`
+  by accident; serving one is a separate feature (pull, checks, model id), done later in #287 (CLAUDE.md, "Loom programs"). `models.txt`
   and `halogen-bench.py` are 0.22.4's layers (read anonymously from ghcr.io), so no NPU program
   downloads and bench needs nothing. `/metrics`' prompt counters now move during prefill and
   `llamacpp:prompt_tokens_seconds` is live (generated tokens since 0.23.0): the engine collector's

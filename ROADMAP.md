@@ -77,7 +77,7 @@ Simplified Technical English (#152).
    account's certificate, saved console settings, SELinux for halOS's services, trusted boot.
 9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
    with `sudo halos npu off` and back.
-10. Try a Loom program on the test machine (#PRNUM): `flash pull Qwen3.8-27B-QSA-loom`, then
+10. Try a Loom program on the test machine (#287): `flash pull Qwen3.8-27B-QSA-loom`, then
    `flash use`, a reply, the Loom settings, and `halos bench` against the `.hgn` checkpoints.
 
 `flash convert` and bf16-to-hgn are gone (owner's choice, December 2026): GGUF builds still
