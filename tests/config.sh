@@ -373,8 +373,12 @@ rm -r "$work/api-key-off"; touch "$work/api-key-off"
 "$render" --show > "$work/out" 2>"$work/log"
 if grep -q '^HALOGEN_CORS' "$work/out"; then echo "CORS for any origin stayed while the key is off" >&2; exit 1; fi
 grep -q 'ignored HALOGEN_CORS_ALLOW_ORIGINS' "$work/log" || { echo "no word that CORS was dropped" >&2; exit 1; }
+printf 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example, *\n' >> "$work/config"
+"$render" --show > "$work/out" 2>/dev/null
+if grep -q '^HALOGEN_CORS' "$work/out"; then echo "CORS for any origin with a space before it stayed while the key is off" >&2; exit 1; fi
 printf 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example\n' >> "$work/config"
-"$render" --show 2>/dev/null | grep -qx 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example' || { echo "a listed origin was dropped while the key is off" >&2; exit 1; }
+"$render" --show > "$work/out" 2>/dev/null
+grep -qx 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example' "$work/out" || { echo "a listed origin was dropped while the key is off" >&2; exit 1; }
 mv "$work/config.keep" "$work/config"; rm "$work/api-key-off"; mkdir "$work/api-key-off"
 echo "ok: CORS for any origin (*) is dropped while the API key is off"
 # The real script: no variable can point it at another off file.

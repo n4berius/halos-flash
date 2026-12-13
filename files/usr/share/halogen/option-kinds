@@ -35,7 +35,7 @@ HALOGEN_COMPOSABLE_CONTEXT	onoff	0=off|1=on (preview)
 HALOGEN_COMPOSABLE_CONTEXT_BYTES	int	0..	2147483648|4294967296|8589934592	bytes of host memory, e.g. 4294967296 (4 GiB)
 HALOGEN_COMPOSABLE_CONTEXT_FLOOR	int	1..	1024|2048|4096	tokens, e.g. 2048
 HALOGEN_CONC_MODE	choice	0=the previous default mode|1=concurrency mode (refused where it can't run)
-HALOGEN_CORS_ALLOW_HEADERS	form	[A-Za-z0-9-]+(, ?[A-Za-z0-9-]+)*	Authorization, Content-Type, x-api-key	header names, comma-separated; replaces Halogen's list; read only with HALOGEN_CORS_ALLOW_ORIGINS
+HALOGEN_CORS_ALLOW_HEADERS	form	[A-Za-z0-9-]+(, ?[A-Za-z0-9-]+)*		header names, comma-separated, e.g. Authorization, Content-Type, x-api-key, anthropic-version; replaces Halogen's whole list; read only with HALOGEN_CORS_ALLOW_ORIGINS
 HALOGEN_CORS_ALLOW_ORIGINS	form	\*|https?://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?(,https?://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?)*	http://localhost:5173|*	web pages that may call the API from a browser: https://app.example.com,http://localhost:5173, or * (needs the API key)
 HALOGEN_CTX	int	1..1048576	32768|65536|131072|262144|524288|1048576	tokens one request may use; past 262144 also needs HALOGEN_ROPE_YARN
 HALOGEN_DMALLOC_LOG	int	0..	0|1|4096	0 = off, 1 = large device allocations, 2 or more = allocations of at least that many bytes
