@@ -442,7 +442,7 @@ func TestConsole(t *testing.T) {
 			}
 			if s == screenOverview {
 				plain := ansi.Strip(out)
-				for _, want := range []string{"0.22.2-1-alpha", "official", "halogen-qwen3.8-flash-next", "staged", "freyja.lan", "ready", "61.4 tok/s", "87%", "performance"} {
+				for _, want := range []string{"0.22.2-1-alpha", "halogen-qwen3.8-flash-next", "staged", "freyja.lan", "ready", "61.4 tok/s", "87%", "performance"} {
 					if !strings.Contains(plain, want) && size[0] >= 100 {
 						t.Fatalf("overview at %v lacks %q:\n%s", size, want, plain)
 					}

@@ -437,7 +437,7 @@ func TestFlashOnDisk(t *testing.T) {
 	ctx := context.Background()
 	write(t, c.Models+"/flash/mine/halos.info", "repo=x\n")
 	write(t, c.Models+"/flash/qwen3.8-27b/halos.info", "repo=peonist-ai/x\n")
-	for name, ok := range map[string]bool{"official": true, "auto": true, "flash-next": true, "mine": true, "27b": true,
+	for name, ok := range map[string]bool{"official": true, officialShown: true, "auto": true, "flash-next": true, "mine": true, "27b": true,
 		"35b-a3b": false, "other": false} {
 		err := flashOnDisk(ctx, c, []string{name})
 		if (err == nil) != ok {

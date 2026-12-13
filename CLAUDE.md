@@ -1472,10 +1472,14 @@ name, but allows saying halOS runs Halogen.
     in the trap (its containers run in pipelines and `$(...)`), and only a pull or a conversion
     (`ctr_owned`) names or removes one, so `verify`/`check` never touch a running pull's.
 
-- Official checkpoint's shown name (owner, 2026-12-13): lists (console, `flash list`, status
-  values) show `official` as `halogen-qwen3.8-flash-next` (`officialShown`, `shownFlash`; its HF
-  repository's name). The choice file, profiles and `flash-catalog` still say `official`; `flash
-  use`, halosd's `flashOnDisk` and completion take both; `valid_name` refuses the new name.
+- Official checkpoint's shown name (owner, 2026-12-13): drawn text (console Settings and
+  Overview, `flash list`, `halos status`) shows `official` as `halogen-qwen3.8-flash-next`
+  (`officialShown`, `shownFlash`; its HF repository's name); `halos api` JSON, the choice file,
+  profiles and `flash-catalog` still say `official`; `flash use`, halosd's `flashOnDisk` and
+  completion take both; `valid_name` refuses the new name. An own checkpoint already in
+  `flash/halogen-qwen3.8-flash-next` (a pull of Peonist's repository made one) is renamed aside to
+  `-own[N]` by `fetch-models` (`rename_aside`, shared with #259's case), its choice and draft head
+  line following it.
 - Official files' folder (#259, owner asked, December 2026, reversing #194's layout choice): the
   official Flash-Next files (`qwen38-flash-next-v2.hgn`, `-ngram`, `-drafter-r2-ht4`, 0.20.6's
   `-drafter-r2` when kept, `-vision`, `tokenizer/`) live in `/srv/models/flash/qwen3.8-flash-next`,
