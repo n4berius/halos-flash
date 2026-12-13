@@ -961,3 +961,39 @@ if FAKE_ACTIVE=x "$ctl" web-search bundled --yes > "$work/out" 2>&1; then echo "
 rm -f "$HALOGEN_SEARCH_DROPIN" "$HALOS_SEARCH_CONF"
 if "$ctl" web-search on > /dev/null 2>&1; then echo "web-search took an unknown word" >&2; exit 1; fi
 ok "web-search bundled/external/off write Halogen's drop-in and the mode after asking, check your URL first, and restart a running Halogen"
+
+# Preview models: use writes the choice, then the drop-in naming this release's image, reloads,
+# checks the generated unit and restarts a running Halogen; a failed check undoes both; off removes
+# the drop-in first and the choice last.
+export HALOS_PREVIEW_CHOICE="$work/etc-preview" HALOS_PREVIEW_DROPIN="$work/dropin.d/40-preview.conf"
+export HALOS_PREVIEW_CATALOG="$repo/files/usr/share/halogen/preview-catalog" HALOGEN_MODELS_DIR="$work/models"
+fimg=ghcr.io/peonist-ai/halogen-flash-server@sha256:51d0bc7e89870d1053f79f26bac22ffb56fd24296817332be2b791abbe4ae6eb
+printf 'HALOGEN_IMAGE=ghcr.io/peonist-ai/halogen-flash-server@sha256:abc\nHALOGEN_FLINT_IMAGE=%s\n' "$fimg" > "$work/release.env"
+frev="$(awk -F'\t' '$1 == "flint-int4" { print $5 }' "$HALOS_PREVIEW_CATALOG")"
+f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active halogen.service"*) echo "${FAKE_ACTIVE-active}" ;;
+  *daemon-reload*) exit "${FAKE_RELOAD_RC:-0}" ;;
+  *"cat halogen.service"*) img="$(sed -n "s/^Image=//p" "$HALOS_PREVIEW_DROPIN" 2>/dev/null)"; [ -n "${FAKE_NOIMG:-}" ] && img=""
+    echo "ExecStart=/usr/bin/podman run --name halogen ${img:-ghcr.io/peonist-ai/halogen-flash-server@sha256:abc}" ;; esac'
+f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"render-config --preview"*)
+    if [ -f "$HALOS_PREVIEW_DROPIN" ]; then echo "$(cat "$HALOS_PREVIEW_CHOICE") flint ready"; else echo off; fi ;; esac'
+if "$ctl" preview use flint-int4 --yes > "$work/out" 2>&1 || ! grep -q "isn't downloaded" "$work/out"; then cat "$work/out" >&2; echo "use took weights that aren't there" >&2; exit 1; fi
+mkdir -p "$work/models/preview/flint-int4"
+printf 'name=flint-int4\nmodel=flint\ncommit=%s\nverified=pass\n' "$frev" > "$work/models/preview/flint-int4/halos.info"
+: > "$work/log"
+"$ctl" preview use flint-int4 --yes > "$work/out" 2>&1 || { cat "$work/out" "$work/log" >&2; echo "preview use failed" >&2; exit 1; }
+if ! { [ "$(cat "$work/etc-preview")" = flint-int4 ] && grep -qx "Image=$fimg" "$HALOS_PREVIEW_DROPIN"; }; then echo "use wrote the wrong choice or drop-in" >&2; exit 1; fi
+if ! { grep -q 'daemon-reload' "$work/log" && grep -q 'restart halogen.service' "$work/log"; }; then cat "$work/log" >&2; echo "use didn't reload and restart" >&2; exit 1; fi
+: > "$work/log"; "$ctl" preview use flint-int4 --yes > "$work/out" 2>&1
+if ! { grep -q 'already serves' "$work/out" && ! grep -q 'restart halogen.service' "$work/log"; }; then cat "$work/out" >&2; echo "a second use restarted" >&2; exit 1; fi
+"$ctl" preview > "$work/out" 2>&1; grep -q '^Preview: Halogen serves flint-int4' "$work/out" || { cat "$work/out" >&2; echo "list didn't name the served preview" >&2; exit 1; }
+# off: the drop-in goes, then the choice; a stopped Halogen isn't started.
+: > "$work/log"; FAKE_ACTIVE=inactive "$ctl" preview off --yes > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+if ! { [ ! -e "$HALOS_PREVIEW_DROPIN" ] && [ ! -e "$work/etc-preview" ]; }; then echo "off left a file" >&2; exit 1; fi
+if grep -q 'restart halogen.service' "$work/log"; then echo "off started a stopped Halogen" >&2; exit 1; fi
+# A reload that doesn't bring the image, or doesn't run, undoes both files.
+for fail in FAKE_NOIMG=1 FAKE_RELOAD_RC=1; do
+  if env "$fail" "$ctl" preview use flint-int4 --yes > "$work/out" 2>&1; then echo "use passed with $fail" >&2; exit 1; fi
+  if ! { [ ! -e "$HALOS_PREVIEW_DROPIN" ] && [ ! -e "$work/etc-preview" ]; }; then echo "use left files after $fail" >&2; exit 1; fi
+done
+if "$ctl" preview use ../x --yes > /dev/null 2>&1; then echo "use took a path" >&2; exit 1; fi
+ok "preview use/off write the choice and the drop-in in order, check the generated unit, undo on failure, and restart only a running Halogen"

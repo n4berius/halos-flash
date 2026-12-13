@@ -313,6 +313,10 @@ func readHalogen(ctx context.Context, c Config) (HalogenStatus, error) {
 			why = "not downloaded, so Halogen serves the official checkpoint"
 		case infoGet(info, "verified") != "pass":
 			why = "not verified (sudo halos flash verify " + h.Flash.Chosen + "), so Halogen serves the official checkpoint"
+		case infoGet(info, "format") == "loom": // a Loom program: its folder, with model.json, is served
+			if _, err := readHalogenHead(ctx, c, filepath.Join(dir, "model.json")); err != nil {
+				why = "its model.json is missing, so Halogen serves the official checkpoint"
+			}
 		case !hgnName.MatchString(file):
 			why = "its halos.info names no checkpoint file, so Halogen serves the official checkpoint"
 		default:

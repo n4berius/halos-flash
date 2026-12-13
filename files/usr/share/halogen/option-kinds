@@ -1,5 +1,5 @@
 # What each Halogen option takes, for the console's Settings screen (sudo halos settings) and halosd: how it asks for a
-# value, which values it accepts, a few presets and an example. Read from Halogen's docs/FLAGS.md (0.21.0):
+# value, which values it accepts, a few presets and an example. Read from Halogen's docs/FLAGS.md (0.23.4):
 # check this file with each Halogen pin (tests/settings.sh fails when an allowed option has no line).
 # Tab-separated: name, kind, accepted, presets, hint.
 #   onoff   0 or 1. accepted names the two choices (0=label|1=label).
@@ -35,6 +35,8 @@ HALOGEN_COMPOSABLE_CONTEXT	onoff	0=off|1=on (preview)
 HALOGEN_COMPOSABLE_CONTEXT_BYTES	int	0..	2147483648|4294967296|8589934592	bytes of host memory, e.g. 4294967296 (4 GiB)
 HALOGEN_COMPOSABLE_CONTEXT_FLOOR	int	1..	1024|2048|4096	tokens, e.g. 2048
 HALOGEN_CONC_MODE	choice	0=the previous default mode|1=concurrency mode (refused where it can't run)
+HALOGEN_CORS_ALLOW_HEADERS	form	[A-Za-z0-9-]+(, ?[A-Za-z0-9-]+)*		header names, comma-separated, e.g. Authorization, Content-Type, x-api-key, anthropic-version; replaces Halogen's whole list; read only with HALOGEN_CORS_ALLOW_ORIGINS
+HALOGEN_CORS_ALLOW_ORIGINS	form	\*|https?://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?(,https?://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?)*	http://localhost:5173|*	web pages that may call the API from a browser: https://app.example.com,http://localhost:5173, or * (needs the API key)
 HALOGEN_CTX	int	1..1048576	32768|65536|131072|262144|524288|1048576	tokens one request may use; past 262144 also needs HALOGEN_ROPE_YARN
 HALOGEN_DMALLOC_LOG	int	0..	0|1|4096	0 = off, 1 = large device allocations, 2 or more = allocations of at least that many bytes
 HALOGEN_DN_STATE	choice	fp32=0.20.4's form
@@ -65,7 +67,10 @@ HALOGEN_KEEPALIVE_TIMEOUT	int	0..	60|300|600	seconds, e.g. 300
 HALOGEN_KV8	onoff	0=off: 16-bit attention cache|1=8-bit attention cache (half the memory)
 HALOGEN_KV_POOL_FIT	onoff	0=allocate exactly what is asked|1=lower the pool when it doesn't fit
 HALOGEN_KV_POOL_POSITIONS	int	1..	262144|524288|786432|1048576|2097152	positions across all conversations, e.g. 524288
-HALOGEN_KV_SLOTS	int	1..64	1|2|4|8|16	conversations generating at once, 1 to 64; unset = 4 (8 for Qwen4-35B-A3B)
+HALOGEN_KV_SLOTS	int	1..64	1|2|4|8|16|32	conversations generating at once, 1 to 64; unset = 4 (8 for Qwen4-35B-A3B, which drafts for up to 64)
+HALOGEN_LOOM_MODE	choice	native=the package's own chat path (renders, thinks, calls tools)|token=Halogen's own template and tokenizer
+HALOGEN_LOOM_PRESET	form	[A-Za-z0-9][A-Za-z0-9._-]{0,63}	chat	a preset the Loom package's model.json lists, e.g. chat; Loom programs only
+HALOGEN_LOOM_SAMPLER	onoff	0=the package's sampler as shipped (penalties, logit_bias, min_p refused)|1=Halogen's sampler overlay (Loom programs only)
 HALOGEN_MAX_THINKING_TOKENS	int	0..	1024|4096|8192|16384	tokens of thinking, e.g. 8192
 HALOGEN_MAX_TOK	int	1..	8192|16384|32768	tokens per prefill call; don't raise it to the full context
 HALOGEN_MAX_TOKENS_CAP	int	1..	32768|65536|131072	tokens; the default must not be above it
@@ -76,6 +81,7 @@ HALOGEN_MTP_DEPTH	int	1..7	1|2|3	tokens per draft chain, e.g. 2
 HALOGEN_MTP_GATE_P	dec	0..1	0|0.8|0.9|0.95	probability from 0 to 1; 0 = fixed depth
 HALOGEN_NEXT_TOKEN_S	int	1..	300|990|1800	seconds between two tokens before a 504
 HALOGEN_NGRAM_GATHER_THREADS	int	1..	32|64|128	rows read at once, e.g. 64
+HALOGEN_NGRAM_PREWARM	onoff	0=off|1=read the lookup table into memory after a start
 HALOGEN_NPU_EMB_BATCH	onoff	0=one input at a time|1=short inputs together
 HALOGEN_NPU_HOST_FLOOR_GIB	int	0..	0|2|4|8	GiB; 0 = off
 HALOGEN_NPU_KILL_S	int	0..	0|600|1800|3600	seconds; 0 = off
@@ -102,6 +108,8 @@ HALOGEN_RETRY_GRACE_S	int	0..120	0|20|60|120	seconds, at most 120, e.g. 20
 HALOGEN_ROPE_YARN	choice	2=up to 524288 tokens|4=up to 1048576 tokens
 HALOGEN_SAMPLED_DEPTH	int	1..7	1|3|7	tokens per draft chain, e.g. 7
 HALOGEN_SAMPLED_GATE	form	[0-9.]+(,[0-9.]+)?	0.95,0.98|0.95,0.97|0	t1,t2 probabilities; 0 = no gate
+HALOGEN_SCHEMA_INT_BOUNDS	onoff	0=off: integer bounds accepted, not enforced|1=enforce minimum and maximum on integers		Qwen4-35B-A3B only
+HALOGEN_SCHEMA_LENIENT	onoff	0=off: refuse pattern and format|1=accept them, not enforced		Qwen4-35B-A3B only
 HALOGEN_SPEC_ADAPT	form	0|[0-9]+,[0-9.]+,[0-9]+	32,0.35,64|0	W,floor,R; 0 = never adapt
 HALOGEN_SPEC_GROUP	choice	4=three or four requests speculate together|3=three only|0=off
 HALOGEN_SSE_KEEPALIVE_S	int	0..	5|10|30|0	seconds, e.g. 10; 0 = off
@@ -112,6 +120,7 @@ HALOGEN_THINKING_ANSWER_ROOM	int	0..	0|1024|2048|4096	tokens left for the answer
 HALOGEN_THINKING_BUDGET_MESSAGE	form	(?!.*(<\||</?think>)).{1,2000}	Time to answer now.	text before </think> when the server closes thinking; no chat markers such as <|im_end|> or </think>
 HALOGEN_THINK_PRESENCE_PENALTY	dec	-2..2	0|0.5|1|1.5	Qwen4-35B-A3B thinking only, from -2 to 2, e.g. 1.5
 HALOGEN_TOKENIZER_NATIVE	onoff	0=the earlier split|1=the checkpoint's own pattern
+HALOGEN_TOOL_DEFER	choice	1=loaded tools stay in the tool result (0.23.2's form)|0=list every tool at the top of the prompt		unset = the model's own form (Qwen4-35B-A3B: as its chat template lists tools)
 HALOGEN_TOP_K	int	0..	0|20|40	0 = off, e.g. 20
 HALOGEN_TOP_P	dec	0..1	0.8|0.9|0.95|1	from 0 to 1, e.g. 0.95
 HALOGEN_VERBOSE	onoff	0=off|1=narrate the startup in full

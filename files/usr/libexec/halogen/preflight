@@ -85,8 +85,26 @@ done
 mem_gib="$(awk '$1 == "MemTotal:" { printf "%d", $2 / 1048576 }' "$meminfo")"
 # Under 100 GiB the Flash model doesn't fit, but Qwen3.8-27B (served by memory) and Qwen4-35B-A3B
 # (when chosen) do. The model is read from the header, as the entrypoint does.
+# A preview (halos preview) serves its own, smaller model: no Flash memory rule, but its folder
+# must hold only plain files and folders (preview-pull checked them; nothing else writes there).
+ck="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' "$effective" 2>/dev/null | tail -n 1)"
+pdir=""
+case "$ck" in /models/preview/*/*) pdir="${ck%/*}" ;; esac
+if [ "$(sed -n 's/^HALOGEN_SERVE_MODEL=//p' "$effective" 2>/dev/null | tail -n 1)" = flint ]; then
+  pdir="$(sed -n 's/^HALOGEN_FLINT_CHECKPOINT=//p' "$effective" 2>/dev/null | tail -n 1)"
+fi
+if [ -n "$pdir" ]; then
+  [[ "$pdir" =~ ^/models/preview/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "the preview's folder $pdir isn't one of halOS's: sudo halos preview off"
+  pd="${HALOGEN_MODELS_DIR:-/srv/models}/${pdir#/models/}"
+  if [ -L "${pd%/*}" ] || [ -L "$pd" ] || [ ! -d "$pd" ]; then
+    fail "$pd is a link or missing. Download it again: sudo halos preview pull ${pd##*/}"
+  fi
+  podd="$(find "$pd" -mindepth 1 \( -type l -o \( ! -type f ! -type d \) \) -print -quit 2>&1)" || podd="(find failed)"
+  [ -z "$podd" ] || fail "$(printf '%s' "$podd" | tr -cd '[:print:]') is a link or not a plain file. Download it again: sudo halos preview pull ${pd##*/}"
+  mem_gib=100
+fi
 if [ "${mem_gib:-0}" -lt 100 ]; then
-  ck="$(sed -n 's/^HALOGEN_CHECKPOINT=//p' "$effective" 2>/dev/null | tail -n 1)"; mid=""
+  mid=""
   case "$ck" in /models/flash/*.hgn)
     f="${HALOGEN_MODELS_DIR:-/srv/models}/${ck#/models/}"
     if [ "$(timeout 5 head -c 4 -- "$f" 2>/dev/null)" = HGN1 ]; then
@@ -97,7 +115,9 @@ if [ "${mem_gib:-0}" -lt 100 ]; then
   choice="$(head -n 1 "${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
   hint="serve Qwen3.8-27B (sudo halos flash use auto) or Qwen4-35B-A3B (sudo halos flash pull 35b-a3b, then flash use 35b-a3b)"
   [ -n "$choice" ] && [ "$choice" != auto ] || hint="let Qwen3.8-27B download: sudo halos fetch-logs (or sudo halos flash pull 27b)"
-  [[ "$mid" == qwen3.8-27b-* || "$mid" == qwen4-35b-a3b* ]] \
+  # A Loom program (its folder is the checkpoint) brings its own size: Halogen's Loom engine fits its
+  # pool to the memory there is, and a package too large for it fails at Halogen's start.
+  [[ "$mid" == qwen3.8-27b-* || "$mid" == qwen4-35b-a3b* || "$ck" == /models/flash/*/ ]] \
     || fail "the OS sees ${mem_gib:-0} GiB, too little for the Flash model. Set the BIOS UMA frame buffer to its explicit minimum, not Auto, or $hint"
 fi
 

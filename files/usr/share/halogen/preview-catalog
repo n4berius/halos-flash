@@ -1,0 +1,20 @@
+# Weights for Halogen's preview images, for sudo halos preview pull|use <name>. A preview is a
+# separate Halogen image (versions.env HALOGEN_INKLING_* and HALOGEN_FLINT_*) that serves another
+# model; halos preview use switches Halogen to it, halos preview off back. Tab-separated:
+#   name  model  by  repository  revision  licence  access  GiB  about
+# name: the folder under /srv/models/preview, and the model name apps use for a third party's.
+# model: inkling (Thinking Machines Lab's Inkling-2-Mini, image 0.20.7-inkling-preview) or flint
+#   (RecursiveSI's Flint, image 0.21.0-flint-preview). For flint the name must be the folder name the
+#   image's own record knows (flint-v1.1-int4 or flint-int4).
+# revision: the exact commit pulled (40 hex). preview-catalog.sums has the sha256 of every file a
+#   pull takes at that commit (scripts/preview-catalog-sums.sh); a pull refuses any other.
+# access: open, or gated (ask the author for access with the account whose token is set:
+#   sudo halos hf-token).
+# GiB: everything the pull takes.
+inkling-2-mini	inkling	Peonist	peonist-ai/halogen-inkling-2-mini	f9f58b0a1b9bf422bd644812f40b68d2379c7cdc	apache-2.0	open	17.4	Thinking Machines Lab's Inkling-2-Mini: reads images, context up to 1M tokens
+Inkling-2-Mini-Derisked-HGN	inkling	johnlockejrr	johnlockejrr/Inkling-2-Mini-Derisked-HGN	338df7ef2f56e202bcb0a10551e843d5e4331f1b	apache-2.0	gated	17.4	Blackfrost-AI's Derisked Inkling-2-Mini
+Inkling-2-Mini-abliterated-HGN	inkling	johnlockejrr	johnlockejrr/Inkling-2-Mini-abliterated-HGN	69b841b5f25565d08a232471d07108a3b90fda07	apache-2.0	gated	17.4	orcarouter's Inkling-2-Mini with refusals removed (abliterated)
+Inkling-2-Mini-Unbound-HGN	inkling	johnlockejrr	johnlockejrr/Inkling-2-Mini-Unbound-HGN	7c6e039988f19e3d3a46aa38910d0813c48329b7	apache-2.0	gated	17.4	nokeepai's Unbound Inkling-2-Mini
+Caveling-2-Mini-HGN	inkling	johnlockejrr	johnlockejrr/Caveling-2-Mini-HGN	b620b4aa602c4a108d757d596defdba857411744	apache-2.0	gated	17.4	caveman-so's Caveling-2-Mini, an Inkling-2-Mini fine-tune
+flint-v1.1-int4	flint	RecursiveSI	RecursiveSI/flint-v1.1-int4	9f9dcd02462e03e17d9a6c6ecee4885fde852697	apache-2.0	open	23.3	RecursiveSI's Flint 1.1 (40B, 2.5B active): fast, for chat and coding agents
+flint-int4	flint	RecursiveSI	RecursiveSI/flint-int4	3b93f9053b530488405ae9fca51d4900d6ce21f0	apache-2.0	open	21.0	the first Flint: plain text completion is stronger than 1.1's

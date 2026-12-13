@@ -77,6 +77,12 @@ Simplified Technical English (#152).
    account's certificate, saved console settings, SELinux for halOS's services, trusted boot.
 9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
    with `sudo halos npu off` and back.
+10. Try a Loom program on the test machine (#287): `flash pull Qwen3.8-27B-QSA-loom`, then
+   `flash use`, a reply, the Loom settings, and `halos bench` against the `.hgn` checkpoints.
+11. Try the preview models on the test machine (#288): `halos preview pull`, `use` and `off`
+    with Inkling-2-Mini and Flint, their speed with `halos bench`, and Halogen's start on each
+    image under halOS's container rules. Then: their context and slot settings, Flint's
+    speculative decoding, and a Settings group in the console.
 
 `flash convert` and bf16-to-hgn are gone (owner's choice, December 2026): GGUF builds still
 convert with Halogen's own tool through `flash pull`.

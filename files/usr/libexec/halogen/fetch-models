@@ -200,6 +200,31 @@ until podman image exists "$HALOGEN_IMAGE"; do
   wait_s=$((wait_s * 2)); [ "$wait_s" -le "$max_wait" ] || wait_s="$max_wait"
 done
 
+# A preview (halos preview): its image by digest, and its weights already downloaded and checked by
+# halos preview pull (the fetch doesn't download them: a preview is chosen by hand, after its pull).
+# The regular files below are still fetched, so going back needs nothing.
+if ! preview="$("$render" --preview)"; then
+  echo "halogen-fetch: the preview settings don't fit together (see above), so Halogen can't start" >&2
+  exit 1
+fi
+if [ "$preview" != off ]; then
+  read -r p_name p_model p_ready <<< "$preview"
+  case "$p_model" in inkling) p_image="${HALOGEN_INKLING_IMAGE:-}" ;; flint) p_image="${HALOGEN_FLINT_IMAGE:-}" ;; *) p_image="" ;; esac
+  [ -n "$p_image" ] || { echo "halogen-fetch: this release names no $p_model preview image: sudo halos preview off" >&2; exit 1; }
+  if [ "$p_ready" != ready ]; then
+    echo "halogen-fetch: Halogen is to serve the preview $p_name, which isn't downloaded and checked: sudo halos preview pull $p_name (or sudo halos preview off)" >&2
+    exit 1
+  fi
+  wait_s=15
+  until podman image exists "$p_image"; do
+    podman pull "$p_image" && break
+    echo "halogen-fetch: preview image pull failed, retrying in ${wait_s}s"
+    sleep "$wait_s"
+    wait_s=$((wait_s * 2)); [ "$wait_s" -le "$max_wait" ] || wait_s="$max_wait"
+  done
+  echo "halogen-fetch: Halogen serves the $p_model preview $p_name"
+fi
+
 # Your own Flash checkpoint was checked by the Halogen it was pulled with. After a Halogen
 # update, check it again with this one before it is served; if it fails, render-config serves
 # the official checkpoint and halos status says why.
@@ -224,8 +249,10 @@ fi
 case "$choice" in official|[!A-Za-z0-9]*) ;; *)
   info="$models/flash/$choice/halos.info"
   checked_with="$(sed -n 's/^verified_with=//p' "$info" 2>/dev/null | tail -n 1 | tr -cd 'A-Za-z0-9._-')"
+  # A Loom program's check is its files' hashes, which no Halogen update changes: Halogen compiles it
+  # at its start, and only that start shows whether this Halogen's Loom opens it.
   if [ -f "$info" ] && [ "$(sed -n 's/^verified=//p' "$info" | tail -n 1)" = pass ] &&
-     [ "$checked_with" != "$HALOGEN_VERSION" ]; then
+     [ "$checked_with" != "$HALOGEN_VERSION" ] && [ "$(sed -n 's/^format=//p' "$info" | tail -n 1)" != loom ]; then
     echo "halogen-fetch: checking your Flash checkpoint $choice again with Halogen $HALOGEN_VERSION"
     "$flash_tool" verify "$choice"; vrc=$?
     if [ "$vrc" = 75 ]; then

@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 unset HALOGEN_VARIANT KERNEL_TRACK IMAGE_TAG IMAGE_NAME TAG HALOS_RELEASE HALOS_HELPERS HALOS_BASE
 tests/static.sh
 tests/config.sh
+tests/preview.sh
 tests/release-info.sh
 tests/channels.sh
 tests/next-tag.sh
@@ -24,7 +25,9 @@ tests/settings.sh
 tests/preflight.sh
 tests/halogen-update.sh
 tests/model-pull.sh
+tests/preview-pull.sh
 tests/flash.sh
+tests/loom.sh
 tests/weights-sums.sh
 tests/authenticode.sh
 tests/kernel-next-update.sh

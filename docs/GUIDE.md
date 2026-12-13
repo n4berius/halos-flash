@@ -483,6 +483,24 @@ and port forwards on your router. A home network with IPv6 can be reachable from
 
 The API key has 64 random characters, so nobody can guess it.
 
+### Web pages that call the API (CORS)
+
+A web page in a browser can call Halogen's API only when Halogen allows the page's address
+(origin). By default Halogen allows no page. Since Halogen 0.23.3 you can set
+`HALOGEN_CORS_ALLOW_ORIGINS` in the console's Settings to a list of origins, for example
+`https://app.example.com,http://localhost:5173` ([Halogen's FLAGS.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md)).
+
+- Give only the pages that you use. While the API key is on, a page must also send the key.
+  While the key is off, every page on a listed origin can use Halogen in your browser.
+- Use `https://` origins. Other computers on the network path can change an `http://` page,
+  except on `localhost`.
+- A browser does not let an `https://` page call `http://` addresses. For such a page, turn on
+  [HTTPS](#https) first.
+- `*` allows every web page. Halogen refuses `*` without an API key, so while the key is off halOS
+  does not give `*` to Halogen, and the log shows `ignored HALOGEN_CORS_ALLOW_ORIGINS`.
+- `HALOGEN_CORS_ALLOW_HEADERS` replaces Halogen's list of the request headers that a page can
+  send. Usually you do not need it.
+
 ## HTTPS
 
 Plain HTTP sends prompts, replies and the API key across your network without encryption. HTTPS
@@ -1159,7 +1177,8 @@ name inside its file, as Halogen does to choose its engine. `sudo halos flash li
 checkpoints by family, and shows which ones are Peonist's. All of them stay in
 `/srv/models/flash/<name>/`. The official files are in the same folder, in
 `/srv/models/flash/qwen3.8-flash-next/`. halOS keeps that folder. `flash use <name>` chooses a
-third-party checkpoint.
+third-party checkpoint. A Loom program is not in these families: `flash list` shows it in its
+own section, "Loom programs" (see [Loom programs](#loom-programs)).
 
 **The model name follows the checkpoint.** Apps ask for a model by its name (`/v1/models` lists
 it). halOS gives Halogen the name of the checkpoint that it serves:
@@ -1208,7 +1227,7 @@ The settings screen shows the same list, and Enter on a line downloads it (see
   [precision.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/precision.md)),
   `qwen4-35b-a3b` and `qwen3.8-27b`.
 - **Third parties.** Most of them are Qwen3.8-Flash-Next fine-tunes and conversions. For
-  Qwen4-35B-A3B there are three:
+  Qwen4-35B-A3B there are six:
   - Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and
     `qwen4-35b-a3b-ht4-abliterated-mtp1207`. The second is the same model with Qwen's newer
     built-in draft layer: the author measured replies about 11% faster. Both have their own
@@ -1217,14 +1236,18 @@ The settings screen shows the same list, and Enter on a line downloads it (see
     halOS copies Peonist's into it. The author's own draft head is retired, and halOS does not
     download it.
   - johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN` (bottlecapai's ThinkingCap, which thinks in
-    fewer words), with its own lookup table and vision tower, and Peonist's draft head.
+    fewer words), `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN` (the same with its refusals
+    removed), `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` (AtomicChat's uncensored model) and
+    `Swift-Qwen4-35B-A3B-ht4-HGN` (ukisai's Swift, which also thinks in fewer words). Each has its
+    own lookup table and vision tower, and Peonist's draft head.
 
   Neither author has a Qwen3.8-27B checkpoint in `.hgn` format yet (their other repositories hold
   GGUF, loom, basalt, strata or HipFire files: halOS can convert GGUF, and does not load the others).
 - **Loom programs.** Since 0.23.0, Halogen can also run a compiled Loom text program (a folder
   with a `model.json`, see Halogen's
   [Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
-  halOS does not serve Loom programs yet: it serves only `.hgn` checkpoints.
+  halOS lists four of johnlockejrr's Loom programs: two Inkling-2-Mini programs, a
+  Qwen3.8-27B program and a Qwen3.8-Flash-Next program. See [Loom programs](#loom-programs).
 - **Gated.** Most of johnlockejrr's checkpoints are gated (the list shows which): the author lets
   each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
@@ -1375,9 +1398,13 @@ sudo halos flash use flash-next     # back to the Flash model
 For the 35B-A3B:
 
 - Apps must ask for the model `halogen-qwen4-35b-a3b` (unless you set `HALOGEN_MODEL_ID`).
-- Since Halogen 0.23.0 it serves 8 requests at the same time by default (before, 4). It uses
-  the same memory as before. To set a different number, set `HALOGEN_KV_SLOTS` in the console's
-  Settings. The other models still serve 4 by default.
+- Since Halogen 0.23.3 it serves 8 requests at the same time by default. Halogen 0.23.0 said
+  this, but its images until 0.23.2 served 4. It uses the same memory as before. To set a
+  different number, set `HALOGEN_KV_SLOTS` in the console's Settings. The other models still
+  serve 4 by default.
+- Since Halogen 0.23.2 it drafts for up to 64 requests at the same time (before, 8). To serve
+  many sessions at the same time, set `HALOGEN_KV_SLOTS` to 16 or 32. All sessions use one
+  memory pool.
 - It reads images since Halogen 0.22.2. `flash pull 35b-a3b` downloads its vision tower
   (`qwen4-35b-a3b-vision.hgn`, 893 MB). Set `HALOGEN_VISION_TOWER=1` to turn images on, as for
   the other models ([Halogen's page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/qwen4-35b-a3b.md)).
@@ -1508,6 +1535,56 @@ sudo halos flash check iq4          # then judge it, before serving it
 - **Not tested on real hardware yet.** Halogen's docs describe each step, but halOS has not
   converted a real GGUF yet. Run `flash check` before you serve it.
 
+### Loom programs
+
+Since 0.23.0, Halogen can also run a **Loom program**: a compiled text program in a folder with a
+`model.json` and its weights ([Halogen's Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
+halOS downloads a Loom program into `/srv/models/flash/<name>`, as a checkpoint:
+
+```bash
+sudo halos flash list --all                                  # the section "Loom programs"
+sudo halos flash pull Qwen3.8-27B-QSA-loom                   # a name from the list
+sudo halos flash pull someone/Some-Program-loom --as myloom  # or a repository
+sudo halos flash use Qwen3.8-27B-QSA-loom
+```
+
+The console's Settings screen shows them in the group "Loom programs".
+
+- **What it downloads.** A Loom repository has the program (`model.json`, `model.json.lock`,
+  the `.loom` files, the tokenizer) and names the weights it needs. The weights are often in
+  another repository (a GGUF). `flash pull` reads `model.json` and `model.json.lock`, and
+  downloads each weights file from the repository and the exact commit that the lock gives.
+  It checks each weights file against the sha256 in the lock, and each program file against
+  the hash from Hugging Face. It does not download other files (README, scripts). If a
+  weights file does not match, it deletes the file and stops. If the download stops, run the
+  same command again to continue it: it downloads the program files again, and only the
+  weights files that are not complete.
+- **What it refuses.** Weights from another repository without a `model.json.lock`, a weights
+  file that the lock gives no hash for, a weights repository without an exact commit, a web
+  address as the source of weights, a package without its own `tokenizer.json`, and a path
+  that goes out of the folder. `--file` does not apply to a Loom program.
+- **A Loom program is code.** Halogen compiles the program and runs it in its container, with
+  the GPU, the NPU and the API key. The hashes show that the files did not change after the
+  author published them. They do not show that the author is honest. Pull only programs from
+  authors that you trust.
+- **The check.** halOS records the sha256 of each file in `halos.sums`. `sudo halos flash
+  verify <name>` checks the files again. Halogen's `verify` does not apply to Loom programs.
+  `flash check` (the quality check) and `flash drafter` do not apply either: the program
+  decides how it drafts.
+- **Model name.** The folder name (see [Model families](#model-families)), not the id in
+  `model.json`. `HALOGEN_MODEL_ID` in `halogen.env` changes it.
+- **Settings.** `HALOGEN_LOOM_PRESET` (a preset that `model.json` names), `HALOGEN_LOOM_MODE`
+  (`native` or `token`) and `HALOGEN_LOOM_SAMPLER` (`1`, the default, or `0`), from Halogen's
+  Loom page. halOS gives them to Halogen only when it serves a Loom program.
+  `HALOGEN_KV_SLOTS` and `HALOGEN_CTX` also apply to a Loom program (its rows and its context
+  length). When they are not set, the program uses its preset. If you set `HALOGEN_KV_SLOTS`
+  for another model, remove it or check it when you change to a Loom program.
+  `HALOGEN_VISION_TOWER` does not apply: a program that has a vision part reads images
+  with it.
+- **Licences.** Each program has its own licence, and so do its weights. `flash list --all`
+  shows the program's licence.
+- **Not tested on real hardware yet.** halOS has not served a real Loom program yet.
+
 ### Checking quality
 
 `verify` proves that the file has a correct form, not that its answers are good. `flash check`
@@ -1531,6 +1608,79 @@ it against its known hash.
 halOS keeps the result, and `flash list` shows it. The full output, with the 5 places where the
 two checkpoints disagree most, is in `/srv/models/flash/<name>/check.json`. The check measures
 one type of text, so also try your own prompts.
+
+## Preview models
+
+Peonist publishes "preview" images of Halogen beside the regular releases. Each one serves a
+different model family. halOS supports two of them:
+
+- **Inkling-2-Mini** (Thinking Machines Lab), in the image `0.20.7-inkling-preview`. It reads
+  images. Peonist's checkpoint and four third-party versions from johnlockejrr.
+- **Flint** (RecursiveSI, 40B with 2.5B active), in the image `0.21.0-flint-preview`. Two
+  versions: Flint 1.1 and the first Flint.
+
+A preview is a test of a new model, not a release. halOS pins each image by its digest, so the
+image does not change under you. Halogen's own pages describe each preview:
+[Inkling](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/inkling-preview.md) and
+[Flint](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/flint-preview.md).
+
+| Name | Model | By | Access | GiB |
+|---|---|---|---|---|
+| `inkling-2-mini` | Inkling-2-Mini | Peonist | open | 17.4 |
+| `Inkling-2-Mini-Derisked-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `Inkling-2-Mini-abliterated-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `Inkling-2-Mini-Unbound-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `Caveling-2-Mini-HGN` | Inkling-2-Mini | johnlockejrr | gated | 17.4 |
+| `flint-v1.1-int4` | Flint 1.1 | RecursiveSI | open | 23.3 |
+| `flint-int4` | Flint | RecursiveSI | open | 21.0 |
+
+To use a preview:
+
+1. Download its weights. Halogen continues to serve while the download runs:
+
+   ```
+   sudo halos preview pull flint-v1.1-int4
+   ```
+
+   halOS downloads only the files and the commit in its list, and checks each file against the
+   hash in the list. For a gated repository, first ask the author for access on Hugging Face, then
+   give halOS your token (`sudo halos hf-token`).
+
+2. Switch Halogen to the preview. Halogen restarts:
+
+   ```
+   sudo halos preview use flint-v1.1-int4
+   ```
+
+3. To go back to the regular models:
+
+   ```
+   sudo halos preview off
+   ```
+
+`sudo halos preview` shows the list, what is on the disk and what Halogen serves.
+`sudo halos preview remove <name>` deletes the weights of a preview that Halogen does not serve.
+`sudo halos do preview-use <name>` and `sudo halos do preview-off` send the same changes through `halosd`, as the console does.
+
+While a preview serves:
+
+- The NPU models, the agent guard and the prompt cache on disk are off.
+- From `halogen.env`, Halogen gets only the settings of its API (sampling, thinking, tools,
+  templates, the model name, records). The other settings (for example `HALOGEN_KV_SLOTS`) wait
+  until `preview off`. The log of the next start names them.
+- The API key, request records and web search continue to work.
+- Inkling answers only `/v1/chat/completions` and `/v1/models`. Flint also answers
+  `/v1/messages`.
+- Apps name the model as `/v1/models` shows it. A third party's Inkling has its own name (for
+  example `Inkling-2-Mini-Unbound-HGN`), unless `HALOGEN_MODEL_ID` sets another.
+
+Inkling-2-Mini comes under Apache-2.0 and Thinking Machines Lab's
+[Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/). If other people
+use it, tell them that they talk to an AI system. The third-party versions change what the model
+refuses: read each one's model card before you use it.
+
+An update of halOS can move a preview to a new image. If Halogen does not start after an update,
+`sudo halos selftest` shows a `preview` line with the command to run.
 
 ## Design choices
 
