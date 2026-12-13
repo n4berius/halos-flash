@@ -15,6 +15,15 @@ it promotes.
   preview images, pinned by digest. halOS downloads the weights and checks each file against its
   own list. While a preview serves, the NPU models, agent guard and prompt cache are off, and only
   the API's settings from `halogen.env` apply. Not yet tried on the test machine.
+- Halogen 0.23.4 (#285, with 0.23.3): Qwen4-35B-A3B now really serves 8 requests at the same
+  time (the images since 0.23.0 served 4), fits more requests when busy, reads prompts up to 10%
+  faster and reaches the first token sooner in long conversations (when memory runs out, a long reply can
+  now end early with `finish_reason` `length`). It calls tools that Claude
+  Code's tool search loads. `/v1/responses` keeps earlier reasoning. New settings, all off: CORS
+  for web pages in a browser (`HALOGEN_CORS_ALLOW_ORIGINS`; `*` is dropped while the API key is
+  off, since Halogen refuses it), `HALOGEN_NGRAM_PREWARM` (read the lookup table into memory after
+  a start), `HALOGEN_SCHEMA_LENIENT` and `HALOGEN_SCHEMA_INT_BOUNDS` (35B only) and
+  `HALOGEN_TOOL_DEFER`. The console's Settings knows all of them.
 - Halogen 0.23.2 (#282): Qwen4-35B-A3B drafts for up to 64 requests at the same time (before,
   8), so it serves many sessions at once faster (about 15 to 18% with 16), and decodes about 2 to
   10% faster. To use it, set `HALOGEN_KV_SLOTS` to 16 or 32 (the console's Settings now offers 32).

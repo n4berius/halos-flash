@@ -364,6 +364,23 @@ rm -r "$work/api-key-off"; touch "$work/api-key-off" "$work/30-web-search.conf"
 grep -q 'the API key stays on: web search is on' "$work/log" || { echo "no word that the key stays on beside web search" >&2; exit 1; }
 rm "$work/api-key-off" "$work/30-web-search.conf"; mkdir "$work/api-key-off"
 echo "ok: the API key is required unless root's off file is there, and always beside web search"
+# CORS for any origin needs the key (Halogen refuses to start otherwise): dropped while it's off.
+cp "$work/config" "$work/config.keep"
+printf 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example,*\nHALOGEN_CORS_ALLOW_HEADERS=Authorization\n' >> "$work/config"
+"$render" --show > "$work/out" 2>/dev/null
+grep -qx 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example,\*' "$work/out" || { echo "CORS was dropped while the key is on" >&2; exit 1; }
+rm -r "$work/api-key-off"; touch "$work/api-key-off"
+"$render" --show > "$work/out" 2>"$work/log"
+if grep -q '^HALOGEN_CORS' "$work/out"; then echo "CORS for any origin stayed while the key is off" >&2; exit 1; fi
+grep -q 'ignored HALOGEN_CORS_ALLOW_ORIGINS' "$work/log" || { echo "no word that CORS was dropped" >&2; exit 1; }
+printf 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example, *\n' >> "$work/config"
+"$render" --show > "$work/out" 2>/dev/null
+if grep -q '^HALOGEN_CORS' "$work/out"; then echo "CORS for any origin with a space before it stayed while the key is off" >&2; exit 1; fi
+printf 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example\n' >> "$work/config"
+"$render" --show > "$work/out" 2>/dev/null
+grep -qx 'HALOGEN_CORS_ALLOW_ORIGINS=https://a.example' "$work/out" || { echo "a listed origin was dropped while the key is off" >&2; exit 1; }
+mv "$work/config.keep" "$work/config"; rm "$work/api-key-off"; mkdir "$work/api-key-off"
+echo "ok: CORS for any origin (*) is dropped while the API key is off"
 # The real script: no variable can point it at another off file.
 HALOGEN_API_KEY_OFF_FILE="$work/api-key-off" "$repo/files/usr/libexec/halogen/render-config" --show 2>/dev/null \
   | grep -qx 'HALOGEN_API_KEY_FILE=/run/secrets/halogen-api-key' || { echo "an environment variable turned the key off" >&2; exit 1; }

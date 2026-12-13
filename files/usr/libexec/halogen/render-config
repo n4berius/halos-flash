@@ -426,6 +426,13 @@ elif [ -f "$api_key_off" ]; then
 else
   values[HALOGEN_API_KEY_FILE]=/run/secrets/halogen-api-key
 fi
+# Halogen refuses to start with CORS for any origin (*) and no API key (FLAGS.md): with the key off,
+# drop that one setting so Halogen still starts.
+cors="${values[HALOGEN_CORS_ALLOW_ORIGINS]:-}"; cors="${cors//[[:space:]]/}"
+if [ -z "${values[HALOGEN_API_KEY_FILE]:-}" ] && [[ ",$cors," == *,\**,* ]]; then
+  ignore HALOGEN_CORS_ALLOW_ORIGINS "* (any web page) needs the API key on (sudo halos api-key on); no CORS"
+  unset 'values[HALOGEN_CORS_ALLOW_ORIGINS]' 'values[HALOGEN_CORS_ALLOW_HEADERS]'
+fi
 
 tmp="$output.new"
 : > "$tmp" || exit 1
