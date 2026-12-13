@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- The console's Settings screen has a **Preview model** row (#PR): it lists Inkling-2-Mini, its
+- The console's Settings screen has a **Preview model** row (#290): it lists Inkling-2-Mini, its
   fine-tunes and Flint, downloads them in the background, switches Halogen to one and back to the
   regular models. Lists now show the official Qwen3.8-Flash-Next checkpoint by its Hugging Face
   name, `halogen-qwen3.8-flash-next`, instead of "official"; `sudo halos flash use
