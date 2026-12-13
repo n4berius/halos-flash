@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Halogen's preview models (#PRNUM): `sudo halos preview pull|use|off` serves Inkling-2-Mini
+- Halogen's preview models (#288): `sudo halos preview pull|use|off` serves Inkling-2-Mini
   (Peonist's, and johnlockejrr's four versions) or Flint (1.1 and the first one) from Peonist's
   preview images, pinned by digest. halOS downloads the weights and checks each file against its
   own list. While a preview serves, the NPU models, agent guard and prompt cache are off, and only
