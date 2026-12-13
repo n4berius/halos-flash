@@ -108,21 +108,17 @@ if [ -L "$official_dir" ]; then
   rm -f -- "$official_dir" || exit 1; echo "halogen-fetch: removed a link at $official_dir"
 fi
 [ -d "$models/flash" ] || mkdir -m 0750 "$models/flash" || exit 1
-# Before this release qwen3.8-flash-next was a name your own checkpoint could have (flash pull
-# names a folder after its repository). Until the marker says the folder is halOS's, one with
-# halos.info is yours: it is renamed aside, kept whole, and your choice follows it.
-managed="$state/flash-official"
-at_top=0
-for f in "${official_names[@]}"; do if [ -e "$models/$f" ] && [ ! -L "$models/$f" ]; then at_top=1; fi; done
-if [ -d "$official_dir" ] && { [ ! -e "$managed" ] || [ "$at_top" = 1 ]; } &&
-   { [ -e "$official_dir/halos.info" ] || [ -L "$official_dir/halos.info" ]; }; then
-  n=1; aside="$official_dir-own"
-  while [ -e "$aside" ] || [ -L "$aside" ]; do n=$((n + 1)); aside="$official_dir-own$n"; done
-  mv -T -n -- "$official_dir" "$aside" || exit 1
-  [ ! -e "$official_dir" ] || { echo "halogen-fetch: couldn't rename $official_dir aside" >&2; exit 1; }
+# rename_aside <folder>: your checkpoint in a folder whose name halOS now uses is renamed to
+# <folder>-own[N], kept whole, and your choice of checkpoint and its draft head line follow it.
+rename_aside() {
+  local dir="$1" base="${1##*/}" n=1 aside new list
+  aside="$dir-own"
+  while [ -e "$aside" ] || [ -L "$aside" ]; do n=$((n + 1)); aside="$dir-own$n"; done
+  mv -T -n -- "$dir" "$aside" || exit 1
+  [ ! -e "$dir" ] || { echo "halogen-fetch: couldn't rename $dir aside" >&2; exit 1; }
   new="${aside##*/}"
-  echo "halogen-fetch: your checkpoint in $official_dir is now $new (that name is the official files' folder now); sudo halos flash use $new serves it"
-  if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -cd 'A-Za-z0-9._-')" = qwen3.8-flash-next ]; then
+  echo "halogen-fetch: your checkpoint in $dir is now $new (halOS uses that name now); sudo halos flash use $new serves it"
+  if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -cd 'A-Za-z0-9._-')" = "$base" ]; then
     if printf '%s\n' "$new" | ( umask 027; write_new "$flash_choice.new" ) && mv -T -f -- "$flash_choice.new" "$flash_choice"; then
       echo "halogen-fetch: your choice of checkpoint now names $new"
     else
@@ -131,20 +127,35 @@ if [ -d "$official_dir" ] && { [ ! -e "$managed" ] || [ "$at_top" = 1 ]; } &&
     fi
   fi
   # Its draft head line (name=value) follows it too, under flash-checkpoint's lock for that list.
-  if grep -q '^qwen3\.8-flash-next=' "$drafter_choice" 2>/dev/null; then
+  if B="$base" awk -F= '$1 == ENVIRON["B"] { f = 1 } END { exit !f }' "$drafter_choice" 2>/dev/null; then
     if ! ( flock -w 30 7 || exit 1
-           list="$(grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' -- "$drafter_choice" | N="$new" awk -F= '$1 == "qwen3.8-flash-next" { $1 = ENVIRON["N"] } $1 != "" { print $1 "=" $2 }' | sort -u)"
+           list="$(grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9][A-Za-z0-9._-]*$' -- "$drafter_choice" | B="$base" N="$new" awk -F= '$1 == ENVIRON["B"] { $1 = ENVIRON["N"] } $1 != "" { print $1 "=" $2 }' | sort -u)"
            printf '%s\n' "$list" | ( umask 027; write_new "$drafter_choice.new" ) && mv -T -f -- "$drafter_choice.new" "$drafter_choice"
          ) 7>> "$state/flash-drafter.lock"; then
       rm -f -- "$drafter_choice.new"
       echo "halogen-fetch: couldn't move its draft head choice; set it again: sudo halos flash drafter $new <choice>" >&2
     fi
   fi
+}
+# Before this release qwen3.8-flash-next was a name your own checkpoint could have (flash pull
+# names a folder after its repository). Until the marker says the folder is halOS's, one with
+# halos.info is yours: it is renamed aside, kept whole, and your choice follows it.
+managed="$state/flash-official"
+at_top=0
+for f in "${official_names[@]}"; do if [ -e "$models/$f" ] && [ ! -L "$models/$f" ]; then at_top=1; fi; done
+if [ -d "$official_dir" ] && { [ ! -e "$managed" ] || [ "$at_top" = 1 ]; } &&
+   { [ -e "$official_dir/halos.info" ] || [ -L "$official_dir/halos.info" ]; }; then
+  rename_aside "$official_dir"
 elif [ -d "$official_dir" ] && [ ! -e "$managed" ]; then
   # A folder of unknown origin: every file in it is hashed before it is served (the check below).
   : | write_new "$unchecked" || exit 1
 fi
 [ -d "$official_dir" ] || mkdir -m 0750 "$official_dir" || exit 1
+# halogen-qwen3.8-flash-next (the official repository's name) is how lists show the official
+# checkpoint since December 2026; a pull of that repository made a folder of that name before.
+if [ -d "$models/flash/halogen-qwen3.8-flash-next" ] && [ ! -L "$models/flash/halogen-qwen3.8-flash-next" ]; then
+  rename_aside "$models/flash/halogen-qwen3.8-flash-next"
+fi
 [ -e "$managed" ] || : | write_new "$managed" || exit 1
 moved=0
 for f in "${official_names[@]}"; do

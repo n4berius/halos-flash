@@ -343,7 +343,7 @@ if pull someone/Flash-GGUF --as g13 --file BF16/Flash-BF16; then fail "a full-pr
 ok "a failed verify keeps the download, and full precision is refused"
 
 reset_repo
-for bad in '--as ../x' '--as official' '--as qwen3.8-flash-next' '--as .hidden' '--revision -x' "--as a;b"; do
+for bad in '--as ../x' '--as official' '--as qwen3.8-flash-next' '--as halogen-qwen3.8-flash-next' '--as .hidden' '--revision -x' "--as a;b"; do
   # shellcheck disable=SC2086 # split on purpose: option and value
   if pull someone/Good $bad; then fail "accepted: $bad"; fi
 done
