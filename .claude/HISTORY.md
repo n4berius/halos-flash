@@ -176,7 +176,7 @@ today: CLAUDE.md does. Read a section when you need to know why something is the
   `/proc/<MainPID>/environ` belongs to uid 0. The install test also runs for `src/**`.
 
 
-## Notes per Halogen version, 0.20.0 to 0.23.1
+## Notes per Halogen version, 0.20.0 to 0.23.2
 
 From CLAUDE.md's "Where the work stands" (started after `v0.20.0`).
 
@@ -454,3 +454,14 @@ From CLAUDE.md's "Where the work stands" (started after `v0.20.0`).
   ends one token earlier on Flash-Next and the 27B (upstream's fix; their kernels are unchanged). The 27B and 35B pins
   moved to README-only commits (every pinned file's hash unchanged). Not checked: the 35B with 8 slots
   beside the NPU models, its speed (freyja).
+- **Halogen 0.23.2** (#282, the update workflow's PR, checked by hand): FLAGS.md, docs/api.md and the
+  Flash-Next, 27B and Loom files are the same as 0.23.1's; the 27B and 35B pins moved to new commits
+  with every pinned file's hash unchanged. The image adds four layers on 0.23.1's (`halogen`,
+  `entrypoint.sh`, `flash_serve-qwen4a3`); its entrypoint equals the public `deploy/entrypoint.sh` at
+  2b01e08. Qwen4-35B-A3B now drafts for up to 64 requests at once (was 8): new entrypoint defaults
+  `HALOGEN_WD_SERVE` 64 (clamped 8..64), `HALOGEN_HT_GU917` 1, `HALOGEN_DN_SWAP_SEGS` 8,
+  `HALOGEN_WD_HEADS` 5632, and `HALOGEN_HT_W917` 79 (was 15); none is in FLAGS.md, so none is
+  allowed here. The 35B's default `HALOGEN_KV_SLOTS` stays 8: more sessions at once need it set
+  (16 or 32, upstream's advice), so option-kinds offers 32 too. `models.txt` and `halogen-bench.py`
+  are unchanged layers. Not checked: the 35B with 16 or 32 slots beside the NPU models (memory),
+  its speed (freyja).
