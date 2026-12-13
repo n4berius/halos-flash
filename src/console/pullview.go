@@ -92,7 +92,7 @@ func pullEndNotice(p pullStatus) string {
 			return "Downloaded " + p.Target + " as " + plainOr(p.Result, "a checkpoint") + ": choose it in Flash checkpoint (Enter), then S saves."
 		}
 		if p.Kind == "preview" {
-			return "Downloaded the preview " + p.Target + ". To serve it: sudo halos preview use " + plainOr(p.Result, p.Target)
+			return "Downloaded the preview " + p.Target + ". To serve it: Enter on it in " + rowPreview + " (or sudo halos preview use " + plainOr(p.Result, p.Target) + ")"
 		}
 		return "Downloaded " + p.Target + ": tick " + plainOr(p.Result, "it") + " in NPU models, then S saves."
 	case "stopped":
@@ -268,7 +268,7 @@ func (m *model) viewPulls(p *hsPicker, w int) (head, list, detail []string, sel 
 		if j.Kind == "flash" {
 			detail = append(detail, cut("Done: choose "+j.Result+" in Flash checkpoint.", w-4))
 		} else if j.Kind == "preview" {
-			detail = append(detail, cut("Done: serve it with sudo halos preview use "+j.Result+".", w-4))
+			detail = append(detail, cut("Done: switch to it in "+rowPreview+".", w-4))
 		} else {
 			detail = append(detail, cut("Done: tick "+j.Result+" in NPU models.", w-4))
 		}

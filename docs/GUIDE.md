@@ -1667,6 +1667,11 @@ To use a preview:
 `sudo halos preview remove <name>` deletes the weights of a preview that Halogen does not serve.
 `sudo halos do preview-use <name>` and `sudo halos do preview-off` send the same changes through `halosd`, as the console does.
 
+In the console, open **Settings** and select the **Preview model** row. The list shows each
+preview, its status and its size. Push Enter on a preview that is not on the disk to download it
+(the **Downloads** row shows the progress). Push Enter on a downloaded preview to make Halogen serve
+it. Push Enter on **off** to go back to the regular models. The console asks before each change.
+
 While a preview serves:
 
 - The NPU models, the agent guard and the prompt cache on disk are off.

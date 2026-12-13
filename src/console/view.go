@@ -115,6 +115,7 @@ func (m *model) footer() string {
 		k := map[int]string{
 			hsFlash:    " ↑↓ select  Enter choose or download  x stop download  ? help  Esc back",
 			hsPulls:    " ↑↓ select  x stop  r reread  ? help  Enter/Esc back",
+			hsPreview:  " ↑↓ select  Enter download or switch  x stop download  ? help  Esc back",
 			hsDrafter:  " ↑↓ select  Enter/←→ change  ? help  Esc back",
 			hsNPU:      " ↑↓ select  Space tick  d default list  Enter done  ? help  Esc back",
 			hsProfiles: " ↑↓ select  Enter load/save as  D delete  ? help  Esc back",

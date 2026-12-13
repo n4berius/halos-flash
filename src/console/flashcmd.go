@@ -291,7 +291,7 @@ func (r *osRun) flashList(all bool) {
 			if size == "" {
 				size = "?"
 			}
-			row("official", size, mark("official"), "Peonist", ov, printable(r.releaseValue("HALOGEN_WEIGHTS_REPO")))
+			row(officialShown, size, mark("official"), "Peonist", ov, printable(r.releaseValue("HALOGEN_WEIGHTS_REPO")))
 		}
 		// Listed checkpoints not on disk: Peonist's always, the others with --all.
 		missing := 0
@@ -443,7 +443,7 @@ func (r *osRun) flashUse(name string) {
 	}
 	// A family's name picks Peonist's own checkpoint of it.
 	switch name {
-	case "flash-next", officialName: // the family, or the official files' folder by its name
+	case "flash-next", officialName, officialShown: // the family, the official files' folder, or its repository's name
 		name = "official"
 	case "27b", "35b-a3b":
 		fam := name
@@ -732,7 +732,7 @@ func (r *osRun) flashRemove(name string) {
 	if !plainName.MatchString(name) {
 		r.usage(2, "usage: halos flash remove <name>")
 	}
-	if name == "official" || name == officialName {
+	if name == "official" || name == officialName || name == officialShown {
 		r.fail("The official checkpoint is always kept, so going back needs no download.")
 	}
 	dir := r.eng.models + "/flash/" + name

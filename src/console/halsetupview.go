@@ -23,7 +23,7 @@ const (
 )
 
 func isHSRow(name string) bool {
-	return name == rowFlash || name == rowDrafter || name == rowNPU || name == rowProfiles || name == rowPulls
+	return name == rowFlash || name == rowDrafter || name == rowNPU || name == rowProfiles || name == rowPulls || name == rowPreview
 }
 
 const (
@@ -83,6 +83,12 @@ func (m *model) openHS(kind int) {
 	}
 	p := &hsPicker{kind: kind}
 	switch kind {
+	case hsPreview:
+		for i, r := range m.previewRows() {
+			if !r.off && r.e.Name == m.hs.st.Preview {
+				p.sel = i
+			}
+		}
 	case hsFlash:
 		items := m.flashItems()
 		for i, it := range items {
@@ -229,6 +235,8 @@ func (m *model) hsKey(k string) tea.Cmd {
 		return m.reviewKey(k)
 	case hsPulls:
 		return m.pullsKey(p, k)
+	case hsPreview:
+		m.previewKey(p, k)
 	}
 	return nil
 }
@@ -275,9 +283,9 @@ func (m *model) flashKey(p *hsPicker, k string) tea.Cmd {
 		m.chooseFlash(it.row.name)
 		m.hsView = nil
 		if m.hs.flash == "" {
-			m.notice = "Flash checkpoint: " + it.row.name + " is what is saved already; nothing to change."
+			m.notice = "Flash checkpoint: " + shownFlash(it.row.name) + " is what is saved already; nothing to change."
 		} else {
-			m.notice = "Flash checkpoint → " + it.row.name + ". It waits to be saved: S shows every change and saves them together."
+			m.notice = "Flash checkpoint → " + shownFlash(it.row.name) + ". It waits to be saved: S shows every change and saves them together."
 		}
 		return nil
 	}
@@ -484,6 +492,8 @@ func (m *model) settingHelp(s Setting) (string, []string) {
 		return m.pickerHelp(&hsPicker{kind: hsProfiles, sel: -1})
 	case rowPulls:
 		return rowPulls, pullsHelp
+	case rowPreview:
+		return rowPreview, previewHelp
 	}
 	out := []string{}
 	if s.About != "" {
@@ -569,7 +579,7 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 			items := m.flashItems()
 			if it := items[clamp(p.sel, 0, len(items)-1)]; it.row != nil {
 				r := it.row
-				title := r.name
+				title := shownFlash(r.name)
 				out = []string{}
 				if r.by != "" && r.by != "yours" {
 					by := "By " + r.by
@@ -595,7 +605,7 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 					out = append(out, "", "Facts", "  Size: "+r.gib+" GiB on disk", "  Licence: "+r.licence, "  Access: "+access)
 				}
 				out = append(out, "", "Examples", "  Choose it here:   Enter, then S saves every change",
-					"  From a shell:     sudo halos flash use "+r.name)
+					"  From a shell:     sudo halos flash use "+shownFlash(r.name))
 				if r.name != "official" && r.name != "auto" && !r.there {
 					out = append(out, "  Download it here: Enter (in the background; x stops it)",
 						"  From a shell:     sudo halos flash pull "+r.name+" --detach")
@@ -657,6 +667,8 @@ func (m *model) pickerHelp(p *hsPicker) (string, []string) {
 			"Examples", "  Save the settings for long documents as \"long-context\", and the everyday ones as \"daily\"; load either later."}
 	case hsPulls:
 		return rowPulls, pullsHelp
+	case hsPreview:
+		return rowPreview, previewHelp
 	case hsReview:
 		return "Saving", []string{"Every change is saved together: halogen.env (only if nobody changed it since it was read), the Flash checkpoint, the draft heads and saved settings. Then Halogen restarts once when a change needs it (a stopped Halogen is started).",
 			"If halogen.env changed meanwhile, nothing is saved: r reads it again, and the changes stay on the screen.",
@@ -680,9 +692,12 @@ func (m *model) hsRowValue(name string) (string, bool) {
 	}
 	switch name {
 	case rowFlash:
-		v := m.hs.chosen()
+		v := shownFlash(m.hs.chosen())
 		if m.hs.st.Saved == "auto" && m.hs.flash == "" {
-			v += " (serves " + m.hs.st.Chosen + ")"
+			v += " (serves " + shownFlash(m.hs.st.Chosen) + ")"
+		}
+		if m.hs.st.Preview != "" {
+			v += "; not served while the preview " + m.hs.st.Preview + " is on"
 		}
 		return v, m.hs.flash != ""
 	case rowDrafter:
@@ -707,6 +722,8 @@ func (m *model) hsRowValue(name string) (string, bool) {
 		return fmt.Sprintf("%d: %s", len(now), strings.Join(now, ", ")), changed
 	case rowPulls:
 		return m.pullsRowValue(), false
+	case rowPreview:
+		return m.previewRowValue(), false
 	case rowProfiles:
 		p := m.hs.profiles()
 		if len(p) == 0 {
@@ -790,10 +807,13 @@ func (m *model) viewHS(rows int) string {
 	case hsPulls:
 		title = rowPulls
 		head, list, detail, sel = m.viewPulls(p, w)
+	case hsPreview:
+		title = rowPreview
+		head, list, detail, sel = m.viewPreview(p, w)
 	case hsFlash:
 		title = rowFlash
 		saved := m.hs.st.Saved
-		head = append(head, sDim.Render(cut(fmt.Sprintf("Saved: %s, served now: %s. Enter chooses, ? explains, Esc goes back.", saved, m.hs.st.Chosen), w-4)))
+		head = append(head, sDim.Render(cut(fmt.Sprintf("Saved: %s, served now: %s. Enter chooses, ? explains, Esc goes back.", shownFlash(saved), shownFlash(m.hs.st.Chosen)), w-4)))
 		cw := clamp((w-4)*30/100, 14, 40)
 		hdr := fmt.Sprintf("    %-*s %-10s %5s %-6s %-7s %s", cw, "CHECKPOINT", "STATUS", "GiB", "ACCESS", "LICENCE", "ABOUT")
 		head = append(head, sDim.Render(cut(hdr, w-4)))
@@ -823,7 +843,7 @@ func (m *model) viewHS(rows int) string {
 				if r.name == "auto" {
 					about = r.note
 				}
-				l := fmt.Sprintf("  %s%-*s %-10s %5s %-6s %-7s %s", mark, cw, cut(r.name, cw), cut(r.status, 10), cut(r.gib, 5),
+				l := fmt.Sprintf("  %s%-*s %-10s %5s %-6s %-7s %s", mark, cw, cut(shownFlash(r.name), cw), cut(r.status, 10), cut(r.gib, 5),
 					cut(r.access, 6), cut(lic, 7), about)
 				l = cut(l, w-4)
 				if !r.ok {
@@ -840,7 +860,7 @@ func (m *model) viewHS(rows int) string {
 					case r.by != "":
 						who = "  by " + r.by
 					}
-					detail = append(detail, sBold.Render(cut(r.name, w-4))+sDim.Render(cut(who, max(0, w-4-lipgloss.Width(r.name)))))
+					detail = append(detail, sBold.Render(cut(shownFlash(r.name), w-4))+sDim.Render(cut(who, max(0, w-4-lipgloss.Width(shownFlash(r.name))))))
 					if r.about != "" && r.name != "auto" {
 						detail = append(detail, wrapText(r.about, w-4)...)
 					}

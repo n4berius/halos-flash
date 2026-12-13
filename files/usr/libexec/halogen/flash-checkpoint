@@ -81,7 +81,7 @@ valid_name() {
   case "$1" in [A-Za-z0-9]*) ;; *) return 1 ;; esac
   # Names that are drafter or flash use choices, or the official folder, would be misread as
   # checkpoints.
-  case "$1" in *[!A-Za-z0-9._-]*|official|off|official-r2|auto|flash-next|27b|35b-a3b|qwen3.8-flash-next) return 1 ;; esac
+  case "$1" in *[!A-Za-z0-9._-]*|official|off|official-r2|auto|flash-next|27b|35b-a3b|qwen3.8-flash-next|halogen-qwen3.8-flash-next) return 1 ;; esac
 }
 case "${1:-}" in
   use|remove|drafter|convert-clear) ;;
