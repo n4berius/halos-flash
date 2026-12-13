@@ -96,8 +96,12 @@ func (r *osRun) ownerTest(args ...string) bool {
 	return err == nil
 }
 
-// flashFamily is a checkpoint's family as its verify recorded it; Flash-Next when unrecorded.
+// flashFamily is a checkpoint's family as its verify recorded it; Flash-Next when unrecorded. A
+// Loom program (Halogen 0.23.0) is "loom", whatever model its package holds.
 func (r *osRun) flashFamily(name string) string {
+	if r.flashInfo(name, "format") == "loom" {
+		return "loom"
+	}
 	switch r.flashInfo(name, "model") {
 	case "qwen3.8-27b":
 		return "27b"
@@ -113,6 +117,8 @@ func familyLabel(fam string) string {
 		return "Qwen3.8-27B"
 	case "35b-a3b":
 		return "Qwen4-35B-A3B"
+	case "loom":
+		return "Loom program"
 	}
 	return "Qwen3.8-Flash-Next"
 }
@@ -120,7 +126,7 @@ func familyLabel(fam string) string {
 // isPeonist: one of your checkpoints is Peonist's own files, pulled, not converted.
 func (r *osRun) isPeonist(name string) bool {
 	return strings.HasPrefix(r.flashInfo(name, "repo"), "peonist-ai/") && r.flashInfo(name, "gguf") == "" &&
-		r.flashInfo(name, "converted_with") == ""
+		r.flashInfo(name, "converted_with") == "" && r.flashInfo(name, "format") != "loom"
 }
 
 // listedThere: a listed checkpoint is on disk, pulled from its listed repository.

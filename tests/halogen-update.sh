@@ -76,8 +76,8 @@ if [ "$HALOGEN_35B_REVISION" != "$new27" ] || ! grep -qF "| \`HALOGEN_35B_REVISI
 fi
 echo "ok: the newest release's pins and hashes are written, the 27B pin moves, and the weights stay pinned"
 
-[ "$(cat "$here/variants/npu/usr/share/halogen/options.allowed")" = "$(printf 'HALOGEN_AGENT_GUARD\nHALOGEN_TEMPERATURE')" ]
-[ "$(cat "$here/variants/no-npu/usr/share/halogen/options.allowed")" = HALOGEN_TEMPERATURE ]
+[ "$(cat "$here/variants/npu/usr/share/halogen/options.allowed")" = "$(printf 'HALOGEN_AGENT_GUARD\nHALOGEN_LOOM_MODE\nHALOGEN_LOOM_PRESET\nHALOGEN_LOOM_SAMPLER\nHALOGEN_TEMPERATURE')" ]
+[ "$(cat "$here/variants/no-npu/usr/share/halogen/options.allowed")" = "$(printf 'HALOGEN_LOOM_MODE\nHALOGEN_LOOM_PRESET\nHALOGEN_LOOM_SAMPLER\nHALOGEN_TEMPERATURE')" ]
 echo "ok: options come from the new FLAGS.md, and NPU-only ones stay out of the no-NPU edition"
 
 grep -q '^### Halogen 9.1.0$' "$work/body.md" && grep -q '^#### Fixed$' "$work/body.md"

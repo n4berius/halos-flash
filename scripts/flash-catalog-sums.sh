@@ -3,7 +3,9 @@
 # listed commit, the hash of every file the pull can take (LFS sha256 for large files, git blob id
 # for small ones). A pull by the listed name checks against these instead of the day's answer.
 # The files: the checkpoint, its .overlay.hgn, top-level companions (table, tower, draft heads) and
-# the plain files in tokenizer/. Peonist's 27B and 35B-A3B are pinned in versions.env instead, and
+# the plain files in tokenizer/. For a Loom program (family loom, file model.json): the package files
+# its pull takes, as files/usr/libexec/halogen/loom-plan says (its weights are pinned by the
+# package's own model.json.lock, which is one of them). Peonist's 27B and 35B-A3B are pinned in versions.env instead, and
 # the official checkpoint in weights.sha256.
 # Format: name, path, sha256 or -, git blob id or -, tab-separated; and per name one line
 # name, @commit, the commit, - (tests/static.sh checks it is the list's commit). HF's listing gives
@@ -23,7 +25,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 touch "$sums"
 
 # The lines a pull takes by commit (or weights, Halogen's own).
-awk -F '\t' '!/^#/ && NF == 10 && $4 ~ /\// { print $1 "\t" $4 "\t" $5 "\t" $6 }' "$catalog" > "$work/pulled"
+awk -F '\t' '!/^#/ && NF == 10 && $4 ~ /\// { print $1 "\t" $4 "\t" $5 "\t" $6 "\t" $2 }' "$catalog" > "$work/pulled"
 if [ "$#" -gt 0 ]; then
   for n in "$@"; do
     awk -F '\t' -v n="$n" '$1 == n { f = 1 } END { exit !f }' "$work/pulled" || { echo "$n isn't a pulled line of the list" >&2; exit 1; }
@@ -41,24 +43,45 @@ fi
 awk -F '\t' 'FILENAME == ARGV[1] { listed[$1] = 1; next } FILENAME == ARGV[2] { want[$1] = 1; next }
   !/^#/ && NF == 4 && ($1 in listed) && !($1 in want)' "$work/pulled" "$work/want" "$sums" > "$work/kept"
 
-while IFS=$'\t' read -r name repo rev file; do
+while IFS=$'\t' read -r name repo rev file fam; do
   grep -qxF -- "$name" "$work/want" || continue
   [ "$rev" != weights ] || rev="${HALOGEN_WEIGHTS_REVISION:-}"
   [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "$name: no exact commit" >&2; exit 1; }
   fetch "$api/models/$repo/revision/$rev?blobs=true" > "$work/info.json" || { echo "$name: no answer for $repo at $rev" >&2; exit 1; }
-  python3 -I - "$work/info.json" "$name" "$rev" "$file" >> "$work/new" <<'PY'
+  : > "$work/loom"
+  if [ "$fam" = loom ]; then
+    # The package files a pull takes, as the pull's own planner decides from the card at that commit.
+    python3 -I -c 'import json, sys
+for s in json.load(open(sys.argv[1])).get("siblings") or []:
+    print("\t".join([s.get("rfilename", ""), str(s.get("size", -1)), (s.get("lfs") or {}).get("sha256") or "-", s.get("blobId") or "-"]))' \
+      "$work/info.json" > "$work/listing"
+    fetch "${api%/api}/$repo/resolve/$rev/model.json" > "$work/model.json" || { echo "$name: no model.json in $repo at $rev" >&2; exit 1; }
+    lock=-
+    if grep -q "^model.json.lock	" "$work/listing"; then
+      fetch "${api%/api}/$repo/resolve/$rev/model.json.lock" > "$work/model.json.lock" || { echo "$name: no model.json.lock in $repo at $rev" >&2; exit 1; }
+      lock="$work/model.json.lock"
+    fi
+    python3 -I files/usr/libexec/halogen/loom-plan "$work/model.json" "$lock" "$work/listing" | awk -F '\t' '$1 == "pkg" { print $2 }' > "$work/loom" \
+      || { echo "$name: halOS can't pull $repo as a Loom program" >&2; exit 1; }
+    [ -s "$work/loom" ] || { echo "$name: the Loom plan takes no files" >&2; exit 1; }
+  fi
+  python3 -I - "$work/info.json" "$name" "$rev" "$file" "$work/loom" >> "$work/new" <<'PY'
 import json, re, sys
-path, name, rev, ckpt = sys.argv[1:5]
+path, name, rev, ckpt, loom = sys.argv[1:6]
+loom = set(open(loom).read().split())
 d = json.load(open(path))
 if d.get("sha") != rev:
     sys.exit(f"{name}: Hugging Face answered with commit {d.get('sha')!r}, not {rev}")
-plain = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
+plain = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*" if loom else r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
 companion = re.compile(r"[A-Za-z0-9._-]*(ngram|vision|drafter)[A-Za-z0-9._-]*\.hgn")
 overlay = ckpt[:-4] + ".overlay.hgn"
 rows = []
 for s in d.get("siblings") or []:
     p = s.get("rfilename", "")
-    if not (p == ckpt or p == overlay or companion.fullmatch(p) or p.startswith("tokenizer/")):
+    if loom:
+        if p not in loom:
+            continue
+    elif not (p == ckpt or p == overlay or companion.fullmatch(p) or p.startswith("tokenizer/")):
         continue
     if not plain.fullmatch(p):
         continue  # the pull never takes it (a folder inside tokenizer/, a space)

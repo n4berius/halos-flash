@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 scripts=(scripts/*.sh tests/*.sh files/usr/bin/* installer/guided/plan-install)
-# halOS's helpers are shell scripts, but for the tool-eval-bench launcher, which is compiled
-# instead of read as shell.
+# halOS's helpers are shell scripts, but for the tool-eval-bench launcher and loom-plan (a Loom
+# package's pull plan), which are Python, compiled instead of read as shell.
 for f in files/usr/libexec/halogen/*; do
-  if [ "$f" = files/usr/libexec/halogen/tool-eval-bench ]; then
+  if [ "$f" = files/usr/libexec/halogen/tool-eval-bench ] || [ "$f" = files/usr/libexec/halogen/loom-plan ]; then
     [ "$(head -n 1 "$f")" = '#!/usr/bin/python3 -I' ] || { echo "$f must start #!/usr/bin/python3 -I" >&2; exit 1; }
     python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f"
     [ -x "$f" ] || { echo "$f is not executable" >&2; exit 1; }
@@ -625,11 +625,12 @@ awk -F '\t' '
   !bad && $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { bad = "has an odd name" }
   !bad && $1 ~ /^(off|official-r2|auto|flash-next|27b|35b-a3b)$/ { bad = "uses a word flash use or flash drafter keeps" }
   !bad && seen[$1]++ { bad = "is listed twice" }
-  !bad && $2 !~ /^(flash-next|35b-a3b|27b)$/ { bad = "has an unknown family" }
+  !bad && $2 !~ /^(flash-next|35b-a3b|27b|loom)$/ { bad = "has an unknown family" }
+  !bad && $2 == "loom" && ($6 != "model.json" || $3 == "Peonist") { bad = "is a Loom program, whose file must be model.json (a third party\047s package)" }
   !bad && $3 == "Peonist" && $4 !~ /^(peonist-ai\/|-$|27b$|35b-a3b$)/ { bad = "says Peonist for another repository" }
   !bad && $3 != "Peonist" && ($4 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/ || $5 !~ /^[0-9a-f]{40}$/) { bad = "needs a repository and an exact commit" }
   !bad && $4 ~ /\// && $5 !~ /^([0-9a-f]{40}|weights)$/ { bad = "needs an exact commit" }
-  !bad && $4 ~ /\// && $6 !~ /^[A-Za-z0-9._-]+\.hgn$/ { bad = "names no .hgn checkpoint file" }
+  !bad && $4 ~ /\// && $2 != "loom" && $6 !~ /^[A-Za-z0-9._-]+\.hgn$/ { bad = "names no .hgn checkpoint file" }
   !bad && $1 == "official" && $4 != "-" { bad = "official must be the fetch own one (-)" }
   !bad && $8 !~ /^(open|gated)$/ { bad = "has an unknown access" }
   !bad && $9 !~ /^[0-9]+(\.[0-9])?$/ { bad = "has an odd size" }
@@ -649,7 +650,7 @@ awk -F '\t' -v wrev="$wrev" '
   NF != 4 { bad = "has " NF " fields, not 4" }
   !bad && !($1 in pulled) { bad = "names a checkpoint the list doesn\047t pull by commit" }
   !bad && $2 == "@commit" { if ($3 != rev[$1] || $4 != "-") bad = "was hashed at " $3 ", not the list\047s commit " rev[$1]; else if (at[$1]++) bad = "has two commits"; if (!bad) next }
-  !bad && $2 !~ /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)?$/ { bad = "has an odd path" }
+  !bad && ($2 !~ /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/ || ("/" $2 "/") ~ /\/\.\.\//) { bad = "has an odd path" }
   !bad && !(($3 ~ /^[0-9a-f]{64}$/ && $4 == "-") || ($3 == "-" && $4 ~ /^[0-9a-f]{40}$/)) { bad = "has an odd hash" }
   !bad && seen[$1 "\t" $2]++ { bad = "is there twice" }
   bad { print "flash-catalog.sums line " FNR " (" $1 " " $2 ") " bad; err = 1; next }

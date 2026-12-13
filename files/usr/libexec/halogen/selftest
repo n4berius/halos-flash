@@ -219,6 +219,7 @@ else
   mem_model=""
   [[ ! "$mem_choice" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || mem_model="$(as_owner sed -n 's/^model=//p' "$models/flash/$mem_choice/halos.info" | tail -n 1 | tr -cd 'a-z0-9.-')"
   case "$mem_model" in
+    loom) say WARN memory "the OS sees ${mem_gib:-0} GiB, too little for the Flash model; you chose the Loom program $mem_choice, which Halogen fits to the memory there is. On a 128 GB machine, set the BIOS UMA frame buffer to its minimum, not Auto" ;;
     qwen3.8-27b|qwen4-35b-a3b) say WARN memory "the OS sees ${mem_gib:-0} GiB, too little for the Flash model; you chose $mem_choice, which fits. On a 128 GB machine, set the BIOS UMA frame buffer to its minimum, not Auto" ;;
     *) say FAIL memory "the OS sees ${mem_gib:-0} GiB; set the BIOS UMA frame buffer to its minimum, not Auto (or, short of memory, serve Qwen3.8-27B: sudo halos flash use auto, or Qwen4-35B-A3B: sudo halos flash use 35b-a3b)" ;;
   esac
@@ -857,6 +858,8 @@ if [ "${running:-0}" = 1 ] && have journalctl && have systemctl; then
       if [ -n "$flash" ] && [ "$flash" != official ]; then say INFO draft-head "${dh#halogen: }"; else say WARN draft-head "Halogen didn't find the official draft head beside the checkpoint, so the checkpoint's own drafts (slower): sudo halos restart fetches it"; fi ;;
     "") if [ "$served_model" = qwen3.8-27b ]; then
           say INFO draft-head "Qwen3.8-27B is served, which takes no draft head file"
+        elif [ "$served_model" = loom ]; then
+          say INFO draft-head "a Loom program is served, which drafts as its package says"
         else say INFO draft-head "the checkpoint's built-in draft head (Halogen names no draft head file at its start: sudo halos config says why)" ; fi ;;
     *) say INFO draft-head "${dh#halogen: }" ;;
   esac

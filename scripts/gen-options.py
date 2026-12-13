@@ -23,6 +23,14 @@ DEFAULTS = {"RECORD_TEXT": "none on halOS (counts only; recording is off until: 
             "MODEL_ID": "follows the checkpoint served on halOS (halogen-qwen3.8-flash-next for the official one, Halogen's own name for Peonist's Qwen4-35B-A3B and Qwen3.8-27B, the checkpoint's name for a third party's; sudo halos status shows it). Set it to keep one name whatever is served",
             "CONC_MODE": "unset (the concurrency mode wherever it can run); 0 starts the previous default mode",
             "CK_OVERLAY": "unset (the draft head beside the checkpoint). On halOS only none is accepted: the checkpoint's own head; with a checkpoint that uses a quality sidecar (.overlay.hgn), none also runs it without the sidecar (lower quality). halOS gives your own Flash checkpoints the official draft head itself; choose per checkpoint with: sudo halos flash drafter <name>"}
+# Options Halogen documents outside FLAGS.md that halOS passes on: Loom programs (docs/loom.md,
+# Halogen 0.23.0), served when you choose a pulled Loom package (sudo halos flash use <name>).
+# render-config checks their values and drops them while a Halogen checkpoint is served.
+EXTRA = {"Loom programs (docs/loom.md)": [
+    ("HALOGEN_LOOM_PRESET", "", "One of the Loom package's presets (its model.json lists them; halOS: only plain names)."),
+    ("HALOGEN_LOOM_MODE", "", "How a Loom program handles the conversation: native (the package's own chat path) or token (Halogen's template and tokenizer)."),
+    ("HALOGEN_LOOM_SAMPLER", "", "1 builds Halogen's sampler overlay for penalties, logit_bias, min_p and JSON schema output; 0 serves the package as shipped."),
+]}
 NPU_ONLY = re.compile(r"^(NPU_|GUARD_|AGENT_GUARD$)")
 ACTIVE = {
     "npu": {
@@ -63,6 +71,12 @@ for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
     if match:
         name, default, text = match.groups()
         sections.setdefault(section, []).append((name, clean(default), summary(text)))
+
+for title, rows in EXTRA.items():
+    sections.setdefault(title, []).extend(rows)
+DEFAULTS.update({"LOOM_PRESET": "unset (the package's default preset)",
+                 "LOOM_MODE": "unset (native for a generated package, token for one without a generator config)",
+                 "LOOM_SAMPLER": "1"})
 
 root = pathlib.Path(__file__).resolve().parent.parent
 for edition, active in ACTIVE.items():

@@ -266,9 +266,14 @@ func (r *osRun) flashList(all bool) {
 	row := func(a ...any) { fmt.Fprintf(r.out, "  %-24s %-8s %-7s %-12s %-22s %s\n", a...) }
 	own := r.ownFlash()
 	m := r.eng.models
-	for _, fam := range []string{"flash-next", "35b-a3b", "27b"} {
+	for _, fam := range []string{"flash-next", "35b-a3b", "27b", "loom"} {
+		if fam == "loom" && !all && !r.anyOwn(own, "loom") && len(r.listedNames("loom")) == 0 {
+			continue
+		}
 		r.say("")
-		if fam == "flash-next" {
+		if fam == "loom" {
+			r.say("Loom programs (packages Halogen runs with its Loom engine; pull one by its repository)")
+		} else if fam == "flash-next" {
 			r.say("%s (sudo halos flash use flash-next for Peonist's)", familyLabel(fam))
 		} else {
 			r.say("%s (sudo halos flash use %s for Peonist's)", familyLabel(fam), fam)
@@ -318,6 +323,9 @@ func (r *osRun) flashList(all bool) {
 			switch r.flashInfo(name, "verified") {
 			case "pass":
 				v = "yes, with " + r.flashInfo(name, "verified_with")
+				if fam == "loom" {
+					v = "files checked" // Halogen's verify doesn't read a Loom program; the pull hashed every file
+				}
 			case "fail":
 				v = "FAILED"
 			case "no":
@@ -392,6 +400,16 @@ func (r *osRun) flashList(all bool) {
 	r.say("ACTIVE: the checkpoint Halogen serves. Apps name it %s%s.", r.modelIDNow(), set)
 	r.say("Switch with: sudo halos flash use <name>|flash-next|27b|35b-a3b")
 	r.say("Add one with: sudo halos flash pull <name above>|<Hugging Face repo>|27b|35b-a3b")
+}
+
+// anyOwn: one of your checkpoints is of this family.
+func (r *osRun) anyOwn(own []string, fam string) bool {
+	for _, n := range own {
+		if r.flashFamily(n) == fam {
+			return true
+		}
+	}
+	return false
 }
 
 // drafterLines are flash-drafter's plain <name>=<choice> lines (read as halogen).
@@ -487,7 +505,11 @@ func (r *osRun) flashUse(name string) {
 		if r.isPeonist(name) {
 			whose = "Peonist's"
 		}
-		r.say("It is %s %s checkpoint.", whose, familyLabel(r.flashFamily(name)))
+		if r.flashFamily(name) == "loom" {
+			r.say("It is a Loom program: Halogen runs it with its Loom engine, which compiles it at the start. Its package brings its own weights, context length and drafting.")
+		} else {
+			r.say("It is %s %s checkpoint.", whose, familyLabel(r.flashFamily(name)))
+		}
 		// Only no choice (auto) skips the Flash model's download on a small machine.
 		if !r.ownerTest("-f", m+"/"+officialDir+"/"+officialFlash) {
 			r.say("Note: the Flash model isn't downloaded, and Halogen's next start downloads it first (about 118 GB), which can take hours.")
@@ -544,6 +566,8 @@ func (r *osRun) flashDrafter(name, want string) {
 		r.fail("%s is a Qwen3.8-27B checkpoint, which takes no draft head file: Halogen runs it as it ships.", name)
 	case fam == "35b-a3b" && want != "official":
 		r.fail("%s is a Qwen4-35B-A3B checkpoint: Halogen drafts with the qwen4-35b-a3b-drafter-v2.hgn (or -v1) beside it when there is one.", name)
+	case fam == "loom" && want != "official":
+		r.fail("%s is a Loom program: it drafts as its package says, and Halogen's draft heads don't apply to it.", name)
 	}
 	now := ""
 	for _, l := range strings.Split(func() string { t, _ := r.readAsOwner(r.eng.configs+"/flash-drafter", envLimit); return t }(), "\n") {
