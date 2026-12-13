@@ -74,7 +74,11 @@ case "$entry" in
         *) files+=("$1"); shift ;; esac; done
       echo "hf $rev ${files[*]}" >> "$FAKE/hf.log"
       echo "Hint: update hf"
-      for f in "${files[@]}"; do mkdir -p "$(dirname "$dir/$f")"; cp "$from/$f" "$dir/$f"; done
+      # Like hf, a file already at its path with the same content isn't downloaded again.
+      for f in "${files[@]}"; do
+        if [ -f "$dir/$f" ] && cmp -s "$from/$f" "$dir/$f"; then continue; fi
+        mkdir -p "$(dirname "$dir/$f")"; rm -rf "${dir:?}/$f"; cp "$from/$f" "$dir/$f"; echo "hf-copied $f" >> "$FAKE/hf.log"
+      done
       [ -z "${FAKE_CORRUPT:-}" ] || printf 'x' >> "$dir/$FAKE_CORRUPT"
       # What a hostile download could leave behind it (a test plants it here).
       [ ! -f "$FAKE/plant" ] || { bash "$FAKE/plant" "$dir"; rm -f "$FAKE/plant"; } ;;
@@ -539,9 +543,19 @@ ds="$work/models/flash/swift"
 grep -q "hf $commit halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn halogen/qwen4-35b-a3b-vision.hgn tokenizer-compat/" "$work/hf.log" \
   || fail "a subfolder pull didn't download from the folder: $(cat "$work/hf.log")"
 if grep -q -e 'verify /models/flash/swift/qwen4-35b-a3b-ht4-ngram' "$work/podman.log"; then fail "verify was run on the moved table"; fi
-# Again: what is there goes back to its download path, so nothing breaks and the files stay.
+# Again: what is there goes back to its download path, so nothing is downloaded twice.
+: > "$work/hf.log"
 pull someone/Swift-Sub --file halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn --as swift || fail "a subfolder pull didn't run again"
 { [ "$(cat "$ds/qwen4-35b-a3b-ht4-ngram.hgn")" = iq4table ] && [ ! -e "$ds/halogen" ]; } || fail "a second subfolder pull left the folder wrong: $(find "$ds" | sort)"
+if grep -q '^hf-copied' "$work/hf.log"; then fail "a second subfolder pull downloaded again: $(cat "$work/hf.log")"; fi
+# A folder the download left at a file's final name, a closed subfolder, and a stray folder: the
+# pull still completes, and none of them stays.
+printf 'mkdir -p "$1/qwen4-35b-a3b-vision.hgn/x" "$1/stray/y"; chmod 0 "$1/halogen"\n' > "$work/plant"
+pull someone/Swift-Sub --file halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn --as swift || fail "a folder at a final name or a closed subfolder broke the pull"
+{ [ "$(cat "$ds/qwen4-35b-a3b-vision.hgn")" = eyes4 ] && [ ! -e "$ds/stray" ] && [ ! -e "$ds/halogen" ]; } || fail "a planted folder stayed: $(find "$ds" | sort)"
+# Without --file, the pull names the checkpoint one folder down.
+if pull someone/Swift-Sub --as swift3; then fail "a repository with only a subfolder checkpoint pulled without --file"; fi
+grep -q "one folder down: halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn" "$work/out" || fail "the subfolder checkpoint wasn't named: $(cat "$work/out")"
 # A link the download left at the folder's name: nothing is moved through it.
 mkdir -p "$work/elsewhere"; printf 'secret' > "$work/elsewhere/qwen4-35b-a3b-vision.hgn"
 printf 'rm -rf "$1/halogen.x"; mv "$1/halogen" "$1/halogen.x"; ln -s %q "$1/halogen"\n' "$work/elsewhere" > "$work/plant"
@@ -551,6 +565,7 @@ grep -q "isn't a plain folder" "$work/out" || fail "the link wasn't named"
 # Deeper paths and the tokenizer folders aren't checkpoints.
 if pull someone/Swift-Sub --file a/b/c.hgn --as swift2; then fail "a checkpoint two folders down was taken"; fi
 if pull someone/Swift-Sub --file tokenizer-compat/x.hgn --as swift2; then fail "tokenizer-compat/ was taken as a checkpoint folder"; fi
+if pull someone/Swift-Sub --file x.hgn/y.hgn --as swift2; then fail "a folder named like a checkpoint file was taken"; fi
 rm -rf "$ds" "$work/elsewhere" "$work/models/flash/swift2"
 ok "a checkpoint one folder down pulls with its table, tower and tokenizer moved where Halogen reads them, and refuses links"
 

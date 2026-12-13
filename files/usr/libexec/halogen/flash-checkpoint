@@ -457,6 +457,9 @@ check_hashes() { # dir file...
     elif [ "$b" != - ]; then got="$({ printf 'blob %d\0' "$(stat -c %s "$dir/$f")"; cat "$dir/$f"; } | sha1sum | cut -d' ' -f1)"; s="$b"
     else die "$repo lists no hash for $f, so it can't be checked."; fi
     if [ "$got" != "$s" ]; then
+      # A file that fails goes, so the next run downloads it afresh (hf would keep a file it has a
+      # matching record of).
+      rm -f -- "${dir:?}/$f"
       [ "${pin:-}" = list ] && die "$f does not match the hash in halOS's list for $repo. Run it again to download it afresh."
       [ -n "${pin:-}" ] && die "$f does not match the hash this release pins for $repo. Run it again to download it afresh."
       die "$f does not match $repo's hash. Run it again to download it afresh."
@@ -1125,7 +1128,7 @@ if [[ "$want_file" == */* ]] && [[ "$want_file" == *.hgn ]]; then
   [[ "$want_file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.hgn$ ]] \
     || die "--file takes a checkpoint at the top or one folder down (<folder>/<file>.hgn), not $want_file."
   sub="${want_file%%/*}"
-  case "$sub" in tokenizer|tokenizer-compat|adapters) die "$want_file isn't a checkpoint: $sub/ holds no model." ;; esac
+  case "$sub" in tokenizer|tokenizer-compat|adapters|*.hgn) die "$want_file isn't a checkpoint: $sub/ holds no model." ;; esac
   has "$want_file" || die "$repo at $commit has no $want_file."
   # The family by the name until the header is here (a fine-tune's name holds its model's).
   case "${want_file#*/}" in *qwen4-35b-a3b*|*Qwen4-35B-A3B*) sub_fam=35b-a3b ;; *) sub_fam="$(family_of_name "${want_file#*/}")" ;; esac
@@ -1175,7 +1178,9 @@ if [ -n "$want_file" ]; then
   checkpoint="$want_file"
 else
   case "$(grep -c . <<< "$candidates")" in
-    0) die "$repo has no Halogen .hgn checkpoint in its top folder." ;;
+    0) down="$(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.hgn$' | grep -vE 'ngram|vision|overlay|drafter|mtp\.hgn$' | head -n 5 | tr '\n' ' ' || true)"
+       [ -z "$down" ] || die "$repo has no Halogen .hgn checkpoint in its top folder, but one folder down: $down. Pick one with --file <folder>/<file>.hgn."
+       die "$repo has no Halogen .hgn checkpoint in its top folder." ;;
     1) checkpoint="$candidates" ;;
     *) die "$repo holds several checkpoints. Pick one with --file: $(tr '\n' ' ' <<< "$candidates")" ;;
   esac
@@ -1267,8 +1272,10 @@ sub_ok() {
   for d in "$sub" "$sub_tok" tokenizer; do
     [ -n "$d" ] || continue
     if [ -L "$dir/$d" ] || { [ -e "$dir/$d" ] && [ ! -d "$dir/$d" ]; }; then
-      die "$dir/$d isn't a plain folder (a link?). Remove it (sudo rm -r $dir/$d), then pull again."
+      die "$dir/$d isn't a plain folder (a link?). Remove the checkpoint (sudo halos flash remove $name), then pull again."
     fi
+    # The download could leave it closed to its owner; then nothing in it could be moved.
+    open_up "$dir/$d"
   done
 }
 # sub_move <from> <to>: a plain file of its own only, never through a link.
@@ -1277,7 +1284,11 @@ sub_move() {
   if [ -L "$src" ] || [ ! -f "$src" ] || [ "$(stat -c %h "$src")" != 1 ]; then
     rm -rf -- "$src"; die "$1 isn't a plain file after the download. Run the same command again."
   fi
-  if ! mkdir -p -- "$(dirname "$dst")" || ! mv -T -f -- "$src" "$dst"; then die "Couldn't move $1 to $2."; fi
+  # Something other than a plain file at the name (a folder, a link) is nobody's: it goes, never followed.
+  if [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; then open_up "$dst"; rm -rf -- "$dst" || exit 1; fi
+  if ! mkdir -p -- "$(dirname "$dst")" || ! mv -T -f -- "$src" "$dst"; then
+    die "Couldn't move $1 to $2. Remove the checkpoint (sudo halos flash remove $name), then pull again."
+  fi
 }
 fetch() {
   local f a=()
@@ -1348,7 +1359,10 @@ done
 if [ "$fam" = 27b ]; then
   [ ! -L "$dir/$table" ] || rm -f -- "$dir/$table"
 elif [ "$fam" = 35b-a3b ]; then
-  has "$table35" || die "$checkpoint needs its lookup table ($table35) beside it, and $repo has none. It can't run."
+  if ! has "$table35"; then
+    [ -z "$sub" ] || [ "$sub_fam" = 35b-a3b ] || die "$checkpoint is a Qwen4-35B-A3B checkpoint, but halOS took it for $(label_of_family "$sub_fam") by its name, so $sub/'s lookup table wasn't taken. A checkpoint one folder down needs qwen4-35b-a3b in its file name."
+    die "$checkpoint needs its lookup table ($table35) beside it, and $repo has none. It can't run."
+  fi
   # Only a plain file of its own is hashed or kept (a FIFO would hang the hashing, a link would be
   # followed).
   if [ -L "$dir/$table35" ] || { [ -e "$dir/$table35" ] && { [ ! -f "$dir/$table35" ] || [ "$(stat -c %h "$dir/$table35")" != 1 ]; }; }; then
@@ -1417,6 +1431,12 @@ for f in "$dir"/*.hgn; do
   keep=0; for w in "${wanted[@]}"; do [ "$w" != "$(basename "$f")" ] || keep=1; done
   [ "$keep" = 1 ] || { echo "Removing $(basename "$f"), which this checkpoint doesn't use."; rm -f -- "$f"; }
 done
+# Folders other than tokenizer/ (a subfolder pull cut short, or anything the container made) are
+# no part of a checkpoint: they go, so nothing unchecked stays beside it.
+while IFS= read -r -d '' d; do
+  echo "Removing $(basename "$d")/, which this checkpoint doesn't use."
+  open_up "$d"; rm -rf -- "$d" || exit 1
+done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d ! -name tokenizer ! -name '.*' -print0)
 # The pull's container could leave a link in place of tokenizer/: nothing is removed through it.
 [ ! -L "$dir/tokenizer" ] || die "$dir/tokenizer is a link, not a folder. Remove the link (sudo rm $dir/tokenizer), then pull again."
 if [ "${#tokenizer[@]}" -gt 0 ]; then
