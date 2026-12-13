@@ -516,6 +516,44 @@ pull someone/Q4-Old --as q4v1 || fail "a 35B-A3B with the -v1 draft head wasn't 
 { [ "$(cat "$work/models/flash/q4v1/qwen4-35b-a3b-drafter-v1.hgn" 2>/dev/null)" = drafter4old ] && [ ! -e "$work/models/flash/q4v1/qwen4-35b-a3b-drafter-v2.hgn" ]; } \
   || fail "a 35B-A3B shipping only the -v1 draft head didn't get it: $(ls "$work/models/flash/q4v1")"
 rm -rf "$work/models/flash/q4v1"
+# A checkpoint one folder down (Quat3rnion's Swift-Qwen4-35B-A3B-abliterated: halogen/ beside the
+# BF16 weights, tokenizer-compat/ for its tokenizer): the folder's files land where Halogen looks,
+# its only lookup table under the 35B's table name, and nothing else of the repository comes.
+sub_repo() {
+  rm -rf "$work/repo"; mkdir -p "$work/repo/halogen"
+  hdr qwen4-35b-a3b-ht4-abliterated > "$work/repo/halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn"
+  put halogen/qwen4-35b-a3b-iq4nl-ngram.hgn iq4table; put halogen/qwen4-35b-a3b-vision.hgn eyes4
+  put tokenizer-compat/tokenizer.json '{"swift": true}'; put tokenizer-compat/generation_config.json '{"eos_token_id": [1, 2]}'
+  put model-00001-of-00002.safetensors weights; put config.json '{}'
+}
+sub_repo
+pull someone/Swift-Sub --file halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn --as swift || fail "a checkpoint in a subfolder wasn't pulled"
+ds="$work/models/flash/swift"
+{ [ "$(cat "$ds/qwen4-35b-a3b-ht4-ngram.hgn" 2>/dev/null)" = iq4table ] && [ "$(cat "$ds/qwen4-35b-a3b-vision.hgn" 2>/dev/null)" = eyes4 ] \
+  && [ -f "$ds/swift-qwen4-35b-a3b-ht4-abliterated.hgn" ] && [ "$(cat "$ds/tokenizer/tokenizer.json" 2>/dev/null)" = '{"swift": true}' ] \
+  && [ -f "$ds/tokenizer/generation_config.json" ]; } || fail "a subfolder pull didn't put its files where Halogen looks: $(find "$ds" | sort)"
+{ [ ! -e "$ds/halogen" ] && [ ! -e "$ds/tokenizer-compat" ] && [ ! -e "$ds/model-00001-of-00002.safetensors" ] && [ ! -e "$ds/config.json" ]; } \
+  || fail "a subfolder pull left the download folders or took other files: $(find "$ds" | sort)"
+{ [ "$(info swift checkpoint)" = swift-qwen4-35b-a3b-ht4-abliterated.hgn ] && [ "$(info swift model)" = qwen4-35b-a3b ] && [ "$(info swift verified)" = pass ]; } \
+  || fail "a subfolder pull wasn't recorded"
+grep -q "hf $commit halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn halogen/qwen4-35b-a3b-vision.hgn tokenizer-compat/" "$work/hf.log" \
+  || fail "a subfolder pull didn't download from the folder: $(cat "$work/hf.log")"
+if grep -q -e 'verify /models/flash/swift/qwen4-35b-a3b-ht4-ngram' "$work/podman.log"; then fail "verify was run on the moved table"; fi
+# Again: what is there goes back to its download path, so nothing breaks and the files stay.
+pull someone/Swift-Sub --file halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn --as swift || fail "a subfolder pull didn't run again"
+{ [ "$(cat "$ds/qwen4-35b-a3b-ht4-ngram.hgn")" = iq4table ] && [ ! -e "$ds/halogen" ]; } || fail "a second subfolder pull left the folder wrong: $(find "$ds" | sort)"
+# A link the download left at the folder's name: nothing is moved through it.
+mkdir -p "$work/elsewhere"; printf 'secret' > "$work/elsewhere/qwen4-35b-a3b-vision.hgn"
+printf 'rm -rf "$1/halogen.x"; mv "$1/halogen" "$1/halogen.x"; ln -s %q "$1/halogen"\n' "$work/elsewhere" > "$work/plant"
+if pull someone/Swift-Sub --file halogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn --as swift; then fail "a link at the subfolder's name was followed"; fi
+grep -q "isn't a plain folder" "$work/out" || fail "the link wasn't named"
+[ "$(cat "$work/elsewhere/qwen4-35b-a3b-vision.hgn")" = secret ] || fail "a file was moved through the link"
+# Deeper paths and the tokenizer folders aren't checkpoints.
+if pull someone/Swift-Sub --file a/b/c.hgn --as swift2; then fail "a checkpoint two folders down was taken"; fi
+if pull someone/Swift-Sub --file tokenizer-compat/x.hgn --as swift2; then fail "tokenizer-compat/ was taken as a checkpoint folder"; fi
+rm -rf "$ds" "$work/elsewhere" "$work/models/flash/swift2"
+ok "a checkpoint one folder down pulls with its table, tower and tokenizer moved where Halogen reads them, and refuses links"
+
 # A 35B-A3B under a name that guesses Flash-Next gets its own tower once the header decides, never
 # Flash-Next's; one with no tower of its own says it answers text only.
 q4_repo; mv "$work/repo/qwen4-35b-a3b-ht4.hgn" "$work/repo/model.hgn"
@@ -863,5 +901,18 @@ reset_repo; listing > "$work/listing.old"; put tokenizer/chat_template.jinja '{{
 cp "$work/listing.old" "$work/listing"; : > "$work/hf.log"; : > "$work/verify.log"
 if "$tool" pull Listed-One > "$work/out" 2>&1; then fail "a listed pull kept a small file that differs from the list's blob id"; fi
 grep -q "chat_template.jinja does not match the hash in halOS's list" "$work/out" || fail "the small file's mismatch wasn't said: $(cat "$work/out")"
+# A listed checkpoint one folder down: the list's paths are the repository's, the folder Halogen's.
+sub_repo
+printf 'Listed-Sub\t35b-a3b\tsomeone\tsomeone/Swift-Sub\t%s\thalogen/swift-qwen4-35b-a3b-ht4-abliterated.hgn\tapache-2.0\topen\t1.0\ta test\n' "$commit" >> "$work/catalog"
+{ printf 'Listed-Sub\t@commit\t%s\t-\n' "$commit"
+  listing | awk -F '\t' '$1 == "file" && ($2 ~ /^halogen\/[^\/]+\.hgn$/ || $2 ~ /^tokenizer-compat\//) {
+    if ($4 != "-") print "Listed-Sub\t" $2 "\t" $4 "\t-"; else print "Listed-Sub\t" $2 "\t-\t" $5 }'; } >> "$work/catalog.sums"
+pull Listed-Sub || fail "a listed checkpoint in a subfolder wasn't pulled"
+{ [ "$(cat "$work/models/flash/Listed-Sub/qwen4-35b-a3b-ht4-ngram.hgn" 2>/dev/null)" = iq4table ] && [ "$(info Listed-Sub checkpoint)" = swift-qwen4-35b-a3b-ht4-abliterated.hgn ] \
+  && [ "$(info Listed-Sub verified)" = pass ] && [ ! -e "$work/models/flash/Listed-Sub/halogen" ]; } || fail "a listed subfolder pull went wrong: $(find "$work/models/flash/Listed-Sub" | sort)"
+grep -q "against the hashes in halOS's list" "$work/out" || fail "a listed subfolder pull didn't check the list's hashes"
+FAKE_CORRUPT=halogen/qwen4-35b-a3b-vision.hgn pull Listed-Sub && fail "a changed file one folder down passed the list's hash"
+rm -rf "$work/models/flash/Listed-Sub"
+ok "a listed checkpoint one folder down pulls by the list's repository paths and hashes"
 reset_repo; rm -rf "$work/models/flash/Listed-One"; unset HALOGEN_FLASH_CATALOG
 ok "flash pull <listed name> takes the listed repository, commit and file, checks every file against the list's hashes, refuses changes to them, a gated one without a token, and another commit"

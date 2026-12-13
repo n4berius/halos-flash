@@ -1113,6 +1113,47 @@ if [ -n "$pin_fam" ]; then
   files="${pinned%$'\n'}"
 fi
 
+# A checkpoint in a subfolder, named by halOS's list or --file <folder>/<file>.hgn (Quat3rnion's
+# Swift-Qwen4-35B-A3B-abliterated keeps its Halogen build in halogen/ beside the BF16 weights). The
+# pull then sees that folder's .hgn files as if they were at the top, its lookup table under the
+# name Halogen looks for, and tokenizer-compat/ as tokenizer/ when the repository has no
+# tokenizer/. Each is downloaded at its own path (sub_from: the name here -> the repository's path),
+# checked, then moved to the name Halogen reads, so the folder looks like any other pull's.
+sub=""; sub_tok=""
+declare -A sub_from=()
+if [[ "$want_file" == */* ]] && [[ "$want_file" == *.hgn ]]; then
+  [[ "$want_file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.hgn$ ]] \
+    || die "--file takes a checkpoint at the top or one folder down (<folder>/<file>.hgn), not $want_file."
+  sub="${want_file%%/*}"
+  case "$sub" in tokenizer|tokenizer-compat|adapters) die "$want_file isn't a checkpoint: $sub/ holds no model." ;; esac
+  has "$want_file" || die "$repo at $commit has no $want_file."
+  # The family by the name until the header is here (a fine-tune's name holds its model's).
+  case "${want_file#*/}" in *qwen4-35b-a3b*|*Qwen4-35B-A3B*) sub_fam=35b-a3b ;; *) sub_fam="$(family_of_name "${want_file#*/}")" ;; esac
+  if [ "$sub_fam" = 35b-a3b ]; then sub_table="$table35"; elif [ "$sub_fam" = flash-next ]; then sub_table="$table"; else sub_table=""; fi
+  # The folder's lookup table: one with Halogen's name, else its only one.
+  mapfile -t sub_tables < <(cut -f1 <<< "$files" | grep -E "^${sub//./\\.}/[A-Za-z0-9._-]*ngram[A-Za-z0-9._-]*\\.hgn\$" || true)
+  sub_table_from=""
+  if [ -n "$sub_table" ] && has "$sub/$sub_table"; then sub_table_from="$sub/$sub_table"
+  elif [ -n "$sub_table" ] && [ "${#sub_tables[@]}" = 1 ]; then sub_table_from="${sub_tables[0]}"
+  elif [ "${#sub_tables[@]}" -gt 1 ]; then die "$repo's $sub/ holds several lookup tables (${sub_tables[*]}), and none is called $sub_table."; fi
+  if ! grep -qE '^tokenizer/' <<< "$files" && grep -qE '^tokenizer-compat/' <<< "$files"; then sub_tok="tokenizer-compat"; fi
+  view=""
+  while IFS=$'\t' read -r p rest; do
+    here=""
+    case "$p" in
+      "$sub"/*/*) ;;
+      "$sub_table_from") here="$sub_table" ;;
+      "$sub"/*ngram*.hgn) ;;
+      "$sub"/*.hgn) here="${p#"$sub"/}" ;;
+      tokenizer/*) here="$p" ;;
+      "$sub_tok"/*) [ -z "$sub_tok" ] || here="tokenizer/${p#"$sub_tok"/}" ;;
+    esac
+    [ -n "$here" ] || continue
+    [ -z "${sub_from[$here]:-}" ] || die "Two files of $repo would land at $here."
+    sub_from[$here]="$p"; view+="$here"$'\t'"$rest"$'\n'
+  done <<< "$files"
+  files="${view%$'\n'}"; want_file="${want_file#*/}"
+fi
 # The checkpoint: a .hgn in the repository's top folder that isn't one of its companions.
 candidates="$(cut -f1 <<< "$files" | grep -E '^[A-Za-z0-9._-]+\.hgn$' | grep -vE 'ngram|vision|overlay|drafter|mtp\.hgn$' || true)"
 # A Loom program package (Halogen 0.23.0): a model.json card, and no .hgn checkpoint.
@@ -1141,6 +1182,7 @@ else
 fi
 # The family: by the name until the header is here, then by the header.
 fam="$(family_of_name "$checkpoint")"
+[ -z "$sub" ] || fam="$sub_fam"
 # flash pull 27b or 35b-a3b is that model whatever its file is called.
 [ -z "$pin_fam" ] || fam="$pin_fam"
 # A Flash-Next checkpoint without a tokenizer gets the official one. The others must bring their
@@ -1218,11 +1260,49 @@ if [ "$progress_s" -gt 0 ]; then
   while sleep "$progress_s" > /dev/null 2>&1; do echo "  $(du -sh "$dir" 2>/dev/null | cut -f1) so far"; done 9>&- &
   reporter=$!
 fi
+# sub_ok: the folders a subfolder pull downloads into are plain folders of this one (the download
+# container can write here, so it could leave a link: nothing is moved through one).
+sub_ok() {
+  local d
+  for d in "$sub" "$sub_tok" tokenizer; do
+    [ -n "$d" ] || continue
+    if [ -L "$dir/$d" ] || { [ -e "$dir/$d" ] && [ ! -d "$dir/$d" ]; }; then
+      die "$dir/$d isn't a plain folder (a link?). Remove it (sudo rm -r $dir/$d), then pull again."
+    fi
+  done
+}
+# sub_move <from> <to>: a plain file of its own only, never through a link.
+sub_move() {
+  local src="$dir/$1" dst="$dir/$2"
+  if [ -L "$src" ] || [ ! -f "$src" ] || [ "$(stat -c %h "$src")" != 1 ]; then
+    rm -rf -- "$src"; die "$1 isn't a plain file after the download. Run the same command again."
+  fi
+  if ! mkdir -p -- "$(dirname "$dst")" || ! mv -T -f -- "$src" "$dst"; then die "Couldn't move $1 to $2."; fi
+}
 fetch() {
-  online hf download "$repo" "$@" --revision "$commit" --local-dir "/models/flash/$name" < /dev/null \
+  local f a=()
+  for f in "$@"; do a+=("${sub_from[$f]:-$f}"); done
+  if [ -n "$sub" ]; then
+    sub_ok
+    # A file an earlier pull moved goes back to its download path first, so hf sees it there and
+    # doesn't download it again.
+    for f in "$@"; do
+      if [ -n "${sub_from[$f]:-}" ] && [ "${sub_from[$f]}" != "$f" ] && [ -f "$dir/$f" ] && [ ! -L "$dir/$f" ] \
+         && [ ! -e "$dir/${sub_from[$f]}" ] && [ ! -L "$dir/${sub_from[$f]}" ]; then
+        sub_move "$f" "${sub_from[$f]}"
+      fi
+    done
+  fi
+  online hf download "$repo" "${a[@]}" --revision "$commit" --local-dir "/models/flash/$name" < /dev/null \
     2>&1 | grep --line-buffered -v -e '^Hint: ' -e 'hf update' -e 'Still waiting to acquire lock' \
       -e 'sending unauthenticated requests' -e "^/models/flash/$name\$"
   [ "${PIPESTATUS[0]}" = 0 ] || die "The download stopped. Run the same command again to resume it."
+  if [ -n "$sub" ]; then
+    sub_ok
+    for f in "$@"; do
+      [ -z "${sub_from[$f]:-}" ] || [ "${sub_from[$f]}" = "$f" ] || sub_move "${sub_from[$f]}" "$f"
+    done
+  fi
 }
 fetch "${wanted[@]}"
 
@@ -1321,6 +1401,11 @@ else
 fi
 fi
 [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null
+# A subfolder pull's download folders are empty now, but for files it didn't take: they go.
+if [ -n "$sub" ]; then
+  sub_ok
+  for d in "$sub" "$sub_tok"; do [ -z "$d" ] || { open_up "$dir/$d"; rm -rf -- "${dir:?}/$d" || exit 1; }; done
+fi
 
 if [ "$pin" = list ]; then echo "Checking the files against the hashes in halOS's list..."
 elif [ -n "$pin" ]; then echo "Checking the files against the hashes this release pins..."; else echo "Checking the files against $repo's hashes..."; fi

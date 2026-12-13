@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Two more Qwen4-35B-A3B models in the Flash list (#PR): Quat3rnion's
+  `Swift-Qwen4-35B-A3B-abliterated` and johnlockejrr's `Qwen4-35B-A3B-loom` (a Loom program).
+  `flash pull` can now take a checkpoint that a repository keeps one folder down
+  (`--file halogen/<file>.hgn`).
 - Halogen's preview models (#288): `sudo halos preview pull|use|off` serves Inkling-2-Mini
   (Peonist's, and johnlockejrr's four versions) or Flint (1.1 and the first one) from Peonist's
   preview images, pinned by digest. halOS downloads the weights and checks each file against its
