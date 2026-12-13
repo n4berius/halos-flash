@@ -483,6 +483,24 @@ and port forwards on your router. A home network with IPv6 can be reachable from
 
 The API key has 64 random characters, so nobody can guess it.
 
+### Web pages that call the API (CORS)
+
+A web page in a browser can call Halogen's API only when Halogen allows the page's address
+(origin). By default Halogen allows no page. Since Halogen 0.23.3 you can set
+`HALOGEN_CORS_ALLOW_ORIGINS` in the console's Settings to a list of origins, for example
+`https://app.example.com,http://localhost:5173` ([Halogen's FLAGS.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/FLAGS.md)).
+
+- Give only the pages that you use. While the API key is on, a page must also send the key.
+  While the key is off, every page on a listed origin can use Halogen in your browser.
+- Use `https://` origins. Other computers on the network path can change an `http://` page,
+  except on `localhost`.
+- A browser does not let an `https://` page call `http://` addresses. For such a page, turn on
+  [HTTPS](#https) first.
+- `*` allows every web page. Halogen refuses `*` without an API key, so while the key is off halOS
+  does not give `*` to Halogen, and the log shows `ignored HALOGEN_CORS_ALLOW_ORIGINS`.
+- `HALOGEN_CORS_ALLOW_HEADERS` replaces Halogen's list of the request headers that a page can
+  send. Usually you do not need it.
+
 ## HTTPS
 
 Plain HTTP sends prompts, replies and the API key across your network without encryption. HTTPS
@@ -1378,9 +1396,10 @@ sudo halos flash use flash-next     # back to the Flash model
 For the 35B-A3B:
 
 - Apps must ask for the model `halogen-qwen4-35b-a3b` (unless you set `HALOGEN_MODEL_ID`).
-- Since Halogen 0.23.0 it serves 8 requests at the same time by default (before, 4). It uses
-  the same memory as before. To set a different number, set `HALOGEN_KV_SLOTS` in the console's
-  Settings. The other models still serve 4 by default.
+- Since Halogen 0.23.3 it serves 8 requests at the same time by default. Halogen 0.23.0 said
+  this, but its images until 0.23.2 served 4. It uses the same memory as before. To set a
+  different number, set `HALOGEN_KV_SLOTS` in the console's Settings. The other models still
+  serve 4 by default.
 - Since Halogen 0.23.2 it drafts for up to 64 requests at the same time (before, 8). To serve
   many sessions at the same time, set `HALOGEN_KV_SLOTS` to 16 or 32. All sessions use one
   memory pool.
