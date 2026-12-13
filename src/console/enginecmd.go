@@ -647,20 +647,20 @@ func (r *osRun) statusCmd(words []string) {
 	served, why := r.servedFlash()
 	if served == "preview" {
 		r.say("")
-		r.say("Flash checkpoint: %s chosen, but %s", c, why)
+		r.say("Flash checkpoint: %s chosen, but %s", shownFlash(c), why)
 	} else if c != "official" {
 		r.say("")
 		switch {
 		case raw == "auto":
 			r.say("Flash checkpoint: chosen by memory (the OS sees %d GiB, under %d): %s. The Flash model instead: sudo halos flash use official", m, flashMinGiB, c)
 			if served != c {
-				r.say("Halogen serves the official one: %s", why)
+				r.say("Halogen serves the official one (%s): %s", officialShown, why)
 			}
 		case served == c:
 			r.say("Flash checkpoint: %s, your own (%s). If Halogen won't start with it", c, r.flashInfo(c, "repo"))
 			r.say("(sudo halos logs), go back to the official one: sudo halos flash use official")
 		default:
-			r.say("Flash checkpoint: you chose %s, but Halogen serves the official one: %s", c, why)
+			r.say("Flash checkpoint: you chose %s, but Halogen serves the official one (%s): %s", c, officialShown, why)
 		}
 	}
 	set := ""

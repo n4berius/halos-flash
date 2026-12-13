@@ -1310,7 +1310,10 @@ Things to know for every checkpoint of your own:
   serves the official checkpoint. `sudo halos status` tells you this.
 - **Where things live.** Checkpoints are in `/srv/models/flash/<name>/`, and the official files
   are in `/srv/models/flash/qwen3.8-flash-next/`. The name `qwen3.8-flash-next` is for the
-  official files only: `flash pull --as` refuses it. The choice is in
+  official files only: `flash pull --as` refuses it. Lists show the official checkpoint as
+  `halogen-qwen3.8-flash-next`, the name of its Hugging Face repository. `flash use` takes this
+  name or `official`, and `flash pull --as` refuses it too. If you have an own checkpoint with
+  this name, the next start of Halogen renames it to `halogen-qwen3.8-flash-next-own`. The choice is in
   `/srv/configs/flash-checkpoint`, which only `halos flash use` writes. You can't set
   `HALOGEN_CHECKPOINT` in `halogen.env`.
 - **Disk activity.** Downloads and checks read from the disk while Halogen continues to serve.
