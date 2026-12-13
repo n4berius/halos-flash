@@ -79,6 +79,14 @@ func TestCheckArgs(t *testing.T) {
 		{"flash-use", []string{"auto"}, true},
 		{"flash-use", []string{"--all"}, false},
 		{"flash-use", []string{"../x"}, false},
+		{"preview-use", []string{"inkling-2-mini"}, true},
+		{"preview-use", []string{"--yes"}, false},
+		{"preview-use", []string{"../x"}, false},
+		{"preview-off", nil, true},
+		{"preview-off", []string{"x"}, false},
+		{"pull", []string{"preview", "flint-int4"}, true},
+		{"pull", []string{"preview", "RecursiveSI/flint-int4"}, false},
+		{"pull", []string{"preview", "--detach"}, false},
 		{"set", []string{"HALOGEN_SLOTS", "4"}, true},
 		{"set", []string{"PATH", "4"}, false},
 		{"set", []string{"HALOGEN_SLOTS"}, false},
@@ -412,6 +420,9 @@ func TestActionArgv(t *testing.T) {
 		{"cache", []string{"off"}, "/usr/bin/halos cache off --yes"},
 		{"web-search", []string{"bundled"}, "/usr/bin/halos web-search bundled --yes"},
 		{"flash-use", []string{"auto"}, "/usr/bin/halos flash use auto --yes"},
+		{"preview-use", []string{"flint-int4"}, "/usr/bin/halos preview use flint-int4 --yes"},
+		{"preview-off", nil, "/usr/bin/halos preview off --yes"},
+		{"pull", []string{"preview", "flint-int4"}, "/usr/bin/halos preview pull flint-int4 --detach"},
 		{"halogen-restart", nil, "/usr/bin/halos restart"},
 	} {
 		if got := strings.Join(acts[tc.name].argv(c, tc.args), " "); got != tc.want {
@@ -433,6 +444,23 @@ func TestFlashOnDisk(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if err != nil && !strings.Contains(err.Error(), "sudo halos flash use "+name) {
+			t.Errorf("%s: no command in %v", name, err)
+		}
+	}
+}
+
+// preview-use refuses weights that aren't downloaded and checked.
+func TestPreviewOnDisk(t *testing.T) {
+	c := daemonConfig(t)
+	ctx := context.Background()
+	write(t, c.Models+"/preview/flint-int4/halos.info", "name=flint-int4\nverified=pass\n")
+	write(t, c.Models+"/preview/half/halos.info", "name=half\nverified=fail\n")
+	for name, ok := range map[string]bool{"flint-int4": true, "half": false, "none": false} {
+		err := previewOnDisk(ctx, c, []string{name})
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "sudo halos preview pull "+name) {
 			t.Errorf("%s: no command in %v", name, err)
 		}
 	}

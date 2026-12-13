@@ -44,6 +44,7 @@ func init() {
 // featureEnv is where these commands look; test hooks as halos's, ignored under sudo.
 type featureEnv struct {
 	recordsDrop, logs, apiPort, cacheOff, searchConf, searchPort string
+	previewChoice, previewDrop, previewCatalog                   string
 	searchWait                                                   int
 	fetchAsRoot                                                  bool
 }
@@ -57,7 +58,11 @@ func featureHooks(hook func(string, string) string) featureEnv {
 		searchConf:  hook("HALOS_SEARCH_CONF", "/etc/halos/web-search.env"),
 		searchPort:  hook("HALOS_SEARCH_LOCAL_PORT", "18730"),
 		searchWait:  60,
-		fetchAsRoot: hook("HALOS_FETCH_AS_ROOT", "") != "",
+		// The preview's choice and drop-in; render-config reads the same fixed paths.
+		previewChoice:  hook("HALOS_PREVIEW_CHOICE", previewChoiceFile),
+		previewDrop:    hook("HALOS_PREVIEW_DROPIN", previewDropFile),
+		previewCatalog: hook("HALOS_PREVIEW_CATALOG", previewCatalogUsr),
+		fetchAsRoot:    hook("HALOS_FETCH_AS_ROOT", "") != "",
 	}
 	if n, err := strconv.Atoi(hook("HALOS_SEARCH_WAIT", "")); err == nil && n > 0 {
 		f.searchWait = n
