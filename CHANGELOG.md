@@ -10,6 +10,10 @@ it promotes.
 
 ## Unreleased
 
+- Three more Qwen4-35B-A3B checkpoints in the Flash list (#286): johnlockejrr's
+  `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN`, `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` and
+  `Swift-Qwen4-35B-A3B-ht4-HGN` (all open, Apache-2.0). Pull one with `sudo halos flash pull <name>`
+  or pick it in the console's Settings.
 - Halogen 0.23.4 (#285, with 0.23.3): Qwen4-35B-A3B now really serves 8 requests at the same
   time (the images since 0.23.0 served 4), fits more requests when busy, reads prompts up to 10%
   faster and reaches the first token sooner in long conversations (when memory runs out, a long reply can
