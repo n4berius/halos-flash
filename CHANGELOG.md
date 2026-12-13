@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Two more Qwen4-35B-A3B models in the Flash list (#PR): Quat3rnion's
+- Two more Qwen4-35B-A3B models in the Flash list (#291): Quat3rnion's
   `Swift-Qwen4-35B-A3B-abliterated` and johnlockejrr's `Qwen4-35B-A3B-loom` (a Loom program).
   `flash pull` can now take a checkpoint that a repository keeps one folder down
   (`--file halogen/<file>.hgn`).
