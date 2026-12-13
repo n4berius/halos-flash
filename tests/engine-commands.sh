@@ -327,10 +327,14 @@ FAKE_FALLBACK=1 "$ctl" status > "$work/out" 2>/dev/null
 grep -q 'you chose mine, but Halogen serves the official one' "$work/out" || { echo "status hides the fallback" >&2; exit 1; }
 if "$ctl" flash remove mine --yes > "$work/out" 2>&1; then echo "the active checkpoint was removed" >&2; exit 1; fi
 if "$ctl" flash remove official --yes > "$work/out" 2>&1; then echo "official was removable" >&2; exit 1; fi
+if "$ctl" flash remove halogen-qwen3.8-flash-next --yes > "$work/out" 2>&1; then echo "official was removable by its shown name" >&2; exit 1; fi
 "$ctl" flash remove broken --yes > /dev/null
 if [ -e "$fm/flash/broken" ] || ! grep -q "systemd-run .*flash-checkpoint remove broken" "$work/log"; then
   echo "remove didn't delete as halogen" >&2; exit 1
 fi
+echo mine > "$work/configs/flash-checkpoint"
+"$ctl" flash use halogen-qwen3.8-flash-next --yes > /dev/null
+[ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use by the shown name didn't save official" >&2; exit 1; }
 "$ctl" flash use official --yes > /dev/null
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || exit 1
 # auto: by memory (render-config decides; halos says what it picks).

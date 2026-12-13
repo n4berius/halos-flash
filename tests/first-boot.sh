@@ -658,6 +658,17 @@ rm -f "$work/state/flash-official"; echo notes > "$od/notes.txt"
 { grep -q "checking the official files" "$work/out" && [ ! -e "$od/notes.txt" ] && [ ! -e "$work/state/weights-unchecked" ] && [ -e "$work/state/flash-official" ]; } \
   || { cat "$work/out" >&2; echo "a folder of unknown origin at the official folder's name was used unchecked" >&2; exit 1; }
 ok "an own checkpoint at the official folder's name is kept aside with its choice; a folder of unknown origin there is hashed first"
+# A pull of Peonist's repository named its folder halogen-qwen3.8-flash-next, which lists now show
+# for the official checkpoint: it is renamed aside the same way, its choice and draft head too.
+hn="$work/models/flash/halogen-qwen3.8-flash-next"; mkdir -p "$hn"
+printf 'repo=peonist-ai/halogen-qwen3.8-flash-next\ncheckpoint=model.hgn\nverified=pass\n' > "$hn/halos.info"; echo mine2 > "$hn/model.hgn"
+echo halogen-qwen3.8-flash-next > "$work/flash-choice"; printf 'halogen-qwen3.8-flash-next=off\n' > "$work/flash-drafter"
+HALOGEN_DRAFTER_CHOICE_FILE="$work/flash-drafter" "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+{ [ ! -e "$hn" ] && [ "$(cat "$hn-own/model.hgn")" = mine2 ] && [ "$(cat "$work/flash-choice")" = halogen-qwen3.8-flash-next-own ] \
+  && [ "$(cat "$work/flash-drafter")" = halogen-qwen3.8-flash-next-own=off ] && grep -q 'is now halogen-qwen3.8-flash-next-own' "$work/out"; } \
+  || { cat "$work/out" >&2; echo "an own checkpoint named like the official repository wasn't renamed aside" >&2; exit 1; }
+rm -rf "$hn-own" "$work/flash-drafter"; echo mine > "$work/flash-choice"
+ok "an own checkpoint named halogen-qwen3.8-flash-next is renamed aside with its choice"
 # After a download that could write the official folder, anything in it that isn't official goes
 # (a quality sidecar there would change what Halogen serves).
 rm "$od/qwen38-flash-next-ngram.hgn"
