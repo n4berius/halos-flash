@@ -125,8 +125,10 @@ case "$choice" in
     elif [ "$(sed -n 's/^format=//p' "$info" 2>/dev/null | tail -n 1)" = loom ]; then
       # A Loom program (Halogen 0.23.0, docs/loom.md): the folder holding model.json is the
       # checkpoint, and Halogen runs it with its Loom engine. The pull checked every file's hash.
-      if [ -L "$models/flash/$choice" ] || [ -L "$info" ] || [ -L "$models/flash/$choice/model.json" ] || [ ! -f "$models/flash/$choice/model.json" ]; then
-        echo "halogen-config: $choice is missing its model.json (or holds links); using the official one" >&2
+      # Its own tokenizer.json too: without one Halogen would take /models/flash/tokenizer/, beside it.
+      if [ -L "$models/flash/$choice" ] || [ -L "$info" ] || [ -L "$models/flash/$choice/model.json" ] || [ ! -f "$models/flash/$choice/model.json" ] \
+         || [ -L "$models/flash/$choice/tokenizer.json" ] || [ ! -f "$models/flash/$choice/tokenizer.json" ]; then
+        echo "halogen-config: $choice is missing its model.json or tokenizer.json (or holds links); using the official one" >&2
       else
         # The trailing slash keeps the name readable as /models/flash/<name>/..., as for a file.
         checkpoint="/models/flash/$choice/"

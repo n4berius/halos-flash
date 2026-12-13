@@ -119,6 +119,10 @@ ok "a Loom pull takes the package and the weights its card names, at the pinned 
 # Pulled again: nothing already there at its size is downloaded again.
 pull someone/tiny-loom --as tiny || fail "a second pull failed"
 if grep -q tiny-GGUF "$work/hf.log"; then fail "weights already on disk were downloaded again"; fi
+# A package file changed on disk at its own size is taken again, not kept to fail every pull.
+printf 'LLM' > "$d/program/llm.loom"
+pull someone/tiny-loom --as tiny || fail "a pull didn't mend a changed package file"
+[ "$(cat "$d/program/llm.loom")" = llm ] || fail "the changed package file stayed"
 ok "an interrupted or repeated pull resumes"
 
 # verify checks every file's hash again, and refuses strays and links.
@@ -150,6 +154,7 @@ rm -rf "$work/models/flash/bad"
 reset; printf 'rm -f "$1/tiny-Q4.gguf"; ln -s /etc/passwd "$1/tiny-Q4.gguf"\n' > "$work/plant"
 if pull someone/tiny-loom --as bad; then fail "a planted link was taken as weights"; fi
 [ ! -L "$work/models/flash/bad/parameter/tiny-Q4.gguf" ] || fail "the link was moved into place"
+[ ! -e "$work/models/flash/bad/halos.info" ] || fail "a failed pull left a halos.info"
 rm -rf "$work/models/flash/bad"
 ok "weights and package files that don't match their hashes, and planted links, are refused"
 
@@ -172,12 +177,31 @@ reset; sed -i 's|"tokenizer.json"}|"tokenizer.json"}, "x": {"path": "halos.info"
 plan_refuses "a halOS file's name" "isn't a plain path inside the folder"
 reset; python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["schema_version"]=9; json.dump(d,open(p,"w"))' "$work/pkg/model.json"
 plan_refuses "an unknown card schema" "halOS knows 1 and 2"
+reset; sed -i 's|"parameter/tiny-Q4.gguf"|"-local-dir"|' "$work/pkg/model.json"
+plan_refuses "a path hf would read as an option" "isn't a plain path inside the folder"
+reset; sed -i 's|"@checkpoint/tiny-Q4.gguf"|"@che\\tck/tiny-Q4.gguf"|' "$work/pkg/model.json"
+plan_refuses "an odd origin name" "isn't a plain origin name"
+reset; sed -i 's|"parameter/tiny-Q4.gguf"|"adapters/tiny-Q4.gguf"|' "$work/pkg/model.json"
+plan_refuses "a file in adapters/" "isn't a plain path inside the folder"
+reset; sed -i 's|"parameter/draft.gguf"|"program"|' "$work/pkg/model.json"
+plan_refuses "a file where a folder must be" "is a file, but"
+reset; rm "$work/pkg/tokenizer.json"; sed -i 's|"tokenizers": {"text": "tokenizer.json"}|"tokenizers": {}|' "$work/pkg/model.json"
+plan_refuses "a package without its own tokenizer.json" "no tokenizer.json in its top folder"
+reset; python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["origins"]={"checkpoint": []}; json.dump(d,open(p,"w"))' "$work/pkg/model.json.lock"
+plan_refuses "a lock with values of the wrong type" "pins no exact commit"
+reset; python3 -I -c 'print("[" * 100000 + "]" * 100000)' > "$work/pkg/model.json"
+plan_refuses "a card nested too deeply" "nested too deeply\|type halOS doesn't expect\|isn't JSON"
 ok "loom-plan refuses cards it can't check"
 
 # A repository with a .hgn checkpoint is never taken for a Loom program, and --file is refused.
 reset; if pull someone/tiny-loom --as tiny2 --file other.gguf; then fail "--file was accepted for a Loom package"; fi
 grep -q "doesn't apply to a Loom program" "$work/out" || fail "--file's refusal wasn't said"
 rm -rf "$work/models/flash/tiny2"
+# A repository with a model.json but no .loom program (a GGUF repository, say) isn't a Loom package.
+reset; rm -r "$work/pkg/program" "$work/pkg/weights.loom"
+pull someone/tiny-loom --as tiny3 || true
+if grep -q "is a Loom program package" "$work/out"; then fail "a repository without .loom files was taken for a Loom package"; fi
+rm -rf "$work/models/flash/tiny3"
 
 # render-config serves the folder, names the model after it, and passes the Loom settings only then.
 cat > "$work/allowed" <<'A'
@@ -208,4 +232,7 @@ printf 'HALOGEN_LOOM_MODE=native\n' > "$work/halogen.env"; echo official > "$wor
 if grep -q HALOGEN_LOOM "$work/eff"; then fail "a Loom setting reached a Halogen checkpoint"; fi
 echo tiny > "$work/flash-checkpoint"; rm "$d/model.json"; render > "$work/eff"
 grep -q 'HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/' "$work/eff" || fail "a Loom folder without model.json was served"
+echo official > "$work/flash-checkpoint"; reset; pull someone/tiny-loom --as tiny || fail "the second pull for render-config failed"
+echo tiny > "$work/flash-checkpoint"; rm "$d/tokenizer.json"; render > "$work/eff"
+grep -q 'HALOGEN_CHECKPOINT=/models/flash/qwen3.8-flash-next/' "$work/eff" || fail "a Loom folder without its tokenizer.json was served"
 ok "render-config serves a checked Loom program's folder, with its own name and the Loom settings"

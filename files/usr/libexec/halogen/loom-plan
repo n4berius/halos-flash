@@ -23,7 +23,9 @@ import json
 import re
 import sys
 
-PLAIN = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,15}")
+# Each part starts with a letter, digit or underscore: never "-", which hf would read as an option.
+PLAIN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*){0,15}")
+ONAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -41,7 +43,13 @@ def die(msg):
 
 
 def plain(p):
-    return isinstance(p, str) and PLAIN.fullmatch(p) and ".." not in p.split("/") and p not in OWN
+    # adapters/ beside a checkpoint is what Halogen's adapters_setup reads (preflight refuses it).
+    return (isinstance(p, str) and PLAIN.fullmatch(p) and ".." not in p.split("/") and p not in OWN
+            and p.split("/")[0] != "adapters")
+
+
+def obj(d):
+    return d if isinstance(d, dict) else {}
 
 
 def load(path, what):
@@ -51,6 +59,8 @@ def load(path, what):
         die(f"Its {what} is larger than {LIMIT >> 20} MiB, which halOS doesn't read.")
     try:
         d = json.loads(data)
+    except RecursionError:
+        die(f"Its {what} is nested too deeply.")
     except ValueError as e:
         die(f"Its {what} isn't JSON: {e}")
     if not isinstance(d, dict):
@@ -58,6 +68,16 @@ def load(path, what):
     return d
 
 
+def refuse_odd(kind, value, tb):
+    # A card or lock with values of the wrong type (a list where an object belongs, a string for a
+    # file entry) or nested too deeply: a plain refusal, not a traceback.
+    if issubclass(kind, (AttributeError, TypeError, KeyError, RecursionError)):
+        print("Its model.json or model.json.lock has a value of a type halOS doesn't expect.", file=sys.stderr)
+        sys.exit(1)
+    sys.__excepthook__(kind, value, tb)
+
+
+sys.excepthook = refuse_odd
 card = load(sys.argv[1], "model.json")
 lock = load(sys.argv[2], "model.json.lock") if sys.argv[2] != "-" else {}
 listing = {}
@@ -71,7 +91,7 @@ if card.get("schema_version") not in (1, 2):
     die(f"Its model.json has schema_version {card.get('schema_version')!r}; halOS knows 1 and 2.")
 
 # The lock's origins (an exact commit each) and its files (origin path -> size, sha256).
-lock_origins = lock.get("origins") or {}
+lock_origins = obj(lock.get("origins"))
 lock_files = {}
 for e in lock.get("files") or []:
     if isinstance(e, dict) and isinstance(e.get("origin"), str):
@@ -83,7 +103,9 @@ origins = {}
 def origin_of(name):
     if name in origins:
         return origins[name]
-    o = (card.get("origins") or {}).get(name)
+    if not ONAME.fullmatch(name):
+        die(f"Its model.json names an origin @{name!r}, which isn't a plain name.")
+    o = obj(card.get("origins")).get(name)
     if not isinstance(o, dict):
         die(f"Its model.json names the origin @{name}, which it doesn't describe.")
     kind = o.get("kind")
@@ -93,14 +115,14 @@ def origin_of(name):
     repo = o.get("repository")
     if not isinstance(repo, str) or not REPO.fullmatch(repo):
         die(f"Its origin @{name} names no plain Hugging Face repository.")
-    lo = lock_origins.get(name) or {}
-    commit = ((lo.get("resolved") or {}).get("revision")) or ((lo.get("requested") or {}).get("revision"))
+    lo = obj(lock_origins.get(name))
+    commit = obj(lo.get("resolved")).get("revision") or obj(lo.get("requested")).get("revision")
     if not isinstance(commit, str) or not HEX40.fullmatch(commit):
         die(f"Its model.json.lock pins no exact commit for @{name} ({repo}), so halOS can't check its files.")
     asked = o.get("revision")
     if isinstance(asked, str) and HEX40.fullmatch(asked) and asked != commit:
         die(f"Its model.json asks for {repo} at {asked}, but model.json.lock pins {commit}.")
-    lrepo = (lo.get("requested") or {}).get("repository")
+    lrepo = obj(lo.get("requested")).get("repository")
     if lrepo is not None and lrepo != repo:
         die(f"Its model.json.lock pins @{name} to {lrepo}, but model.json names {repo}.")
     origins[name] = (repo, commit)
@@ -120,6 +142,8 @@ def take(path, origin):
         if not origin.startswith("@") or "/" not in origin:
             die(f"Its model.json names {path} from {origin!r}, which isn't an origin halOS knows.")
         oname, ofile = origin[1:].split("/", 1)
+        if not ONAME.fullmatch(oname):
+            die(f"Its model.json names {path} from {origin!r}, which isn't a plain origin name.")
         if not plain(ofile):
             die(f"Its model.json names {path} from {origin!r}, which isn't a plain path.")
         size, sha = lock_files.get(origin, (None, None))
@@ -169,8 +193,19 @@ for p, (size, _, _) in listing.items():
 for p in pkg:
     if p in params:
         die(f"{p} is both a package file and a weights file.")
+# No file may stand where another needs a folder (weights "a" beside a package file "a/b.json").
+allp = pkg | set(params)
+for p in allp:
+    parts = p.split("/")
+    for i in range(1, len(parts)):
+        if "/".join(parts[:i]) in allp:
+            die(f"{'/'.join(parts[:i])} is a file, but {p} needs it as a folder.")
+# Halogen takes a Loom program's own tokenizer.json only from the package's top folder; without one
+# it would look beside the folder (/models/flash/tokenizer), which isn't the program's.
+if "tokenizer.json" not in pkg:
+    die("The package has no tokenizer.json in its top folder, which Halogen needs for a Loom program.")
 
-mid = (card.get("model") or {}).get("id")
+mid = obj(card.get("model")).get("id")
 print("id\t" + (mid if isinstance(mid, str) and re.fullmatch(r"[A-Za-z0-9._:/@+-]{1,128}", mid) else "-"))
 for p in sorted(pkg):
     print(f"pkg\t{p}")

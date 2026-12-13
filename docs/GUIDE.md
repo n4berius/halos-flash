@@ -1533,12 +1533,18 @@ The console's Settings screen shows them in the group "Loom programs".
   another repository (a GGUF). `flash pull` reads `model.json` and `model.json.lock`, and
   downloads each weights file from the repository and the exact commit that the lock gives.
   It checks each weights file against the sha256 in the lock, and each program file against
-  the hash from Hugging Face. It does not download other files (README, scripts). If a file
-  does not match, it deletes the file and stops. If the download stops, run the same command
-  again to continue it.
-- **What it refuses.** A `model.json` without a lock, a weights file that the lock gives no
-  hash for, a weights repository without an exact commit, a web address as the source of
-  weights, and a path that goes out of the folder. `--file` does not apply to a Loom program.
+  the hash from Hugging Face. It does not download other files (README, scripts). If a
+  weights file does not match, it deletes the file and stops. If the download stops, run the
+  same command again to continue it: it downloads the program files again, and only the
+  weights files that are not complete.
+- **What it refuses.** Weights from another repository without a `model.json.lock`, a weights
+  file that the lock gives no hash for, a weights repository without an exact commit, a web
+  address as the source of weights, a package without its own `tokenizer.json`, and a path
+  that goes out of the folder. `--file` does not apply to a Loom program.
+- **A Loom program is code.** Halogen compiles the program and runs it in its container, with
+  the GPU, the NPU and the API key. The hashes show that the files did not change after the
+  author published them. They do not show that the author is honest. Pull only programs from
+  authors that you trust.
 - **The check.** halOS records the sha256 of each file in `halos.sums`. `sudo halos flash
   verify <name>` checks the files again. Halogen's `verify` does not apply to Loom programs.
   `flash check` (the quality check) and `flash drafter` do not apply either: the program
@@ -1547,9 +1553,12 @@ The console's Settings screen shows them in the group "Loom programs".
   `model.json`. `HALOGEN_MODEL_ID` in `halogen.env` changes it.
 - **Settings.** `HALOGEN_LOOM_PRESET` (a preset that `model.json` names), `HALOGEN_LOOM_MODE`
   (`native` or `token`) and `HALOGEN_LOOM_SAMPLER` (`1`, the default, or `0`), from Halogen's
-  Loom page. halOS gives them to Halogen only when it serves a Loom program. Halogen
-  ignores `HALOGEN_KV_SLOTS` and `HALOGEN_CTX` for a Loom program, and it has no vision tower,
-  so images stay off with it.
+  Loom page. halOS gives them to Halogen only when it serves a Loom program.
+  `HALOGEN_KV_SLOTS` and `HALOGEN_CTX` also apply to a Loom program (its rows and its context
+  length). When they are not set, the program uses its preset. If you set `HALOGEN_KV_SLOTS`
+  for another model, remove it or check it when you change to a Loom program.
+  `HALOGEN_VISION_TOWER` does not apply: a program that has a vision part reads images
+  with it.
 - **Licences.** Each program has its own licence, and so do its weights. `flash list --all`
   shows the program's licence.
 - **Not tested on real hardware yet.** halOS has not served a real Loom program yet.
