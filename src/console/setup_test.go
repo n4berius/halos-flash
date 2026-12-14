@@ -260,7 +260,7 @@ func TestSetupFlow(t *testing.T) {
 	}
 	m.setup.begin.encrypted = true // the fake disk is plain; the boot menu password step needs one
 	out := ansi.Strip(m.render())
-	if !strings.Contains(out, "Setup 1 of 5: Admin account") || !strings.Contains(out, "No admin account exists yet") {
+	if !strings.Contains(out, "Setup 1 of 6: Admin account") || !strings.Contains(out, "No admin account exists yet") {
 		t.Fatalf("first screen:\n%s", out)
 	}
 	typ := func(s string) {
@@ -374,12 +374,29 @@ func TestSetupFlow(t *testing.T) {
 	m.key("ctrl+u")
 	typ("static 10.0.0.9/24 10.0.0.1")
 	run(m, m.key("enter"))
-	if m.setup.step != stepDone || !strings.Contains(log.String(), "network-static 10.0.0.9/24 10.0.0.1 -") {
+	if m.setup.step != stepModel || !strings.Contains(log.String(), "network-static 10.0.0.9/24 10.0.0.1 -") {
 		t.Fatalf("network: %d %q %q", m.setup.step, m.setup.err, log.String())
+	}
+	// The model step: a list; letters type nothing, Up and Down choose, Enter sends the choice.
+	out = ansi.Strip(m.render())
+	if !strings.Contains(out, "Setup 6 of 6: Model") || !strings.Contains(out, "Qwen4-35B-A3B") || !strings.Contains(out, "Chosen by memory") {
+		t.Fatalf("model step:\n%s", out)
+	}
+	m.key("x")
+	m.key("down")
+	m.key("down")
+	m.key("up")
+	m.key("down")
+	if m.setup.pick != 2 {
+		t.Fatalf("pick %d", m.setup.pick)
+	}
+	run(m, m.key("enter"))
+	if m.setup.step != stepDone || !strings.Contains(log.String(), "flash-later 35b-a3b") {
+		t.Fatalf("model: %d %q %q", m.setup.step, m.setup.err, log.String())
 	}
 	out = ansi.Strip(m.render())
 	for _, want := range []string{"Admin account: ann", "Boot menu password: set", "Host name: freyja",
-		"Time zone: kept (UTC)", "Network (IPv4): static 10.0.0.9/24 10.0.0.1", "halos setup)"} {
+		"Time zone: kept (UTC)", "Network (IPv4): static 10.0.0.9/24 10.0.0.1", "Model: Qwen4-35B-A3B", "halos remote enroll", "ssh ann@", "halos setup)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
 		}

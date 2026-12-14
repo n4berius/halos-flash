@@ -915,15 +915,19 @@ case "${1:-}" in
   use)
     # Under the name's lock, after halos asked: its checks are made again, since a pull, removal or
     # failed verify may have come in between (#119).
-    name="${2:-}"
+    # With "later" (first-boot setup, halos flash use --later), a listed checkpoint that isn't on
+    # disk may be chosen too: fetch-models downloads it at Halogen's next start, and render-config
+    # serves the official one until it has passed verify.
+    name="${2:-}"; later="${3:-}"
     if [ "$name" != official ] && [ "$name" != auto ]; then
-      valid_name "$name" || die "usage: halos flash use <name>|official|auto"
+      valid_name "$name" || die "usage: halos flash use <name>|official|auto [later]"
       name_lock "$name"
       d="$models/flash/$name"
-      if ! plain_dir "$d" || [ ! -f "$d/halos.info" ] || [ -L "$d/halos.info" ]; then
+      if [ "$later" = later ] && [ ! -e "$d" ] && [ ! -L "$d" ] && [ -n "$(catalog_line "$name")" ]; then
+        :
+      elif ! plain_dir "$d" || [ ! -f "$d/halos.info" ] || [ -L "$d/halos.info" ]; then
         die "No checkpoint called $name (any more). See: sudo halos flash list"
-      fi
-      if [ "$(info_get "$d/halos.info" verified)" != pass ]; then
+      elif [ "$(info_get "$d/halos.info" verified)" != pass ]; then
         die "$name has not passed Halogen's verify (any more), so it can't be used. Check it: sudo halos flash verify $name"
       fi
     fi

@@ -343,6 +343,21 @@ if [ "$(cat "$work/configs/flash-checkpoint")" != auto ] || ! grep -q 'systemd-r
   cat "$work/out" >&2; echo "flash use auto didn't save auto as halogen" >&2; exit 1
 fi
 "$ctl" flash use auto --yes > "$work/out" 2>&1; grep -q 'auto is already the active choice' "$work/out" || { cat "$work/out" >&2; echo "auto twice switched again" >&2; exit 1; }
+# --later (first-boot setup's model step): saves the choice for the next start, never restarts or
+# downloads now; a listed checkpoint may be chosen before its download, a name halOS doesn't list
+# may not.
+: > "$work/log"
+"$ctl" flash use 35b-a3b --later > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+if [ "$(cat "$work/configs/flash-checkpoint")" != qwen4-35b-a3b ] || ! grep -q 'systemd-run .*flash-checkpoint use qwen4-35b-a3b later' "$work/log" ||
+   grep -q 'restart\|pull' "$work/log" || ! grep -q "next start downloads it first" "$work/out"; then
+  cat "$work/out" "$work/log" >&2; echo "flash use --later didn't save a listed checkpoint for the next start without a restart" >&2; exit 1
+fi
+if "$ctl" flash use nothing --later > "$work/out" 2>&1; then echo "--later took a name halOS doesn't list" >&2; exit 1; fi
+if "$ctl" flash use broken2 extra --later > "$work/out" 2>&1; then echo "--later took two names" >&2; exit 1; fi
+: > "$work/log"
+"$ctl" flash use mine --later > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+if [ "$(cat "$work/configs/flash-checkpoint")" != mine ] || grep -q 'restart' "$work/log"; then cat "$work/out" >&2; echo "flash use --later restarted or didn't save" >&2; exit 1; fi
+"$ctl" flash use auto --later > /dev/null 2>&1 && [ "$(cat "$work/configs/flash-checkpoint")" = auto ] || { echo "flash use auto --later didn't save auto" >&2; exit 1; }
 printf 'MemTotal:       65536000 kB\n' > "$work/meminfo"
 "$ctl" status > "$work/out" 2>/dev/null; { grep -q "Qwen3.8-27B" "$work/out" && grep -q "isn't downloaded yet" "$work/out"; } || { cat "$work/out" >&2; echo "status hides that the 27B is missing on a small machine" >&2; exit 1; }
 mkdir -p "$fm/flash/qwen3.8-27b"; printf 'repo=peonist-ai/halogen-qwen3.8-27b-ht4\ncheckpoint=model.hgn\nmodel=qwen3.8-27b\nverified=pass\n' > "$fm/flash/qwen3.8-27b/halos.info"

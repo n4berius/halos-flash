@@ -257,6 +257,20 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
     fi
   fi
 fi
+# A listed checkpoint chosen before it was downloaded (first-boot setup's model step, or halos
+# flash use --later) is downloaded now, before the official files. A failed pull doesn't stop the
+# start: render-config serves the official checkpoint until it is there, and the next start tries
+# again (a pull cut short is taken up where it stopped). Only a name halOS lists: the choice file
+# is halogen's own.
+catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
+case "$choice" in official|auto|[!A-Za-z0-9]*) ;; *)
+  if [ "$small" = 0 ] && [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ] &&
+     awk -F'\t' -v n="$choice" '!/^#/ && NF == 10 && $1 == n { found = 1 } END { exit !found }' "$catalog" 2>/dev/null; then
+    echo "halogen-fetch: $choice was chosen and isn't downloaded yet; downloading it first (follow it with: sudo halos fetch-logs)"
+    "$flash_tool" pull "$choice" ||
+      echo "halogen-fetch: $choice didn't download (above), so Halogen serves the official checkpoint this time; the next start tries again" >&2
+  fi ;;
+esac
 case "$choice" in official|[!A-Za-z0-9]*) ;; *)
   info="$models/flash/$choice/halos.info"
   checked_with="$(sed -n 's/^verified_with=//p' "$info" 2>/dev/null | tail -n 1 | tr -cd 'A-Za-z0-9._-')"
