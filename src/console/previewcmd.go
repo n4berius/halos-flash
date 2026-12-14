@@ -34,8 +34,12 @@ type previewEntry struct {
 
 // previewCatalog reads the list of preview weights; lines that aren't nine plain fields are skipped.
 func (r *osRun) previewCatalog() []previewEntry {
+	return parsePreviewCatalog(readUsr(r.feat.previewCatalog))
+}
+
+func parsePreviewCatalog(text string) []previewEntry {
 	var out []previewEntry
-	for _, l := range strings.Split(readUsr(r.feat.previewCatalog), "\n") {
+	for _, l := range strings.Split(text, "\n") {
 		if strings.HasPrefix(l, "#") {
 			continue
 		}

@@ -137,6 +137,9 @@ func (m *model) openEditor(idx int) {
 	case rowPulls:
 		m.openHS(hsPulls)
 		return
+	case rowPreview:
+		m.openHS(hsPreview)
+		return
 	}
 	if !editable(s) {
 		m.notice = s.Name + " can't be changed here: " + s.Command

@@ -175,7 +175,7 @@ _halos() {
       if [ "$cword" -eq 2 ]; then _halos_offer "pull convert-stop list use drafter verify check remove"
       elif [ "$cword" -eq 3 ]; then
         case "${words[2]}" in
-          use) _halos_names flash; _halos_add official; _halos_add auto
+          use) _halos_names flash; _halos_add halogen-qwen3.8-flash-next; _halos_add official; _halos_add auto
                _halos_add flash-next; _halos_add 27b; _halos_add 35b-a3b; _halos_listed ;;
           pull) _halos_offer "27b 35b-a3b"; _halos_listed ;;
           drafter) _halos_names flash; _halos_add official; _halos_add official-r2; _halos_add off ;;

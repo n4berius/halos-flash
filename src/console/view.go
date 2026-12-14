@@ -115,6 +115,7 @@ func (m *model) footer() string {
 		k := map[int]string{
 			hsFlash:    " ↑↓ select  Enter choose or download  x stop download  ? help  Esc back",
 			hsPulls:    " ↑↓ select  x stop  r reread  ? help  Enter/Esc back",
+			hsPreview:  " ↑↓ select  Enter download or switch  x stop download  ? help  Esc back",
 			hsDrafter:  " ↑↓ select  Enter/←→ change  ? help  Esc back",
 			hsNPU:      " ↑↓ select  Space tick  d default list  Enter done  ? help  Esc back",
 			hsProfiles: " ↑↓ select  Enter load/save as  D delete  ? help  Esc back",
@@ -313,7 +314,7 @@ func (m *model) engineBody(w int) string {
 		line += sWarn.Render("  downloading/checking")
 	}
 	b = append(b, line)
-	served := clean(h.Flash.Served)
+	served := clean(shownFlash(h.Flash.Served))
 	if served != "" {
 		s := served
 		if h.Flash.ByMemory {
@@ -322,7 +323,7 @@ func (m *model) engineBody(w int) string {
 		b = append(b, row("Checkpoint", lw, s))
 	}
 	if h.Flash.FallbackReason != nil {
-		b = append(b, sWarn.Render("  you chose "+clean(h.Flash.Chosen)+": "+clean(*h.Flash.FallbackReason)))
+		b = append(b, sWarn.Render("  you chose "+clean(shownFlash(h.Flash.Chosen))+": "+clean(*h.Flash.FallbackReason)))
 	}
 	id := h.ModelID
 	if m.snap.Info != nil && m.snap.Info.Model != "" {

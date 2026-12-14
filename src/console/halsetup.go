@@ -268,7 +268,9 @@ func (h *hsState) flashRows() []struct {
 			seen[x[catName]] = true
 			r := flashRow{name: x[catName], fam: fam[0], by: x[catBy], gib: x[catGiB], access: x[catAccess],
 				licence: x[catLicence], about: x[catAbout], repo: x[catRepo]}
-			if r.repo == "-" || r.repo == "27b" || r.repo == "35b-a3b" {
+			if r.name == "official" {
+				r.repo = officialRepo
+			} else if r.repo == "-" || r.repo == "27b" || r.repo == "35b-a3b" {
 				r.repo = "" // Peonist's pinned repositories: the about line says what it is
 			}
 			own, isOwn := h.own(r.name)
@@ -510,7 +512,7 @@ func (m *model) loadProfile(name string) []string {
 		if r, ok := m.hs.findFlash(f[1]); ok && r.ok {
 			m.chooseFlash(f[1])
 		} else {
-			notes = append(notes, fmt.Sprintf("the Flash checkpoint %s can't be chosen now; it stays %s", f[1], m.hs.chosen()))
+			notes = append(notes, fmt.Sprintf("the Flash checkpoint %s can't be chosen now; it stays %s", f[1], shownFlash(m.hs.chosen())))
 		}
 	}
 	return notes
@@ -593,7 +595,7 @@ func (m *model) needsRestart() bool {
 func (m *model) changeLines() []string {
 	var out []string
 	if m.hs.flash != "" {
-		out = append(out, fmt.Sprintf("Flash checkpoint: %s → %s", m.hs.st.Saved, m.hs.flash))
+		out = append(out, fmt.Sprintf("Flash checkpoint: %s → %s", shownFlash(m.hs.st.Saved), shownFlash(m.hs.flash)))
 	}
 	for _, n := range m.pendingDrafters() {
 		out = append(out, fmt.Sprintf("Draft head of %s: %s → %s", n, m.hs.savedDrafter(n), m.hs.drafterOf(n)))

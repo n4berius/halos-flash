@@ -301,7 +301,7 @@ printf 'repo=someone/Mine-HGN\ncommit=0123456789abcdef\ncheckpoint=model.hgn\nve
 printf 'repo=someone/Broken\033]0;owned\007\ncheckpoint=model.hgn\nverified=fail\n' > "$fm/flash/broken/halos.info"
 export HALOGEN_MODELS_DIR="$fm"
 "$ctl" flash list > "$work/out"
-if ! grep -qE '^  official +\S+ +yes +Peonist ' "$work/out" || ! grep -qE '^  mine +\S+ +no +someone +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
+if ! grep -qE '^  halogen-qwen3.8-flash-next +\S+ +yes +Peonist ' "$work/out" || ! grep -qE '^  mine +\S+ +no +someone +yes, with 0.19.1 +someone/Mine-HGN at 0123456789ab$' "$work/out" ||
    ! grep -qE '^  broken .* FAILED ' "$work/out" || ! grep -qE '^  partial .* incomplete pull' "$work/out" || ! grep -q '^ACTIVE' "$work/out"; then cat "$work/out" >&2; echo "flash list is wrong" >&2; exit 1; fi
 # The official files' own folder is the official row, never one of yours.
 if grep -qE '^  qwen3.8-flash-next ' "$work/out"; then cat "$work/out" >&2; echo "flash list showed the official folder as a checkpoint of yours" >&2; exit 1; fi
@@ -320,17 +320,21 @@ fi
 "$ctl" flash list > "$work/out"; grep -qE '^  mine +\S+ +yes ' "$work/out" || { echo "list doesn't show the active one" >&2; exit 1; }
 "$ctl" status > "$work/out" 2>/dev/null; grep -q 'flash use official' "$work/out" || { echo "status doesn't say how to go back" >&2; exit 1; }
 FAKE_FALLBACK=1 "$ctl" flash list > "$work/out"
-if ! grep -qE '^  official +\S+ +yes ' "$work/out" || ! grep -q 'You chose mine, but Halogen serves the official checkpoint: mine has not passed' "$work/out"; then
+if ! grep -qE '^  halogen-qwen3.8-flash-next +\S+ +yes ' "$work/out" || ! grep -q 'You chose mine, but Halogen serves the official checkpoint: mine has not passed' "$work/out"; then
   cat "$work/out" >&2; echo "list hides that Halogen fell back to official" >&2; exit 1
 fi
 FAKE_FALLBACK=1 "$ctl" status > "$work/out" 2>/dev/null
 grep -q 'you chose mine, but Halogen serves the official one' "$work/out" || { echo "status hides the fallback" >&2; exit 1; }
 if "$ctl" flash remove mine --yes > "$work/out" 2>&1; then echo "the active checkpoint was removed" >&2; exit 1; fi
 if "$ctl" flash remove official --yes > "$work/out" 2>&1; then echo "official was removable" >&2; exit 1; fi
+if "$ctl" flash remove halogen-qwen3.8-flash-next --yes > "$work/out" 2>&1; then echo "official was removable by its shown name" >&2; exit 1; fi
 "$ctl" flash remove broken --yes > /dev/null
 if [ -e "$fm/flash/broken" ] || ! grep -q "systemd-run .*flash-checkpoint remove broken" "$work/log"; then
   echo "remove didn't delete as halogen" >&2; exit 1
 fi
+echo mine > "$work/configs/flash-checkpoint"
+"$ctl" flash use halogen-qwen3.8-flash-next --yes > /dev/null
+[ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use by the shown name didn't save official" >&2; exit 1; }
 "$ctl" flash use official --yes > /dev/null
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || exit 1
 # auto: by memory (render-config decides; halos says what it picks).
@@ -354,7 +358,7 @@ if "$ctl" flash remove qwen3.8-27b --yes > "$work/out" 2>&1; then echo "the 27B 
 rm -f "$work/configs/flash-checkpoint"
 "$ctl" flash use official --yes > /dev/null
 [ "$(cat "$work/configs/flash-checkpoint")" = official ] || { echo "flash use official didn't save over memory's choice" >&2; exit 1; }
-"$ctl" flash list > "$work/out"; grep -qE '^  official +- .* not downloaded ' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say the Flash model isn't downloaded" >&2; exit 1; }
+"$ctl" flash list > "$work/out"; grep -qE '^  halogen-qwen3.8-flash-next +- .* not downloaded ' "$work/out" || { cat "$work/out" >&2; echo "flash list doesn't say the Flash model isn't downloaded" >&2; exit 1; }
 rm -rf "$fm/flash/qwen3.8-27b"; printf 'MemTotal:       131072000 kB\n' > "$work/meminfo"
 ok "flash use auto chooses by memory, and flash use official saves a choice over it"
 "$ctl" flash pull someone/Mine-HGN --as mine > "$work/out" 2>/dev/null; grep -q 'sudo halos flash use mine' "$work/out" || { echo "pull doesn't say how to use it" >&2; exit 1; }

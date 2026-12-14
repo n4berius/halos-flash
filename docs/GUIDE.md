@@ -1227,7 +1227,7 @@ The settings screen shows the same list, and Enter on a line downloads it (see
   [precision.md](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/precision.md)),
   `qwen4-35b-a3b` and `qwen3.8-27b`.
 - **Third parties.** Most of them are Qwen3.8-Flash-Next fine-tunes and conversions. For
-  Qwen4-35B-A3B there are six:
+  Qwen4-35B-A3B there are seven:
   - Quat3rnion's `Qwen4-35B-A3B-abliterated-Halogen` and
     `qwen4-35b-a3b-ht4-abliterated-mtp1207`. The second is the same model with Qwen's newer
     built-in draft layer: the author measured replies about 11% faster. Both have their own
@@ -1235,6 +1235,10 @@ The settings screen shows the same list, and Enter on a line downloads it (see
     not the author's smaller IQ4_NL table. Their `tokenizer/` has no `generation_config.json`, so
     halOS copies Peonist's into it. The author's own draft head is retired, and halOS does not
     download it.
+  - Quat3rnion's `Swift-Qwen4-35B-A3B-abliterated` (ukisai's Swift with its refusals removed). Its
+    Halogen files are in the `halogen/` folder of the repository, beside the full-precision
+    weights. halOS downloads only that folder and `tokenizer-compat/`. It puts the author's IQ4_NL
+    lookup table under the name that Halogen looks for, and `tokenizer-compat/` in `tokenizer/`.
   - johnlockejrr's `ThinkingCap-Qwen4-35B-A3B-ht4-HGN` (bottlecapai's ThinkingCap, which thinks in
     fewer words), `ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN` (the same with its refusals
     removed), `AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN` (AtomicChat's uncensored model) and
@@ -1246,8 +1250,9 @@ The settings screen shows the same list, and Enter on a line downloads it (see
 - **Loom programs.** Since 0.23.0, Halogen can also run a compiled Loom text program (a folder
   with a `model.json`, see Halogen's
   [Loom page](https://github.com/peonist-ai/halogen-flash-server/blob/main/docs/loom.md)).
-  halOS lists four of johnlockejrr's Loom programs: two Inkling-2-Mini programs, a
-  Qwen3.8-27B program and a Qwen3.8-Flash-Next program. See [Loom programs](#loom-programs).
+  halOS lists five of johnlockejrr's Loom programs: two Inkling-2-Mini programs, a
+  Qwen3.8-27B program, a Qwen3.8-Flash-Next program and a Qwen4-35B-A3B program
+  (`Qwen4-35B-A3B-loom`, Qwen's model without changes, MIT licence). See [Loom programs](#loom-programs).
 - **Gated.** Most of johnlockejrr's checkpoints are gated (the list shows which): the author lets
   each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
@@ -1305,7 +1310,10 @@ Things to know for every checkpoint of your own:
   serves the official checkpoint. `sudo halos status` tells you this.
 - **Where things live.** Checkpoints are in `/srv/models/flash/<name>/`, and the official files
   are in `/srv/models/flash/qwen3.8-flash-next/`. The name `qwen3.8-flash-next` is for the
-  official files only: `flash pull --as` refuses it. The choice is in
+  official files only: `flash pull --as` refuses it. Lists show the official checkpoint as
+  `halogen-qwen3.8-flash-next`, the name of its Hugging Face repository. `flash use` takes this
+  name or `official`, and `flash pull --as` refuses it too. If you have an own checkpoint with
+  this name, the next start of Halogen renames it to `halogen-qwen3.8-flash-next-own`. The choice is in
   `/srv/configs/flash-checkpoint`, which only `halos flash use` writes. You can't set
   `HALOGEN_CHECKPOINT` in `halogen.env`.
 - **Disk activity.** Downloads and checks read from the disk while Halogen continues to serve.
@@ -1661,6 +1669,11 @@ To use a preview:
 `sudo halos preview` shows the list, what is on the disk and what Halogen serves.
 `sudo halos preview remove <name>` deletes the weights of a preview that Halogen does not serve.
 `sudo halos do preview-use <name>` and `sudo halos do preview-off` send the same changes through `halosd`, as the console does.
+
+In the console, open **Settings** and select the **Preview model** row. The list shows each
+preview, its status and its size. Push Enter on a preview that is not on the disk to download it
+(the **Downloads** row shows the progress). Push Enter on a downloaded preview to make Halogen serve
+it. Push Enter on **off** to go back to the regular models. The console asks before each change.
 
 While a preview serves:
 
