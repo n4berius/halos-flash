@@ -572,7 +572,7 @@ printf 'qwen4-35b-a3b\t35b-a3b\tPeonist\tq/r\t%040d\tm.hgn\tapache\topen\t17.1\t
 export HALOGEN_FLASH_CATALOG="$work/catalog"
 rm -f "$work/flash.log"; echo qwen4-35b-a3b > "$work/flash-choice"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-grep -qx 'flash-tool pull qwen4-35b-a3b' "$work/flash.log" || { cat "$work/out" >&2; echo "a listed checkpoint chosen at setup wasn't pulled" >&2; exit 1; }
+grep -qx 'flash-tool pull qwen4-35b-a3b --chosen' "$work/flash.log" || { cat "$work/out" >&2; echo "a listed checkpoint chosen at setup wasn't pulled" >&2; exit 1; }
 mkdir -p "$work/models/flash/qwen4-35b-a3b"; printf 'repo=q/r\nverified=pass\nverified_with=9.9.9\n' > "$work/models/flash/qwen4-35b-a3b/halos.info"
 rm -f "$work/flash.log"; "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 [ ! -e "$work/flash.log" ] || { cat "$work/flash.log" >&2; echo "a chosen checkpoint already there was pulled again" >&2; exit 1; }
@@ -585,6 +585,14 @@ printf '#!/bin/bash\necho "flash-tool $*" >> "$FAKE/flash.log"\n' > "$work/flash
 rm -rf "$work/flash.log" "$work/models/flash/qwen4-35b-a3b"; echo unlisted > "$work/flash-choice"
 "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 ! grep -qs 'pull' "$work/flash.log" || { echo "a name halOS doesn't list was pulled" >&2; exit 1; }
+# A Flash-Next fine-tune takes the official tokenizer: it waits for the official files.
+printf 'ftune\tflash-next\tsomeone\ts/f\t%040d\tm.hgn\tapache\topen\t62.1\tabout\n' 0 >> "$work/catalog"
+echo ftune > "$work/flash-choice"; mv "$work/models/flash/qwen3.8-flash-next/tokenizer" "$work/tok-aside"
+"$work/fetch" > "$work/out" 2>&1
+mv "$work/tok-aside" "$work/models/flash/qwen3.8-flash-next/tokenizer"
+if grep -qs 'pull ftune' "$work/flash.log" || ! grep -q 'ftune was chosen; it needs the official files first' "$work/out"; then cat "$work/out" >&2; echo "a Flash-Next fine-tune was pulled before the official tokenizer" >&2; exit 1; fi
+rm -f "$work/flash.log"; "$work/fetch" > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+grep -qx 'flash-tool pull ftune --chosen' "$work/flash.log" || { cat "$work/out" >&2; echo "a Flash-Next fine-tune wasn't pulled with the official files there" >&2; exit 1; }
 unset HALOGEN_FLASH_CATALOG; rm -f "$work/flash.log"; echo mine > "$work/flash-choice"
 ok "a listed checkpoint chosen before its download is pulled at the next start, once"
 

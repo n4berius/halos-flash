@@ -349,7 +349,7 @@ fi
 : > "$work/log"
 "$ctl" flash use 35b-a3b --later > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 if [ "$(cat "$work/configs/flash-checkpoint")" != qwen4-35b-a3b ] || ! grep -q 'systemd-run .*flash-checkpoint use qwen4-35b-a3b later' "$work/log" ||
-   grep -q 'restart\|pull' "$work/log" || ! grep -q "next start downloads it first" "$work/out"; then
+   grep -q 'restart\|pull' "$work/log" || ! grep -q "downloads it first" "$work/out"; then
   cat "$work/out" "$work/log" >&2; echo "flash use --later didn't save a listed checkpoint for the next start without a restart" >&2; exit 1
 fi
 if "$ctl" flash use nothing --later > "$work/out" 2>&1; then echo "--later took a name halOS doesn't list" >&2; exit 1; fi

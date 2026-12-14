@@ -258,17 +258,22 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
   fi
 fi
 # A listed checkpoint chosen before it was downloaded (first-boot setup's model step, or halos
-# flash use --later) is downloaded now, before the official files. A failed pull doesn't stop the
-# start: render-config serves the official checkpoint until it is there, and the next start tries
-# again (a pull cut short is taken up where it stopped). Only a name halOS lists: the choice file
-# is halogen's own.
+# flash use --later) is downloaded now, before the official files and before Halogen starts. A
+# failed pull doesn't stop the start: render-config serves the official checkpoint until it is
+# there, and the next start tries again (a pull cut short is taken up where it stopped). Only a
+# name halOS lists: the choice file is halogen's own. A Flash-Next fine-tune takes the official
+# tokenizer, so it waits until the official files are there (the next start).
 catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
 case "$choice" in official|auto|[!A-Za-z0-9]*) ;; *)
-  if [ "$small" = 0 ] && [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ] &&
-     awk -F'\t' -v n="$choice" '!/^#/ && NF == 10 && $1 == n { found = 1 } END { exit !found }' "$catalog" 2>/dev/null; then
-    echo "halogen-fetch: $choice was chosen and isn't downloaded yet; downloading it first (follow it with: sudo halos fetch-logs)"
-    "$flash_tool" pull "$choice" ||
-      echo "halogen-fetch: $choice didn't download (above), so Halogen serves the official checkpoint this time; the next start tries again" >&2
+  family="$(awk -F'\t' -v n="$choice" '!/^#/ && NF == 10 && $1 == n { print $2; exit }' "$catalog" 2>/dev/null)"
+  if [ "$small" = 0 ] && [ -n "$family" ] && [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
+    if [ "$family" = flash-next ] && [ ! -f "$official_dir/tokenizer/tokenizer.json" ]; then
+      echo "halogen-fetch: $choice was chosen; it needs the official files first, so Halogen's next start downloads it (sudo halos restart once this download is done)"
+    else
+      echo "halogen-fetch: $choice was chosen and isn't downloaded yet; downloading it first, so Halogen starts later than usual (follow it with: sudo halos fetch-logs)"
+      "$flash_tool" pull "$choice" --chosen ||
+        echo "halogen-fetch: $choice didn't download (above), so Halogen serves the official checkpoint this time; the next start tries again" >&2
+    fi
   fi ;;
 esac
 case "$choice" in official|[!A-Za-z0-9]*) ;; *)

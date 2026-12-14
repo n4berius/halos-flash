@@ -48,7 +48,7 @@ const (
 // halOS lists are in the console's Settings once setup is done.
 var setupModelChoices = []struct{ arg, title, about string }{
 	{"auto", "Chosen by memory (recommended)", "Flash-Next with 100 GiB or more of memory, else Qwen3.8-27B."},
-	{"flash-next", "Qwen3.8 Flash-Next", "Peonist's Flash model: the best answers; about 118 GB to download."},
+	{"flash-next", "Qwen3.8 Flash-Next", "Peonist's Flash model: the best answers; needs 100 GiB of memory."},
 	{"35b-a3b", "Qwen4-35B-A3B", "Peonist's Qwen4 model: about 17 GiB, fast, 8 requests at once."},
 	{"27b", "Qwen3.8-27B", "Peonist's 27B model: about 13 GiB, for less memory."},
 }
@@ -266,7 +266,7 @@ func (m *model) setupModelKey(k string) tea.Cmd {
 	n := len(setupModelChoices)
 	switch k {
 	case "esc":
-		s.done = append(s.done, setupTitle(s.step)+": skipped (chosen by memory)")
+		s.done = append(s.done, setupTitle(s.step)+": skipped")
 		m.setupStep(s.step + 1)
 	case "down", "tab", "j":
 		s.pick = (s.pick + 1) % n
@@ -275,12 +275,8 @@ func (m *model) setupModelKey(k string) tea.Cmd {
 		s.pick = (s.pick + n - 1) % n
 		s.err = ""
 	case "enter":
+		// Sent also for auto: after a power cut, an earlier choice may be saved.
 		c := setupModelChoices[s.pick]
-		if c.arg == "auto" { // what a new install does anyway: nothing to send
-			s.done = append(s.done, setupTitle(s.step)+": "+c.title)
-			m.setupStep(s.step + 1)
-			return nil
-		}
 		s.err, s.sent = "", c.title
 		cmd := m.apply("setup", Request{Action: "flash-later", Args: []string{c.arg}})
 		s.busy = cmd != nil
@@ -446,6 +442,12 @@ func (m *model) setupApplied(msg applyMsg) bool {
 			d += " (Secure Boot is off: the TPM's key isn't bound to it yet)"
 		} else if strings.Contains(msg.r.Output, "couldn't be bound") {
 			d += " (the TPM's key couldn't be bound to Secure Boot: sudo halogen-enroll-tpm)"
+		}
+		s.done = append(s.done, d)
+	case stepModel:
+		d := setupTitle(s.step) + ": " + cut(s.sent, 60)
+		if strings.Contains(msg.r.Output, "next restart") {
+			d += " (the download has begun: from the next restart, sudo halos restart)"
 		}
 		s.done = append(s.done, d)
 	default:

@@ -477,3 +477,33 @@ func need(ctx context.Context, c Config) bool {
 	n, _ := setupStage(ctx, c)
 	return n
 }
+
+// The model step sends auto too (a choice saved before a power cut must not stay), and a choice
+// made after the first download began says it counts from the next restart.
+func TestSetupModelStep(t *testing.T) {
+	m := newModel(context.Background(), fakeConfig(t))
+	m.kiosk = true
+	m.setupBegin(setupMsg{need: true, host: "halos", zone: "UTC"})
+	m.signedIn, m.signedAt, m.lastKey = "ann", m.now(), m.now()
+	m.setupStep(stepModel)
+	cmd := m.key("enter")
+	if cmd == nil || !m.setup.busy {
+		t.Fatal("Enter on auto sent nothing")
+	}
+	m.setupApplied(applyMsg{name: "setup", req: Request{Action: "flash-later", Args: []string{"auto"}}, r: Response{OK: true}})
+	if m.setup.step != stepDone || !strings.Contains(strings.Join(m.setup.done, "\n"), "Model: Chosen by memory") {
+		t.Fatalf("auto: %d %q", m.setup.step, m.setup.done)
+	}
+	m.setupStep(stepModel)
+	m.key("down")
+	m.key("down")
+	m.key("enter")
+	m.setupApplied(applyMsg{name: "setup", req: Request{Action: "flash-later", Args: []string{"35b-a3b"}},
+		r: Response{OK: true, Output: "Chose qwen4-35b-a3b. Halogen's next restart (sudo halos restart) downloads it first"}})
+	if d := strings.Join(m.setup.done, "\n"); !strings.Contains(d, "Model: Qwen4-35B-A3B (the download has begun") {
+		t.Fatalf("begun: %q", d)
+	}
+	if m.setupStep(stepModel); m.key("esc") != nil || m.setup.step != stepDone || !strings.HasSuffix(m.setup.done[len(m.setup.done)-1], "Model: skipped") {
+		t.Fatalf("esc: %q", m.setup.done)
+	}
+}

@@ -689,6 +689,15 @@ The download stays in $src; delete it with: sudo halos flash convert-stop $name"
 # staging folder of its own, into the path the card names. Every file is hashed (package files
 # against Hugging Face's hashes, weights against the lock's) and the hashes are kept in halos.sums,
 # which verify checks again. No Halogen verify applies: Halogen compiles the program when it starts.
+# Never pull over the checkpoint Halogen serves or is set to serve. --chosen (fetch-models only,
+# before Halogen starts) pulls the one chosen ahead of its download (halos flash use --later):
+# render-config serves the official checkpoint until it has passed verify, so only what is
+# served counts then.
+serving_check() {
+  if { [ "$chosen" = 0 ] && [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')" = "$name" ]; } || [ "$(served_name)" = "$name" ]; then
+    die "$name is the checkpoint Halogen serves. Switch first (sudo halos flash use official), then pull it again."
+  fi
+}
 loom_plan="${HALOGEN_LOOM_PLAN:-/usr/libexec/halogen/loom-plan}"
 loom_stage=.loom-origins
 loom_pull() {
@@ -697,9 +706,7 @@ loom_pull() {
   local -A o_repo=() o_rev=() p_origin=() p_file=() p_size=() p_sha=() want=() uses=() taken=() keep=([halos.info]=1)
   [ "$keep_gguf" = 0 ] || die "--keep-gguf is for a GGUF repository; $repo holds a Loom program."
   [ -z "$want_file" ] || [ "$want_file" = model.json ] || die "--file doesn't apply to a Loom program: halOS takes the package as its model.json names it."
-  if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')" = "$name" ] || [ "$(served_name)" = "$name" ]; then
-    die "$name is the checkpoint Halogen serves. Switch first (sudo halos flash use official), then pull it again."
-  fi
+  serving_check
   if [ -f "$info" ] && [ "$(info_get "$info" format)" != loom ]; then
     die "$name holds a Halogen checkpoint of $repo, not a Loom program. Pick another name with --as, or remove it first: sudo halos flash remove $name"
   fi
@@ -923,8 +930,9 @@ case "${1:-}" in
       valid_name "$name" || die "usage: halos flash use <name>|official|auto [later]"
       name_lock "$name"
       d="$models/flash/$name"
-      if [ "$later" = later ] && [ ! -e "$d" ] && [ ! -L "$d" ] && [ -n "$(catalog_line "$name")" ]; then
-        :
+      if [ "$later" = later ] && [ -n "$(catalog_line "$name")" ] &&
+         { { [ ! -e "$d" ] && [ ! -L "$d" ]; } || { plain_dir "$d" && [ ! -L "$d/halos.info" ] && [ "$(info_get "$d/halos.info" verified 2>/dev/null)" != pass ]; }; }; then
+        : # not there, or a pull cut short or failed: the next start pulls it (again)
       elif ! plain_dir "$d" || [ ! -f "$d/halos.info" ] || [ -L "$d/halos.info" ]; then
         die "No checkpoint called $name (any more). See: sudo halos flash list"
       elif [ "$(info_get "$d/halos.info" verified)" != pass ]; then
@@ -1008,10 +1016,11 @@ case "${1:-}" in
   *) die "usage: flash-checkpoint pull <hf-repo> [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | verify <name> | check-prepare <name> | check <name>" ;;
 esac
 
-repo=""; revision=main; revision_given=0; name=""; want_file=""; keep_gguf=0
+repo=""; revision=main; revision_given=0; name=""; want_file=""; keep_gguf=0; chosen=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep-gguf) keep_gguf=1; shift ;;
+    --chosen) chosen=1; shift ;;
     --revision|--as|--file)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in --revision) revision="$2"; revision_given=1 ;; --as) name="$2" ;; --file) want_file="$2" ;; esac
@@ -1243,9 +1252,7 @@ if [ "$need" -gt "$(( ${free:-0} - 1073741824 ))" ]; then
   die "$repo needs $(gib "$need") more and $models has $(gib "${free:-0}") free."
 fi
 
-if [ "$(head -n 1 "$flash_choice" 2>/dev/null | tr -d '[:space:]')" = "$name" ] || [ "$(served_name)" = "$name" ]; then
-  die "$name is the checkpoint Halogen serves. Switch first (sudo halos flash use official), then pull it again."
-fi
+serving_check
 mk_plain "$dir" || die "$dir isn't a plain folder under $models (a link stands in its path). Remove the link, then pull again."
 # A table hard-linked to the official one goes before the download container gets this folder:
 # through it, the container could write the official file.
