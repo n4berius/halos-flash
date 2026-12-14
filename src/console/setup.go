@@ -47,8 +47,8 @@ const (
 // setupModelChoices: the model step's list, Peonist's checkpoint of each family. The others
 // halOS lists are in the console's Settings once setup is done.
 var setupModelChoices = []struct{ arg, title, about string }{
-	{"auto", "Chosen by memory (recommended)", "Qwen3.8 Flash-Next when the OS sees 100 GiB or more, else Qwen3.8-27B."},
-	{"flash-next", "Qwen3.8 Flash-Next", "Peonist's Flash model: the strongest answers, the largest download (about 118 GB)."},
+	{"auto", "Chosen by memory (recommended)", "Flash-Next with 100 GiB or more of memory, else Qwen3.8-27B."},
+	{"flash-next", "Qwen3.8 Flash-Next", "Peonist's Flash model: the best answers; about 118 GB to download."},
 	{"35b-a3b", "Qwen4-35B-A3B", "Peonist's Qwen4 model: about 17 GiB, fast, 8 requests at once."},
 	{"27b", "Qwen3.8-27B", "Peonist's 27B model: about 13 GiB, for less memory."},
 }
@@ -538,13 +538,9 @@ func (m *model) viewSetup(h int) string {
 		}
 		b = append(b, "")
 		add("Enter ends setup and the model download starts; Overview says when it runs.")
-		b = append(b, "")
 		// Owner's choice (December 2026): the laptop client first, SSH while it is still on.
 		host, admin := or(m.endpoint, or(m.host, "<this machine>")), or(m.signedIn, "<admin>")
-		add("From your own computer:")
-		add("  The halos client: Settings (5) on this display, Remote access, Invite a device gives a code; then on your computer run halos remote enroll " + host + " and type it.")
-		add("  SSH, while it is on: ssh " + admin + "@" + host)
-		b = append(b, "")
+		add("From your own computer: halos remote enroll " + host + " with a code from Settings (5), Remote access, Invite a device; or ssh " + admin + "@" + host + " while SSH is on.")
 		add("Later, as an admin: the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
 		if s.err != "" {
 			b = append(b, "")
