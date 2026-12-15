@@ -260,7 +260,7 @@ func TestSetupFlow(t *testing.T) {
 	}
 	m.setup.begin.encrypted = true // the fake disk is plain; the boot menu password step needs one
 	out := ansi.Strip(m.render())
-	if !strings.Contains(out, "Setup 1 of 5: Admin account") || !strings.Contains(out, "No admin account exists yet") {
+	if !strings.Contains(out, "Setup 1 of 6: Admin account") || !strings.Contains(out, "No admin account exists yet") {
 		t.Fatalf("first screen:\n%s", out)
 	}
 	typ := func(s string) {
@@ -374,12 +374,29 @@ func TestSetupFlow(t *testing.T) {
 	m.key("ctrl+u")
 	typ("static 10.0.0.9/24 10.0.0.1")
 	run(m, m.key("enter"))
-	if m.setup.step != stepDone || !strings.Contains(log.String(), "network-static 10.0.0.9/24 10.0.0.1 -") {
+	if m.setup.step != stepModel || !strings.Contains(log.String(), "network-static 10.0.0.9/24 10.0.0.1 -") {
 		t.Fatalf("network: %d %q %q", m.setup.step, m.setup.err, log.String())
+	}
+	// The model step: a list; letters type nothing, Up and Down choose, Enter sends the choice.
+	out = ansi.Strip(m.render())
+	if !strings.Contains(out, "Setup 6 of 6: Model") || !strings.Contains(out, "Qwen4-35B-A3B") || !strings.Contains(out, "Chosen by memory") {
+		t.Fatalf("model step:\n%s", out)
+	}
+	m.key("x")
+	m.key("down")
+	m.key("down")
+	m.key("up")
+	m.key("down")
+	if m.setup.pick != 2 {
+		t.Fatalf("pick %d", m.setup.pick)
+	}
+	run(m, m.key("enter"))
+	if m.setup.step != stepDone || !strings.Contains(log.String(), "flash-later 35b-a3b") {
+		t.Fatalf("model: %d %q %q", m.setup.step, m.setup.err, log.String())
 	}
 	out = ansi.Strip(m.render())
 	for _, want := range []string{"Admin account: ann", "Boot menu password: set", "Host name: freyja",
-		"Time zone: kept (UTC)", "Network (IPv4): static 10.0.0.9/24 10.0.0.1", "halos setup)"} {
+		"Time zone: kept (UTC)", "Network (IPv4): static 10.0.0.9/24 10.0.0.1", "Model: Qwen4-35B-A3B", "halos remote enroll", "ssh ann@", "halos setup)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
 		}
@@ -459,4 +476,34 @@ func TestIgnoredValueHidesSecrets(t *testing.T) {
 func need(ctx context.Context, c Config) bool {
 	n, _ := setupStage(ctx, c)
 	return n
+}
+
+// The model step sends auto too (a choice saved before a power cut must not stay), and a choice
+// made after the first download began says it counts from the next restart.
+func TestSetupModelStep(t *testing.T) {
+	m := newModel(context.Background(), fakeConfig(t))
+	m.kiosk = true
+	m.setupBegin(setupMsg{need: true, host: "halos", zone: "UTC"})
+	m.signedIn, m.signedAt, m.lastKey = "ann", m.now(), m.now()
+	m.setupStep(stepModel)
+	cmd := m.key("enter")
+	if cmd == nil || !m.setup.busy {
+		t.Fatal("Enter on auto sent nothing")
+	}
+	m.setupApplied(applyMsg{name: "setup", req: Request{Action: "flash-later", Args: []string{"auto"}}, r: Response{OK: true}})
+	if m.setup.step != stepDone || !strings.Contains(strings.Join(m.setup.done, "\n"), "Model: Chosen by memory") {
+		t.Fatalf("auto: %d %q", m.setup.step, m.setup.done)
+	}
+	m.setupStep(stepModel)
+	m.key("down")
+	m.key("down")
+	m.key("enter")
+	m.setupApplied(applyMsg{name: "setup", req: Request{Action: "flash-later", Args: []string{"35b-a3b"}},
+		r: Response{OK: true, Output: "Chose qwen4-35b-a3b. Halogen's next restart (sudo halos restart) downloads it first"}})
+	if d := strings.Join(m.setup.done, "\n"); !strings.Contains(d, "Model: Qwen4-35B-A3B (the download has begun") {
+		t.Fatalf("begun: %q", d)
+	}
+	if m.setupStep(stepModel); m.key("esc") != nil || m.setup.step != stepDone || !strings.HasSuffix(m.setup.done[len(m.setup.done)-1], "Model: skipped") {
+		t.Fatalf("esc: %q", m.setup.done)
+	}
 }

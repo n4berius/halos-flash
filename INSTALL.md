@@ -219,13 +219,20 @@ the machine:
    password or the disk passphrase. Keep it in a safe place.
 4. **Host name**, 5. **Time zone**, 6. **Network (IPv4):** as in the Settings screen of the
    console. Leave a value empty to keep it.
+7. **Model:** the model that Halogen serves. Use the up and down arrows: chosen by memory (the
+   default), Qwen3.8 Flash-Next, Qwen4-35B-A3B or Qwen3.8-27B. The first download after setup
+   gets the model that you choose. The Settings screen can change it later.
+
+The last screen tells you how to connect from your own computer: the `halos` client
+(`halos remote enroll <address>`, with a code from Settings, Remote access, Invite a device),
+or SSH while SSH is on.
 
 You cannot skip steps 1 and 2. Esc skips the other steps. We recommend step 3: without the boot
 menu password, a person at the keyboard can start a root shell from the boot menu, and the TPM
 unlocks the disk for that person too. If the machine stops during setup (for example, a power
 failure), setup continues at the next start, after you sign in with the admin account. To set a skipped value
 later: `sudo halos recovery password`, `sudo halos hostname`, `sudo halos timezone` and
-`sudo halos network`. Then the screen shows the halOS console.
+`sudo halos network` and `sudo halos flash use`. Then the screen shows the halOS console.
 
 The TPM protects a disk that somebody removes from the machine. It does not protect the full
 machine if somebody takes it: see

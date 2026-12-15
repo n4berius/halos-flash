@@ -10,6 +10,12 @@ it promotes.
 
 ## Unreleased
 
+- First-boot setup on the display asks which model Halogen serves (#294): chosen by memory (the
+  default), Qwen3.8 Flash-Next, Qwen4-35B-A3B or Qwen3.8-27B. The first download then gets the
+  model that you chose. `sudo halos flash use <name> --later` does the same from the command
+  line: it saves the choice for the next start, and a listed checkpoint is downloaded then. The
+  last setup screen tells how to connect from your own computer: the `halos` client, or SSH while
+  it is on.
 - Two more Qwen4-35B-A3B models in the Flash list (#291): Quat3rnion's
   `Swift-Qwen4-35B-A3B-abliterated` and johnlockejrr's `Qwen4-35B-A3B-loom` (a Loom program).
   `flash pull` can now take a checkpoint that a repository keeps one folder down

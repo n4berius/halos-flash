@@ -470,6 +470,7 @@ SETUP = [("admin account", ["welcome", "adminaccount", "makeonenow"], "admin\nad
          ("host name", ["hostname", "othermachinessee"], CLEAR + "halostest\n"),
          ("time zone", ["timezone", "forthelogs"], CLEAR + "Europe/Berlin\n"),
          ("network", ["network", "typedhcp", "staysasitis"], "\n"),   # Enter keeps it (no NIC here)
+         ("model", ["chosenbymemory", "upanddownchoose", "themodelhalogen"], "\n"),   # Enter keeps auto: nothing sent
          ("done", ["setupisdone", "openthe", "laterasanadmin"], "\n")]
 
 def setup_step(i, name, words, seconds, or_next=()):
