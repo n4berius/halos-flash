@@ -88,8 +88,11 @@ case "${1:-}" in
   *) podman image exists "$HALOGEN_IMAGE" || die "The Halogen image isn't downloaded yet. Let the first boot finish: sudo halos fetch-logs" ;;
 esac
 
-token_args=()
-[ ! -s "$hf_token" ] || token_args=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token)
+# The Hugging Face token goes only to downloads that need it: a gated or private repository
+# (token_on). Open ones are listed and downloaded without it, so a container that reads a stranger's
+# files never holds the account's token.
+token_args=(); gated_repo=""
+token_on() { [ ! -s "$hf_token" ] || token_args=(-v "$hf_token:/run/secrets/hf-token:ro" -e HF_TOKEN_PATH=/run/secrets/hf-token); }
 # Online, for listing and downloading: no capabilities, a read-only image, and only $mounts.
 mounts=()
 # Each online container of a pull is named after the checkpoint: a leftover one (with network and
@@ -98,9 +101,13 @@ mounts=()
 ctr_kind=pull-flash
 ctr_owned=""
 ctr_for() { [[ "${name:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && echo "halogen-$ctr_kind-$name"; }
+# info_open: a pull removed halos.info before its containers got the folder; until it writes the
+# record from its own checks, a stop (die, Ctrl-C, TERM) removes whatever a container left there.
+info_open=""
 cleanup() {
   local c
   [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null
+  if [ -n "$info_open" ] && [ -n "${info:-}" ]; then rm -f -- "$info" "$info.new" 2>/dev/null || true; fi
   if [ -n "$ctr_owned" ] && c="$(ctr_for)"; then podman rm -f -i -t 0 "$c" > /dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
@@ -414,9 +421,36 @@ check_dir_run() {
 # A repository at a revision: the exact commit in $commit, and in $files each file's name, size,
 # LFS sha256 and git blob id (tab-separated).
 list_repo() {
-  local repo="$1" revision="$2" listing err
+  local repo="$1" revision="$2" listing err access
   echo "Looking up $repo at $revision..."
-  listing="$(online python3 - "$repo" "$revision" <<'PY'
+  # Each repository decides for itself: the token only for one halOS's list calls gated, or one
+  # Hugging Face says is gated or private.
+  token_args=()
+  [ "$repo" != "$gated_repo" ] || token_on
+  listing="$(list_once "$repo" "$revision")" || die "Could not reach Hugging Face. Is the network up?"
+  err="$(sed -n 's/^error //p' <<< "$listing")"
+  # Without the token a private repository answers as missing: ask again with it, when one is set.
+  if [ -n "$err" ] && [ "${#token_args[@]}" = 0 ] && [ -s "$hf_token" ]; then
+    token_on
+    listing="$(list_once "$repo" "$revision")" || die "Could not reach Hugging Face. Is the network up?"
+    err="$(sed -n 's/^error //p' <<< "$listing")"
+  fi
+  [ -z "$err" ] || die "Hugging Face did not answer for $repo at $revision: $err
+(A private repository needs a token: sudo halos hf-token. A gated one also needs access from its author: ask on https://huggingface.co/$repo with the account whose token is set.)"
+  access="$(sed -n 's/^access //p' <<< "$listing")"
+  case "$access" in
+    open) ;;
+    gated|private)
+      [ -s "$hf_token" ] || die "$repo is $access: its files need a Hugging Face token with access to it. Ask on https://huggingface.co/$repo while signed in, then: sudo halos hf-token"
+      token_on ;;
+    *) token_on ;; # no answer on access: as before, the token if one is set
+  esac
+  commit="$(sed -n 's/^commit //p' <<< "$listing")"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Hugging Face gave no commit for $repo at $revision"
+  files="$(awk -F'\t' '$1 == "file" { print $2 "\t" $3 "\t" $4 "\t" $5 }' <<< "$listing")"
+}
+list_once() {
+  online python3 - "$1" "$2" <<'PY'
 import sys
 from huggingface_hub import HfApi
 repo, rev = sys.argv[1], sys.argv[2]
@@ -426,6 +460,7 @@ except Exception as e:
     print("error " + " ".join(str(e).split())[:300])
     sys.exit(0)
 print("commit", info.sha)
+print("access", "private" if getattr(info, "private", False) else ("gated" if getattr(info, "gated", False) else "open"))
 for s in info.siblings or []:
     if any(c.isspace() for c in s.rfilename):
         continue
@@ -435,13 +470,6 @@ for s in info.siblings or []:
     blob = getattr(s, "blob_id", None)
     print("\t".join(["file", s.rfilename, str(s.size if s.size is not None else -1), sha or "-", blob or "-"]))
 PY
-)" || die "Could not reach Hugging Face. Is the network up?"
-  err="$(sed -n 's/^error //p' <<< "$listing")"
-  [ -z "$err" ] || die "Hugging Face did not answer for $repo at $revision: $err
-(A private repository needs a token: sudo halos hf-token. A gated one also needs access from its author: ask on https://huggingface.co/$repo with the account whose token is set.)"
-  commit="$(sed -n 's/^commit //p' <<< "$listing")"
-  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Hugging Face gave no commit for $repo at $revision"
-  files="$(awk -F'\t' '$1 == "file" { print $2 "\t" $3 "\t" $4 "\t" $5 }' <<< "$listing")"
 }
 size_of() { awk -F'\t' -v f="$1" '$1 == f { print $2; exit }' <<< "$files"; }
 sha_of() { awk -F'\t' -v f="$1" '$1 == f { print $3; exit }' <<< "$files"; }
@@ -540,6 +568,7 @@ gguf_convert() (
 
 gguf_pull() {
   local builds key="" shards=() f s total=0 dl=0 need free work src hd out base ufiles ucommit hsha hsize wcommit rc
+  local -a utok=() wtok=()
   local -A keep=()
   local get=()
   builds="$(gguf_builds)"
@@ -563,10 +592,10 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   [ ! -e "$dir" ] || die "$dir already exists. Pick another name with --as, or remove it first: sudo halos flash remove $name"
 
   # The engine's draft head, from Halogen's weights repository at the pinned revision.
-  ufiles="$files"; ucommit="$commit"
+  ufiles="$files"; ucommit="$commit"; utok=("${token_args[@]}")
   list_repo "$HALOGEN_WEIGHTS_REPO" "$HALOGEN_WEIGHTS_REVISION"
-  hsha="$(sha_of "$mtp_head")"; hsize="$(size_of "$mtp_head")"; wcommit="$commit"
-  files="$ufiles"; commit="$ucommit"
+  hsha="$(sha_of "$mtp_head")"; hsize="$(size_of "$mtp_head")"; wcommit="$commit"; wtok=("${token_args[@]}")
+  files="$ufiles"; commit="$ucommit"; token_args=("${utok[@]}")
   if ! [[ "$hsha" =~ ^[0-9a-f]{64}$ ]] || [ -z "$hsize" ]; then
     die "Halogen's weights repository has no $mtp_head at the pinned revision, and a GGUF needs it to convert."
   fi
@@ -610,7 +639,9 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
   if [ "$(stat -c %s "$hd/$mtp_head" 2>/dev/null)" != "$hsize" ]; then
     echo "Downloading Halogen's draft head, $mtp_head ($(gib "$hsize")), which the conversion folds in."
     mounts=(-v "$hd:/models/flash/.convert/$name/head")
+    token_args=("${wtok[@]}")
     gguf_fetch "$HALOGEN_WEIGHTS_REPO" "$wcommit" "/models/flash/.convert/$name/head" "$mtp_head"
+    token_args=("${utok[@]}")
   fi
   [ -z "${reporter:-}" ] || kill "$reporter" 2>/dev/null
   mounts=()
@@ -701,7 +732,8 @@ serving_check() {
 loom_plan="${HALOGEN_LOOM_PLAN:-/usr/libexec/halogen/loom-plan}"
 loom_stage=.loom-origins
 loom_pull() {
-  local plan kind a b c d e f s mid="" total=0 need=0 free stage o lockarg final sums=""
+  local plan kind a b c d e f s mid="" total=0 need=0 free stage o lockarg final sums="" ufiles ucommit
+  local -a utok=()
   local -a pkgs=() get=() params=() first=(model.json)
   local -A o_repo=() o_rev=() p_origin=() p_file=() p_size=() p_sha=() want=() uses=() taken=() keep=([halos.info]=1)
   [ "$keep_gguf" = 0 ] || die "--keep-gguf is for a GGUF repository; $repo holds a Loom program."
@@ -717,6 +749,7 @@ loom_pull() {
   # The record goes before any container gets the folder, and comes back only at the end, from the
   # host's own hashes: a pull cut short leaves no halos.info a container could have written, so the
   # folder isn't a checkpoint to render-config, flash use or the console until a pull ends.
+  info_open=1
   rm -f -- "${info:?}" "$info.new" || exit 1
   echo "$repo is a Loom program package: Halogen runs it with its Loom engine (docs/loom.md)."
   # The card and its lock first: they say what else to take.
@@ -790,8 +823,15 @@ loom_pull() {
     mk_plain "$stage" || die "$stage isn't a plain folder under $models (a link stands in its path)."
     gguf_sweep "$stage" || die "Couldn't clean $stage."
     echo "Downloading ${#get[@]} weights file(s) from ${o_repo["$o"]} at commit ${o_rev["$o"]:0:12}."
+    # Each origin is asked whether it needs the token (gated or private) before its download.
+    ufiles="$files"; ucommit="$commit"; utok=("${token_args[@]}")
+    mounts=()
+    list_repo "${o_repo["$o"]}" "${o_rev["$o"]}"
+    [ "$commit" = "${o_rev["$o"]}" ] || die "Hugging Face answered with commit $commit for ${o_repo["$o"]}, not ${o_rev["$o"]}, which the lock names."
+    files="$ufiles"; commit="$ucommit"
     mounts=(-v "$stage:/models/flash/$name/$loom_stage/$o")
     gguf_fetch "${o_repo["$o"]}" "${o_rev["$o"]}" "/models/flash/$name/$loom_stage/$o" "${get[@]}"
+    token_args=("${utok[@]}")
     mounts=()
     loom_tidy "$stage"
     for f in "${params[@]}"; do
@@ -843,6 +883,7 @@ loom_pull() {
     for o in "${!o_repo[@]}"; do echo "origin=$o ${o_repo["$o"]}@${o_rev["$o"]}"; done
     echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
     echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
+  info_open=""
   loom_verify "$name" fresh || die "$name failed its check (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"
   echo "$name is ready: a Loom program from $repo at commit ${commit:0:12}, every file checked against its hash."
   echo "Halogen compiles it when it starts (a few seconds to half a minute). A package made for a newer Loom than"
@@ -1051,7 +1092,8 @@ if [ -n "$cat_line" ]; then
       [ -n "$cat_pins" ] || die "halOS's list has no file hashes for $c_name, so it can't be pulled by its name."
       if [ "$c_access" = gated ] && [ ! -s "$hf_token" ]; then
         die "$c_repo is gated: its author lets each Hugging Face account in by hand. Ask for access on https://huggingface.co/$c_repo while signed in, then give halOS that account's token: sudo halos hf-token"
-      fi ;;
+      fi
+      [ "$c_access" != gated ] || gated_repo="$c_repo" ;;
     *) die "halOS's list has an odd repository for $c_name." ;;
   esac
 fi
@@ -1266,11 +1308,12 @@ for f in "$dir"/*drafter*.hgn; do
   if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(stat -c %h "$f" 2>/dev/null || echo 2)" != 1 ]; then rm -rf -- "$f" || exit 1; fi
 done
 mounts=(-v "$dir:/models/flash/$name")
-# The folder counts as unchecked until the checks pass, and an earlier flash check's numbers go.
-if [ -f "$info" ]; then
-  { grep -v -e '^verified' -e '^checked' "$info"; echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
-fi
-rm -f "$dir/check.json"
+# The record goes before any container gets the folder, and comes back only at the end, from the
+# host's own checks (as for a Loom program): a pull cut short leaves no halos.info a container could
+# have written, so the folder isn't a checkpoint to render-config, flash use or the console until a
+# pull ends. An earlier flash check's numbers go too.
+info_open=1
+rm -f -- "${info:?}" "$info.new" "$dir/check.json" || exit 1
 echo "Downloading $checkpoint from $repo at commit ${commit:0:12} into $dir ($(gib "$need") to fetch). An interrupted download resumes."
 if [ "$progress_s" -gt 0 ]; then
   while sleep "$progress_s" > /dev/null 2>&1; do echo "  $(du -sh "$dir" 2>/dev/null | cut -f1) so far"; done 9>&- &
@@ -1548,6 +1591,7 @@ fi
   [ -z "$gen35" ] || echo "generation_config=$gen35"
   echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
   echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
+info_open=""
 
 if ! verify_dir "$name"; then
   die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halos flash remove $name"

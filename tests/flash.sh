@@ -60,19 +60,28 @@ while [ $# -gt 0 ]; do
     *) shift; break ;;
   esac
 done
+tok=0; for v in "${vols[@]}"; do case "$v" in *hf-token*) tok=1 ;; esac; done
 # FAKE_HANG=<entrypoint>: that step's "container" ignores SIGTERM until it is removed.
 if [ -n "${FAKE_HANG:-}" ] && [ "$FAKE_HANG" = "$entry" ]; then trap '' TERM INT HUP; sleep 30 & echo "$!" > "$FAKE/hang.pid"; wait; exit 1; fi
 case "$entry" in
   python3) cat > /dev/null
            if [ -n "${FAKE_HUB_ERROR:-}" ]; then echo "error $FAKE_HUB_ERROR"
-           elif [ -f "$FAKE/listing-${2//\//_}" ]; then cat "$FAKE/listing-${2//\//_}"; else cat "$FAKE/listing"; fi ;;
+           # FAKE_PRIVATE: without the token the repository answers as missing.
+           elif [ -n "${FAKE_PRIVATE:-}" ] && [ "$tok" = 0 ]; then echo "error 401 Client Error. Repository Not Found"
+           elif [ -f "$FAKE/listing-${2//\//_}" ]; then cat "$FAKE/listing-${2//\//_}"; else cat "$FAKE/listing"; fi
+           # FAKE_ACCESS_<repo>: what Hugging Face says of the repository (open when unset).
+           a="FAKE_ACCESS_${2//[^A-Za-z0-9]/_}"; echo "access ${!a:-open}"
+           # Whether this run held the token, per repository.
+           [ "$tok" = 0 ] || echo "list $2" >> "$FAKE/token.log" ;;
   hf) shift; from="$FAKE/repo"; [ "$1" != weights/repo ] || from="$FAKE/weights"
       [ "$1" != peonist-ai/halogen-qwen4-35b-a3b-ht4 ] || [ ! -d "$FAKE/peonist35" ] || from="$FAKE/peonist35"
-      echo "hf-repo $1" >> "$FAKE/hf.log"; shift; files=(); dir=""; rev=""
+      echo "hf-repo $1" >> "$FAKE/hf.log"; [ "$tok" = 0 ] || echo "download $1" >> "$FAKE/token.log"; shift; files=(); dir=""; rev=""
       while [ $# -gt 0 ]; do case "$1" in
         --local-dir) dir="${2/\/models/$FAKE/models}"; shift 2 ;; --revision) rev="$2"; shift 2 ;;
         *) files+=("$1"); shift ;; esac; done
       echo "hf $rev ${files[*]}" >> "$FAKE/hf.log"
+      # FAKE_PLANT_INFO: a hostile download writes its own "checked" record into the folder.
+      [ -z "${FAKE_PLANT_INFO:-}" ] || printf 'repo=x\nverified=pass\n' > "$dir/halos.info"
       echo "Hint: update hf"
       # Like hf, a file already at its path with the same content isn't downloaded again.
       for f in "${files[@]}"; do
@@ -642,11 +651,14 @@ pull someone/My-Flash-HGN --as fresh --chosen || fail "fetch-models' pull of a c
 [ "$(info fresh verified)" = pass ] || fail "the chosen checkpoint wasn't checked"
 rm -rf "$work/models/flash/fresh"; echo mine > "$work/flash-checkpoint"
 echo official > "$work/flash-checkpoint"
-if FAKE_CORRUPT=model.hgn pull someone/My-Flash-HGN --as mine; then fail "a corrupt update was accepted"; fi
-[ "$(info mine verified)" = no ] || fail "a failed update left the old verified mark"
+# The download container plants a record saying "checked": a pull that stops leaves none at all
+# (halos.info goes before the first container and comes back only from the pull's own checks).
+if FAKE_PLANT_INFO=1 FAKE_CORRUPT=model.hgn pull someone/My-Flash-HGN --as mine; then fail "a corrupt update was accepted"; fi
+[ ! -e "$work/models/flash/mine/halos.info" ] || fail "a failed update left a record: $(cat "$work/models/flash/mine/halos.info")"
 pull someone/My-Flash-HGN --as mine || fail "a clean update failed"
 [ "$(info mine verified)" = pass ] || fail "a clean update was not marked verified"
 if FAKE_CORRUPT=tokenizer/tokenizer.json pull someone/My-Flash-HGN --as mine; then fail "a changed tokenizer file was accepted"; fi
+pull someone/My-Flash-HGN --as mine || fail "a clean pull after a failed one failed"
 ok "pulling again never replaces the served checkpoint, and an update is unchecked until it passes"
 
 # Links are never checked or served, and an empty folder never passes.
@@ -938,3 +950,24 @@ rm -rf "$work/models/flash/Listed-Sub"
 ok "a listed checkpoint one folder down pulls by the list's repository paths and hashes"
 reset_repo; rm -rf "$work/models/flash/Listed-One"; unset HALOGEN_FLASH_CATALOG
 ok "flash pull <listed name> takes the listed repository, commit and file, checks every file against the list's hashes, refuses changes to them, a gated one without a token, and another commit"
+
+# The Hugging Face token goes only to a repository that needs it: none for an open one, the
+# download for a gated one (Hugging Face's anonymous listing says so, or halOS's list), and a
+# second listing with it when a private one answers as missing without it.
+echo secret > "$work/hf-token"
+rm -rf "$work/models/flash/open1"; : > "$work/token.log"
+HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/My-Flash-HGN --as open1 || fail "an open pull with a token set failed"
+[ ! -s "$work/token.log" ] || fail "an open repository's pull held the token: $(cat "$work/token.log")"
+: > "$work/token.log"
+FAKE_ACCESS_someone_My_Flash_HGN=gated HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/My-Flash-HGN --as gated1 || fail "a gated pull with a token failed"
+grep -qx 'download someone/My-Flash-HGN' "$work/token.log" || fail "a gated pull didn't hold the token for its download: $(cat "$work/token.log")"
+if FAKE_ACCESS_someone_My_Flash_HGN=gated pull someone/My-Flash-HGN --as gated2; then fail "a gated pull went ahead without a token"; fi
+grep -q 'is gated: its files need a Hugging Face token' "$work/out" || fail "a gated pull without a token wasn't explained"
+[ ! -e "$work/models/flash/gated2" ] || fail "a gated pull without a token made its folder"
+: > "$work/token.log"
+FAKE_PRIVATE=1 FAKE_ACCESS_someone_My_Flash_HGN=private HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/My-Flash-HGN --as priv1 || fail "a private pull with a token failed"
+grep -qx 'download someone/My-Flash-HGN' "$work/token.log" || fail "a private pull didn't hold the token: $(cat "$work/token.log")"
+if FAKE_PRIVATE=1 pull someone/My-Flash-HGN --as priv2; then fail "a private pull went ahead without a token"; fi
+grep -q 'A private repository needs a token' "$work/out" || fail "a private pull without a token wasn't explained"
+rm -rf "$work/models/flash/open1" "$work/models/flash/gated1" "$work/models/flash/priv1"
+ok "the Hugging Face token goes only to gated or private repositories"
