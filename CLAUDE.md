@@ -349,9 +349,11 @@ name, but allows saying halOS runs Halogen.
   EXIT trap removes whatever stands there, so a pull stopped by `die` or a signal leaves no record a
   container could have forged (a SIGKILL still can). The HF token (#297): `token_args` is empty
   until `token_on`; `list_repo` lists each repository without it, again with it when it answers as
-  missing (private), and keeps it for that repository's downloads when the listing's `access` line
-  says `gated`/`private` (refused without a token) or is missing, or halOS's list calls it gated
-  (`gated_repo`). The GGUF draft head and each Loom origin are listed for themselves, so an open
+  missing (private), and keeps it for that repository's downloads only when the listing's `access`
+  line says `gated`/`private` (refused without a token; it says so) or halOS's list calls it gated
+  (`gated_repo`); `open` drops it again (a rate-limited first listing must not hand the token to an
+  open repository, code review and audit of #297), and no `access` line stops the pull.
+  Records are written with `mv -T -f`. The GGUF draft head and each Loom origin are listed for themselves, so an open
   one never gets the token of a gated package. Not run against the real hub.
   Whether the official head speeds up a fine-tune is unmeasured (bench on freyja).
 - Unlock from a tang server (#44, clevis): owner's default is "TPM and tang" on a machine with a TPM

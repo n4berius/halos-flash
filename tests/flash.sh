@@ -967,6 +967,12 @@ grep -q 'is gated: its files need a Hugging Face token' "$work/out" || fail "a g
 : > "$work/token.log"
 FAKE_PRIVATE=1 FAKE_ACCESS_someone_My_Flash_HGN=private HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/My-Flash-HGN --as priv1 || fail "a private pull with a token failed"
 grep -qx 'download someone/My-Flash-HGN' "$work/token.log" || fail "a private pull didn't hold the token: $(cat "$work/token.log")"
+# A first listing that fails for another reason (a rate limit), then lists as open with the token:
+# the download still goes without it.
+: > "$work/token.log"
+FAKE_PRIVATE=1 HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/My-Flash-HGN --as open2 || fail "an open pull after a failed first listing failed"
+if grep -q '^download' "$work/token.log"; then fail "an open repository kept the token after a retried listing: $(cat "$work/token.log")"; fi
+rm -rf "$work/models/flash/open2"
 if FAKE_PRIVATE=1 pull someone/My-Flash-HGN --as priv2; then fail "a private pull went ahead without a token"; fi
 grep -q 'A private repository needs a token' "$work/out" || fail "a private pull without a token wasn't explained"
 rm -rf "$work/models/flash/open1" "$work/models/flash/gated1" "$work/models/flash/priv1"

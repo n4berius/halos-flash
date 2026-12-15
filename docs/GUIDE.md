@@ -1257,9 +1257,9 @@ The settings screen shows the same list, and Enter on a line downloads it (see
   each Hugging Face account in.
   Ask for access on the checkpoint's page while you are signed in (Hugging Face shows the author
   your user name and email address). Then give halOS the token of that account:
-  `sudo halos hf-token`. Use a fine-grained token that can only read the public gated
-  repositories you can access: halOS uses the token for every download, and a "read" token can
-  also read your private repositories.
+  `sudo halos hf-token`. A Flash pull gives the token only to the download of a gated or
+  private repository. Use a fine-grained token that can only read the public gated
+  repositories you can access: a "read" token can also read your private repositories.
 - **Licences.** Each checkpoint has its own licence, which the list shows (for example the Qwen
   community licence). The checkpoint comes from Hugging Face directly to your machine; halOS does
   not distribute it. Read the licence on the checkpoint's page before you use it.
@@ -1493,8 +1493,9 @@ sudo halos flash pull someone/Some-Flash-HGN --revision <commit> --as mine
 - **Resumes.** If a download stops, run the same command again to continue it. A pull can take
   hours. If your SSH connection stops, the pull goes on by itself. Run the same command again: while
   the pull still runs, it says so; once it has stopped, it continues the download.
-- **Your token.** It uses your Hugging Face token if you saved one. Gated and private repositories
-  need it.
+- **Your token.** Gated and private repositories need your Hugging Face token. The pull gives the
+  token only to their downloads, and it tells you when it does. It downloads an open repository
+  without the token.
 
 ### Pulling a GGUF
 

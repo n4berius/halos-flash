@@ -321,7 +321,7 @@ verify_dir() {
     [ -z "$model" ] || echo "model=$model"
     echo "verified=$result"
     echo "verified_with=$HALOGEN_VERSION"
-    echo "verified_at=$(date -u '+%Y-%m-%d %H:%M UTC')"; } | write_new "$info.new" && mv -f "$info.new" "$info" || return 1
+    echo "verified_at=$(date -u '+%Y-%m-%d %H:%M UTC')"; } | write_new "$info.new" && mv -T -f "$info.new" "$info" || return 1
   [ "$result" = pass ]
 }
 
@@ -399,7 +399,7 @@ check_dir_run() {
     echo "checked_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
     echo "checked_ppl=$p"; echo "checked_official_ppl=$op"
     echo "checked_kl_median=$kl"; echo "checked_top1=$top1"; } | write_new "$info.new" || die "cannot write $info"
-  mv -f "$info.new" "$info" || die "cannot write $info"
+  mv -T -f "$info.new" "$info" || die "cannot write $info"
   # Show top1_agreement as a percentage; halos.info and check.json keep every digit.
   top1="$(awk -v t="$top1" 'BEGIN { if (t <= 1) t *= 100; printf "%.1f", t }')"
   r() { awk -v v="$1" -v d="$2" 'BEGIN { if (v == "") print "?"; else printf "%." d "f", v }'; }
@@ -438,12 +438,17 @@ list_repo() {
   [ -z "$err" ] || die "Hugging Face did not answer for $repo at $revision: $err
 (A private repository needs a token: sudo halos hf-token. A gated one also needs access from its author: ask on https://huggingface.co/$repo with the account whose token is set.)"
   access="$(sed -n 's/^access //p' <<< "$listing")"
+  # An open repository never gets the token, also when a first listing without it failed for
+  # another reason (a rate limit, a network blip) and the second one held it.
+  token_args=()
+  [ "$repo" != "$gated_repo" ] || token_on
   case "$access" in
     open) ;;
     gated|private)
       [ -s "$hf_token" ] || die "$repo is $access: its files need a Hugging Face token with access to it. Ask on https://huggingface.co/$repo while signed in, then: sudo halos hf-token"
+      echo "$repo is $access: its download uses your Hugging Face token."
       token_on ;;
-    *) token_on ;; # no answer on access: as before, the token if one is set
+    *) die "Hugging Face's answer for $repo didn't say whether it is open, gated or private." ;;
   esac
   commit="$(sed -n 's/^commit //p' <<< "$listing")"
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Hugging Face gave no commit for $repo at $revision"
@@ -690,7 +695,7 @@ Pick another build with --file, such as an IQ4_XS or IQ4_NL one. Halogen's list:
     echo "gguf=$key"
     echo "converted_with=Halogen $HALOGEN_VERSION convert, draft head $HALOGEN_WEIGHTS_REPO@${wcommit:0:12}"
     echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
-    echo "verified=no"; } | write_new "$out/halos.info.new" && mv -f "$out/halos.info.new" "$out/halos.info" || exit 1
+    echo "verified=no"; } | write_new "$out/halos.info.new" && mv -T -f "$out/halos.info.new" "$out/halos.info" || exit 1
   # Into place only now, and never over anything.
   if ! mv -T -n "$out" "$dir" || [ -e "$out" ]; then die "Could not move the result to $dir."; fi
   # The download goes only once the result passed: a verify that fails for another reason must not
@@ -882,7 +887,7 @@ loom_pull() {
     [ "${mid:--}" = - ] || echo "loom_id=$mid"
     for o in "${!o_repo[@]}"; do echo "origin=$o ${o_repo["$o"]}@${o_rev["$o"]}"; done
     echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
-    echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
+    echo "verified=no"; } | write_new "$info.new" && mv -T -f "$info.new" "$info" || exit 1
   info_open=""
   loom_verify "$name" fresh || die "$name failed its check (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"
   echo "$name is ready: a Loom program from $repo at commit ${commit:0:12}, every file checked against its hash."
@@ -929,7 +934,7 @@ loom_verify() { # name [fresh: the pull hashed every file just now, after its la
     echo "model=loom"
     echo "verified=$result"
     echo "verified_with=$HALOGEN_VERSION"
-    echo "verified_at=$(date -u '+%Y-%m-%d %H:%M UTC')"; } | write_new "$info.new" && mv -f "$info.new" "$info" || return 1
+    echo "verified_at=$(date -u '+%Y-%m-%d %H:%M UTC')"; } | write_new "$info.new" && mv -T -f "$info.new" "$info" || return 1
   [ "$result" = pass ]
 }
 is_loom() { [ "$(info_get "$models/flash/$1/halos.info" format)" = loom ]; }
@@ -1590,7 +1595,7 @@ fi
   for f in "${drafters[@]}"; do echo "drafter=$f"; done
   [ -z "$gen35" ] || echo "generation_config=$gen35"
   echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
-  echo "verified=no"; } | write_new "$info.new" && mv -f "$info.new" "$info" || exit 1
+  echo "verified=no"; } | write_new "$info.new" && mv -T -f "$info.new" "$info" || exit 1
 info_open=""
 
 if ! verify_dir "$name"; then
