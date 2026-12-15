@@ -12,7 +12,9 @@ package main
 //   3. the boot menu password, which guards the recovery boot (boot-password): on an encrypted
 //      disk only, recommended but skippable;
 //   4. host name, 5. time zone, 6. network (the Settings screen's actions);
-//   7. what is left for later; Enter there ends setup (setup-done removes the marker).
+//   7. the model Halogen serves (flash-later: sudo halos flash use --later), chosen before the
+//      first download starts, so that download fetches it;
+//   8. what is left for later; Enter there ends setup (setup-done removes the marker).
 //
 // Every step after the first can be skipped (Esc), except the disk's passphrase. Setup cut short
 // after the admin step resumes at step 2 on the next start, after a sign-in. Values are checked
@@ -38,8 +40,27 @@ const (
 	stepHost
 	stepZone
 	stepNet
+	stepModel
 	stepDone
 )
+
+// setupModelChoices: the model step's list, Peonist's checkpoint of each family. The others
+// halOS lists are in the console's Settings once setup is done.
+var setupModelChoices = []struct{ arg, title, about string }{
+	{"auto", "Chosen by memory (recommended)", "Flash-Next with 100 GiB or more of memory, else Qwen3.8-27B."},
+	{"flash-next", "Qwen3.8 Flash-Next", "Peonist's Flash model: the best answers; needs 100 GiB of memory."},
+	{"35b-a3b", "Qwen4-35B-A3B", "Peonist's Qwen4 model: about 17 GiB, fast, 8 requests at once."},
+	{"27b", "Qwen3.8-27B", "Peonist's 27B model: about 13 GiB, for less memory."},
+}
+
+// setupModels: the arguments flash-later takes (halosd checks them).
+var setupModels = func() []string {
+	var a []string
+	for _, c := range setupModelChoices {
+		a = append(a, c.arg)
+	}
+	return a
+}()
 
 type setupField struct {
 	label string
@@ -58,6 +79,7 @@ type setupFlow struct {
 	netNow string   // the network as it is now (hostNetwork), shown on its step
 	begin  setupMsg // the values steps 3 to 5 begin with
 	sent   string   // the value a step sent, for the last screen
+	pick   int      // the model step's choice (setupModelChoices)
 }
 
 // setupMsg: whether setup is needed (no admin), and the values the later steps start with.
@@ -159,6 +181,8 @@ func (m *model) setupStep(step int) {
 		f("Time zone ", s.begin.zone, false)
 	case stepNet:
 		f("Network   ", s.begin.net, false)
+	case stepModel:
+		s.pick = 0
 	}
 }
 
@@ -183,6 +207,9 @@ func (m *model) setupKey(k string) tea.Cmd {
 			return cmd
 		}
 		return nil
+	}
+	if s.step == stepModel {
+		return m.setupModelKey(k)
 	}
 	in := &s.fields[s.field].v
 	switch k {
@@ -229,6 +256,34 @@ func (m *model) setupKey(k string) tea.Cmd {
 			*in = append(*in, []rune(k)...)
 			s.err = ""
 		}
+	}
+	return nil
+}
+
+// setupModelKey: the model step is a list, not a field.
+func (m *model) setupModelKey(k string) tea.Cmd {
+	s := m.setup
+	n := len(setupModelChoices)
+	switch k {
+	case "esc":
+		s.done = append(s.done, setupTitle(s.step)+": skipped")
+		m.setupStep(s.step + 1)
+	case "down", "tab", "j":
+		s.pick = (s.pick + 1) % n
+		s.err = ""
+	case "up", "shift+tab", "k":
+		s.pick = (s.pick + n - 1) % n
+		s.err = ""
+	case "enter":
+		// Sent also for auto: after a power cut, an earlier choice may be saved.
+		c := setupModelChoices[s.pick]
+		s.err, s.sent = "", c.title
+		cmd := m.apply("setup", Request{Action: "flash-later", Args: []string{c.arg}})
+		s.busy = cmd != nil
+		if cmd == nil && m.login == nil {
+			s.err = m.notice
+		}
+		return cmd
 	}
 	return nil
 }
@@ -389,6 +444,12 @@ func (m *model) setupApplied(msg applyMsg) bool {
 			d += " (the TPM's key couldn't be bound to Secure Boot: sudo halogen-enroll-tpm)"
 		}
 		s.done = append(s.done, d)
+	case stepModel:
+		d := setupTitle(s.step) + ": " + cut(s.sent, 60)
+		if strings.Contains(msg.r.Output, "next restart") {
+			d += " (the download has begun: from the next restart, sudo halos restart)"
+		}
+		s.done = append(s.done, d)
 	default:
 		s.done = append(s.done, setupTitle(s.step)+": "+cut(s.sent, 60))
 	}
@@ -411,6 +472,8 @@ func stepSends(step int, action string) bool {
 		return action == "timezone"
 	case stepNet:
 		return action == "network-dhcp" || action == "network-static"
+	case stepModel:
+		return action == "flash-later"
 	case stepDone:
 		return action == "setup-done"
 	}
@@ -423,7 +486,7 @@ func lastLine(s string) string {
 }
 
 func setupTitle(step int) string {
-	return [...]string{"Admin account", "Disk recovery passphrase", "Boot menu password", "Host name", "Time zone", "Network (IPv4)", "Done"}[step]
+	return [...]string{"Admin account", "Disk recovery passphrase", "Boot menu password", "Host name", "Time zone", "Network (IPv4)", "Model", "Done"}[step]
 }
 
 func (m *model) viewSetup(h int) string {
@@ -448,6 +511,28 @@ func (m *model) viewSetup(h int) string {
 	case stepNet:
 		add("Now: " + or(s.netNow, "unknown") + ". Left empty, it stays as it is.")
 		add("Type dhcp to get an address from the network, or static <address>/<prefix> <gateway> [<dns>,...], such as static 192.168.1.20/24 192.168.1.1 192.168.1.1.")
+	case stepModel:
+		add("The model Halogen serves. The first download starts when setup ends and fetches the one you choose. The Settings screen (5) changes it later, also to the other checkpoints halOS lists.")
+		b = append(b, "")
+		for i, c := range setupModelChoices {
+			line := "  " + cut(c.title, w-2)
+			if i == s.pick {
+				line = sAccent.Render(glyph("▸ ", "> ") + cut(c.title, w-2))
+			}
+			b = append(b, line)
+			b = append(b, "    "+sDim.Render(cut(c.about, w-4)))
+		}
+		b = append(b, "")
+		switch {
+		case m.pending != nil:
+			b = append(b, sWarn.Render(cut("Signed in as "+m.signedIn+". Enter or y applies this step, any other key doesn't.", w)))
+		case s.busy:
+			b = append(b, sWarn.Render("Applying…"))
+		case s.err != "":
+			b = append(b, wrapStyled(sBad, s.err, w)...)
+		}
+		b = append(b, "", sDim.Render(cut("Up and down choose, Enter goes on, Esc skips this step.", w)))
+		return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel(m.setupTitleLine(), strings.Join(b, "\n"), w+4, 0))
 	case stepDone:
 		add("Setup is done:")
 		for _, d := range s.done {
@@ -455,6 +540,9 @@ func (m *model) viewSetup(h int) string {
 		}
 		b = append(b, "")
 		add("Enter ends setup and the model download starts; Overview says when it runs.")
+		// Owner's choice (December 2026): the laptop client first, SSH while it is still on.
+		host, admin := or(m.endpoint, or(m.host, "<this machine>")), or(m.signedIn, "<admin>")
+		add("From your own computer: halos remote enroll " + host + " with a code from Settings (5), Remote access, Invite a device; or ssh " + admin + "@" + host + " while SSH is on.")
 		add("Later, as an admin: the Hugging Face token, HTTPS and other ways to unlock the disk (sudo halos setup).")
 		if s.err != "" {
 			b = append(b, "")
@@ -497,7 +585,13 @@ func (m *model) viewSetup(h int) string {
 		keys = "Enter goes on, Tab changes field."
 	}
 	b = append(b, "", sDim.Render(cut(keys, w)))
-	n, total := s.step+1, 6
+	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel(m.setupTitleLine(), strings.Join(b, "\n"), w+4, 0))
+}
+
+// setupTitleLine: "Setup n of total: step", counting only the steps this machine shows.
+func (m *model) setupTitleLine() string {
+	s := m.setup
+	n, total := s.step+1, stepDone
 	for _, gone := range []struct {
 		step int
 		off  bool
@@ -509,6 +603,5 @@ func (m *model) viewSetup(h int) string {
 			}
 		}
 	}
-	title := fmt.Sprintf("Setup %d of %d: %s", n, total, setupTitle(s.step))
-	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, panel(title, strings.Join(b, "\n"), w+4, 0))
+	return fmt.Sprintf("Setup %d of %d: %s", n, total, setupTitle(s.step))
 }
