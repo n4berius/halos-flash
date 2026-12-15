@@ -125,6 +125,17 @@ func (r *osRun) flashCmd(words []string) {
 	case "list":
 		r.flashList(arg(0) == "--all")
 	case "use":
+		later := false
+		if len(args) == 2 && args[1] == "--later" {
+			later, args = true, args[:1]
+		}
+		if len(args) > 1 {
+			r.usage(2, "usage: halos flash use <name>|flash-next|27b|35b-a3b|official|auto [--later] [--yes]")
+		}
+		if later {
+			r.flashUseLater(arg(0))
+			return
+		}
 		r.flashUse(arg(0))
 	case "drafter":
 		r.flashDrafter(arg(0), arg(1))
@@ -133,7 +144,7 @@ func (r *osRun) flashCmd(words []string) {
 	case "remove":
 		r.flashRemove(arg(0))
 	default:
-		r.usage(2, "usage: halos flash pull <hf-repo>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | convert-stop [<name>] [--yes] | list | use <name>|flash-next|35b-a3b|27b|official|auto [--yes] | drafter [<name>] [official|official-r2|off|<file>] [--yes] | verify <name> | check <name> [--yes] | remove <name> [--yes]")
+		r.usage(2, "usage: halos flash pull <hf-repo>|27b|35b-a3b [--revision <rev>] [--as <name>] [--file <checkpoint.hgn|build.gguf>] [--keep-gguf] | convert-stop [<name>] [--yes] | list | use <name>|flash-next|35b-a3b|27b|official|auto [--later] [--yes] | drafter [<name>] [official|official-r2|off|<file>] [--yes] | verify <name> | check <name> [--yes] | remove <name> [--yes]")
 	}
 }
 
@@ -541,6 +552,67 @@ func (r *osRun) flashUse(name string) {
 	r.say("Switched to %s. Halogen is starting; follow it with: sudo halos logs", name)
 	if name != "official" {
 		r.say("If it doesn't start, go back with: sudo halos flash use official")
+	}
+}
+
+// flashUseLater saves the choice for Halogen's next start without restarting it (first-boot
+// setup's model step): a checkpoint halOS lists may be chosen before it is downloaded, and
+// halogen-fetch downloads it then, before the official files. Until it has passed verify,
+// Halogen serves the official checkpoint. Nothing is asked: nothing stops or downloads now.
+func (r *osRun) flashUseLater(name string) {
+	if !plainName.MatchString(name) {
+		r.usage(2, "usage: halos flash use <name>|flash-next|27b|35b-a3b|official|auto --later")
+	}
+	switch name {
+	case "flash-next", officialName, officialShown:
+		name = "official"
+	case "27b", "35b-a3b":
+		fam := name
+		name = peonistName(fam)
+		if repo := r.flashInfo(name, "repo"); repo != "" && (!r.isPeonist(name) || r.flashFamily(name) != fam) {
+			r.fail("%s holds %s, not Peonist's %s. Choose it by name (sudo halos flash use %s --later), or remove it first: sudo halos flash remove %s", name, repo, familyLabel(fam), name, name)
+		}
+	}
+	// A listed one that isn't there, or whose pull was cut short or failed, is pulled at the start.
+	onDisk := name == "official" || name == "auto" || r.flashInfo(name, "repo") != "" &&
+		(r.listed(name) == nil || r.flashInfo(name, "verified") == "pass")
+	if !onDisk && r.listed(name) == nil {
+		r.fail("No checkpoint called %s, and halOS lists none by that name. See: sudo halos flash list --all", name)
+	}
+	if !onDisk && r.listedField(name, catAccess) == "gated" && !r.ownerTest("-s", r.eng.configs+"/hf-token") {
+		r.fail("%s is gated and no Hugging Face token is set, so its download would fail. Ask for access on https://huggingface.co/%s, then: sudo halos hf-token", name, r.listedRepo(name))
+	}
+	if onDisk && name != "official" && name != "auto" && r.flashInfo(name, "verified") != "pass" {
+		r.fail("%s has not passed Halogen's verify, so it can't be used. Check it: sudo halos flash verify %s", name, name)
+	}
+	argv := []string{"/usr/libexec/halogen/flash-checkpoint", "use", name}
+	if !onDisk {
+		argv = append(argv, "later")
+	}
+	if r.halogenRun(r.out, argv...) != nil {
+		r.fail("Nothing changed.")
+	}
+	// Halogen's first download waits for setup (setup-pending); when it has already begun, the
+	// choice counts from the start after it.
+	begun := !r.ownerTest("-e", r.eng.state+"/setup-pending")
+	next := "Halogen's next start"
+	if begun {
+		next = "Halogen's next restart (sudo halos restart)"
+	}
+	switch {
+	case !onDisk && r.listedField(name, catFamily) == "flash-next" && !r.ownerTest("-f", r.eng.models+"/"+officialDir+"/tokenizer/tokenizer.json"):
+		r.say("Chose %s. It needs the official model's files, so the start after they are downloaded gets it (then: sudo halos restart). Until then Halogen serves the official checkpoint.", name)
+	case !onDisk:
+		r.say("Chose %s. %s downloads it first, so Halogen is down for that download (follow it with: sudo halos fetch-logs). If the download fails, Halogen serves the official checkpoint and the start after tries again.", name, next)
+	case name == "auto":
+		r.say("Chose auto: from its next start, Halogen serves the Flash model when the OS sees %d GiB or more, else Qwen3.8-27B.", flashMinGiB)
+	default:
+		r.say("Chose %s. Halogen serves it from its next start (now: sudo halos restart).", name)
+	}
+
+	// Before the download its model id isn't known yet (halos status says it once served).
+	if onDisk && !r.modelIDSet() && name != "auto" {
+		r.say("Apps then name the model %s.", r.defaultModelID(name))
 	}
 }
 

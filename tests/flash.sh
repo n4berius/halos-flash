@@ -634,6 +634,13 @@ ok "Qwen4-35B-A3B checkpoints pull with their own table, draft head, vision towe
 echo mine > "$work/flash-checkpoint"
 if pull someone/My-Flash-HGN --as mine; then fail "the served checkpoint was replaced"; fi
 grep -q 'Switch first' "$work/out" || fail "no explanation"
+# --chosen (fetch-models, a checkpoint chosen ahead of its download): the choice file doesn't
+# refuse it (what render-config says Halogen serves still does).
+echo fresh > "$work/flash-checkpoint"
+if pull someone/My-Flash-HGN --as fresh; then fail "the chosen checkpoint was pulled without --chosen"; fi
+pull someone/My-Flash-HGN --as fresh --chosen || fail "fetch-models' pull of a checkpoint chosen ahead of its download was refused"
+[ "$(info fresh verified)" = pass ] || fail "the chosen checkpoint wasn't checked"
+rm -rf "$work/models/flash/fresh"; echo mine > "$work/flash-checkpoint"
 echo official > "$work/flash-checkpoint"
 if FAKE_CORRUPT=model.hgn pull someone/My-Flash-HGN --as mine; then fail "a corrupt update was accepted"; fi
 [ "$(info mine verified)" = no ] || fail "a failed update left the old verified mark"
