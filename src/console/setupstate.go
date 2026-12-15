@@ -33,7 +33,11 @@ type setupState struct {
 	PullTokenizer bool              `json:"pull_tokenizer"`
 	Drafter       [][2]string       `json:"drafter"` // name, choice: the flash-drafter file's lines
 	NPUDownloaded []string          `json:"npu_downloaded"`
-	Own           []string          `json:"own"` // decider|LFM|custom/<name>
+	Own           []string          `json:"own"`     // decider|LFM|custom/<name>
+	Preview       string            `json:"preview"` // the preview chosen ("" = off)
+	PreviewReady  bool              `json:"preview_ready"`
+	PreviewBad    bool              `json:"preview_bad"` // the choice and the drop-in don't fit together
+	Previews      []setupListed     `json:"previews"`    // preview-catalog's names, and whether each is downloaded and checked
 	Env           string            `json:"env,omitempty"`
 	EnvSum        string            `json:"env_sha256,omitempty"`
 	Profiles      map[string]string `json:"profiles,omitempty"` // name -> the saved file's text
@@ -91,6 +95,10 @@ func (r *osRun) setupState() setupState {
 		for _, n := range r.ownerNames(r.eng.models+"/"+kind, "d", plainName) {
 			st.Own = append(st.Own, kind+"/"+n)
 		}
+	}
+	st.Preview, _, st.PreviewReady, st.PreviewBad = r.previewNow()
+	for _, e := range r.previewCatalog() {
+		st.Previews = append(st.Previews, setupListed{e.Name, r.previewPulled(e)})
 	}
 	return st
 }

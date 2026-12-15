@@ -262,7 +262,8 @@ exec cat -- "$2"`)
 	write(t, c.Usr+"/options.allowed", "HALOGEN_SLOTS\nHALOGEN_MTP\nHALOGEN_KV_SLOTS\nHALOGEN_ACCESS_LOG\n")
 	for from, to := range map[string]string{"../../variants/npu/usr/share/halogen/halogen.env.default": "halogen.env.default",
 		"../../files/usr/share/halogen/option-kinds": "option-kinds", "../../files/usr/share/halogen/locked.env": "locked.env",
-		"../../files/usr/share/halogen/flash-catalog": "flash-catalog", "../../files/usr/share/halogen/npu-models.list": "npu-models.list"} {
+		"../../files/usr/share/halogen/flash-catalog": "flash-catalog", "../../files/usr/share/halogen/npu-models.list": "npu-models.list",
+		"../../files/usr/share/halogen/preview-catalog": "preview-catalog"} {
 		write(t, filepath.Join(c.Usr, to), repoFile(t, from))
 	}
 	// halos settings --state: what is on the machine (setupstate.go), as fakeSetupState says.
@@ -326,7 +327,8 @@ func fakeSetupState(env string) setupState {
 		Listed:    []setupListed{{"official", true}, {"qwen3.8-27b", true}},
 		PullReady: true, PullTokenizer: true, Drafter: [][2]string{{"my-ft", "off"}},
 		NPUDownloaded: []string{"decider-4b"}, Own: []string{"custom/OvisOCR3"},
-		Env: env, EnvSum: sum(env),
+		Previews: []setupListed{{"inkling-2-mini", false}, {"flint-v1.1-int4", true}},
+		Env:      env, EnvSum: sum(env),
 		Profiles: map[string]string{"daily": "HALOGEN_KV_SLOTS=6\nHALOGEN_NPU_MODELS=decider-4b,d3-lite\n#halos flash=qwen3.8-27b\n"}}
 }
 
@@ -440,7 +442,7 @@ func TestConsole(t *testing.T) {
 			}
 			if s == screenOverview {
 				plain := ansi.Strip(out)
-				for _, want := range []string{"0.22.2-1-alpha", "official", "halogen-qwen3.8-flash-next", "staged", "freyja.lan", "ready", "61.4 tok/s", "87%", "performance"} {
+				for _, want := range []string{"0.22.2-1-alpha", "halogen-qwen3.8-flash-next", "staged", "freyja.lan", "ready", "61.4 tok/s", "87%", "performance"} {
 					if !strings.Contains(plain, want) && size[0] >= 100 {
 						t.Fatalf("overview at %v lacks %q:\n%s", size, want, plain)
 					}
@@ -884,7 +886,7 @@ func TestModelSettings(t *testing.T) {
 		t.Fatalf("no %s", name)
 		return 0
 	}
-	if v, _ := m.hsRowValue(rowFlash); v != "auto (serves official)" {
+	if v, _ := m.hsRowValue(rowFlash); v != "auto (serves halogen-qwen3.8-flash-next)" {
 		t.Fatalf("flash row: %q", v)
 	}
 
@@ -1054,6 +1056,90 @@ func TestModelSettings(t *testing.T) {
 		m.hsView = nil
 		m.key("S")
 		os.WriteFile(filepath.Join(dir, "settings-review.ans"), []byte(m.render()), 0o644)
+	}
+}
+
+// TestPreviewSettings: the Preview model row lists preview-catalog by model, downloads one that
+// isn't on disk, switches to one that is, and goes back with off, each asked first.
+func TestPreviewSettings(t *testing.T) {
+	c := fakeConfig(t)
+	m := newModel(context.Background(), c)
+	run(m, m.readOS())
+	run(m, m.readHal())
+	m.key("5")
+	run(m, m.readAll())
+	drive(t, m, tea.WindowSizeMsg{Width: 140, Height: 45})
+	if v, _ := m.hsRowValue(rowPreview); v != "off (1 of 2 downloaded)" {
+		t.Fatalf("preview row: %q", v)
+	}
+	for n, i := range m.shownSettings() {
+		if m.settings[i].Name == rowPreview {
+			m.setSel = n
+		}
+	}
+	m.key("enter")
+	if m.hsView == nil || m.hsView.kind != hsPreview {
+		t.Fatal("no preview list")
+	}
+	out := ansi.Strip(m.render())
+	for _, want := range []string{"Inkling-2-Mini", "Flint", "Caveling-2-Mini-HGN", "flint-v1.1-int4", "on disk", "download", "WEIGHTS"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("%q missing:\n%s", want, out)
+		}
+	}
+	at := func(name string) int {
+		for i, r := range m.previewRows() {
+			if !r.off && r.e.Name == name || r.off && name == "off" {
+				return i
+			}
+		}
+		t.Fatalf("no row %s", name)
+		return 0
+	}
+	m.hsView.sel = at("off")
+	m.key("enter")
+	if m.hsView.ask != nil || !strings.Contains(m.hsView.err, "No preview is on") {
+		t.Fatalf("off while off: %+v %q", m.hsView.ask, m.hsView.err)
+	}
+	m.hsView.sel = at("inkling-2-mini")
+	m.key("enter")
+	if a := m.hsView.ask; a == nil || a.Action != "pull" || strings.Join(a.Args, " ") != "preview inkling-2-mini" || !strings.Contains(m.hsView.askText, "in the background") {
+		t.Fatalf("download: %+v %q", m.hsView.ask, m.hsView.askText)
+	}
+	m.key("esc") // no: nothing sent
+	if m.hsView == nil || m.hsView.ask != nil || m.applying != "" {
+		t.Fatal("Esc didn't drop the question")
+	}
+	m.hsView.sel = at("Caveling-2-Mini-HGN")
+	m.key("enter")
+	if a := m.hsView.ask; a == nil || !strings.Contains(m.hsView.askText, "gated") {
+		t.Fatalf("a gated one doesn't say so: %q", m.hsView.askText)
+	}
+	m.key("n")
+	m.hsView.sel = at("flint-v1.1-int4")
+	m.key("enter")
+	if a := m.hsView.ask; a == nil || a.Action != "preview-use" || strings.Join(a.Args, " ") != "flint-v1.1-int4" || !strings.Contains(m.hsView.askText, "restarts") {
+		t.Fatalf("switch: %+v %q", m.hsView.ask, m.hsView.askText)
+	}
+	m.key("n")
+
+	// Serving a preview: the row says so, the Flash row says it isn't served, off asks.
+	m.hs.st.Preview, m.hs.st.PreviewReady = "flint-v1.1-int4", true
+	if v, _ := m.hsRowValue(rowPreview); v != "flint-v1.1-int4 (serving) (1 of 2 downloaded)" {
+		t.Fatalf("preview row: %q", v)
+	}
+	if v, _ := m.hsRowValue(rowFlash); !strings.Contains(v, "not served while the preview flint-v1.1-int4 is on") {
+		t.Fatalf("flash row: %q", v)
+	}
+	m.hsView.sel = at("off")
+	m.key("enter")
+	if a := m.hsView.ask; a == nil || a.Action != "preview-off" {
+		t.Fatalf("off: %+v", m.hsView.ask)
+	}
+	m.key("n")
+	m.key("?")
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "sudo halos preview list") {
+		t.Fatalf("no help:\n%s", out)
 	}
 }
 

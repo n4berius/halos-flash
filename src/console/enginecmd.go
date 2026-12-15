@@ -53,6 +53,10 @@ const (
 	officialDir  = "flash/" + officialName
 	flashMinGiB  = 100
 	defaultID    = "halogen-qwen3.8-flash-next"
+	// officialShown is how lists show the official checkpoint (owner, 2026-12-13): its Hugging Face
+	// repository's name, not "official". Both names choose it; the choice file still says official.
+	officialShown = "halogen-qwen3.8-flash-next"
+	officialRepo  = "peonist-ai/" + officialShown
 )
 
 // engineEnv is where the engine commands look; test hooks as halos's, ignored under sudo.
@@ -643,20 +647,20 @@ func (r *osRun) statusCmd(words []string) {
 	served, why := r.servedFlash()
 	if served == "preview" {
 		r.say("")
-		r.say("Flash checkpoint: %s chosen, but %s", c, why)
+		r.say("Flash checkpoint: %s chosen, but %s", shownFlash(c), why)
 	} else if c != "official" {
 		r.say("")
 		switch {
 		case raw == "auto":
 			r.say("Flash checkpoint: chosen by memory (the OS sees %d GiB, under %d): %s. The Flash model instead: sudo halos flash use official", m, flashMinGiB, c)
 			if served != c {
-				r.say("Halogen serves the official one: %s", why)
+				r.say("Halogen serves the official one (%s): %s", officialShown, why)
 			}
 		case served == c:
 			r.say("Flash checkpoint: %s, your own (%s). If Halogen won't start with it", c, r.flashInfo(c, "repo"))
 			r.say("(sudo halos logs), go back to the official one: sudo halos flash use official")
 		default:
-			r.say("Flash checkpoint: you chose %s, but Halogen serves the official one: %s", c, why)
+			r.say("Flash checkpoint: you chose %s, but Halogen serves the official one (%s): %s", c, officialShown, why)
 		}
 	}
 	set := ""
@@ -1023,4 +1027,12 @@ func (r *osRun) hfTokenCmd(words []string) {
 		r.die("couldn't save the token in %s", token)
 	}
 	r.say("Saved. The next download uses it: sudo halos restart")
+}
+
+// shownFlash is a checkpoint choice as lists show it: the official one by its repository's name.
+func shownFlash(name string) string {
+	if name == "official" {
+		return officialShown
+	}
+	return name
 }

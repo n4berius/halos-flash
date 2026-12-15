@@ -61,15 +61,18 @@ f id 'if [ "$1" = -u ] && [ $# = 1 ]; then echo 0; else exec /usr/bin/id "$@"; f
 f runuser 'echo "runuser $*" >> "$FAKE/log"; [ "$1 $2 $3" = "-u halogen --" ] || exit 9; shift 3; exec "$@"'
 f setpriv 'while [ $# -gt 0 ] && [ "$1" != env ]; do shift; done; [ $# -gt 0 ] && shift; a=(); for x in "$@"; do case "$x" in -i|PATH=*) ;; *) a+=("$x") ;; esac; done; exec env "${a[@]}"'
 f systemctl 'echo "systemctl $*" >> "$FAKE/log"; case "$*" in *"is-active --quiet halogen.service"*) [ -z "${FAKE_INACTIVE:-}" ] ;; esac'
-f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *render-config*) echo "halogen-config: note from render" ;; esac'
+f systemd-run 'echo "systemd-run $*" >> "$FAKE/log"; case "$*" in *"flash-checkpoint use bad"*) exit 1 ;; *"render-config --preview"*) echo "flint-int4 flint ready" ;; *render-config*) echo "halogen-config: note from render" ;; esac'
 # The editor; FAKE_MEANWHILE stands for another admin saving the file while it is open.
 f nano 'echo "nano $*" >> "$FAKE/log"; echo "HALOGEN_KV_SLOTS=2" >> "$1"; [ -z "${FAKE_MEANWHILE:-}" ] || echo "# changed" >> "$FAKE/configs/halogen.env"'
 f console 'echo "console $* SUDO_USER=${SUDO_USER:-}" >> "$FAKE/log"'
 printf 'verified=pass\ndrafter=mine-drafter.hgn\nrepo=x\n' > "$work/models/flash/mine/halos.info"
+mkdir -p "$work/models/preview/flint-int4" "$work/models/preview/half"
+printf 'verified=pass\nmodel=flint\ncommit=3b93f9053b530488405ae9fca51d4900d6ce21f0\n' > "$work/models/preview/flint-int4/halos.info"
+printf 'verified=pass\nmodel=inkling\ncommit=0000000000000000000000000000000000000000\n' > "$work/models/preview/half/halos.info"
 export PATH="$work/bin:$PATH" HALOGEN_CONFIGS_DIR="$work/configs" HALOGEN_MODELS_DIR="$work/models" \
   HALOS_LOCK_DIR="$work/locks" HALOGEN_STATE_DIR="$work/hstate" HALOS_CONSOLE="$work/bin/console" \
   HALOGEN_ENV_TEMPLATE="$tmpl" HALOGEN_ALLOWED_FILE="$allowed" HALOGEN_NPU_CATALOG="$catalog" HALOGEN_OPTION_KINDS="$kinds" \
-  HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog"
+  HALOGEN_FLASH_CATALOG="$repo/files/usr/share/halogen/flash-catalog" HALOS_PREVIEW_CATALOG="$repo/files/usr/share/halogen/preview-catalog"
 cp "$tmpl" "$work/configs/halogen.env"; chmod 0640 "$work/configs/halogen.env"
 # halos's private copies go under TMPDIR, which must be empty again after every run.
 mkdir -p "$work/tmp"
@@ -107,6 +110,9 @@ assert st["env_sha256"] == hashlib.sha256(env).hexdigest(), "sum"
 mine = [f for f in st["flash"] if f["name"] == "mine"]
 assert mine and mine[0]["verified"] == "pass" and mine[0]["drafters"] == ["mine-drafter.hgn"], st["flash"]
 assert st["running"] is True and st["saved"] == "mine", (st["running"], st["saved"])
+assert st["preview"] == "flint-int4" and st["preview_ready"] is True and not st.get("preview_bad"), st
+pulled = {p["name"]: p["there"] for p in st["previews"]}
+assert pulled.get("flint-int4") is True and pulled.get("inkling-2-mini") is False, pulled
 PY
 grep -q 'runuser -u halogen -- env -C / sh -c \[ -f' "$work/log" || fail "--state didn't read halogen.env as halogen"
 [ -z "$(ls -A "$work/tmp")" ] || fail "--state left files behind"

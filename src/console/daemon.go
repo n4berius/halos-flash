@@ -100,7 +100,7 @@ func halosArgv(c Config, a ...string) []string {
 func flashOnDisk(ctx context.Context, c Config, a []string) error {
 	name := a[0]
 	switch name {
-	case "official", "auto", "flash-next", "qwen3.8-flash-next":
+	case "official", "auto", "flash-next", officialName, officialShown:
 		return nil
 	case "27b":
 		name = "qwen3.8-27b"

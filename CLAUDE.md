@@ -266,6 +266,25 @@ name, but allows saying halOS runs Halogen.
   `$HALOGEN_STATE_DIR/gpu-work.lock`, fd 6, closed for podman like fd 9): a conversion waits for
   it, `check-prepare` and `check` refuse with 75 while a conversion holds it (halos's
   `gpu_lock` is root's and covers only its own commands).
+- Subfolder checkpoints (owner asked 2026-12-13 for Quat3rnion's Swift-Qwen4-35B-A3B-abliterated,
+  whose Halogen build is in `halogen/`): a catalogue `file` or `--file` may be `<folder>/<x>.hgn`
+  (one level; not `tokenizer`, `tokenizer-compat`, `adapters`). `flash-checkpoint` then rewrites
+  `files` into a view: that folder's `.hgn` at the top, its lookup table (Halogen's name if there,
+  else its only `*ngram*.hgn`) as the family's table name, `tokenizer-compat/` as `tokenizer/` when
+  the repo has no `tokenizer/`; `sub_from[local]=repo path`. `fetch` downloads repo paths and
+  `sub_move`s each to its local name (plain file, one link, `sub_ok`: no link at the folders),
+  moving earlier files back first so hf skips them; the download folders go at the end. Hashes,
+  verify and halos.info see local names only. `flash-catalog-sums.sh` takes the folder's `.hgn`
+  and both tokenizer folders for such a line. The family guess for such a name looks for
+  `qwen4-35b-a3b` anywhere in it (a 35B whose name lacks it is refused with that reason).
+  Review and audit of #291: `sub_ok` opens each folder up (a closed one made every later pull
+  fail); `sub_move` removes a folder or link at the final name first; `check_hashes` deletes a
+  file that fails (hf keeps a file it has a matching record of); every hgn pull removes top-level
+  folders other than `tokenizer/` and dot folders (a cut-short subfolder pull, a container's
+  leftovers); a repository with only a subfolder checkpoint names it in the refusal; `--file`
+  refuses a `*.hgn` folder and `tests/static.sh` the refused folders. The fake hf in
+  `tests/flash.sh` skips a file already there with the same content and logs `hf-copied`, so a
+  re-pull that downloads again fails.
 - Loom programs (#287, owner asked with Halogen 0.23.x; Halogen's docs/loom.md): the entrypoint
   runs `flash_serve-loom --package=$HALOGEN_CHECKPOINT/model.json` when `HALOGEN_CHECKPOINT` is a
   folder holding `model.json`; the image has no tool that fetches a package's weights, so halOS
@@ -1472,6 +1491,14 @@ name, but allows saying halOS runs Halogen.
     in the trap (its containers run in pipelines and `$(...)`), and only a pull or a conversion
     (`ctr_owned`) names or removes one, so `verify`/`check` never touch a running pull's.
 
+- Official checkpoint's shown name (owner, 2026-12-13): drawn text (console Settings and
+  Overview, `flash list`, `halos status`) shows `official` as `halogen-qwen3.8-flash-next`
+  (`officialShown`, `shownFlash`; its HF repository's name); `halos api` JSON, the choice file,
+  profiles and `flash-catalog` still say `official`; `flash use`, halosd's `flashOnDisk` and
+  completion take both; `valid_name` refuses the new name. An own checkpoint already in
+  `flash/halogen-qwen3.8-flash-next` (a pull of Peonist's repository made one) is renamed aside to
+  `-own[N]` by `fetch-models` (`rename_aside`, shared with #259's case), its choice and draft head
+  line following it.
 - Official files' folder (#259, owner asked, December 2026, reversing #194's layout choice): the
   official Flash-Next files (`qwen38-flash-next-v2.hgn`, `-ngram`, `-drafter-r2-ht4`, 0.20.6's
   `-drafter-r2` when kept, `-vision`, `tokenizer/`) live in `/srv/models/flash/qwen3.8-flash-next`,
@@ -1749,7 +1776,9 @@ name, but allows saying halOS runs Halogen.
   `HALOGEN_FLINT_DOWNLOAD=0`, a third-party Inkling's name as model id; the cache block is skipped;
   key, records and web search as always. `fetch-models` pulls the preview image and stops (exit 1,
   with the command) when the preview isn't ready. halosd: `preview-use <name>` (check
-  `previewOnDisk`), `preview-off`, `pull preview <name>`. Selftest `preview` (INFO off/serving,
+  `previewOnDisk`), `preview-off`, `pull preview <name>`. Console: the Settings row "Preview model" (`previewview.go`, picker
+  `hsPreview`; state from `settings --state`'s `preview`, `preview_ready`, `preview_bad`, `previews`)
+  asks, then sends `pull preview`, `preview-use` or `preview-off` at once (not through S). Selftest `preview` (INFO off/serving,
   FAIL missing or mismatched) and `config-files` excuses the drop-in only with one of release.env's
   preview images. Review and audit fixes: after the download preview-pull fails (and removes) a
   link or non-folder at `tokenizer`/`.cache` and any link or special file, and needs each file's
