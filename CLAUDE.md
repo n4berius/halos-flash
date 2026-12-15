@@ -757,6 +757,13 @@ name, but allows saying halOS runs Halogen.
   do`, `halos remote`) refuses them. A step's answer counts only for its own step (`stepSends`);
   after a sign-in mid-setup the panel asks the pending question.
   `Config.Getent/Useradd/Chpasswd/Userdel` are test hooks (`fakeAccounts` in `setup_test.go`).
+  Step 7, Model (#294, owner's queue 2026-12-10): a list (`setupModelChoices`: auto, flash-next,
+  35b-a3b, 27b; Enter on auto sends nothing) sending halosd's `flash-later` (`halos flash use <x>
+  --later`: no restart, no question; `flash-checkpoint use <name> later` accepts a catalogue name
+  with no folder). `fetch-models` pulls a chosen listed checkpoint whose `halos.info` isn't
+  `verified=pass` before the official files (a failure only warns; render-config serves official
+  until it's there). The last screen names the laptop client first, then SSH while it is on
+  (owner's choice 2026-12-14). Not run on freyja or with a real download.
   Not yet in setup: SSH/tang unlock, HF token, HTTPS. Not run on freyja. The VM test (H5) drives it
   on the display (below).
 - Accounts (end-state step 4, owner asked 2026-12-07; `src/console/accountmgmt.go`, `accountcli.go`;

@@ -146,12 +146,12 @@ func TestSetupDiskStep(t *testing.T) {
 	m := newModel(context.Background(), fakeConfig(t))
 	m.kiosk = true
 	m.setupBegin(setupMsg{need: true, disk: true, encrypted: true, host: "halos", zone: "UTC"})
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "Setup 1 of 6: Admin account") {
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Setup 1 of 7: Admin account") {
 		t.Fatalf("first screen:\n%s", out)
 	}
 	m.signedIn, m.signedAt, m.lastKey = "ann", m.now(), m.now()
 	m.setupStep(stepDisk)
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "Setup 2 of 6: Disk recovery passphrase") || !strings.Contains(out, "TPM unlocks it") {
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Setup 2 of 7: Disk recovery passphrase") || !strings.Contains(out, "TPM unlocks it") {
 		t.Fatalf("disk step:\n%s", out)
 	}
 	// The passphrase can't be skipped; the boot menu password can (recommended, owner's choice).
@@ -178,7 +178,7 @@ func TestSetupDiskStep(t *testing.T) {
 	}
 	m.setupApplied(applyMsg{name: "setup", req: Request{Action: "disk-passphrase", Args: []string{"x"}},
 		r: Response{OK: true, Output: "The recovery passphrase is set.\nSecure Boot is off, so ..."}})
-	if out := ansi.Strip(m.render()); m.setup.step != stepBoot || !strings.Contains(out, "Setup 3 of 6: Boot menu password") || strings.Contains(out, "my disk") {
+	if out := ansi.Strip(m.render()); m.setup.step != stepBoot || !strings.Contains(out, "Setup 3 of 7: Boot menu password") || strings.Contains(out, "my disk") {
 		t.Fatalf("after the disk step: %d\n%s", m.setup.step, out)
 	}
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "Recommended") || !strings.Contains(out, "Esc skips") {
@@ -190,16 +190,16 @@ func TestSetupDiskStep(t *testing.T) {
 	if d := strings.Join(m.setup.done, "\n"); !strings.Contains(d, "Disk recovery passphrase: set (Secure Boot is off") || !strings.Contains(d, "Boot menu password: skipped") {
 		t.Errorf("summary: %q", m.setup.done)
 	}
-	// Encrypted with a passphrase already (no TPM): no disk step, the boot step is 2 of 5.
+	// Encrypted with a passphrase already (no TPM): no disk step, the boot step is 2 of 6.
 	m.setupBegin(setupMsg{need: true, host: "halos", encrypted: true})
 	m.setupStep(stepDisk)
-	if out := ansi.Strip(m.render()); m.setup.step != stepBoot || !strings.Contains(out, "Setup 2 of 5: Boot menu password") {
+	if out := ansi.Strip(m.render()); m.setup.step != stepBoot || !strings.Contains(out, "Setup 2 of 6: Boot menu password") {
 		t.Fatalf("no disk step: %d\n%s", m.setup.step, out)
 	}
-	// A plain disk: no boot menu password step at all, and the count is four.
+	// A plain disk: no boot menu password step at all, and the count is five.
 	m.setupBegin(setupMsg{need: true, host: "halos"})
 	m.setupStep(stepDisk)
-	if out := ansi.Strip(m.render()); m.setup.step != stepHost || !strings.Contains(out, "Setup 2 of 4: Host name") {
+	if out := ansi.Strip(m.render()); m.setup.step != stepHost || !strings.Contains(out, "Setup 2 of 5: Host name") {
 		t.Fatalf("plain disk: %d\n%s", m.setup.step, out)
 	}
 }
