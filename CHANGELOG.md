@@ -10,6 +10,11 @@ it promotes.
 
 ## Unreleased
 
+- A PII scrubber keeps personal data local (#302): `scripts/pii-scrub.py` redacts emails, SSNs,
+  card numbers, API keys, secret assignments, phone numbers and MAC addresses from text, and
+  reports only the categories and counts it found, never the values. It is the privacy backstop
+  for an escalation gate that scores a task on the local model and hands a complex one to a
+  frontier model only after its PII is stripped; the scoring and routing side is a follow-up.
 - Project agents (#300): the nine helper agents (review, security audit, CI triage,
   install-test debugging, conflict merges, Halogen bumps, plus new `researcher`,
   `second-opinion` and `release-prep`) are now defined for OpenCode in `.opencode/agents/`,
