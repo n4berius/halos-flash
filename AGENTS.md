@@ -171,19 +171,45 @@ reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo 
 - `tests/vm-login.py` types through QEMU `sendkey`: add long checks as `SCRIPTS` on the probe
   disk, not as typed lines; every new typed character needs a key mapping.
 
-## Subagents (`.claude/agents/`)
+## Concurrency and resource management
 
-All are narrow and have the fewest tools they need. Reviewers and debuggers only read and
-report; the session that called them makes fixes.
+When using the Freyja inference provider:
 
-| Agent | Use it for | Changes files? |
-|---|---|---|
-| `code-reviewer` | QA review of a PR or branch before the owner merges | No |
-| `security-auditor` | Security audit and no-cost hardening ideas | No |
-| `ci-triage` | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
-| `install-test-debugger` | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
-| `merge-conflict-resolver` | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
-| `halogen-bump` | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+- Limit concurrent GPU-backed agents to 6, including the parent.
+- Launch no more than 5 GPU-backed subagents simultaneously.
+- Execute independent tasks in parallel when beneficial.
+- Queue additional work until an existing agent completes.
+- Avoid nested parallel delegation.
+- Reuse existing agents when practical.
+- Prefer the NPU agent for short summaries and text transformations.
+- Use NPU classification, embedding, and reranking tools when appropriate.
+- Avoid sending complete repository contents to individual subagents.
+
+## Subagents (`.opencode/agents/`)
+
+Defined for OpenCode as `.opencode/agents/<name>.md` (each file pins its model and denies what
+it must not do; `/srv/configs` reads are denied for all of them). Older Claude Code copies live
+in `.claude/agents/` and lag behind; the OpenCode ones are the source of truth. All are narrow
+and have the fewest tools they need. Reviewers and debuggers only read and report; the session
+that called them makes fixes.
+
+Model split: Anthropic (flat-cost subscription) for judgment work, freyja's local Qwen4
+(free, no limits) for volume work, OpenAI for cross-checks a different family is better at.
+OpenAI's credit balance is the last resort; the subscription covers normal use. Respect
+"Concurrency and resource management" above: at most five GPU-backed subagents at once, and the
+NPU agent for short summaries.
+
+| Agent | Model | Use it for | Changes files? |
+|---|---|---|---|
+| `code-reviewer` | Anthropic Sonnet | QA review of a PR or branch before the owner merges | No |
+| `security-auditor` | Anthropic Opus | Security audit and no-cost hardening ideas | No |
+| `ci-triage` | Local Qwen4 | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
+| `install-test-debugger` | Local Qwen4 | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
+| `merge-conflict-resolver` | Local Qwen4 | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
+| `halogen-bump` | OpenAI GPT | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+| `researcher` | Local Qwen4 | Upstream questions: what a pinned Halogen version supports, Fedora/bootc changes, with links | No |
+| `second-opinion` | OpenAI GPT | Adversarial pass on a high-risk diff (installer, LUKS/TPM, network, secrets), a different model family from the reviewers; on the owner's decision only | No |
+| `release-prep` | Local Qwen4 | Changelog/ROADMAP hygiene before a release, and the predicted next tag | Yes (`CHANGELOG.md`, `ROADMAP.md` only) |
 
 ## Where to find things
 

@@ -10,6 +10,12 @@ it promotes.
 
 ## Unreleased
 
+- Project agents (PR number pending): the nine helper agents (review, security audit, CI triage,
+  install-test debugging, conflict merges, Halogen bumps, plus new `researcher`,
+  `second-opinion` and `release-prep`) are now defined for OpenCode in `.opencode/agents/`,
+  each pinned to a model: Anthropic's for review and security judgment, the local Qwen4 for
+  high-volume work, OpenAI's for cross-checks. See the subagent table in `AGENTS.md`.
+
 - First-boot setup on the display asks which model Halogen serves (#294): chosen by memory (the
   default), Qwen3.8 Flash-Next, Qwen4-35B-A3B or Qwen3.8-27B. The first download then gets the
   model that you chose. `sudo halos flash use <name> --later` does the same from the command
