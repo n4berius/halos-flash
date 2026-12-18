@@ -66,8 +66,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$entry" in
-  python3) cat > /dev/null; cat "$FAKE/listing" ;;
-  hf) shift; r="$1"; from="$FAKE/pkg"; [ "$r" != someone/tiny-GGUF ] || from="$FAKE/origin"; shift; files=(); dir=""; rev=""
+  python3) cat > /dev/null
+           # The weights repository answers with the lock's commit; FAKE_ORIGIN_ACCESS says whether
+           # it is open (the package's own repository is always open here).
+           if [ "$2" = someone/tiny-GGUF ]; then echo "commit 89abcdef0123456789abcdef0123456789abcdef"; echo "access ${FAKE_ORIGIN_ACCESS:-open}"
+           else cat "$FAKE/listing"; echo "access open"; fi ;;
+  hf) shift; r="$1"; case " ${vols[*]} " in *hf-token*) echo "token $r" >> "$FAKE/token.log" ;; esac; from="$FAKE/pkg"; [ "$r" != someone/tiny-GGUF ] || from="$FAKE/origin"; shift; files=(); dir=""; rev=""
       while [ $# -gt 0 ]; do case "$1" in
         --local-dir) dir="$2"; shift 2 ;; --revision) rev="$2"; shift 2 ;; *) files+=("$1"); shift ;; esac; done
       # The container sees only its mounts: the local dir must be inside one.
@@ -124,6 +128,20 @@ printf 'LLM' > "$d/program/llm.loom"
 pull someone/tiny-loom --as tiny || fail "a pull didn't mend a changed package file"
 [ "$(cat "$d/program/llm.loom")" = llm ] || fail "the changed package file stayed"
 ok "an interrupted or repeated pull resumes"
+
+# The token goes only to a gated origin's download, never to the open package's.
+echo secret > "$work/hf-token"; rm -rf "$d"; : > "$work/token.log"
+HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/tiny-loom --as tiny || fail "a Loom pull with a token set failed"
+[ ! -s "$work/token.log" ] || fail "an open Loom pull held the token: $(cat "$work/token.log")"
+rm -rf "$d"; : > "$work/token.log"
+FAKE_ORIGIN_ACCESS=gated HALOGEN_HF_TOKEN_FILE="$work/hf-token" pull someone/tiny-loom --as tiny || fail "a Loom pull with a gated origin failed"
+[ "$(sort -u "$work/token.log")" = "token someone/tiny-GGUF" ] || fail "the token didn't go to the gated origin only: $(cat "$work/token.log")"
+rm -rf "$d"
+if FAKE_ORIGIN_ACCESS=gated pull someone/tiny-loom --as tiny; then fail "a gated origin was pulled without a token"; fi
+grep -q 'someone/tiny-GGUF is gated' "$work/out" || fail "the gated origin wasn't explained"
+[ ! -e "$d/halos.info" ] || fail "a stopped Loom pull left a record"
+pull someone/tiny-loom --as tiny || fail "a Loom pull after a stopped one failed"
+ok "the Hugging Face token goes only to a gated origin's download"
 
 # verify checks every file's hash again, and refuses strays and links.
 "$tool" verify tiny > "$work/out" 2>&1 || fail "verify of a good Loom program failed"
