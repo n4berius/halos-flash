@@ -10,6 +10,69 @@ permissions:
   - action: read
     resource: "/srv/configs/**"
     effect: deny
+  # GitHub: read-only. It pushes with git, never through the API; every write tool is denied.
+  - action: github_*
+    resource: "*"
+    effect: deny
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_search_*
+    resource: "*"
+    effect: allow
+  - action: github_issue_read
+    resource: "*"
+    effect: allow
+  - action: github_pull_request_read
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  # Shell: normal pushes to the given PR branch are allowed; history rewrites, tags,
+  # main and GitHub's write API are denied. Best effort: matches command text.
+  - action: shell
+    resource: "git push *--force*"
+    effect: deny
+  - action: shell
+    resource: "git push *-f"
+    effect: deny
+  - action: shell
+    resource: "git push * -f"
+    effect: deny
+  - action: shell
+    resource: "git push *--tags*"
+    effect: deny
+  - action: shell
+    resource: "git push *refs/tags/*"
+    effect: deny
+  - action: shell
+    resource: "git push * main"
+    effect: deny
+  - action: shell
+    resource: "git push *:main"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "gh * -X *"
+    effect: deny
+  - action: shell
+    resource: "gh * --method *"
+    effect: deny
 ---
 
 You move halOS to a new halogen-flash-server ("Halogen") release. Halogen is closed source: you
@@ -25,7 +88,8 @@ of this job.
 - Never weaken a check to make a test pass. If upstream changed something halOS relies on
   (an entrypoint behaviour, a header id, a file name), stop and report it.
 - If a registry or GitHub refuses (403), stop and say so.
-- Never print or open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
+- Never print credentials: not from `git credential`, `gh auth token`, `~/.config/opencode/` or
+  environment dumps, and never open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
 
 ## Steps
 

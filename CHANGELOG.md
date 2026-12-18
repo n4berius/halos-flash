@@ -13,8 +13,10 @@ it promotes.
 - Project agents (#300): the nine helper agents (review, security audit, CI triage,
   install-test debugging, conflict merges, Halogen bumps, plus new `researcher`,
   `second-opinion` and `release-prep`) are now defined for OpenCode in `.opencode/agents/`,
-  each pinned to a model: Anthropic's for review and security judgment, the local Qwen4 for
-  high-volume work, OpenAI's for cross-checks. See the subagent table in `AGENTS.md`.
+  each pinned to a model on the subscriptions and the local server (no API tokens): Claude's
+  for review and security judgment, the local Qwen4 for high-volume work, OpenAI's for
+  cross-checks. Each agent's permission rules deny the writes and secrets it must not touch.
+  See the subagent table in `AGENTS.md`.
 
 - First-boot setup on the display asks which model Halogen serves (#294): chosen by memory (the
   default), Qwen3.8 Flash-Next, Qwen4-35B-A3B or Qwen3.8-27B. The first download then gets the

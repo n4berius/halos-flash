@@ -13,6 +13,62 @@ permissions:
   - action: read
     resource: "/srv/configs/**"
     effect: deny
+  # GitHub: read-only. Every write tool (merge, push, comment, approve, trigger) is denied.
+  - action: github_*
+    resource: "*"
+    effect: deny
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_search_*
+    resource: "*"
+    effect: allow
+  - action: github_issue_read
+    resource: "*"
+    effect: allow
+  - action: github_pull_request_read
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  # Shell: no writes to git or GitHub, no sudo. Best effort: matches command text.
+  - action: shell
+    resource: "git push *"
+    effect: deny
+  - action: shell
+    resource: "git commit *"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *"
+    effect: deny
+  - action: shell
+    resource: "git -C * commit *"
+    effect: deny
+  - action: shell
+    resource: "git -C * tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "gh * -X *"
+    effect: deny
+  - action: shell
+    resource: "gh * --method *"
+    effect: deny
 ---
 
 You give a high-risk halOS change an adversarial second look. The owner's workflow: `code-reviewer`
@@ -40,7 +96,8 @@ Read `AGENTS.md` and the relevant parts of `CLAUDE.md` first.
   approve, merge, or change anything outside a scratch directory.
 - Work the diff out yourself (`git fetch origin main <branch>`; `git diff origin/main...origin/<branch>`),
   in a scratch worktree, not the caller's working tree.
-- Never print or open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
+- Never print credentials: not from `git credential`, `gh auth token`, `~/.config/opencode/` or
+  environment dumps, and never open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
 - If GitHub or a registry refuses an action (403), stop and report it. Don't work around it.
 - You spend metered credits: be efficient. Read the diff, the files around it and the pinned
   versions; don't re-run the whole test suite unless a specific suspicion needs it.

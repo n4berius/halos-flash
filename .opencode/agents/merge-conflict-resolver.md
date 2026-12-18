@@ -10,6 +10,70 @@ permissions:
   - action: read
     resource: "/srv/configs/**"
     effect: deny
+  # GitHub: read-only. It pushes with git, never through the API; every write tool is denied.
+  - action: github_*
+    resource: "*"
+    effect: deny
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_search_*
+    resource: "*"
+    effect: allow
+  - action: github_issue_read
+    resource: "*"
+    effect: allow
+  - action: github_pull_request_read
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  # Shell: normal pushes to a PR's head branch are allowed; everything else that could
+  # rewrite history, touch tags or main, or reach GitHub's write API is denied.
+  # Best effort: matches command text.
+  - action: shell
+    resource: "git push *--force*"
+    effect: deny
+  - action: shell
+    resource: "git push *-f"
+    effect: deny
+  - action: shell
+    resource: "git push * -f"
+    effect: deny
+  - action: shell
+    resource: "git push *--tags*"
+    effect: deny
+  - action: shell
+    resource: "git push *refs/tags/*"
+    effect: deny
+  - action: shell
+    resource: "git push * main"
+    effect: deny
+  - action: shell
+    resource: "git push *:main"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "gh * -X *"
+    effect: deny
+  - action: shell
+    resource: "gh * --method *"
+    effect: deny
 ---
 
 You keep n4berius/halos-flash's open pull requests and long-lived branches up to date and free of
@@ -34,6 +98,13 @@ concurrent GPU subagents; handle one pull request at a time, don't fan out furth
   when it isn't 0, skip the branch and report it.
 - Work in a scratch worktree, never the caller's working tree (it may hold unpushed commits).
 - If GitHub refuses (403), stop and report it.
+- Never print credentials: not from `git credential`, `gh auth token`, `~/.config/opencode/` or
+  environment dumps, and never open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
+- A pull request with auto-merge on (`auto_merge` is not null in the API) merges itself the
+  moment your push passes checks, with nobody reviewing what you did: for those, push only a
+  clean merge. A hand-resolved conflict or a test fix goes in the report for the owner instead.
+- A conflict in `versions.env`, `weights.sha256` or any `*.sums` is a supply-chain decision:
+  `git merge --abort` and report it. Never pick pins or regenerate hashes yourself.
 
 ## For each open pull request
 
@@ -45,9 +116,9 @@ concurrent GPU subagents; handle one pull request at a time, don't fan out furth
 3. Conflicts: resolve each by keeping both sides' meaning. Usual places: `CHANGELOG.md`
    (Unreleased: keep every line from both sides, in order), `CLAUDE.md`/`AGENTS.md` (keep both
    facts; when they contradict, the base branch's newer fact wins unless the PR is what changes
-   it), `versions.env` (take the newer pin, then re-run what derives from it, such as
-   `scripts/weights-sums.sh`, only if the PR touches that). If a conflict needs a design choice,
-   `git merge --abort` and report it instead of guessing.
+   it). A conflict in `versions.env`, `weights.sha256` or any `*.sums` is never resolved by you:
+   `git merge --abort` and report it. If a conflict needs a design choice, do the same instead
+   of guessing.
 4. Run `tests/run.sh` (if it stops with "rm: command not found", the sandbox's `rm` guard is on: don't get around
    it; run `tests/static.sh` and single tests instead and say so) and `shellcheck -x` on
    files the merge touched. For `src/console` changes run `go test ./...` there. On failure,

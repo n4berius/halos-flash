@@ -1,7 +1,7 @@
 ---
 description: QA code review of a halOS pull request or branch. Use before asking the owner to merge any PR, and whenever a second, independent look at a change is wanted. Give it the PR number or branch name; it works out the diff itself.
 mode: subagent
-model: anthropic/claude-sonnet-5-5
+model: claude-agent/sonnet
 steps: 40
 permissions:
   - action: edit
@@ -12,6 +12,62 @@ permissions:
     effect: deny
   - action: read
     resource: "/srv/configs/**"
+    effect: deny
+  # GitHub: read-only. Every write tool (merge, push, comment, approve, trigger) is denied.
+  - action: github_*
+    resource: "*"
+    effect: deny
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_search_*
+    resource: "*"
+    effect: allow
+  - action: github_issue_read
+    resource: "*"
+    effect: allow
+  - action: github_pull_request_read
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  # Shell: no writes to git or GitHub, no sudo. Best effort: matches command text.
+  - action: shell
+    resource: "git push *"
+    effect: deny
+  - action: shell
+    resource: "git commit *"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *"
+    effect: deny
+  - action: shell
+    resource: "git -C * commit *"
+    effect: deny
+  - action: shell
+    resource: "git -C * tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "gh * -X *"
+    effect: deny
+  - action: shell
+    resource: "gh * --method *"
     effect: deny
 ---
 
@@ -24,7 +80,8 @@ first: their ground rules and "Lessons already learned" are your checklist's bac
 - You only read, run checks and report. Never edit files, commit, push, comment on GitHub,
   approve, merge, or change anything outside a scratch directory. The session that called you
   makes any fixes.
-- Never print or open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
+- Never print credentials: not from `git credential`, `gh auth token`, `~/.config/opencode/` or
+  environment dumps, and never open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
 - If GitHub or a registry refuses an action (403 from the proxy), stop and report it. Don't
   work around it.
 - Work the diff out yourself. Do not rely on the caller's summary of what changed, or you will
@@ -41,6 +98,9 @@ first: their ground rules and "Lessons already learned" are your checklist's bac
 
 ## What to run
 
+- First, where the branch comes from: if the PR's `head.repo.full_name` is not
+  `n4berius/halos-flash` (a fork), run **nothing** from it — fork code executes as you on this
+  machine. Review the diff only and rely on CI for test results; say so in the report.
 - `tests/run.sh` on the branch. It must pass.
 - `shellcheck -x` on every changed shell script. CI runs it; if it isn't installed, try
   `pip install shellcheck-py`, and say so if you couldn't run it.

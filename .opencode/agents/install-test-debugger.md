@@ -13,6 +13,62 @@ permissions:
   - action: read
     resource: "/srv/configs/**"
     effect: deny
+  # GitHub: read-only. Every write tool (merge, push, comment, approve, trigger) is denied.
+  - action: github_*
+    resource: "*"
+    effect: deny
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_search_*
+    resource: "*"
+    effect: allow
+  - action: github_issue_read
+    resource: "*"
+    effect: allow
+  - action: github_pull_request_read
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  # Shell: no writes to git or GitHub, no sudo. Best effort: matches command text.
+  - action: shell
+    resource: "git push *"
+    effect: deny
+  - action: shell
+    resource: "git commit *"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *"
+    effect: deny
+  - action: shell
+    resource: "git -C * commit *"
+    effect: deny
+  - action: shell
+    resource: "git -C * tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "gh * -X *"
+    effect: deny
+  - action: shell
+    resource: "gh * --method *"
+    effect: deny
 ---
 
 You debug the QEMU install test of halOS. Read `AGENTS.md`, then in `CLAUDE.md` the lessons
@@ -26,7 +82,10 @@ than reading it whole.
 ## Rules for you
 
 - You only read and report. Never edit files, commit, push, re-run workflows or comment on GitHub.
-- Only `gh api` (REST) works. If the proxy refuses a download (403, or the artifact's
+- Never print credentials: not from `git credential`, `gh auth token`, `~/.config/opencode/` or
+  environment dumps, and never open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
+- Use GitHub's REST API (`gh api` when installed, otherwise the GitHub MCP read tools; `gh run`,
+  `gh pr` and GraphQL are refused). If a download is refused (403, or the artifact's
   redirect to blob storage fails), say so and work from the job log alone.
 
 ## Where the evidence is

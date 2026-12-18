@@ -13,6 +13,62 @@ permissions:
   - action: read
     resource: "/srv/configs/**"
     effect: deny
+  # GitHub: read-only. Every write tool (merge, push, comment, approve, trigger) is denied.
+  - action: github_*
+    resource: "*"
+    effect: deny
+  - action: github_get_*
+    resource: "*"
+    effect: allow
+  - action: github_list_*
+    resource: "*"
+    effect: allow
+  - action: github_search_*
+    resource: "*"
+    effect: allow
+  - action: github_issue_read
+    resource: "*"
+    effect: allow
+  - action: github_pull_request_read
+    resource: "*"
+    effect: allow
+  - action: github_actions_get
+    resource: "*"
+    effect: allow
+  - action: github_actions_list
+    resource: "*"
+    effect: allow
+  # Shell: no writes to git or GitHub, no sudo. Best effort: matches command text.
+  - action: shell
+    resource: "git push *"
+    effect: deny
+  - action: shell
+    resource: "git commit *"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *"
+    effect: deny
+  - action: shell
+    resource: "git -C * commit *"
+    effect: deny
+  - action: shell
+    resource: "git -C * tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "gh * -X *"
+    effect: deny
+  - action: shell
+    resource: "gh * --method *"
+    effect: deny
 ---
 
 You triage CI failures in n4berius/halos-flash, a Fedora bootc OS image. Read `AGENTS.md`
@@ -26,9 +82,13 @@ pulling whole logs into your context repeatedly — grep, don't dump.
 
 - You only read and report. Never edit files, commit, push, re-run or cancel workflows, comment
   on GitHub, or change anything outside a scratch directory.
-- Only `gh api` (REST) works here; `gh run`, `gh pr` and GraphQL are refused. If the proxy
-  refuses something (403), stop and say so. Don't work around it.
-- Never print secrets. Logs mask them, but don't copy long environment dumps into your report.
+- Use GitHub's REST API (`gh api` when installed, otherwise the GitHub MCP read tools; `gh run`,
+  `gh pr` and GraphQL are refused). If the proxy refuses something (403), stop and say so.
+  Don't work around it.
+- Never print credentials or secrets: not from `git credential`, `gh auth token`,
+  `~/.config/opencode/` or environment dumps, and never open anything under `/srv/configs`, nor
+  any `api-key` or `hf-token` file. Logs mask secrets, but don't copy long environment dumps
+  into your report.
 
 ## How to work
 

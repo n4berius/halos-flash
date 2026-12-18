@@ -187,22 +187,30 @@ When using the Freyja inference provider:
 
 ## Subagents (`.opencode/agents/`)
 
-Defined for OpenCode as `.opencode/agents/<name>.md` (each file pins its model and denies what
-it must not do; `/srv/configs` reads are denied for all of them). Older Claude Code copies live
-in `.claude/agents/` and lag behind; the OpenCode ones are the source of truth. All are narrow
-and have the fewest tools they need. Reviewers and debuggers only read and report; the session
-that called them makes fixes.
+Defined for OpenCode as `.opencode/agents/<name>.md` (each file pins its model). Older Claude
+Code copies live in `.claude/agents/` and lag behind; the OpenCode ones are the source of
+truth. All are narrow and have the fewest tools they need. Reviewers and debuggers only read
+and report; the session that called them makes fixes.
 
-Model split: Anthropic (flat-cost subscription) for judgment work, freyja's local Qwen4
-(free, no limits) for volume work, OpenAI for cross-checks a different family is better at.
-OpenAI's credit balance is the last resort; the subscription covers normal use. Respect
-"Concurrency and resource management" above: at most five GPU-backed subagents at once, and the
-NPU agent for short summaries.
+What the permission rules enforce, honestly: file edits, launching further agents, and GitHub's
+write tools (merge, push files, comment, approve, trigger) are denied by rules OpenCode applies.
+Reads of `/srv/configs`, `/var/srv/configs` and credential commands (`git credential`,
+`gh auth token`) are denied too. The shell limits are best effort — they match command text and
+can be evaded by clever or injected commands — so the prompt rules ("stop on a refusal", "never
+push to `main` or tags", "never run fork code") are the main control, and on halOS the
+operating system itself guards `/var/srv/configs` (0750, `halogen:halogen`).
+
+Model split, all on subscriptions and the local server — no API tokens or credit balances
+(owner's decision, December 2026): Claude's Anthropic models ride the Claude subscription
+(`claude-agent/sonnet`, `claude-agent/opus`) for judgment work, freyja's local Qwen4
+(free, no limits) for volume work, and OpenAI's GPT models for cross-checks a different family
+is better at. Respect "Concurrency and resource management" above: at most five GPU-backed
+subagents at once, and the NPU agent for short summaries.
 
 | Agent | Model | Use it for | Changes files? |
 |---|---|---|---|
-| `code-reviewer` | Anthropic Sonnet | QA review of a PR or branch before the owner merges | No |
-| `security-auditor` | Anthropic Opus | Security audit and no-cost hardening ideas | No |
+| `code-reviewer` | Claude Sonnet (sub) | QA review of a PR or branch before the owner merges | No |
+| `security-auditor` | Claude Opus (sub) | Security audit and no-cost hardening ideas | No |
 | `ci-triage` | Local Qwen4 | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
 | `install-test-debugger` | Local Qwen4 | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
 | `merge-conflict-resolver` | Local Qwen4 | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
