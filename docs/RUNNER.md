@@ -209,7 +209,8 @@ the runner machine once, after the move. The example uses odin: user `gh-runner`
   can change the workflow files too.
 - **Settings > Environments > signing:** the deployment branches must be only `main`,
   `kernel-next` and tags `v*`.
-- Protect `kernel-next` with a ruleset (no deletion, no force-push), like `main`.
-  A push to it signs and publishes its channel.
+- Protect `kernel-next` with a ruleset: pull requests only (no direct pushes), no deletion, no
+  force-push. A push to it signs and publishes its channel, so only the update bot's and the
+  main-sync pull requests should change it.
 - GitHub's advice on self-hosted runners and public repositories:
   [Security hardening for GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners).

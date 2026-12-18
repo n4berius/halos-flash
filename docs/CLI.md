@@ -1,19 +1,18 @@
 # halOS command reference
 
-halOS has two commands of its own. Run them with `sudo`. `halos help` gives the same
-data in short form. If you give `halos` a command that it doesn't know, it prints that summary.
+`halos` is halOS's one command. Run it with `sudo`. `halos help` gives a short summary. If you
+give `halos` a command that it doesn't know, it says so and `halos help` lists the commands.
 
-| Command | What it controls |
+| Part | What it controls |
 |---|---|
-| [`halos`, the operating system](#halos-the-operating-system) | Updates, editions, power, SSH, HTTPS |
-| [`halos`, Halogen](#halos-halogen-and-its-models) | The server, its settings, models and checkpoints, checks and benchmarks |
-| [`halos console`](#halos-the-console) | A full-screen view of the machine, and the changes that halosd makes |
-| [`halogen-enroll-tpm`](#halogen-enroll-tpm) | The TPM unlock of the encrypted disk |
+| [The operating system](#halos-the-operating-system) | Updates, editions, power, the machine's settings, SSH, HTTPS |
+| [Halogen](#halos-halogen-and-its-models) | The server, its settings, models and checkpoints, checks and benchmarks |
+| [The console](#halos-the-console) | A full-screen view of the machine, and the changes that halosd makes |
+| [`halogen-enroll-tpm`](#halogen-enroll-tpm) | The TPM unlock of the encrypted disk (a separate tool) |
 
-Until this change, halOS had two older commands, `halosctl` (the operating system) and
-`halogenctl` (Halogen). Their commands are now `halos` commands with the same names: for
-example, `sudo halosctl upgrade` is now `sudo halos upgrade`, and `sudo halogenctl status` is now
-`sudo halos status`.
+The older tools `halosctl` and `halogenctl` are gone. Their commands are `halos` commands with the
+same names: `sudo halosctl upgrade` is now `sudo halos upgrade`, and `sudo halogenctl status` is
+now `sudo halos status`.
 
 [INSTALL.md](../INSTALL.md) tells how to install, and [Running halOS](GUIDE.md) tells the
 reasons for each feature. This page tells what each command does. Halogen's

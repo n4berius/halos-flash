@@ -38,6 +38,11 @@ flash_tool="${HALOGEN_FLASH_TOOL:-/usr/libexec/halogen/flash-checkpoint}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
 drafter_choice="${HALOGEN_DRAFTER_CHOICE_FILE:-/srv/configs/flash-drafter}"
 unchecked="$state/weights-unchecked"
+# pull_open <name>: true while a pull of <name> is open or was cut short. flash-checkpoint leaves a
+# flash-open marker in $state for a pull it has not finished; the download container can't reach
+# $state, so a leftover marker means that name's halos.info isn't trusted (a container could have
+# written one). Such a name is treated as not downloaded, so it is pulled again.
+pull_open() { [ -e "$state/flash-open-$1" ]; }
 # The settings for the official checkpoint: what is fetched doesn't depend on which checkpoint
 # is chosen (the official vision tower stays, so going back downloads nothing).
 # (No choice now means auto, which goes by memory: an unreadable size means official.)
@@ -250,7 +255,7 @@ if [ -z "$choice" ] || [ "$choice" = auto ]; then
   mem_gib="$(awk '$1 == "MemTotal:" { printf "%d", $2 / 1048576 }' "${HALOGEN_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
   if [ "${mem_gib:-0}" -gt 0 ] && [ "$mem_gib" -lt 100 ]; then
     small=1; choice=qwen3.8-27b
-    if [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
+    if [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ] || pull_open "$choice"; then
       echo "halogen-fetch: the OS sees $mem_gib GiB, less than the 100 GiB the Flash model needs, so Halogen serves Qwen3.8-27B; downloading it (sudo halos flash use official chooses Flash)"
       "$flash_tool" pull 27b ||
         echo "halogen-fetch: Qwen3.8-27B didn't download (above), so Halogen serves the official checkpoint this time; the next start tries again" >&2
@@ -266,7 +271,7 @@ fi
 catalog="${HALOGEN_FLASH_CATALOG:-/usr/share/halogen/flash-catalog}"
 case "$choice" in official|auto|[!A-Za-z0-9]*) ;; *)
   family="$(awk -F'\t' -v n="$choice" '!/^#/ && NF == 10 && $1 == n { print $2; exit }' "$catalog" 2>/dev/null)"
-  if [ "$small" = 0 ] && [ -n "$family" ] && [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
+  if [ "$small" = 0 ] && [ -n "$family" ] && { [ "$(sed -n 's/^verified=//p' "$models/flash/$choice/halos.info" 2>/dev/null | tail -n 1)" != pass ] || pull_open "$choice"; }; then
     if [ "$family" = flash-next ] && [ ! -f "$official_dir/tokenizer/tokenizer.json" ]; then
       echo "halogen-fetch: $choice was chosen; it needs the official files first, so Halogen's next start downloads it (sudo halos restart once this download is done)"
     else
@@ -352,7 +357,7 @@ if [ "$small" = 1 ] && ! official_there; then
   skip_flash=1; needed_gib="${HALOGEN_MODELS_NEEDED_SMALL_GIB:-20}"
   echo "halogen-fetch: not downloading the Flash model (about 118 GB), which this machine's memory can't run. To download and serve it anyway: sudo halos flash use official"
   # Then there is nothing else to serve: Halogen isn't started on files that aren't there.
-  if [ "$(sed -n 's/^verified=//p' "$models/flash/qwen3.8-27b/halos.info" 2>/dev/null | tail -n 1)" != pass ]; then
+  if [ "$(sed -n 's/^verified=//p' "$models/flash/qwen3.8-27b/halos.info" 2>/dev/null | tail -n 1)" != pass ] || pull_open qwen3.8-27b; then
     echo "halogen-fetch: Qwen3.8-27B isn't ready (above), and the Flash model isn't downloaded, so Halogen can't start. Try again: sudo halos restart" >&2
     exit 1
   fi

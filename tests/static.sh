@@ -295,11 +295,16 @@ b = open("scripts/build.sh").read()
 assert '"KERNEL_TRACK=$KERNEL_TRACK"' in b and '"KERNEL_NEXT_SHA256=$KERNEL_NEXT_SHA256"' in b, "build.sh doesn't pass kernel-next's pins"
 assert "kernel-next" in open(".github/workflows/build.yml").read() and "HALOS_EXPECT_KERNEL" in open(".github/workflows/build.yml").read(), "kernel-next isn't built or install-tested"
 # main's ruleset requires "build and test", the one job that builds and tests (owner's choice,
-# December 2026), and the job keeps that name.
+# December 2026), and the job keeps that name. main takes direct commits (owner's decision): no
+# pull-request rule, but the check still gates what gets published.
 ruleset = json.load(open(".github/rulesets/protect-main.json"))
 required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
 bw0 = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
 assert required == {"build and test"} and bw0["build-and-test"]["name"] == "build and test", "main's required check and the job's name differ"
+# kernel-next's ruleset requires a pull request and "build and test" (owner's decision): no
+# direct pushes; only the update bot's and main-sync pull requests change it.
+kn = json.load(open(".github/rulesets/protect-kernel-next.json"))
+assert {c["context"] for r in kn["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]} == {"build and test"} and any(r["type"] == "pull_request" for r in kn["rules"]), "kernel-next's ruleset must require a pull request and 'build and test'"
 # The test-kernel image is tagged kernel-next: the tag that is pushed.
 assert 'if [ "$kernel" = next ]; then tag=kernel-next; else tag=; fi' in str(bw0["build-and-test"]["steps"]), "build.yml tags the images differently from what the registry jobs push"
 # Self-hosted runner (owner's choice, December 2026, docs/RUNNER.md): the jobs that only read and
