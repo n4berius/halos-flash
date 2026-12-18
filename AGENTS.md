@@ -171,19 +171,60 @@ reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo 
 - `tests/vm-login.py` types through QEMU `sendkey`: add long checks as `SCRIPTS` on the probe
   disk, not as typed lines; every new typed character needs a key mapping.
 
-## Subagents (`.claude/agents/`)
+## Concurrency and resource management
 
-All are narrow and have the fewest tools they need. Reviewers and debuggers only read and
-report; the session that called them makes fixes.
+When using the Freyja inference provider:
 
-| Agent | Use it for | Changes files? |
-|---|---|---|
-| `code-reviewer` | QA review of a PR or branch before the owner merges | No |
-| `security-auditor` | Security audit and no-cost hardening ideas | No |
-| `ci-triage` | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
-| `install-test-debugger` | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
-| `merge-conflict-resolver` | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
-| `halogen-bump` | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+- Limit concurrent GPU-backed agents to 6, including the parent.
+- Launch no more than 5 GPU-backed subagents simultaneously.
+- Execute independent tasks in parallel when beneficial.
+- Queue additional work until an existing agent completes.
+- Avoid nested parallel delegation.
+- Reuse existing agents when practical.
+- Prefer the NPU agent for short summaries and text transformations.
+- Use NPU classification, embedding, and reranking tools when appropriate.
+- Avoid sending complete repository contents to individual subagents.
+
+The NPU agent and the NPU classification, embedding, and reranking tools are not defined in
+this repository; they live in the owner's local OpenCode configuration. Use them only where
+that configuration is set up.
+
+## Subagents (`.opencode/agents/`)
+
+Defined for OpenCode as `.opencode/agents/<name>.md` (each file pins its model). Older Claude
+Code copies live in `.claude/agents/` and lag behind; the OpenCode ones are the source of
+truth. All are narrow and have the fewest tools they need. Reviewers and debuggers only read
+and report; the session that called them makes fixes.
+
+What the permission rules enforce, honestly. Hard rules OpenCode applies itself: the edit tool
+(except where an agent is meant to write), the `subagent` tool, GitHub's write tools (every
+`github_*` action except `get`/`list`/`search`/read ones), and reads of `/srv/configs` and
+`/var/srv/configs`. Best effort, matching command text and evadable: the `gh` write calls
+(`-X`, `pr`, `release`, `-f`/`-F` fields) and the `git` force-push, tag, rebase and push-to-`main`
+denials, plus the `git credential` and `gh auth token` denies. Prompt rules only, with no
+enforcement behind them: starting other sessions or automations, running fork code, and
+anything cleverer — so "stop on a refusal", "never push to `main` or tags" and "never run fork
+code" carry real weight. On halOS the operating system itself guards `/var/srv/configs`
+(0750, `halogen:halogen`).
+
+Model split, all on subscriptions and the local server — no API tokens or credit balances
+(owner's decision, December 2026): Claude's Anthropic models ride the Claude subscription
+(`claude-agent/sonnet`, `claude-agent/opus`) for judgment work, freyja's local Qwen4
+(free, no limits) for volume work, and OpenAI's GPT models for cross-checks a different family
+is better at. Respect "Concurrency and resource management" above: at most five GPU-backed
+subagents at once, and the NPU agent for short summaries.
+
+| Agent | Model | Use it for | Changes files? |
+|---|---|---|---|
+| `code-reviewer` | Claude Sonnet (sub) | QA review of a PR or branch before the owner merges | No |
+| `security-auditor` | Claude Opus (sub) | Security audit and no-cost hardening ideas | No |
+| `ci-triage` | Local Qwen4 | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
+| `install-test-debugger` | Local Qwen4 | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
+| `merge-conflict-resolver` | Local Qwen4 | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
+| `halogen-bump` | OpenAI GPT | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+| `researcher` | Local Qwen4 | Upstream questions: what a pinned Halogen version supports, Fedora/bootc changes, with links | No |
+| `second-opinion` | OpenAI GPT | Adversarial pass on a high-risk diff (installer, LUKS/TPM, network, secrets), a different model family from the reviewers; on the owner's decision only | No |
+| `release-prep` | Local Qwen4 | Changelog/ROADMAP hygiene before a release, and the predicted next tag | Yes (`CHANGELOG.md`, `ROADMAP.md` only) |
 
 ## Where to find things
 

@@ -50,4 +50,5 @@ tests/enroll-tpm.sh
 tests/setup.sh
 tests/guided.sh
 tests/ci-background.sh
+tests/pii-scrub.sh
 echo "all checks passed"
