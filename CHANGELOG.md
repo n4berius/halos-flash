@@ -18,6 +18,13 @@ it promotes.
   cross-checks. Each agent's permission rules deny the writes and secrets it must not touch
   where OpenCode can enforce it; `AGENTS.md` says which limits are rules and which rest on the
   prompt. See the subagent table in `AGENTS.md`.
+- Halogen 0.23.5 (#298): bug fixes and no new settings; Flash-Next, Qwen3.8-27B and Loom programs
+  run the same engines as in 0.23.4. Qwen4-35B-A3B with `HALOGEN_KV_SLOTS` raised above 8 no longer
+  stops some requests that use a JSON schema partway with an error while other requests run (0.23.2
+  to 0.23.4 were affected; the default of 8 was not). When the disk prompt cache is full, removing
+  its oldest entries no longer makes the next request wait. A request that names a different halogen
+  GPU model than the one loaded now gets a 404 `model_not_found` instead of the loaded model
+  answering it. A tool parameter that accepts a string or a list now receives a list as a list.
 - Safer Flash downloads (#297): `flash pull` removes the checkpoint's record (`halos.info`) before
   the download starts and writes it again only when its own checks pass, so a download that stops
   never leaves a record that says "checked". The Hugging Face token goes only to downloads that
