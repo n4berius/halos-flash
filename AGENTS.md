@@ -79,8 +79,9 @@ The owner's test machine is "freyja": an AMD Ryzen AI Halo Developer Platform (1
 
 ## Branches and releases (owner's decisions, #206 and #207)
 
-- **Trunk-based.** `main` is protected. Work on a short-lived branch and open a pull request
-  into `main`. Never push to `main`, force-push it, or move release tags.
+- **Trunk-based.** `main` is protected against force-push and deletion, and its `build and test`
+  check gates what gets published, but a pull request is not required: the owner commits to `main`
+  directly (owner's decision). Never force-push `main` or move release tags.
 - **`main` publishes `:edge`**, and only after the VM install test and the signature checks
   pass for that exact image digest.
 - **One long-lived branch**, `kernel-next`: `main` plus Fedora's newer test kernel. It merges
