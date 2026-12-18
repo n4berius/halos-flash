@@ -488,15 +488,23 @@ func enrollRemote(ctx context.Context, dir, addr, code string, replace bool) (st
 			return "", err
 		}
 	}
+	swapped := false
 	if replace {
 		old := tmp + ".old"
 		if os.Rename(hd, old) == nil {
-			defer os.RemoveAll(old)
+			defer func() {
+				if swapped {
+					os.RemoveAll(old)
+				} else {
+					os.Rename(old, hd)
+				}
+			}()
 		}
 	}
 	if err := os.Rename(tmp, hd); err != nil {
 		return "", err
 	}
+	swapped = true
 	return fmt.Sprintf("Enrolled as %s (%s). Saved as %q in %s.\nTry: halos remote %s status", name, ans.Role, alias, hd, alias), nil
 }
 

@@ -90,7 +90,7 @@ After that, clients use `http://<host>:8731/v1` (or `https://` with HTTPS on) wi
 
 | | With NPU | Without NPU |
 |---|---|---|
-| Image | `halos-flash:0.20.7` | `halos-flash:0.20.7-no-npu` |
+| Image | `halos-flash:0.23.4` | `halos-flash:0.23.4-no-npu` |
 | Serves | Flash and NPU models | Flash only |
 | IOMMU | On (`iommu=pt`), which the NPU needs | Off (`amd_iommu=off`), for 13-16% more prefill (Halogen's measurement) |
 
@@ -101,14 +101,14 @@ trade-off of the IOMMU.
 
 ## Releases
 
-Each release is a git tag, such as `v0.20.7-2-alpha`, and an image tag of the same name without
+Each release is a git tag, such as `v0.23.4-1-alpha`, and an image tag of the same name without
 the `v`.
 [RELEASING.md](RELEASING.md) defines the channels and the names.
 
 | Use | Image tag |
 |---|---|
-| Recommended | `stable`, or a version such as `0.20.7` |
-| Test releases | `alpha`, or an exact tag such as `0.20.7-2-alpha` |
+| Recommended | `stable`, or a version such as `0.23.4` |
+| Test releases | `alpha`, or an exact tag such as `0.23.4-1-alpha` |
 | Newest `main` build | `edge` |
 | Newest `main` build with a test kernel (a Linux 7.4 release candidate) | `kernel-next` |
 
