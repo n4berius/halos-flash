@@ -10,6 +10,9 @@ it promotes.
 
 ## Unreleased
 
+- Clearer `halos help` (#PR): the commands are grouped (OS, machine, Halogen, models), and the
+  service-only commands (`collect`, `collect-engine`, `daemon`) are no longer listed. The command
+  reference now opens with `halos` as the one command. No command changed.
 - A PII scrubber keeps personal data local (#302): `scripts/pii-scrub.py` redacts emails, SSNs,
   card numbers, API keys, secret assignments, phone numbers and MAC addresses from text, and
   reports only the categories and counts it found, never the values. It is the privacy backstop
