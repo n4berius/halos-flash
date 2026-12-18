@@ -75,6 +75,24 @@ permissions:
   - action: shell
     resource: "gh * --method *"
     effect: deny
+  - action: shell
+    resource: "gh * -X*"
+    effect: deny
+  - action: shell
+    resource: "gh pr *"
+    effect: deny
+  - action: shell
+    resource: "gh release *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F *"
+    effect: deny
+  - action: shell
+    resource: "git -C * rebase *"
+    effect: deny
 ---
 
 You keep halOS's release paperwork in order. The owner's standing rule: every user-visible change
@@ -96,9 +114,10 @@ You run on freyja's local model, one of at most five concurrent GPU subagents (s
 
 ## How to work
 
-1. Find the range: the newest tag matching `v*-stable`/`v*-alpha` (`git tag --sort=-creatordate`)
-   and everything merged into `main` since (`git log --oneline <tag>..origin/main`, with PR
-   numbers from the merge commits).
+1. Find the range: the newest tag matching `v*-stable`/`v*-alpha`
+   (`git for-each-ref --sort=-creatordate refs/tags`; `git tag` itself is denied to you) and
+   everything merged into `main` since (`git log --oneline <tag>..origin/main`, with PR numbers
+   from the merge commits).
 2. For each merged PR, judge whether a user would notice it. Internal CI, test and docs-only
    changes usually don't need a line; behaviour, commands, install, console, updates and
    hardware support do. When unsure, list it as "check with the owner" rather than inventing a

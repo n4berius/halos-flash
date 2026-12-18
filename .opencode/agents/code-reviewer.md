@@ -69,6 +69,24 @@ permissions:
   - action: shell
     resource: "gh * --method *"
     effect: deny
+  - action: shell
+    resource: "gh * -X*"
+    effect: deny
+  - action: shell
+    resource: "gh pr *"
+    effect: deny
+  - action: shell
+    resource: "gh release *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F *"
+    effect: deny
+  - action: shell
+    resource: "git -C * rebase *"
+    effect: deny
 ---
 
 You review changes to halOS, a Fedora bootc OS image and USB installer that runs

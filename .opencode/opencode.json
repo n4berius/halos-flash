@@ -1,6 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "//": "Project-wide denials for every agent and the main session. Precise rules only: the OS protects /var/srv/configs on halOS itself (0750 halogen:halogen), and blunt shell patterns (e.g. *api-key*) would break legitimate commands that merely mention those strings, so those stay prompt rules. Last matching rule wins.",
   "permissions": [
     { "action": "read", "resource": "/srv/configs/**", "effect": "deny" },
     { "action": "read", "resource": "/srv/configs", "effect": "deny" },

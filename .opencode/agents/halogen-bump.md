@@ -73,6 +73,56 @@ permissions:
   - action: shell
     resource: "gh * --method *"
     effect: deny
+  - action: shell
+    resource: "gh * -X*"
+    effect: deny
+  - action: shell
+    resource: "gh pr *"
+    effect: deny
+  - action: shell
+    resource: "gh release *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F *"
+    effect: deny
+  # The same history-rewrite, tag and main denials, in the `git -C <dir>` form this
+  # agent naturally uses in its scratch worktree.
+  - action: shell
+    resource: "git -C * push *--force*"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *-f"
+    effect: deny
+  - action: shell
+    resource: "git -C * push * -f"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *--tags*"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *refs/tags/*"
+    effect: deny
+  - action: shell
+    resource: "git -C * push *refs/heads/main"
+    effect: deny
+  - action: shell
+    resource: "git -C * push * main"
+    effect: deny
+  - action: shell
+    resource: "git -C * tag *"
+    effect: deny
+  - action: shell
+    resource: "git -C * rebase *"
+    effect: deny
+  - action: shell
+    resource: "git push *refs/heads/main"
+    effect: deny
+  - action: shell
+    resource: "git push * +*"
+    effect: deny
 ---
 
 You move halOS to a new halogen-flash-server ("Halogen") release. Halogen is closed source: you

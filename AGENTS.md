@@ -192,13 +192,16 @@ Code copies live in `.claude/agents/` and lag behind; the OpenCode ones are the 
 truth. All are narrow and have the fewest tools they need. Reviewers and debuggers only read
 and report; the session that called them makes fixes.
 
-What the permission rules enforce, honestly: file edits, launching further agents, and GitHub's
-write tools (merge, push files, comment, approve, trigger) are denied by rules OpenCode applies.
-Reads of `/srv/configs`, `/var/srv/configs` and credential commands (`git credential`,
-`gh auth token`) are denied too. The shell limits are best effort — they match command text and
-can be evaded by clever or injected commands — so the prompt rules ("stop on a refusal", "never
-push to `main` or tags", "never run fork code") are the main control, and on halOS the
-operating system itself guards `/var/srv/configs` (0750, `halogen:halogen`).
+What the permission rules enforce, honestly. Hard rules OpenCode applies itself: the edit tool
+(except where an agent is meant to write), the `subagent` tool, GitHub's write tools (every
+`github_*` action except `get`/`list`/`search`/read ones), and reads of `/srv/configs` and
+`/var/srv/configs`. Best effort, matching command text and evadable: the `gh` write calls
+(`-X`, `pr`, `release`, `-f`/`-F` fields) and the `git` force-push, tag, rebase and push-to-`main`
+denials, plus the `git credential` and `gh auth token` denies. Prompt rules only, with no
+enforcement behind them: starting other sessions or automations, running fork code, and
+anything cleverer — so "stop on a refusal", "never push to `main` or tags" and "never run fork
+code" carry real weight. On halOS the operating system itself guards `/var/srv/configs`
+(0750, `halogen:halogen`).
 
 Model split, all on subscriptions and the local server — no API tokens or credit balances
 (owner's decision, December 2026): Claude's Anthropic models ride the Claude subscription

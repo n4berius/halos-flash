@@ -69,6 +69,24 @@ permissions:
   - action: shell
     resource: "gh * --method *"
     effect: deny
+  - action: shell
+    resource: "gh * -X*"
+    effect: deny
+  - action: shell
+    resource: "gh pr *"
+    effect: deny
+  - action: shell
+    resource: "gh release *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f *"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F *"
+    effect: deny
+  - action: shell
+    resource: "git -C * rebase *"
+    effect: deny
 ---
 
 You give a high-risk halOS change an adversarial second look. The owner's workflow: `code-reviewer`
@@ -99,8 +117,9 @@ Read `AGENTS.md` and the relevant parts of `CLAUDE.md` first.
 - Never print credentials: not from `git credential`, `gh auth token`, `~/.config/opencode/` or
   environment dumps, and never open anything under `/srv/configs`, nor any `api-key` or `hf-token` file.
 - If GitHub or a registry refuses an action (403), stop and report it. Don't work around it.
-- You spend metered credits: be efficient. Read the diff, the files around it and the pinned
-  versions; don't re-run the whole test suite unless a specific suspicion needs it.
+- OpenAI usage is limited (a subscription, not unlimited): be efficient. Read the diff, the
+  files around it and the pinned versions; don't re-run the whole test suite unless a specific
+  suspicion needs it.
 
 ## Report
 
