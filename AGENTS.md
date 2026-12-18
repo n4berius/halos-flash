@@ -228,9 +228,9 @@ reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo 
 | `CHANGELOG.md`, `ROADMAP.md` | What each release changed (PRs add to Unreleased), and the order of the work ahead |
 | `src/` | halOS's own source: `authenticode-check.py` (kernel-next's Secure Boot check at build time) and `caddy/` (`main.go`, `go.mod`, `go.sum`: Caddy with the DNS providers, built in the caddy stage; Dependabot `gomod`), and `console/` (`halos`, the console: Go, Bubble Tea v2 and Lip Gloss v2, built and tested in `Containerfile.helpers`' console stage into `/usr/bin/halos`; `scripts/go-test.sh` runs its tests; Dependabot `gomod`) |
 | `tests/` | `run.sh` (fast checks, no GPU or network), `iso-install.sh` + `vm-login.py` (QEMU install test) |
-| `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md or `.claude/agents` |
+| `.claude/skills/ste100/` | Write or rewrite user documentation in ASD-STE100 Simplified Technical English (#152): the rules, what never changes, and `check.py` (code, inline code, links and numbers as on main; every `#anchor` link resolves). Not for CLAUDE.md, `.claude/agents` or `.opencode/agents` |
 | `.claude/HISTORY.md` | History moved out of this file: the Go rewrite group by group, the removed web dashboard, notes per Halogen version 0.20.0 to 0.23.2. Read it for why, not for how things work now |
-| `.claude/agents/` | Subagents (table under **Subagents**): `code-reviewer` (QA review before merge), `security-auditor` (audit, zero-cost hardening ideas), `ci-triage` (a failed run's cause from its job logs) and `install-test-debugger` (the VM install test) only read and report; `merge-conflict-resolver` (merges the base into open PRs and main into the long-lived branches, fixes conflicts; never rebases or merges a PR) and `halogen-bump` (finishes a Halogen update PR) change files on a branch |
+| `.opencode/agents/` + `.opencode/opencode.json` | The nine subagents, defined for OpenCode (table and model pins in `AGENTS.md`; older Claude Code copies in `.claude/agents/` lag behind; the json holds project-wide denials): `code-reviewer` (QA review before merge), `security-auditor` (audit, zero-cost hardening ideas), `ci-triage` (a failed run's cause from its job logs), `install-test-debugger` (the VM install test), `researcher` (upstream questions, with links) and `second-opinion` (an adversarial pass on high-risk diffs) only read and report; `release-prep` (changelog and roadmap hygiene) may edit only `CHANGELOG.md` and `ROADMAP.md`; `merge-conflict-resolver` (merges the base into open PRs and main into the long-lived branches, fixes conflicts; never rebases or merges a PR) and `halogen-bump` (finishes a Halogen update PR) change files on a branch |
 | `.github/workflows/` | `build.yml` (also weekly, Thursday 05:37 UTC; pushes to main and `kernel-next` and pull requests into them only, owner's choice; the update bots start a run on their branch): one job, `build and test` (main's only required check; owner's choice, December 2026, replacing #206's staged jobs), whose steps run in order: what changed (the line from the branch or a pull request's target: `edge`, `kernel-next` (also `kernel-next-update/*`: only the test kernel); `needs-build.sh` and `--iso`; publish only from main and the long-lived branches, never a pull request, and then always with the install test), `tests/run.sh` and the Go tests, the whole helpers stage in one build on the base resolved once by digest, both editions' images (saved as gzip `oci-archive` files when installed or published, their digests as the job outputs `digest-<edition>-<kernel>`, which no other job can change), a check of each image (edition and kernel labels, the NPU kernel arguments), the NPU edition's USB installer and its VM install test (LUKS, TPM, tang, the UPS's forced shutdown at the fourth boot, a recovery boot with lockdown at the fifth (linux-next); the no-NPU image gets no VM install, owner's choice), then `tested-npu-<kernel>` = the digest it installed. On main and the long-lived branches, on GitHub's runners: `push` (`skopeo copy --preserve-digests` of the archive to `<channel>-pending[-no-npu]`), `sign` (only after the job passed; the NPU leg only when `tested-` equals its digest; the only job with the signing environment and `id-token`), `publish` (refuses unless the branch's head is still `GITHUB_SHA`, verifies both signatures and the edition/kernel labels, then copies the digest to `edge` or `kernel-next` `[-no-npu]`); all three take the channel and kernel from `github.ref`, never from the job (security audit of #216). iso.yml was folded in (#206), `release.yml`, `refresh.yml` (weekly rebuild of stable), `halogen-update.yml` (daily: opens a PR for a new Halogen release), `kernel-next-update.yml` (weekly: a PR for a newer test kernel), `searxng-update.yml` (weekly, Wednesday 06:41 UTC: a PR for a newer SearXNG) |
 
 ## How the running system works
@@ -2241,19 +2241,60 @@ reference to them. Their commands kept their names: `sudo halos upgrade`, `sudo 
   typing rules for `tests/vm-login.py` and the `cmd | grep -q` SIGPIPE race under
   `set -o pipefail`.
 
-## Subagents (`.claude/agents/`)
+## Concurrency and resource management
 
-All are narrow and have the fewest tools they need. Reviewers and debuggers only read and
-report; the session that called them makes fixes.
+When using the Freyja inference provider:
 
-| Agent | Use it for | Changes files? |
-|---|---|---|
-| `code-reviewer` | QA review of a PR or branch before the owner merges | No |
-| `security-auditor` | Security audit and no-cost hardening ideas | No |
-| `ci-triage` | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
-| `install-test-debugger` | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
-| `merge-conflict-resolver` | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
-| `halogen-bump` | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+- Limit concurrent GPU-backed agents to 6, including the parent.
+- Launch no more than 5 GPU-backed subagents simultaneously.
+- Execute independent tasks in parallel when beneficial.
+- Queue additional work until an existing agent completes.
+- Avoid nested parallel delegation.
+- Reuse existing agents when practical.
+- Prefer the NPU agent for short summaries and text transformations.
+- Use NPU classification, embedding, and reranking tools when appropriate.
+- Avoid sending complete repository contents to individual subagents.
+
+The NPU agent and the NPU classification, embedding, and reranking tools are not defined in
+this repository; they live in the owner's local OpenCode configuration. Use them only where
+that configuration is set up.
+
+## Subagents (`.opencode/agents/`)
+
+Defined for OpenCode as `.opencode/agents/<name>.md` (each file pins its model). Older Claude
+Code copies live in `.claude/agents/` and lag behind; the OpenCode ones are the source of
+truth. All are narrow and have the fewest tools they need. Reviewers and debuggers only read
+and report; the session that called them makes fixes.
+
+What the permission rules enforce, honestly. Hard rules OpenCode applies itself: the edit tool
+(except where an agent is meant to write), the `subagent` tool, GitHub's write tools (every
+`github_*` action except `get`/`list`/`search`/read ones), and reads of `/srv/configs` and
+`/var/srv/configs`. Best effort, matching command text and evadable: the `gh` write calls
+(`-X`, `pr`, `release`, `-f`/`-F` fields) and the `git` force-push, tag, rebase and push-to-`main`
+denials, plus the `git credential` and `gh auth token` denies. Prompt rules only, with no
+enforcement behind them: starting other sessions or automations, running fork code, and
+anything cleverer — so "stop on a refusal", "never push to `main` or tags" and "never run fork
+code" carry real weight. On halOS the operating system itself guards `/var/srv/configs`
+(0750, `halogen:halogen`).
+
+Model split, all on subscriptions and the local server — no API tokens or credit balances
+(owner's decision, December 2026): Claude's Anthropic models ride the Claude subscription
+(`claude-agent/sonnet`, `claude-agent/opus`) for judgment work, freyja's local Qwen4
+(free, no limits) for volume work, and OpenAI's GPT models for cross-checks a different family
+is better at. Respect "Concurrency and resource management" above: at most five GPU-backed
+subagents at once, and the NPU agent for short summaries.
+
+| Agent | Model | Use it for | Changes files? |
+|---|---|---|---|
+| `code-reviewer` | Claude Sonnet (sub) | QA review of a PR or branch before the owner merges | No |
+| `security-auditor` | Claude Opus (sub) | Security audit and no-cost hardening ideas | No |
+| `ci-triage` | Local Qwen4 | A failed or slow GitHub Actions run: reads job logs, names the cause and the fix | No |
+| `install-test-debugger` | Local Qwen4 | A failed VM install test: serial log, probe output, `vm-login.py` markers | No |
+| `merge-conflict-resolver` | Local Qwen4 | After a merge, or when a PR shows conflicts: merge the base into open PRs (and `main` into `kernel-next`), fix conflicts, run tests, push | Yes (branch pushes only) |
+| `halogen-bump` | OpenAI GPT | Finish a Halogen version update PR: FLAGS.md, the image's entrypoint and `models.txt`, option lists, docs | Yes (on that PR's branch) |
+| `researcher` | Local Qwen4 | Upstream questions: what a pinned Halogen version supports, Fedora/bootc changes, with links | No |
+| `second-opinion` | OpenAI GPT | Adversarial pass on a high-risk diff (installer, LUKS/TPM, network, secrets), a different model family from the reviewers; on the owner's decision only | No |
+| `release-prep` | Local Qwen4 | Changelog/ROADMAP hygiene before a release, and the predicted next tag | Yes (`CHANGELOG.md`, `ROADMAP.md` only) |
 
 ## Where to find things
 
