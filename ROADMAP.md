@@ -9,86 +9,115 @@ How halOS uses each release channel:
 
 | Channel | Used for |
 |---|---|
-| edge | every change, always on the test machine |
-| alpha | small milestones |
-| rc | major milestones, after the hardware checklist on the test machine |
-| stable | the recommended release: it promotes a good rc |
+| edge | every change on `main`; the test machine follows it |
+| alpha | a new Halogen release or a milestone, not yet proven on hardware |
+| stable | the recommended release; the owner cuts it from `main` |
 
-## Now: v0.20.6 is stable
+`beta` and `rc` are older channel names. They still move with each stable release, so a machine
+that follows one of them keeps getting the stable releases. There is no separate promotion step
+any more (#207): the owner cuts a release from `main`, and the install test and the signature
+checks gate it.
 
-`v0.20.6` (2026-11-18) is the stable release on Halogen 0.20.6. It passed the hardware checklist on
-the test machine (#147). It contains all the work since `v0.20.0` (2026-11-09). `v0.20.0` was the
-first stable release, with first-boot setup (#43), the guided installer (#42), a full security audit
-(#69), the benchmark (#15), `flash check` (#56), `halosctl npu on|off` (#40) and tab completion
-(#14). Since then:
+## Now: v0.23.4-3-stable is the recommended release
 
-- Halogen 0.20.1 to 0.20.6 (#95, #100, #111, #140, #143), and the 4-bit `:qad` form of LFM3 on the
-  NPU (#144).
-- Machines refuse unsigned images (#46, done in #91, hardening in #96).
-- Disk unlock over SSH (#13, done in #93 and #94).
-- `halogenctl flash convert` (#97) and the tokenizer fix for checkpoints that have no
-  vocabulary (#88).
-- The dashboard on port 8732, next to the API (#98, #99, #101, #103). Replaced on `linux-next` by
-  halOS's own engine collector and the console.
-- HTTPS for the API and the dashboard (#102), with Caddy in front of both (#104): a self-signed
-  certificate or your own (#105), Let's Encrypt through DNS-01 (#108), and the offer in
-  `halosctl setup` on new installs (#145).
-- Logs (#107): request records in `/srv/logs` on their own volume (#113), and journal limits,
-  audit logs with auditd, and rotation (#118).
-- fail2ban for SSH and the Halogen API (#92, done in #129, #132 and #134).
-- The crun 1.30.1 hold, which keeps Halogen's container able to start (#137).
-- The `kernel-next` channel with a Linux 7.4 test kernel (#142, #146). It passed its checks on the
-  test machine (#147), which runs it.
+`v0.23.4-3-stable` is the current stable release, on Halogen 0.23.4. `main` publishes `edge` and
+pins Halogen 0.23.4, with the Flash-Next, Qwen3.8-27B and Qwen4-35B-A3B checkpoints. What `main`
+has gained recently:
 
-`v0.20.7-alpha.1` (2026-11-18) has Halogen 0.20.7 (#149) and safer releases: the channel tags
-move only after the install tests pass (#150).
+- The `linux-next` work merged into `main` (#268): the `halos` console (a full-screen dashboard,
+  recovery boot and lockdown), accounts (an admin and read-only accounts), first-boot setup on
+  the display, and the one-question installer. Only parts of this have run on the test machine so
+  far.
+- `halosctl` and `halogenctl` rewritten in Go inside `halos`, then removed. Host settings (name,
+  time zone, wired network) live in `halos` and the console.
+- Halogen 0.23.2 to 0.23.4 (#282, #285): Qwen4-35B-A3B serves more requests at once and faster,
+  and new settings (CORS, prompt prewarm, schema options, tool deferral), all off by default.
+- Loom programs (#287): `flash pull` downloads and checks a Loom program, and the console can
+  serve one.
+- Preview models (#288): `halos preview pull|use|off` serves Inkling-2-Mini and Flint from
+  Peonist's preview images, pinned by digest.
+- More Qwen4-35B-A3B checkpoints in the Flash list (#286, #291, #295), and safer Flash downloads
+  (#297): a download that stops never leaves a record that says "checked", and the Hugging Face
+  token is only sent to downloads that need it.
+- First-boot setup asks which model Halogen serves (#294), and the last setup screen explains how
+  to connect from your own computer.
 
-On edge: fixed sizes for the boot partitions of new installs (#151), and the documentation in
-Simplified Technical English (#152).
+The test machine (freyja) is being reinstalled, so the hardware checks for the newest work are
+pending.
 
 ## Next
 
-1. Test `v0.20.7-alpha.1` on the test machine: the download of the new draft head, the
-   concurrency mode, and a benchmark against 0.20.6. Then promote it to rc and stable.
-2. When Fedora ships a fixed podman or crun (crun#2480, podman#30265), remove the crun 1.30.1
-   hold (#137). The line "crun in Fedora's base today" in the build log shows when.
-3. Keep `kernel-next` on the newest plain Linux 7.4 build: a weekly workflow proposes each one
-   (#146). When Fedora 45 ships 7.4 itself, end the channel.
-4. Try unlocking the disk from a tang server on the test machine (#44, in review): TPM and tang,
-   then without the server.
-5. Try `flash pull` of a GGUF on the test machine (#61): the conversion's time and memory while
-   Halogen serves, and `flash check` of the result.
-6. Try web search on the test machine (#184): `halos web-search bundled`, then Claude Code's
-   WebSearch through Halogen, SearXNG's page on port 8730, and `external` with a SearXNG on the
-   network. Podman 6 reads Halogen's drop-in there for the first time. With #186: the search
-   container's own user IDs, IPv6 off on its links, and `isolate=strict` on its network.
-7. Try the settings screen (`halos settings`, now the console's Settings screen) on the test
-   machine over SSH, with a background download (Enter on a listed checkpoint, `halos pulls`).
-   Then extend it: the `:fast` and `:qad` forms of own NPU checkpoints.
-8. On the `linux-next` branch (#205): try the console on the test machine (the display on
-   tty1, Settings that apply through halosd), then a laptop over remote access (`halos remote`,
-   mTLS on port 8733), then the recovery boot and lockdown (`halos recovery`, `halos do lockdown
-   on`). Once that works, make lockdown the default, toward the long-term goal: no shell and no
-   SSH, only the console and an API. Also try the host settings (#244) and the first-boot setup
-   on the display (#245), and the installer that asks only which disk to erase and if it
-   encrypts it (TPM key at install, recovery passphrase at setup). Then accounts: add an admin
-   and a read-only account in Settings, invite a laptop for each, and check that removing an
-   account stops its laptop. Next on this branch: a metrics endpoint for Grafana over a read
-   account's certificate, saved console settings, SELinux for halOS's services, trusted boot.
-9. Install from the single ISO on the test machine (#234), then move it to the no-NPU edition
-   with `sudo halos npu off` and back.
-10. Try a Loom program on the test machine (#287): `flash pull Qwen3.8-27B-QSA-loom`, then
-   `flash use`, a reply, the Loom settings, and `halos bench` against the `.hgn` checkpoints.
-11. Try the preview models on the test machine (#288): `halos preview pull`, `use` and `off`
-    with Inkling-2-Mini and Flint, their speed with `halos bench`, and Halogen's start on each
-    image under halOS's container rules. Then: their context and slot settings, Flint's
-    speculative decoding, and a Settings group in the console.
+1. Reinstall halOS on the test machine (freyja), then run the hardware checklist on the newest
+   `main`: the console and its Settings, accounts, first-boot setup, the one-question installer,
+   recovery boot and lockdown, Loom programs, the preview models, web search, and disk unlock from
+   a tang server.
+2. Keep `kernel-next` on the newest plain Linux build. A weekly workflow proposes each one, and a
+   standing pull request merges `main` into it. When Fedora 45 ships that kernel itself, end the
+   channel.
+3. Finish the open work: the Halogen 0.23.5 and 0.23.6 updates, the console dependency bumps, and
+   the project subagents for OpenCode.
+4. Toward the long-term goal, a Talos-style appliance: no login shell and no package manager in the
+   end, changes only through a signed-in admin, a read-only API and a built-in MCP server, mTLS,
+   SELinux and trusted boot. SELinux for halOS's services, a metrics endpoint for Grafana, saved
+   console settings and trusted boot are the next steps on this path.
 
-`flash convert` and bf16-to-hgn are gone (owner's choice, December 2026): GGUF builds still
-convert with Halogen's own tool through `flash pull`.
+## From the December 2026 review: deferred items
+
+A review of the open pull requests (December 2026) found five must-fix items, now fixed on the
+`claude/review-fixes` branch, and the deferred items listed here. The security and hardening items
+each go in their own pull request, once the owner agrees. The version staleness in this file, in
+`README.md` and in `AGENTS.md` (review items S12, S14 and N1) is fixed with this review.
+
+Security and hardening (no performance cost):
+
+- S1. The flash cleanup trap removes the checkpoint's record before the download container is
+  removed, so a container that lingers could rewrite it. Swap the order.
+- S2. `model pull` still sends the Hugging Face token to every repository. Give it the same
+  gated-or-private rule the flash downloads now use.
+- S3. A TPM-unlocked disk with an optional boot-menu password lets anyone at the keyboard reach a
+  root shell. Make the boot-menu password required on TPM-only encrypted disks.
+- S4. There is no scheduled update check, so a machine can quietly fall behind. Add a daily
+  `bootc upgrade --check` timer and surface it in the console.
+- S5. More zero-cost sandboxing for `halosd` and `halos-kiosk` (but not the options that would
+  break rootless Podman and bootc).
+
+Code quality:
+
+- S6. Request and response size caps are inconsistent. Pick one documented set.
+- S7. A stalled audit acknowledgement can stall every `halosd` change.
+- S8. An HTTPS revert can fail silently while printing "the previous setting is back".
+- S9. A malformed certificate request burns the one-time invite before it is validated.
+- S10. The kiosk brute-force lockout counter can silently reset if its write fails.
+- S11. The safer-download rule from #297 has three untested parts. Add the tests.
+
+Docs and bookkeeping:
+
+- S13. `CHANGELOG.md` has had no release heading since `v0.20.1-alpha.2`; the unreleased lines
+  need to be sorted under their releases.
+- S15. `RELEASING.md` describes the pre-#206 pipeline; update it to the single `build and test`
+  job.
+- S16. `GUIDE.md` says "seven" 35B checkpoints; the catalog has nine.
+- S17. `THIRD-PARTY-NOTICES.md` is missing the console's Go dependencies, SearXNG, and a pointer
+  to the checkpoint catalog licences.
+- S18. `INSTALL.md`'s tested-hardware range ends at `v0.20.6`.
+- S19. The subagents doc references an "NPU agent" and NPU tools that are not defined in the
+  repo. Either add the agent or note it lives in the owner's local config.
+
+Smaller fixes:
+
+- N2. The flash-catalog enumeration misses the three newest checkpoints.
+- N3. `GUIDE.md` still reads some `halosctl` references as live instructions; recast them as
+  historical.
+- N4. The `halos` recovery usage line omits `clear`.
+- N5. The #297 docs still imply a token speeds up every download; a failed re-pull shows as
+  "incomplete pull" with no source.
+
+Also pending, and it needs the test machine: confirm that `halogen.service` starts again by itself
+after a reboot. The repository does not show where it is enabled, so this could not be checked
+from the source alone.
 
 ## Always
 
 - Each new Halogen release gets a pull request from the daily check. When its checks pass, it
   ships as an alpha.
-- Before each promotion, a soak test runs on the test machine.
+- Before the owner cuts a stable release, a soak test runs on the test machine.
