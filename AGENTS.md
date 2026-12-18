@@ -139,7 +139,7 @@ The owner's test machine is "freyja": an AMD Ryzen AI Halo Developer Platform (1
 
 ## The CI pipeline (`.github/workflows/build.yml`)
 
-One job, **`build and test`** (`main`'s only required check), for pushes to `main`
+One job, **`build and test`** (it gates what gets published), for pushes to `main`
 and `kernel-next`, pull requests into those two (not stacked pull requests into
 other branches; the update bots start their own run), and a weekly run. Its steps run in the
 owner's order (December 2026):
