@@ -139,7 +139,7 @@ func (r *osRun) readPullJobs() []pullJob {
 		}
 		b, err := os.ReadFile(filepath.Join(r.pullsDir(), e.Name()))
 		var j pullJob
-		if err != nil || len(b) > 64<<10 || json.Unmarshal(b, &j) != nil || j.ID != id || (j.Kind != "flash" && j.Kind != "npu") {
+		if err != nil || len(b) > 64<<10 || json.Unmarshal(b, &j) != nil || j.ID != id || (j.Kind != "flash" && j.Kind != "npu" && j.Kind != "preview") {
 			continue
 		}
 		jobs = append(jobs, j)

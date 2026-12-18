@@ -14,6 +14,7 @@ it promotes.
   the download starts and writes it again only when its own checks pass, so a download that stops
   never leaves a record that says "checked". The Hugging Face token goes only to downloads that
   need it (a gated or private repository); open ones are downloaded without it.
+- Two more Qwen4-35B-A3B checkpoints in the Flash list (#295): johnlockejrr's `Cyber-Frost-35B-ht4-HGN` and `Dark-Frost-35B-ht4-HGN` (both open, Apache-2.0). Pull one with `sudo halos flash pull <name>` or pick it in the console's Settings.
 - First-boot setup on the display asks which model Halogen serves (#294): chosen by memory (the
   default), Qwen3.8 Flash-Next, Qwen4-35B-A3B or Qwen3.8-27B. The first download then gets the
   model that you chose. `sudo halos flash use <name> --later` does the same from the command
