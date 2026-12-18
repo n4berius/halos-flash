@@ -185,6 +185,10 @@ When using the Freyja inference provider:
 - Use NPU classification, embedding, and reranking tools when appropriate.
 - Avoid sending complete repository contents to individual subagents.
 
+The NPU agent and the NPU classification, embedding, and reranking tools are not defined in
+this repository; they live in the owner's local OpenCode configuration. Use them only where
+that configuration is set up.
+
 ## Subagents (`.opencode/agents/`)
 
 Defined for OpenCode as `.opencode/agents/<name>.md` (each file pins its model). Older Claude
