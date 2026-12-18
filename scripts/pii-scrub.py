@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Strip personally identifiable information from text, for the halOS escalation gate.
 
-The escalation gate (AGENTS.md, "Model split") scores a task on the local model and, when the
-task is complex enough to move up the chain to a frontier model, scrubs PII first so personal
-data never leaves the machine. This script is the deterministic backstop of that gate: it
+The escalation gate scores a task on the local model and, when the task is complex enough to move
+up the chain to a frontier model, scrubs PII first so personal data never leaves the machine. This
+script is the deterministic backstop of that gate: it
 redacts the PII it can recognise with confidence. The local triage model reviews the result for
 what a pattern cannot catch (names, addresses, context) and contains anything it is not sure
 about. It is not a complete PII detector on its own; it is the hard, testable floor.
@@ -14,7 +14,7 @@ goes to standard error, so the PII itself is never printed.
 
 Usage:
   pii-scrub.py [file]           scrub: write the cleaned text to standard output
-  pii-scrub.py --check [file]   gate: write nothing; exit 0 when the text holds no PII,
+  pii-scrub.py --check [file]   gate: write nothing to stdout; exit 0 when the text holds no PII,
                                 exit 1 when it does (the caller then contains or scrubs)
   --json                        print the report to standard error as one JSON object
 
@@ -89,14 +89,14 @@ RULES = [
     Regex("API_KEY", r"\bsk-[A-Za-z0-9_-]{20,}\b"),                          # OpenAI and look-alikes
     Regex("API_KEY", r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),                   # Slack
     Regex("API_KEY", r"\bAIza[0-9A-Za-z_-]{35}\b"),                          # Google
-    Regex("API_KEY", r"\bAKIA[0-9A-Z]{16}\b"),                               # AWS access key id
+    Regex("API_KEY", r"\bA[KS]IA[0-9A-Z]{16}\b"),                            # AWS access key id (AKIA) or temporary (ASIA)
     Regex("API_KEY", r"\bhf_[A-Za-z0-9]{34,}\b"),                            # Hugging Face
     Regex("API_KEY", r"\bsk_(?:live|test)_[A-Za-z0-9]{20,}\b"),              # Stripe
     # A credential assigned in a config or env line: the name is not secret, the value is, so the
     # replacement keeps the first two groups (name and the = or :) and redacts the value.
-    Regex("SECRET", r"(?i)\b(api[_-]?key|apikey|auth[_-]?token|access[_-]?token|secret[_-]?key|"
+    Regex("SECRET", r"(?i)(?<![A-Za-z])(api[_-]?key|apikey|auth[_-]?token|access[_-]?token|secret[_-]?key|"
                     r"client[_-]?secret|private[_-]?key|access[_-]?key|session[_-]?token|"
-                    r"password|passwd|pwd|token|secret)\b(\s*[:=]\s*)(\S{8,})",
+                    r"password|passwd|pwd|token|secret)\b(\s*[:=]\s*)((?!\[REDACTED:)\S{8,})",
           replacement=r"\1\2" + MARK.format("SECRET")),
     Cards(),
     Regex("SSN", r"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!00)\d{4}(?!\d)"),
@@ -131,7 +131,7 @@ def main(argv):
             with open(args.file, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
         else:
-            text = sys.stdin.read()
+            text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     except OSError as exc:
         print(f"pii-scrub: cannot read {args.file or 'stdin'}: {exc.strerror}", file=sys.stderr)
         return 2
