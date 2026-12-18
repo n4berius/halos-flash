@@ -18,7 +18,10 @@ it promotes.
   cross-checks. Each agent's permission rules deny the writes and secrets it must not touch
   where OpenCode can enforce it; `AGENTS.md` says which limits are rules and which rest on the
   prompt. See the subagent table in `AGENTS.md`.
-
+- Safer Flash downloads (#297): `flash pull` removes the checkpoint's record (`halos.info`) before
+  the download starts and writes it again only when its own checks pass, so a download that stops
+  never leaves a record that says "checked". The Hugging Face token goes only to downloads that
+  need it (a gated or private repository); open ones are downloaded without it.
 - First-boot setup on the display asks which model Halogen serves (#294): chosen by memory (the
   default), Qwen3.8 Flash-Next, Qwen4-35B-A3B or Qwen3.8-27B. The first download then gets the
   model that you chose. `sudo halos flash use <name> --later` does the same from the command
