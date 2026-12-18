@@ -357,6 +357,7 @@ if "$ctl" flash use broken2 extra --later > "$work/out" 2>&1; then echo "--later
 : > "$work/log"
 "$ctl" flash use mine --later > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
 if [ "$(cat "$work/configs/flash-checkpoint")" != mine ] || grep -q 'restart' "$work/log"; then cat "$work/out" >&2; echo "flash use --later restarted or didn't save" >&2; exit 1; fi
+# shellcheck disable=SC2015 # The || branch is this check's failure path: it must run unless the use both succeeds and saved auto.
 "$ctl" flash use auto --later > /dev/null 2>&1 && [ "$(cat "$work/configs/flash-checkpoint")" = auto ] || { echo "flash use auto --later didn't save auto" >&2; exit 1; }
 printf 'MemTotal:       65536000 kB\n' > "$work/meminfo"
 "$ctl" status > "$work/out" 2>/dev/null; { grep -q "Qwen3.8-27B" "$work/out" && grep -q "isn't downloaded yet" "$work/out"; } || { cat "$work/out" >&2; echo "status hides that the 27B is missing on a small machine" >&2; exit 1; }

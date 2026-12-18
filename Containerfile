@@ -243,7 +243,7 @@ RUN set -eu; \
     grep -q '@SECRET@' /usr/share/halos/search/settings.yml; \
     chmod 0755 /usr/bin/halogen-enroll-tpm /usr/libexec/halogen/*; \
     # The console (built and tested in Containerfile.helpers) runs here too, and wants root.
-    /usr/bin/halos --help | grep -q 'sudo halos console'; \
+    /usr/bin/halos --help | grep -q 'full-screen view'; \
     if setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/halos console < /dev/null > /dev/null 2>&1; then echo "halos console ran without root" >&2; exit 1; fi; \
     # Its history service (halos collect) refuses to start outside its unit and as root.
     if STATE_DIRECTORY=/tmp /usr/bin/halos collect < /dev/null > /dev/null 2>&1; then echo "halos collect ran as root" >&2; exit 1; fi; \

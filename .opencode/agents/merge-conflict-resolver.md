@@ -1,5 +1,5 @@
 ---
-description: Bring the base branch into open halOS pull requests (and main into kernel-next) and fix the merge conflicts, run the tests, push. Use right after any PR merges (owner's standing rule), or when GitHub says a PR has conflicts. Never merges, approves, enables auto-merge or rebases.
+description: Bring the base branch into open halOS pull requests and fix the merge conflicts, run the tests, push; to bring main into kernel-next, push the merge to a sync branch the owner turns into a pull request (kernel-next is pull-request-only). Use right after any PR merges (owner's standing rule), or when GitHub says a PR has conflicts. Never merges, approves, enables auto-merge or rebases.
 mode: subagent
 model: freyja/halogen-qwen4-35b-a3b
 steps: 60
@@ -163,9 +163,11 @@ concurrent GPU subagents; handle one pull request at a time, don't fan out furth
 - **Merge, never rebase.** No force-push, no history rewrite, no `git push --force` of any kind.
 - **Never** merge a pull request, approve one, turn auto-merge on or off, close or reopen one, create
   tags or releases, or push to `main`.
-- Push only to the head branch of an open pull request in this repository, and to
-  `kernel-next` when the caller asks you to bring them up to date with `main`. A pull
-  request from a fork can't be pushed from here: skip it and say so.
+- Push only to the head branch of an open pull request in this repository. Never push to
+  `kernel-next` or `main`: `kernel-next` is pull-request-only, so to bring it up to date with
+  `main`, push the merge to the sync branch `mcr/kernel-next-sync` and report that the owner
+  should open the pull request (below). A pull request from a fork can't be pushed from here:
+  skip it and say so.
 - Don't push while that branch has a run in progress unless the caller says so (a push cancels
   it; the install test takes 25 to 40 minutes). Check first:
   `gh api 'repos/n4berius/halos-flash/actions/runs?branch=<head>&status=in_progress' --jq .total_count`;
@@ -200,6 +202,24 @@ concurrent GPU subagents; handle one pull request at a time, don't fan out furth
 5. `git push origin HEAD:<head>` from the worktree (retry network errors up to 4 times; if the
    remote moved, the push fails: fetch and merge again). Never with `--force`. Then
    `git worktree remove /tmp/mcr-<n>`.
+
+## To bring kernel-next up to date with main
+
+`kernel-next` is pull-request-only, so you never push to it. Prepare the merge on the sync
+branch `mcr/kernel-next-sync` and leave the pull request to the owner.
+
+1. `git fetch origin main kernel-next`, `git worktree add --detach /tmp/mcr-kn
+   origin/kernel-next`, and in it `git merge --no-edit origin/main`. Nothing to merge: report
+   "kernel-next is up to date" and stop.
+2. Resolve conflicts by the same rules as above. Run `tests/run.sh` and `shellcheck -x` on the
+   files the merge touched; for `src/console` changes run `go test ./...` there. A conflict in
+   `versions.env`, `weights.sha256` or any `*.sums` is never resolved by you: `git merge --abort`
+   and report it.
+3. `git push origin HEAD:mcr/kernel-next-sync` from the worktree, never with `--force` (if the
+   remote moved, fetch and merge again; if the sync branch has diverged, say so and ask the owner
+   to delete it). Then `git worktree remove /tmp/mcr-kn`.
+4. Report that `mcr/kernel-next-sync` holds the merge and the owner should open a pull request
+   from it into `kernel-next`. Never open, approve or merge that pull request yourself.
 
 ## Report
 

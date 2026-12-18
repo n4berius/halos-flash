@@ -210,7 +210,7 @@ each file.
 
 | File | What it does |
 |---|---|
-| `protect-main.json` | Changes go through a pull request with passing builds of the two editions. No force-pushes, and nobody can delete `main` |
+| `protect-main.json` | Direct commits to `main` are allowed (owner's decision). No force-pushes, and nobody can delete `main` |
 | `protect-release-tags.json` | Only an admin can move or delete release tags |
 
 In an emergency, the repository owner can still bypass the two rules. The rules require no
