@@ -113,7 +113,9 @@ The owner's test machine is "freyja": an AMD Ryzen AI Halo Developer Platform (1
   pull request from its base branch (merge, never rebase or force-push) and fix its conflicts
   right away, without being asked. `CHANGELOG.md`'s Unreleased section is the usual conflict. The
   long-lived branches follow the same rule: merge `main` into
-  `kernel-next` after `main` moves. The `merge-conflict-resolver` subagent does this.
+  `kernel-next` after `main` moves. The `merge-conflict-resolver` subagent prepares it on a sync
+  branch (`mcr/kernel-next-sync`); the owner opens the pull request, since `kernel-next` is
+  pull-request-only.
 - **Never commit secrets.** The API key and the HF token live only on the machine, under
   `/srv/configs`. Never open or print them, also not on a test machine.
 - **Stop on a refusal.** If GitHub or a registry refuses an action (403 from the session proxy),
