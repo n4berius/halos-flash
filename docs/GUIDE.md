@@ -24,8 +24,9 @@ documentation for your version.
 ## Everyday commands
 
 Run the commands with `sudo`. `halos` and `halogen-enroll-tpm` complete with
-Tab: commands, options, channels and the names of your own checkpoints. They complete the names
-only when you can read `/srv/models`, because `sudo` completes as you.
+Tab: commands, options, channels and the names of your own checkpoints. These names come from
+`/run/halos/model-names`, which halOS updates every 30 seconds and after each pull or removal.
+Only members of the `wheel` group (the administrators) can read it.
 
 ```bash
 sudo halos setup          # first-boot questions: TPM unlock, HF token, settings, HTTPS (again any time)

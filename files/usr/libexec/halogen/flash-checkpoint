@@ -119,6 +119,10 @@ name_lock() {
   local lock="$state/pull-flash-$1.lock"
   exec 9>> "$lock" || die "Can't open the checkpoint lock in $state."
   flock -n 9 || lock_busy "$lock" "pull, check or other command on $1"
+  # A flash-open marker left in $state means an earlier pull of this name was cut short by a
+  # SIGKILL or power loss, before it could write halos.info from the host's own hashes. The
+  # container could have written one, so drop it: the name is not a checkpoint until a pull ends.
+  if [ -e "$state/flash-open-$1" ]; then rm -f -- "$models/flash/$1/halos.info" "$models/flash/$1/halos.info.new"; fi
   # The process group goes in only for a pull, which goes on after Ctrl-C; for other commands the
   # lock stays empty, so a blocked one says "wait", never names a group to stop.
   if [ "${2:-}" = owned ]; then ps -o pgid= -p "$$" 2>/dev/null | tr -cd 0-9 > "$lock" || true
@@ -755,6 +759,7 @@ loom_pull() {
   # host's own hashes: a pull cut short leaves no halos.info a container could have written, so the
   # folder isn't a checkpoint to render-config, flash use or the console until a pull ends.
   info_open=1
+  : > "$state/flash-open-$name" || exit 1
   rm -f -- "${info:?}" "$info.new" || exit 1
   echo "$repo is a Loom program package: Halogen runs it with its Loom engine (docs/loom.md)."
   # The card and its lock first: they say what else to take.
@@ -889,6 +894,7 @@ loom_pull() {
     echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
     echo "verified=no"; } | write_new "$info.new" && mv -T -f "$info.new" "$info" || exit 1
   info_open=""
+  rm -f -- "$state/flash-open-$name"
   loom_verify "$name" fresh || die "$name failed its check (above), so it can't be used. Pull it again, or remove it: sudo halos flash remove $name"
   echo "$name is ready: a Loom program from $repo at commit ${commit:0:12}, every file checked against its hash."
   echo "Halogen compiles it when it starts (a few seconds to half a minute). A package made for a newer Loom than"
@@ -1318,6 +1324,7 @@ mounts=(-v "$dir:/models/flash/$name")
 # have written, so the folder isn't a checkpoint to render-config, flash use or the console until a
 # pull ends. An earlier flash check's numbers go too.
 info_open=1
+: > "$state/flash-open-$name" || exit 1
 rm -f -- "${info:?}" "$info.new" "$dir/check.json" || exit 1
 echo "Downloading $checkpoint from $repo at commit ${commit:0:12} into $dir ($(gib "$need") to fetch). An interrupted download resumes."
 if [ "$progress_s" -gt 0 ]; then
@@ -1597,6 +1604,7 @@ fi
   echo "pulled_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
   echo "verified=no"; } | write_new "$info.new" && mv -T -f "$info.new" "$info" || exit 1
 info_open=""
+rm -f -- "$state/flash-open-$name"
 
 if ! verify_dir "$name"; then
   die "$name failed Halogen's verify (above), so it can't be used. Remove it: sudo halos flash remove $name"

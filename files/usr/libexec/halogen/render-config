@@ -24,6 +24,10 @@ set -uo pipefail
 config="${HALOGEN_CONFIG_FILE:-/srv/configs/halogen.env}"
 flash_choice="${HALOGEN_FLASH_FILE:-/srv/configs/flash-checkpoint}"
 models="${HALOGEN_MODELS_DIR:-/srv/models}"
+# The halogen state dir, where flash-checkpoint leaves a flash-open marker for a pull it has not
+# finished. The download container can't reach it, so a leftover marker means that name's last pull
+# was cut short and its halos.info isn't trusted (a container could have written one).
+state="${HALOGEN_STATE_DIR:-/var/lib/halogen}"
 # The official checkpoint, in its own folder under flash with its companions.
 official_dir=flash/qwen3.8-flash-next
 official="/models/$official_dir/qwen38-flash-next-v2.hgn"
@@ -173,6 +177,8 @@ case "$choice" in
     verified="$(sed -n 's/^verified=//p' "$info" 2>/dev/null | tail -n 1)"
     if [ ! -f "$info" ]; then
       echo "halogen-config: no checkpoint called $choice in $models/flash; using the official one" >&2
+    elif [ -e "$state/flash-open-$choice" ]; then
+      echo "halogen-config: $choice's last pull was cut short, so its files aren't checked; using the official one (pull it again: sudo halos flash pull $choice)" >&2
     elif [ "$verified" != pass ]; then
       echo "halogen-config: $choice has not passed Halogen's verify; using the official one" >&2
     elif [ "$(sed -n 's/^format=//p' "$info" 2>/dev/null | tail -n 1)" = loom ]; then

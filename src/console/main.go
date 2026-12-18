@@ -16,20 +16,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-const usage = `usage: sudo halos console | version | upgrade | switch | rollback | reboot | npu | power | history | ...
+const usage = `usage: sudo halos <command> [...]   (docs/CLI.md lists every command and option)
 
-  version   which halOS release runs, its channel, what boots next and the rollback image
-            (--json for scripts). upgrade, switch <channel>, rollback [--to <release>] and
-            npu on|off stage another image for the next boot; reboot restarts into it; power
-            sets the firmware's power profile; history lists every change. sudo halos version
-            --help says more.
-  status    Halogen: its services, the Flash checkpoint served, the model id (--json). Also
-            start, stop, restart, logs, fetch-logs, doctor, config, options, selftest, api-key
-            and hf-token. sudo halos status --help says more.
-  setup     first-boot setup: disk unlock, Hugging Face token, models and settings, HTTPS.
-            The machine's other settings: hostname, timezone, network, disk-passphrase,
-            https, ssh-unlock, tang-unlock, ssh-passwords, fail2ban, ups. Halogen's: settings, flash, preview, model, records, cache, web-search,
-            bench, and pulls (the background downloads). docs/CLI.md lists every command and option.
+  OS:       version (--json), upgrade, switch <channel>, rollback [--to <release>],
+            reboot, npu on|off, history. sudo halos version --help says more.
+  Machine:  setup (first-boot questions), hostname, timezone, network, power, ups,
+            disk-passphrase, ssh-unlock, tang-unlock, ssh-passwords, fail2ban, https.
+  Halogen:  status (--json), start, stop, restart, logs, fetch-logs, doctor, config, options,
+            selftest, api-key, hf-token, records, cache, web-search, bench.
+            sudo halos status --help says more.
+  Models:   settings (the console's Settings screen), flash, model, preview, and pulls (the
+            background downloads).
 
   console   a full-screen view of this machine: Halogen (live numbers, KV pool, prompt cache,
             NPU), the system, halOS's release, storage, the journal, the selftest, history
@@ -54,10 +51,6 @@ const usage = `usage: sudo halos console | version | upgrade | switch | rollback
   recovery  the recovery boot: sudo halos recovery status | password | off | next-boot. A boot
             menu password, and a menu entry only it opens that restarts into a root shell on
             the display. Lockdown (sudo halos do lockdown on) needs it.
-  collect   what halos-history.service runs: the machine's numbers every 10 s, kept 30 days,
-            for the console's Health screen. Not for running by hand.
-  daemon    what halosd.service runs: carries out the console's changes, one at a time, for
-            root only, on /run/halosd/api.sock. Not for running by hand.
 `
 
 func main() {
