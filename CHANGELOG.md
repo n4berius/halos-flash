@@ -10,7 +10,7 @@ it promotes.
 
 ## Unreleased
 
-- Project agents (PR number pending): the nine helper agents (review, security audit, CI triage,
+- Project agents (#300): the nine helper agents (review, security audit, CI triage,
   install-test debugging, conflict merges, Halogen bumps, plus new `researcher`,
   `second-opinion` and `release-prep`) are now defined for OpenCode in `.opencode/agents/`,
   each pinned to a model: Anthropic's for review and security judgment, the local Qwen4 for
