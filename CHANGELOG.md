@@ -10,6 +10,14 @@ it promotes.
 
 ## Unreleased
 
+- Project agents (#300): the nine helper agents (review, security audit, CI triage,
+  install-test debugging, conflict merges, Halogen bumps, plus new `researcher`,
+  `second-opinion` and `release-prep`) are now defined for OpenCode in `.opencode/agents/`,
+  each pinned to a model on the subscriptions and the local server (no API tokens): Claude's
+  for review and security judgment, the local Qwen4 for high-volume work, OpenAI's for
+  cross-checks. Each agent's permission rules deny the writes and secrets it must not touch
+  where OpenCode can enforce it; `AGENTS.md` says which limits are rules and which rest on the
+  prompt. See the subagent table in `AGENTS.md`.
 - Halogen 0.23.5 (#298): bug fixes and no new settings; Flash-Next, Qwen3.8-27B and Loom programs
   run the same engines as in 0.23.4. Qwen4-35B-A3B with `HALOGEN_KV_SLOTS` raised above 8 no longer
   stops some requests that use a JSON schema partway with an error while other requests run (0.23.2
