@@ -10,6 +10,11 @@ it promotes.
 
 ## Unreleased
 
+- A PII scrubber keeps personal data local (#302): `scripts/pii-scrub.py` redacts emails, SSNs,
+  card numbers, API keys, secret assignments, phone numbers and MAC addresses from text, and
+  reports only the categories and counts it found, never the values. It is the privacy backstop
+  for an escalation gate that scores a task on the local model and hands a complex one to a
+  frontier model only after its PII is stripped; the scoring and routing side is a follow-up.
 - Safer Flash downloads (#297): `flash pull` removes the checkpoint's record (`halos.info`) before
   the download starts and writes it again only when its own checks pass, so a download that stops
   never leaves a record that says "checked". The Hugging Face token goes only to downloads that
