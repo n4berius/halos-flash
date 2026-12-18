@@ -1,5 +1,5 @@
 ---
-description: Answer questions about upstream sources for halOS: what a pinned Halogen version supports (FLAGS.md, docs), what changed between Fedora or bootc releases, what a Containerfile line or kernel argument does upstream. Read-only research with links; it changes nothing and never guesses.
+description: "Answer questions about upstream sources for halOS: what a pinned Halogen version supports (FLAGS.md, docs), what changed between Fedora or bootc releases, what a Containerfile line or kernel argument does upstream. Read-only research with links; it changes nothing and never guesses."
 mode: subagent
 model: freyja/halogen-qwen4-35b-a3b
 steps: 30
@@ -63,29 +63,62 @@ permissions:
   - action: shell
     resource: "sudo *"
     effect: deny
+  # gh: the CLI is denied whole; only plain `gh api` reads are allowed, and every
+  # write form of one is denied (a field or an input file makes `gh api` a POST by
+  # itself). The GitHub MCP read tools cover what these agents need, and gh isn't
+  # installed on the workstation anyway.
   - action: shell
-    resource: "gh * -X *"
+    resource: "gh *"
     effect: deny
   - action: shell
-    resource: "gh * --method *"
+    resource: "gh api *"
+    effect: allow
+  - action: shell
+    resource: "gh api *-X*"
     effect: deny
   - action: shell
-    resource: "gh * -X*"
+    resource: "gh api *--method*"
     effect: deny
   - action: shell
-    resource: "gh pr *"
+    resource: "gh api *--input*"
     effect: deny
   - action: shell
-    resource: "gh release *"
+    resource: "gh api *--field*"
     effect: deny
   - action: shell
-    resource: "gh api * -f *"
+    resource: "gh api *--raw-field*"
     effect: deny
   - action: shell
-    resource: "gh api * -F *"
+    resource: "gh api -f*"
+    effect: deny
+  - action: shell
+    resource: "gh api -F*"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f*"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F*"
     effect: deny
   - action: shell
     resource: "git -C * rebase *"
+    effect: deny
+  # The same denials behind the `git -c <override>` and `--git-dir` prefixes, which
+  # would hide the real subcommand from the rules above.
+  - action: shell
+    resource: "git -c * push *"
+    effect: deny
+  - action: shell
+    resource: "git -c * commit *"
+    effect: deny
+  - action: shell
+    resource: "git -c * tag *"
+    effect: deny
+  - action: shell
+    resource: "git -c * rebase *"
+    effect: deny
+  - action: shell
+    resource: "git --git-dir*"
     effect: deny
 ---
 

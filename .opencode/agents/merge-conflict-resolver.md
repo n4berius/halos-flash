@@ -35,94 +35,118 @@ permissions:
   - action: github_actions_list
     resource: "*"
     effect: allow
-  # Shell: normal pushes to a PR's head branch are allowed; everything else that could
-  # rewrite history, touch tags or main, or reach GitHub's write API is denied.
+  # Shell: pushes are allowlisted to the one safe form these agents need - a plain
+  # fast-forward push of the current HEAD to a branch (`git push origin HEAD:<branch>`,
+  # or its `git -C <dir>` equivalent from a scratch worktree). Everything else that
+  # could rewrite history, touch tags or main, or reach GitHub's write API is denied.
   # Best effort: matches command text.
   - action: shell
-    resource: "git push *--force*"
+    resource: "git push *"
     effect: deny
   - action: shell
-    resource: "git push *-f"
+    resource: "git -C * push *"
+    effect: deny
+  # The dangerous subcommands again behind the `git -c <override>` and `--git-dir`
+  # prefixes, which would hide them from the rules above. The `-c` denials are listed
+  # before the push allows, so even a case-insensitive matcher still lets the safe
+  # `-C` form through (last match wins).
+  - action: shell
+    resource: "git -c * push *"
     effect: deny
   - action: shell
-    resource: "git push * -f"
+    resource: "git -c * tag *"
     effect: deny
   - action: shell
-    resource: "git push *--tags*"
+    resource: "git -c * rebase *"
     effect: deny
   - action: shell
-    resource: "git push *refs/tags/*"
+    resource: "git -c * commit --amend*"
     effect: deny
   - action: shell
-    resource: "git push * main"
+    resource: "git --git-dir*"
+    effect: deny
+  # The one allowed push: plain, fast-forward, HEAD to a branch.
+  - action: shell
+    resource: "git push origin HEAD:*"
+    effect: allow
+  - action: shell
+    resource: "git -C * push origin HEAD:*"
+    effect: allow
+  # ...but not with trailing arguments (a trailing flag defeats the checks below),
+  # not to main, and not through any refs/ path (how a tag or refs/heads/main would
+  # be reached).
+  - action: shell
+    resource: "git push origin HEAD:* *"
     effect: deny
   - action: shell
-    resource: "git push *:main"
+    resource: "git -C * push origin HEAD:* *"
+    effect: deny
+  - action: shell
+    resource: "git -c * push origin HEAD:* *"
+    effect: deny
+  - action: shell
+    resource: "*HEAD:main*"
+    effect: deny
+  - action: shell
+    resource: "*HEAD:refs/*"
     effect: deny
   - action: shell
     resource: "git tag *"
     effect: deny
   - action: shell
-    resource: "git rebase *"
-    effect: deny
-  - action: shell
-    resource: "sudo *"
-    effect: deny
-  - action: shell
-    resource: "gh * -X *"
-    effect: deny
-  - action: shell
-    resource: "gh * --method *"
-    effect: deny
-  - action: shell
-    resource: "gh * -X*"
-    effect: deny
-  - action: shell
-    resource: "gh pr *"
-    effect: deny
-  - action: shell
-    resource: "gh release *"
-    effect: deny
-  - action: shell
-    resource: "gh api * -f *"
-    effect: deny
-  - action: shell
-    resource: "gh api * -F *"
-    effect: deny
-  # The same history-rewrite, tag and main denials, in the `git -C <dir>` form these
-  # agents naturally use in their scratch worktrees.
-  - action: shell
-    resource: "git -C * push *--force*"
-    effect: deny
-  - action: shell
-    resource: "git -C * push *-f"
-    effect: deny
-  - action: shell
-    resource: "git -C * push * -f"
-    effect: deny
-  - action: shell
-    resource: "git -C * push *--tags*"
-    effect: deny
-  - action: shell
-    resource: "git -C * push *refs/tags/*"
-    effect: deny
-  - action: shell
-    resource: "git -C * push *refs/heads/main"
-    effect: deny
-  - action: shell
-    resource: "git -C * push * main"
-    effect: deny
-  - action: shell
     resource: "git -C * tag *"
+    effect: deny
+  - action: shell
+    resource: "git rebase *"
     effect: deny
   - action: shell
     resource: "git -C * rebase *"
     effect: deny
   - action: shell
-    resource: "git push *refs/heads/main"
+    resource: "git commit --amend*"
     effect: deny
   - action: shell
-    resource: "git push * +*"
+    resource: "git -C * commit --amend*"
+    effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  # gh: the CLI is denied whole; only plain `gh api` reads are allowed, and every
+  # write form of one is denied (a field or an input file makes `gh api` a POST by
+  # itself). The GitHub MCP read tools cover what these agents need, and gh isn't
+  # installed on the workstation anyway.
+  - action: shell
+    resource: "gh *"
+    effect: deny
+  - action: shell
+    resource: "gh api *"
+    effect: allow
+  - action: shell
+    resource: "gh api *-X*"
+    effect: deny
+  - action: shell
+    resource: "gh api *--method*"
+    effect: deny
+  - action: shell
+    resource: "gh api *--input*"
+    effect: deny
+  - action: shell
+    resource: "gh api *--field*"
+    effect: deny
+  - action: shell
+    resource: "gh api *--raw-field*"
+    effect: deny
+  - action: shell
+    resource: "gh api -f*"
+    effect: deny
+  - action: shell
+    resource: "gh api -F*"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f*"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F*"
     effect: deny
 ---
 

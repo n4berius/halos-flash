@@ -1,5 +1,5 @@
 ---
-description: Debug a failed halOS VM install test (the install steps of the `build and test` job, tests/iso-install.sh and tests/vm-login.py): serial log, Anaconda output, probe scripts, selftest lines. Give it a run id, job id or PR number. It reads and reports; it changes nothing.
+description: "Debug a failed halOS VM install test (the install steps of the `build and test` job, tests/iso-install.sh and tests/vm-login.py): serial log, Anaconda output, probe scripts, selftest lines. Give it a run id, job id or PR number. It reads and reports; it changes nothing."
 mode: subagent
 model: freyja/halogen-qwen4-35b-a3b
 steps: 40
@@ -63,29 +63,62 @@ permissions:
   - action: shell
     resource: "sudo *"
     effect: deny
+  # gh: the CLI is denied whole; only plain `gh api` reads are allowed, and every
+  # write form of one is denied (a field or an input file makes `gh api` a POST by
+  # itself). The GitHub MCP read tools cover what these agents need, and gh isn't
+  # installed on the workstation anyway.
   - action: shell
-    resource: "gh * -X *"
+    resource: "gh *"
     effect: deny
   - action: shell
-    resource: "gh * --method *"
+    resource: "gh api *"
+    effect: allow
+  - action: shell
+    resource: "gh api *-X*"
     effect: deny
   - action: shell
-    resource: "gh * -X*"
+    resource: "gh api *--method*"
     effect: deny
   - action: shell
-    resource: "gh pr *"
+    resource: "gh api *--input*"
     effect: deny
   - action: shell
-    resource: "gh release *"
+    resource: "gh api *--field*"
     effect: deny
   - action: shell
-    resource: "gh api * -f *"
+    resource: "gh api *--raw-field*"
     effect: deny
   - action: shell
-    resource: "gh api * -F *"
+    resource: "gh api -f*"
+    effect: deny
+  - action: shell
+    resource: "gh api -F*"
+    effect: deny
+  - action: shell
+    resource: "gh api * -f*"
+    effect: deny
+  - action: shell
+    resource: "gh api * -F*"
     effect: deny
   - action: shell
     resource: "git -C * rebase *"
+    effect: deny
+  # The same denials behind the `git -c <override>` and `--git-dir` prefixes, which
+  # would hide the real subcommand from the rules above.
+  - action: shell
+    resource: "git -c * push *"
+    effect: deny
+  - action: shell
+    resource: "git -c * commit *"
+    effect: deny
+  - action: shell
+    resource: "git -c * tag *"
+    effect: deny
+  - action: shell
+    resource: "git -c * rebase *"
+    effect: deny
+  - action: shell
+    resource: "git --git-dir*"
     effect: deny
 ---
 
