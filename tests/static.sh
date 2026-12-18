@@ -294,13 +294,14 @@ assert cf.index('downgrade /tmp/crun.rpm') < cf.index('rpm -U /tmp/k/*.rpm') < c
 b = open("scripts/build.sh").read()
 assert '"KERNEL_TRACK=$KERNEL_TRACK"' in b and '"KERNEL_NEXT_SHA256=$KERNEL_NEXT_SHA256"' in b, "build.sh doesn't pass kernel-next's pins"
 assert "kernel-next" in open(".github/workflows/build.yml").read() and "HALOS_EXPECT_KERNEL" in open(".github/workflows/build.yml").read(), "kernel-next isn't built or install-tested"
-# main's ruleset requires "build and test", the one job that builds and tests (owner's choice,
-# December 2026), and the job keeps that name. main takes direct commits (owner's decision): no
-# pull-request rule, but the check still gates what gets published.
+# main takes direct commits (owner's decision): its ruleset has no pull-request rule and no
+# required status check, because a required check blocks the direct push (it only runs as part
+# of one). The build-and-test job still runs on every push and gates what gets published (the
+# push/sign/publish jobs require its success), and keeps the name kernel-next's ruleset requires.
 ruleset = json.load(open(".github/rulesets/protect-main.json"))
-required = {c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
 bw0 = yaml.safe_load(open(".github/workflows/build.yml").read())["jobs"]
-assert required == {"build and test"} and bw0["build-and-test"]["name"] == "build and test", "main's required check and the job's name differ"
+assert not any(r["type"] in ("required_status_checks", "pull_request") for r in ruleset["rules"]), "main's ruleset must not require a pull request or a status check — both block the direct commits the owner wants"
+assert bw0["build-and-test"]["name"] == "build and test", "the build-and-test job's name differs"
 # kernel-next's ruleset requires a pull request and "build and test" (owner's decision): no
 # direct pushes; only the update bot's and main-sync pull requests change it.
 kn = json.load(open(".github/rulesets/protect-kernel-next.json"))
