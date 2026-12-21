@@ -58,7 +58,7 @@ ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN-abliterated-L15	tokenizer/merges.t
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN-abliterated-L15	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN-abliterated-L15	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN-abliterated-L15	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-Huihui-Qwen3.8-Flash-Next-abliterated-HGN	@commit	791aafa33bae3c33c612fd7d6336c1425662b9fa	-
+Huihui-Qwen3.8-Flash-Next-abliterated-HGN	@commit	95a5cd483437f360b9c16354111413274afc9b05	-
 Huihui-Qwen3.8-Flash-Next-abliterated-HGN	model.hgn	6d5f4c66ad653301bb103c77364becb7270711df04162e8f4d85f5aad1ac16be	-
 Huihui-Qwen3.8-Flash-Next-abliterated-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 Huihui-Qwen3.8-Flash-Next-abliterated-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -69,7 +69,7 @@ Huihui-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/merges.txt	-	a494e019ca15022
 Huihui-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 Huihui-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 Huihui-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	@commit	146e287e43dcd51942d31267e7686e2072086821	-
+Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	@commit	de320699cd4ca4cbaa9053349d74874248e7f2f7	-
 Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	model.hgn	64a83c099ddace384fb38e8ab6cc504e128889ca4db9037fcda69ee415b7a8a2	-
 Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	qwen38-flash-next-ngram.hgn	c13e38cf63c9ae021060bdb6bc4c73edd9c62cee49b6e588c33c4acdb71f34a2	-
 Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -80,7 +80,7 @@ Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	tokenizer/merges.txt	-	a494e019ca15
 Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 Huihui-Qwen3.8-Flash-Next-abliterated-v2-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-Qwen3.8-Flash-Next-calibrated-HGN	@commit	91450c077de010e4d5d79e1b7326d4b9db6072e4	-
+Qwen3.8-Flash-Next-calibrated-HGN	@commit	fdd25716ab5d3e6d0bf7d9b04c55717ee9832fa7	-
 Qwen3.8-Flash-Next-calibrated-HGN	model.hgn	2ff30c5edd1527d2fcce7274a347ae7cdd58dc3729321e9601bc1e2c9f9b9ba1	-
 Qwen3.8-Flash-Next-calibrated-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 Qwen3.8-Flash-Next-calibrated-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -91,7 +91,7 @@ Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/merges.txt	-	a494e019ca1502219fd0128
 Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/tokenizer_config.json	-	35b5ec3afea617e41060511a1e5b49946e0a2a76
 Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-Qwen3.8-Flash-Next-HGN	@commit	6f4a9a705ef5d59216f8b5560f62bda9e703f58b	-
+Qwen3.8-Flash-Next-HGN	@commit	fb6c7bd204d4104a0e6e01722174e87c1e029a6e	-
 Qwen3.8-Flash-Next-HGN	model.hgn	3dd0598087b3529251c56cf7884c08819e0064f81b5e959f566e97af0c1f4033	-
 Qwen3.8-Flash-Next-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 Qwen3.8-Flash-Next-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -102,7 +102,7 @@ Qwen3.8-Flash-Next-HGN	tokenizer/merges.txt	-	a494e019ca1502219fd0128658b979e5f0
 Qwen3.8-Flash-Next-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 Qwen3.8-Flash-Next-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 Qwen3.8-Flash-Next-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	@commit	936cba822d7e0c8fe35c327770d1942383b3ca2d	-
+Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	@commit	06774e8968c082d8f330a38710bb7e032fe78c25	-
 Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	model.hgn	5a3a118fa8a91778332968b35af88444d179dfba7a951cadc8d2993437fa67b3	-
 Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	qwen38-flash-next-ngram.hgn	c13e38cf63c9ae021060bdb6bc4c73edd9c62cee49b6e588c33c4acdb71f34a2	-
 Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -113,7 +113,7 @@ Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	tokenizer/merges.txt	-	a494e019
 Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 Swift-1.5-Flash-Next-Heretic-ReverseEngineer-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	@commit	466e9f2dfd8ffd4e6329b272859e9940fe09b4a4	-
+Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	@commit	f41b012caf3239f8369826fbcde074cf1c60d2ca	-
 Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	model.hgn	c42020e9d6e4850de6451875c1f6f2e9543b1144013a9742bfd4b8b4b54c2b4d	-
 Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -124,7 +124,7 @@ Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	tokenizer/merges.txt	-	a494e019ca150221
 Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	tokenizer/tokenizer.json	06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523	-
 Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	tokenizer/tokenizer_config.json	-	d1a20cc3a8838d08eca9de8a7b84d510d60a0524
 Swift-1.5-Qwen3.8-Flash-Next-heretic-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	@commit	544b5463fff4086cf09e19865531aefec57b3505	-
+ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	@commit	c39edcbee675314ef5250dae2a0acda22b00f0b3	-
 ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	model.hgn	85aa001000712cb5191a6eae1ce00bcab94989df2a56423e3fd755a061581b66	-
 ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -135,7 +135,7 @@ ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/merges.txt	-	a494e019ca
 ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-abliterated-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	@commit	596dcb98e5be8f834a443a09cdee74367f85158e	-
+ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	@commit	19389a6e17c4f4d4847be91439e66f186d008de1	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	model.hgn	5635d055a9e3b4ecefed585bfdcd0b62a20b9b388ab268eed35e768d6b924835	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -146,7 +146,7 @@ ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/merges.txt	-	a494e019ca1
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	@commit	a0a56953a4d46ec73ca1d3cbeaef86c62c3da007	-
+ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	@commit	fdc48c2c7fb16061fd4deda0e4a5bf671e7a17b5	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	model.hgn	8981947bc25959a0f711c657a961f11c63fa0c5c4143f0fd31b16ab93096c237	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -157,7 +157,7 @@ ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	tokenizer/merges.txt	-	a494e01
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-calibrated-rco-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-HGN	@commit	39652ad3c5b2e5f9e441c2591422654c6b80124a	-
+ThinkingCap-Qwen3.8-Flash-Next-HGN	@commit	53befc341207bd42d8d08afe478d67b40531b5d5	-
 ThinkingCap-Qwen3.8-Flash-Next-HGN	model.hgn	d9de25fb317d795a08b6c8d2fcba193a4262a1b8c87f20f9fe0393d8890a7593	-
 ThinkingCap-Qwen3.8-Flash-Next-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -168,7 +168,7 @@ ThinkingCap-Qwen3.8-Flash-Next-HGN	tokenizer/merges.txt	-	a494e019ca1502219fd012
 ThinkingCap-Qwen3.8-Flash-Next-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	@commit	0a5415d9bd39be89b342a7e60a4661f7a8acfce8	-
+ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	@commit	a129fb7c7406dc3ebf9fea6c5e946cc1a4203f78	-
 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	model.hgn	5fe5196c0249eb8ef73e60e7fbadc45121b7422d2fe2be4bf9392387c31ebc6e	-
 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -179,7 +179,7 @@ ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	tokenizer/merges.txt	-	a494e019ca1502219
 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-ht32-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	@commit	f8fa18057180e957da0a618703f3dfc024a321de	-
+ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	@commit	f3b9bef20f967bd5e125f5fc51c074de717f222f	-
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	model.hgn	a4a587595cab414f77ea07fa708b10da4710fb2f518810fcfd6db8490573cf81	-
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -190,7 +190,7 @@ ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	tokenizer/merges.txt	-	a494e019ca1502219f
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-ht4-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	@commit	1297d0599f1bfb65c690508665583e5dede91a2b	-
+ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	@commit	867a126c55dbe7fb9628cbc7340f314b77450837	-
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	model.hgn	1180296a56573878446b5868b56d887b49a3ec66ff3c43048752b8cc778bf981	-
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	qwen38-flash-next-ngram.hgn	339f5c508ca592ee2613ac5c3082587a88991d5592c4160d49a32a6dbdb3f30b	-
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -201,7 +201,7 @@ ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	tokenizer/merges.txt	-	a494e019ca1502219
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	tokenizer/tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	tokenizer/tokenizer_config.json	-	5de744b3fca2129d7186979ae47c06be33903243
 ThinkingCap-Qwen3.8-Flash-Next-ht43-HGN	tokenizer/vocab.json	-	0aa0ce0658d60ac4a5d609f4eadb0e8e43514176
-unsloth-Qwen3.8-Flash-Next-HGN	@commit	8ecfe8e867fb18ccad5c2e35e48ced0f9b78ecce	-
+unsloth-Qwen3.8-Flash-Next-HGN	@commit	84808bdd8a48c576393e50daa50ddebef7ccce1a	-
 unsloth-Qwen3.8-Flash-Next-HGN	model.hgn	e59d4356efc40b289fc317031112b25079d741f5aa7aba17d332ca090ba8a325	-
 unsloth-Qwen3.8-Flash-Next-HGN	qwen38-flash-next-ngram.hgn	c13e38cf63c9ae021060bdb6bc4c73edd9c62cee49b6e588c33c4acdb71f34a2	-
 unsloth-Qwen3.8-Flash-Next-HGN	qwen38-flash-next-vision.hgn	b6ca6716eaab601773f7155701bb09f39c72922caa21620bab577f0281f2ea2a	-
@@ -234,7 +234,7 @@ qwen4-35b-a3b-ht4-abliterated-mtp1207	tokenizer/merges.txt	-	082fa0b34cdf962184f
 qwen4-35b-a3b-ht4-abliterated-mtp1207	tokenizer/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
 qwen4-35b-a3b-ht4-abliterated-mtp1207	tokenizer/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
 qwen4-35b-a3b-ht4-abliterated-mtp1207	tokenizer/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1
-ThinkingCap-Qwen4-35B-A3B-ht4-HGN	@commit	6400861880a2bd909ca0135d156a18f5c79013ae	-
+ThinkingCap-Qwen4-35B-A3B-ht4-HGN	@commit	b41fc3e8d97594c88c8e036fa91522a8ed862b08	-
 ThinkingCap-Qwen4-35B-A3B-ht4-HGN	qwen4-35b-a3b-drafter-v2.hgn	db6da154237b1f6e4b33234ac9cbc62bc2052389c6d99ce3b0fdbefbc42b5d2c	-
 ThinkingCap-Qwen4-35B-A3B-ht4-HGN	qwen4-35b-a3b-ht4-ngram.hgn	60a4802d67f059f5b04d919d2fcf9cc59e46dec5ae4db38f181f38b51c907ab4	-
 ThinkingCap-Qwen4-35B-A3B-ht4-HGN	qwen4-35b-a3b-ht4.hgn	15d7af97a27e1481871211de62dc7ac0e39f745a0cb868d8245586fb1e4951d0	-
@@ -245,7 +245,7 @@ ThinkingCap-Qwen4-35B-A3B-ht4-HGN	tokenizer/merges.txt	-	082fa0b34cdf962184f3a67
 ThinkingCap-Qwen4-35B-A3B-ht4-HGN	tokenizer/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
 ThinkingCap-Qwen4-35B-A3B-ht4-HGN	tokenizer/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
 ThinkingCap-Qwen4-35B-A3B-ht4-HGN	tokenizer/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1
-ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	@commit	1ad3c4769a1f6cf36aec0ea0f8e26ac836a4dde7	-
+ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	@commit	0c32e49e665107c04984814de59c7acd30db2bba	-
 ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	qwen4-35b-a3b-drafter-v2.hgn	db6da154237b1f6e4b33234ac9cbc62bc2052389c6d99ce3b0fdbefbc42b5d2c	-
 ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	qwen4-35b-a3b-ht4-ngram.hgn	60a4802d67f059f5b04d919d2fcf9cc59e46dec5ae4db38f181f38b51c907ab4	-
 ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	qwen4-35b-a3b-ht4.hgn	8e948af053445c810abbe064a5cc5c82ca036460d28ba4df1bc15b6a9f8a3360	-
@@ -256,7 +256,7 @@ ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	tokenizer/merges.txt	-	082fa0b34cdf962
 ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	tokenizer/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
 ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	tokenizer/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
 ThinkingCap-Qwen4-35B-A3B-Heretic-ht4-HGN	tokenizer/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1
-AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	@commit	6a8eccfc6eacd36d3a7d4ffec3d53e01ecb19e4f	-
+AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	@commit	2f117e169a6d020d3246bb8e090fd264ef46a62a	-
 AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	qwen4-35b-a3b-drafter-v2.hgn	db6da154237b1f6e4b33234ac9cbc62bc2052389c6d99ce3b0fdbefbc42b5d2c	-
 AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	qwen4-35b-a3b-ht4-ngram.hgn	60a4802d67f059f5b04d919d2fcf9cc59e46dec5ae4db38f181f38b51c907ab4	-
 AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	qwen4-35b-a3b-ht4.hgn	8a3dc440d6d4f715925d39448f053160ed1a1d2e889483440ecba61500f2a36e	-
@@ -267,7 +267,7 @@ AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	tokenizer/merges.txt	-	082fa0b34cdf9
 AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	tokenizer/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
 AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	tokenizer/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
 AtomicChat-Qwen4-35B-A3B-Uncensored-ht4-HGN	tokenizer/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1
-Swift-Qwen4-35B-A3B-ht4-HGN	@commit	8942967483e76967dbe399b1e2ce2ad6f3ce0a64	-
+Swift-Qwen4-35B-A3B-ht4-HGN	@commit	f7033b1f3e7e99a45900508821cf4672d68158b2	-
 Swift-Qwen4-35B-A3B-ht4-HGN	qwen4-35b-a3b-drafter-v2.hgn	db6da154237b1f6e4b33234ac9cbc62bc2052389c6d99ce3b0fdbefbc42b5d2c	-
 Swift-Qwen4-35B-A3B-ht4-HGN	qwen4-35b-a3b-ht4-ngram.hgn	60a4802d67f059f5b04d919d2fcf9cc59e46dec5ae4db38f181f38b51c907ab4	-
 Swift-Qwen4-35B-A3B-ht4-HGN	qwen4-35b-a3b-ht4.hgn	a29fbee972ddbfa55c478eb96d1309032a5e899eea7e84c5738056f660d743e2	-
@@ -288,7 +288,7 @@ Swift-Qwen4-35B-A3B-abliterated	tokenizer-compat/merges.txt	-	082fa0b34cdf962184
 Swift-Qwen4-35B-A3B-abliterated	tokenizer-compat/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
 Swift-Qwen4-35B-A3B-abliterated	tokenizer-compat/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
 Swift-Qwen4-35B-A3B-abliterated	tokenizer-compat/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1
-orcarouter-Inkling-2-Mini-abliterated-loom	@commit	abdc5313fac6627760b7cc92c816a5fd52a34b60	-
+orcarouter-Inkling-2-Mini-abliterated-loom	@commit	a00cdf95e764bd8c839be4173e34605fcefeb637	-
 orcarouter-Inkling-2-Mini-abliterated-loom	config.json	-	bc79d049efc9d3cbda1a9d4ce04ed60efdb9a8d8
 orcarouter-Inkling-2-Mini-abliterated-loom	head_weights.loom	-	e545db37759dd8ec1d27588961d0d126b82f0ac9
 orcarouter-Inkling-2-Mini-abliterated-loom	info.json	-	3919764568b4b61b1e95ba4c79d09dbc8cdffb79
@@ -302,7 +302,7 @@ orcarouter-Inkling-2-Mini-abliterated-loom	program/service.loom	-	24cf506712889e
 orcarouter-Inkling-2-Mini-abliterated-loom	program/storage.loom	-	87ec941e8559bba15fb2e2cc4e844af9604b86f0
 orcarouter-Inkling-2-Mini-abliterated-loom	tokenizer.json	a45fdc4e7e66a035de236d2694742fed5645327051caace5f8312013a879f9b1	-
 orcarouter-Inkling-2-Mini-abliterated-loom	weights.loom	-	3ba79b8b97924f2b4d82e6a8b6718d9850a2bf91
-Blackfrost-AI-Inkling-2-Mini-Derisked-loom	@commit	557ac98ec493d2006fae613c72db06d3c9ace482	-
+Blackfrost-AI-Inkling-2-Mini-Derisked-loom	@commit	af8d09965bf238cb155892ed212f1a75787e34db	-
 Blackfrost-AI-Inkling-2-Mini-Derisked-loom	config.json	-	b7de677835af1c95e3a8794bf2215b75ff7d9c3b
 Blackfrost-AI-Inkling-2-Mini-Derisked-loom	head_weights.loom	-	e545db37759dd8ec1d27588961d0d126b82f0ac9
 Blackfrost-AI-Inkling-2-Mini-Derisked-loom	info.json	-	35a2e35afb57acd0056fcfb9cb973624bca5c542
@@ -316,7 +316,7 @@ Blackfrost-AI-Inkling-2-Mini-Derisked-loom	program/service.loom	-	24cf506712889e
 Blackfrost-AI-Inkling-2-Mini-Derisked-loom	program/storage.loom	-	87ec941e8559bba15fb2e2cc4e844af9604b86f0
 Blackfrost-AI-Inkling-2-Mini-Derisked-loom	tokenizer.json	a45fdc4e7e66a035de236d2694742fed5645327051caace5f8312013a879f9b1	-
 Blackfrost-AI-Inkling-2-Mini-Derisked-loom	weights.loom	-	3ba79b8b97924f2b4d82e6a8b6718d9850a2bf91
-Qwen3.8-27B-QSA-loom	@commit	25f63e883e6b44eefa92ba4eccefc7166deb910a	-
+Qwen3.8-27B-QSA-loom	@commit	b7d656a8f32db56cbbcbde31bcd2b228b04d0a93	-
 Qwen3.8-27B-QSA-loom	config.json	-	706cebd746c4b6f2b1d1f892630867acfdfd3df8
 Qwen3.8-27B-QSA-loom	gen/flash2.loom	-	94aefbde0f9782dd8611ed1a66a7f14c5a2e5aef
 Qwen3.8-27B-QSA-loom	info.json	-	726ed83758ae3a6af4476c837a3c5b37e953cfea
@@ -342,7 +342,7 @@ Qwen3.8-27B-QSA-loom	program/vision_prepare.loom	-	1f11c3c62f5dd405e097523381279
 Qwen3.8-27B-QSA-loom	program/vision_stages.loom	-	acf53b97008be38fbbb50704e46b2b20ce73ebd8
 Qwen3.8-27B-QSA-loom	tokenizer.json	-	478e6bcf2f0617a83cf3e91540f3039a0b63a3d2
 Qwen3.8-27B-QSA-loom	weights.loom	-	59ee69a146256d1d4dd71f4ad33301ffcee8b0be
-orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	@commit	7c824140f17833118d86c362f2b1b5d6b700a585	-
+orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	@commit	f04035ac472704cbf2b2f1436fafd6abf29d5c22	-
 orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	config.json	-	491017e9980e44ef01afa2c4782f5c7e169b9b26
 orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	info.json	-	1c9d509d7c6a60f036b2c880c8e7bcdb34d8d03d
 orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	llm_config.json	-	9d05a8792b8cdbd37e0e16b12fe2263c415442a0
@@ -481,7 +481,7 @@ orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	program/vision_prepare.loom	-	bfba
 orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	program/vision_projector.loom	-	e99e9191c9f702ebbc467df94a4a5e8a70f85346
 orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	program/weights.loom	-	cfd3ba9c60c7cc68637155c11e871246e47c8280
 orcarouter-Qwen3.8-Flash-Next-Uncensored-loom	tokenizer.json	0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3	-
-Qwen4-35B-A3B-loom	@commit	6b862c0e8f9de9a1bb357e27f98aeb3cfa6289dd	-
+Qwen4-35B-A3B-loom	@commit	89cdf8a77c9f1b544a8c679fdc4fa38b48de0c07	-
 Qwen4-35B-A3B-loom	config.json	-	9158e5703f20a821b60b0b32ee7f56c228a4ca29
 Qwen4-35B-A3B-loom	head_weights.loom	-	16c26aaf001a0d5e1e40c2b8c4c4aa9435b08a06
 Qwen4-35B-A3B-loom	info.json	-	38c71ea71580e9e29e0ffb164846625361732be1
@@ -506,7 +506,7 @@ Qwen4-35B-A3B-loom	program_r9700/storage.loom	-	ac0a95b1fb78fa5a9ceb8f047544f49d
 Qwen4-35B-A3B-loom	tokenizer.json	5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42	-
 Qwen4-35B-A3B-loom	weights.loom	-	9dc637c2d59c85e5f9420da6983058543ca4a692
 Qwen4-35B-A3B-loom	weights_r9700.loom	-	ad29fde98db4ddce5900b5d14a9e9bd37b19afa1
-Cyber-Frost-35B-ht4-HGN	@commit	2bb12ff81095c222ce43578f551cc1bf6b6f7a94	-
+Cyber-Frost-35B-ht4-HGN	@commit	22a10bdf914544fbf0aff5e52128d5434bbe5a4d	-
 Cyber-Frost-35B-ht4-HGN	qwen4-35b-a3b-drafter-v2.hgn	db6da154237b1f6e4b33234ac9cbc62bc2052389c6d99ce3b0fdbefbc42b5d2c	-
 Cyber-Frost-35B-ht4-HGN	qwen4-35b-a3b-ht4-ngram.hgn	60a4802d67f059f5b04d919d2fcf9cc59e46dec5ae4db38f181f38b51c907ab4	-
 Cyber-Frost-35B-ht4-HGN	qwen4-35b-a3b-ht4.hgn	74aae84c8b7d8eaa02ec76d07cf8a92fa62445423afb3d81b405adc49842c4e7	-
@@ -517,7 +517,7 @@ Cyber-Frost-35B-ht4-HGN	tokenizer/merges.txt	-	082fa0b34cdf962184f3a67d538477c5d
 Cyber-Frost-35B-ht4-HGN	tokenizer/tokenizer.json	acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e	-
 Cyber-Frost-35B-ht4-HGN	tokenizer/tokenizer_config.json	-	3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca
 Cyber-Frost-35B-ht4-HGN	tokenizer/vocab.json	-	c36b3f76fb349636411f482a284d25df1bf7fdd1
-Dark-Frost-35B-ht4-HGN	@commit	3521a3e252871ff490bf5563f930db4f6809ca9f	-
+Dark-Frost-35B-ht4-HGN	@commit	d2aa2937e31e0f8792efa40e6f100c0ab46143c0	-
 Dark-Frost-35B-ht4-HGN	qwen4-35b-a3b-drafter-v2.hgn	db6da154237b1f6e4b33234ac9cbc62bc2052389c6d99ce3b0fdbefbc42b5d2c	-
 Dark-Frost-35B-ht4-HGN	qwen4-35b-a3b-ht4-ngram.hgn	60a4802d67f059f5b04d919d2fcf9cc59e46dec5ae4db38f181f38b51c907ab4	-
 Dark-Frost-35B-ht4-HGN	qwen4-35b-a3b-ht4.hgn	59e2a34b28e56a34270a625409dce268ff4b4fdea126e6dc9bbe1b20e1c5a9ce	-
